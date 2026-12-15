@@ -83,13 +83,13 @@ class PostgresJobQueue:
             id=JobId(row.id), kind=row.kind, payload=row.payload, attempts=row.attempts
         )
 
-    async def complete(self, job_id: JobId) -> None:
+    async def complete(self, job_id: JobId, *, attempt: int) -> None:
         await self._finish(
             job_id, state=JobState.SUCCEEDED, finished_at=self._clock.now()
         )
 
     async def fail(
-        self, job_id: JobId, error: str, *, retry_at: datetime | None
+        self, job_id: JobId, error: str, *, attempt: int, retry_at: datetime | None
     ) -> None:
         if retry_at is None:
             await self._finish(

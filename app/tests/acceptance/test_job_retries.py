@@ -9,6 +9,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.jobs.processor import JobProcessor
+from application.ports.job_queue import Job
 from domain.jobs.retry import RetryPolicy
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
@@ -104,6 +105,53 @@ def claim_and_crash(
     portal: BlockingPortal, queue: PostgresJobQueue, worker: str
 ) -> None:
     assert portal.call(lambda: queue.claim(worker)) is not None
+
+
+class Claimed(dict[str, Job]):
+    """Задачі, які воркери взяли й ще тримають у руках, за ім'ям воркера."""
+
+
+@pytest.fixture
+def claimed() -> Claimed:
+    return Claimed()
+
+
+@given(parsers.parse('воркер "{worker}" узяв задачу і завис'))
+@given(parsers.parse('воркер "{worker}" узяв задачу і працює над нею'))
+def claim_and_hold(
+    portal: BlockingPortal, queue: PostgresJobQueue, claimed: Claimed, worker: str
+) -> None:
+    job = portal.call(lambda: queue.claim(worker))
+    assert job is not None
+    claimed[worker] = job
+
+
+@when(parsers.parse('воркер "{worker}" завершує свою спробу успішно'))
+def stale_complete(
+    portal: BlockingPortal, queue: PostgresJobQueue, claimed: Claimed, worker: str
+) -> None:
+    job = claimed[worker]
+    portal.call(lambda: queue.complete(job.id, attempt=job.attempts))
+
+
+@when(parsers.parse('воркер "{worker}" повідомляє про збій своєї спроби'))
+def stale_fail(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    claimed: Claimed,
+    worker: str,
+) -> None:
+    job = claimed[worker]
+    portal.call(
+        lambda: queue.fail(job.id, "збій", attempt=job.attempts, retry_at=clock.now())
+    )
+
+
+@then(parsers.parse('задачу тримає воркер "{worker}"'))
+def held_by(portal: BlockingPortal, engine: AsyncEngine, worker: str) -> None:
+    (job,) = portal.call(snapshots, engine)
+    assert job.locked_by == worker
 
 
 @given("покинуті задачі повернуто в чергу")

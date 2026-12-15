@@ -40,10 +40,13 @@ class JobProcessor:
             delay = self._retry.next_delay(job.attempts)
             retry_at = None if delay is None else self._clock.now() + delay
             await self._queue.fail(
-                job.id, f"{type(error).__name__}: {error}", retry_at=retry_at
+                job.id,
+                f"{type(error).__name__}: {error}",
+                attempt=job.attempts,
+                retry_at=retry_at,
             )
         else:
-            await self._queue.complete(job.id)
+            await self._queue.complete(job.id, attempt=job.attempts)
         return True
 
     async def _run(self, job: Job) -> None:

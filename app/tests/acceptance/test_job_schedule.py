@@ -99,7 +99,7 @@ def claim_and_complete(
     async def run() -> None:
         job = await queue.claim(worker)
         assert job is not None
-        await queue.complete(job.id)
+        await queue.complete(job.id, attempt=job.attempts)
 
     portal.call(run)
 
