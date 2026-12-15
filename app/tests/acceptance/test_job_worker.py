@@ -14,6 +14,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.ports.job_queue import JsonValue
 from bootstrap.settings import Settings
 from bootstrap.worker import build_worker
+from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.jobs import Handlers
 
 scenarios("features/job_worker.feature")
@@ -45,6 +46,14 @@ async def _set(event: asyncio.Event) -> None:
 
 async def _new_event() -> asyncio.Event:
     return asyncio.Event()
+
+
+@given(parsers.parse('поставлена задача "{kind}" з даними {data}'))
+@when(parsers.parse('ставимо задачу "{kind}" з даними {data}'))
+def enqueue(
+    portal: BlockingPortal, queue: PostgresJobQueue, kind: str, data: str
+) -> None:
+    portal.call(lambda: queue.enqueue(kind, json.loads(data)))
 
 
 @given(
