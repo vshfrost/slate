@@ -1,0 +1,171 @@
+"""Кроки для features/composition.feature."""
+
+import pytest
+from fastapi import FastAPI
+from pydantic import ValidationError
+from pytest_bdd import given, parsers, scenarios, then, when
+
+from bootstrap.api import container_of, create_app
+from bootstrap.container import Container, build_container
+from bootstrap.settings import Settings
+
+scenarios("features/composition.feature")
+
+PREFIX = "SLATE_"
+TEST_DATABASE_URL = "postgresql+psycopg://app:secret-in-test@localhost:5432/app"
+
+
+@pytest.fixture(autouse=True)
+def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL"):
+        monkeypatch.delenv(f"{PREFIX}{name}", raising=False)
+
+
+@pytest.fixture
+def apps() -> list[FastAPI]:
+    return []
+
+
+@given("в оточенні задана адреса бази")
+def database_url_set(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Engine лінивий: адреса потрібна налаштуванням, сама база в цих сценаріях — ні.
+    monkeypatch.setenv(f"{PREFIX}DATABASE_URL", TEST_DATABASE_URL)
+
+
+@given("в оточенні нема адреси бази")
+def database_url_missing(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv(f"{PREFIX}DATABASE_URL", raising=False)
+
+
+@given(parsers.parse('в оточенні SLATE_{name}="{value}"'))
+@when(parsers.parse('в оточенні SLATE_{name}="{value}"'))
+def env_set(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(f"{PREFIX}{name}", value)
+
+
+@when(parsers.parse("створюємо застосунки з портами {first:d} і {second:d}"))
+def create_two_apps(apps: list[FastAPI], first: int, second: int) -> None:
+    apps += [
+        create_app(Settings(environment="test", api_port=first)),
+        create_app(Settings(environment="test", api_port=second)),
+    ]
+
+
+@then("це різні застосунки з різними контейнерами")
+def apps_differ(apps: list[FastAPI]) -> None:
+    first, second = apps
+    assert first is not second
+    assert container_of(first) is not container_of(second)
+
+
+@then(parsers.parse("їхні налаштування мають порти {first:d} і {second:d}"))
+def apps_ports(apps: list[FastAPI], first: int, second: int) -> None:
+    assert [container_of(app).settings.api_port for app in apps] == [first, second]
+
+
+@when("двічі збираємо контейнер з однаковими налаштуваннями", target_fixture="built")
+def build_twice() -> list[Container]:
+    settings = Settings(environment="test")
+    return [build_container(settings), build_container(settings)]
+
+
+@then("це різні контейнери")
+def containers_differ(built: list[Container]) -> None:
+    assert built[0] is not built[1]
+
+
+@when("створюємо застосунок без явних налаштувань")
+@when("створюємо застосунок")
+@when("створюємо ще один застосунок")
+def create_default_app(apps: list[FastAPI]) -> None:
+    apps.append(create_app())
+
+
+@then(parsers.parse('порт {port:d} і середовище "{environment}"'))
+def port_and_environment(apps: list[FastAPI], port: int, environment: str) -> None:
+    settings = container_of(apps[0]).settings
+    assert (settings.api_port, settings.environment) == (port, environment)
+
+
+@then(parsers.parse("перший застосунок має порт {first:d}, а другий {second:d}"))
+def ports_per_app(apps: list[FastAPI], first: int, second: int) -> None:
+    assert [container_of(app).settings.api_port for app in apps] == [first, second]
+
+
+@when("пробуємо змінити порт у налаштуваннях", target_fixture="attempt")
+def change_port() -> object:
+    settings = Settings()
+
+    def attempt() -> None:
+        settings.api_port = 1  # type: ignore[misc]
+
+    return attempt
+
+
+@then("налаштування відхиляють зміну")
+def settings_are_frozen(attempt: object) -> None:
+    assert callable(attempt)
+    with pytest.raises(ValidationError):
+        attempt()
+
+
+@when("читаємо налаштування", target_fixture="settings_result")
+def read_settings() -> Settings | ValidationError:
+    try:
+        return Settings()
+    except ValidationError as error:
+        return error
+
+
+@then("налаштування відхилено")
+def settings_rejected(settings_result: Settings | ValidationError) -> None:
+    assert isinstance(settings_result, ValidationError)
+
+
+@then(parsers.parse('налаштування відхилено з помилкою про "{field}"'))
+def settings_rejected_about(
+    settings_result: Settings | ValidationError, field: str
+) -> None:
+    assert isinstance(settings_result, ValidationError)
+    assert field in str(settings_result)
+
+
+@then(parsers.parse('пароль "{secret}" не видно в repr налаштувань'))
+def password_hidden(settings_result: Settings | ValidationError, secret: str) -> None:
+    assert isinstance(settings_result, Settings)
+    assert settings_result.database_url.get_secret_value() == TEST_DATABASE_URL
+    assert secret not in repr(settings_result)
+
+
+@when(parsers.parse('створюємо застосунок з base path "{base_path}"'))
+def create_with_base_path(apps: list[FastAPI], base_path: str) -> None:
+    apps.append(create_app(Settings(base_path=base_path)))
+
+
+@then(parsers.parse('root_path застосунку дорівнює "{base_path}"'))
+def root_path_is(apps: list[FastAPI], base_path: str) -> None:
+    assert apps[0].root_path == base_path
+
+
+@when("в стан застосунку кладемо сторонній обʼєкт", target_fixture="foreign_app")
+def foreign_state() -> FastAPI:
+    app = create_app(Settings(environment="test"))
+    app.state.container = object()
+    return app
+
+
+@then(parsers.parse('контейнер із застосунку не читається, помилка згадує "{word}"'))
+def container_rejected(foreign_app: FastAPI, word: str) -> None:
+    with pytest.raises(TypeError, match=word):
+        container_of(foreign_app)
+
+
+@then(parsers.parse('engine працює на драйвері "{driver}"'))
+def engine_driver(apps: list[FastAPI], driver: str) -> None:
+    assert container_of(apps[0]).engine.dialect.driver == driver
+
+
+@then("кожен виклик unit of work дає новий обʼєкт")
+def uow_is_fresh(apps: list[FastAPI]) -> None:
+    container = container_of(apps[0])
+    assert container.unit_of_work() is not container.unit_of_work()

@@ -1,0 +1,93 @@
+"""BDD: use case-и на справжньому Postgres (testcontainers, потрібен Docker). Мережа — лише до нього."""
+
+import os
+from collections.abc import Iterator
+
+import anyio
+import pytest
+from anyio.from_thread import BlockingPortal
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+from testcontainers.community.postgres import PostgresContainer
+
+from infrastructure.db.engine import create_engine
+from infrastructure.db.migrate import upgrade
+from infrastructure.db.schema import metadata
+from tests.support.core_conftest import clock, ids, portal
+from tests.support.isolation import deny_network_except
+
+__all__ = ["clock", "ids", "portal"]
+
+POSTGRES_IMAGE = "postgres:18.6-trixie"  # той самий тег, що в infra/compose.yaml
+
+
+async def _migrate(url: str) -> None:
+    engine = create_engine(url)
+    try:
+        await upgrade(engine)
+    finally:
+        await engine.dispose()
+
+
+@pytest.fixture(scope="session")
+def postgres() -> Iterator[PostgresContainer]:
+    pg = PostgresContainer(POSTGRES_IMAGE, driver="psycopg")
+    # Де випадкові порти контейнерів недосяжні (rootless-середовище), задай фіксований.
+    if fixed_port := os.environ.get("TEST_POSTGRES_PORT"):
+        pg.with_bind_ports(5432, int(fixed_port))
+    with pg:
+        yield pg
+
+
+@pytest.fixture(scope="session")
+def database_url(postgres: PostgresContainer) -> str:
+    """Один Postgres на прогін, схема — до head."""
+    url = postgres.get_connection_url()
+    anyio.run(_migrate, url)
+    return url
+
+
+@pytest.fixture(autouse=True)
+def _network_only_to_postgres(
+    monkeypatch: pytest.MonkeyPatch, postgres: PostgresContainer
+) -> Iterator[None]:
+    host = postgres.get_container_host_ip()
+    port = int(postgres.get_exposed_port(5432))
+    with deny_network_except(monkeypatch, host, port):
+        yield
+
+
+@pytest.fixture
+def engine(portal: BlockingPortal, database_url: str) -> Iterator[AsyncEngine]:
+    """Engine живе в event loop порталу: створення, запити й dispose — через `portal.call`."""
+    engine = create_engine(database_url)
+    yield engine
+    portal.call(engine.dispose)
+
+
+@pytest.fixture(autouse=True)
+def _empty_tables(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    """Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`."""
+    tables = ", ".join(table.name for table in metadata.sorted_tables)
+    if not tables:
+        return
+
+    async def truncate() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(text(f"TRUNCATE {tables} RESTART IDENTITY CASCADE"))
+
+    portal.call(truncate)
+
+
+@pytest.fixture
+def scratch_url(portal: BlockingPortal, engine: AsyncEngine) -> Iterator[str]:
+    """Окрема порожня база на тому ж сервері — для сценаріїв, що ганяють міграції туди-назад."""
+    admin = engine.execution_options(isolation_level="AUTOCOMMIT")
+
+    async def execute(sql: str) -> None:
+        async with admin.connect() as conn:
+            await conn.execute(text(sql))
+
+    portal.call(execute, "CREATE DATABASE scratch")
+    yield engine.url.set(database="scratch").render_as_string(hide_password=False)
+    portal.call(execute, "DROP DATABASE scratch WITH (FORCE)")
