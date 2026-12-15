@@ -56,18 +56,19 @@ e2e/
 ## Команди
 
 ```bash
-# Unit і BDD (з app/; потрібні uv і Docker для Postgres)
-cd app && uv sync --locked
-uv run pytest tests/unit
-uv run pytest tests/acceptance
-uv run pytest tests/acceptance/features/search.feature -k "назва сценарію"   # один сценарій
-uv run lint-imports
+# Усі команди — з кореня репо. Unit і BDD (потрібні uv і Docker для Postgres)
+uv --directory app sync --locked
+uv --directory app run pytest tests/unit
+uv --directory app run pytest tests/acceptance
+uv --directory app run pytest tests/acceptance/features/search.feature -k "назва сценарію"   # один сценарій
+uv --directory app run lint-imports
 
-# E2E (з e2e/; один раз: npm ci && npx playwright install chromium)
-cd e2e && npm ci && npx playwright install chromium
+# E2E; два перші рядки — один раз
+npm --prefix e2e ci
+(cd e2e && npx playwright install chromium)
 docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml up -d --build --wait
-npx playwright test
-npx playwright test tests/search.spec.ts
+(cd e2e && npx playwright test)
+(cd e2e && npx playwright test tests/search.spec.ts)
 docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml down -v
 ```
 
@@ -101,10 +102,10 @@ docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml down
 import { expect, test } from "@playwright/test";
 import { chat, fakes, newChatId } from "../support/stack";
 
-test("повідомлення в чаті приводить до пошуку й відповіді", async () => {
+test("назва фільму в чаті приводить до пошуку й відповіді", async () => {
   const chatId = newChatId();
   await fakes.prowlarr.release({ title: "Dune", year: 2021, seeders: 50 });
-  await chat.say(chatId, "/search Dune 2021");
+  await chat.say(chatId, "Dune 2021");
   await expect.poll(() => chat.lastReply(chatId)).toContain("Dune");
 });
 ```
