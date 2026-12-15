@@ -36,10 +36,18 @@ e2e/
   tests/        *.spec.ts
   support/      адреса стека, помічники
   fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin — з'являються з адаптерами
+  notificator/  запуск справжнього notificator у стеку E2E (run.py) і його конфіг
 ```
 
-Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml`: API на `127.0.0.1:18000`, Postgres назовні не публікується.
-Пароль БД для одноразового стека лежить у `infra/e2e.env` (тестовий, не секрет).
+Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml`: API на `127.0.0.1:18000`, фейковий Telegram на `127.0.0.1:18081`,
+Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
+`infra/e2e.env` (тестові, не секрети).
+
+Notificator у стеку справжній: його код (репо `vshfrost/notificator`, приватне) монтується з каталогу `NOTIFICATOR_SRC`;
+`e2e/notificator/run.py` підміняє лише адресу Telegram Bot API (у notificator вона зашита) і `listen`. Змінну
+`NOTIFICATOR_SRC` треба задати для кожної команди `docker compose` зі стеком E2E, зокрема `logs` (його читає `serviceLog`).
+Тести чату ділять один чат фейкового Telegram, тому Playwright працює в одному потоці (`workers: 1`), а кожен тест
+починає з `telegram.reset()`.
 
 ## Фейки і детермінізм
 
@@ -65,9 +73,10 @@ uv --directory app run pytest tests/acceptance/test_migrations.py -k "одну_�
 scripts/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
 uv --directory app run lint-imports
 
-# E2E; два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
+# E2E; NOTIFICATOR_SRC — каталог з клоном vshfrost/notificator; два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
 npm --prefix e2e ci
 (cd e2e && npx playwright install chromium)
+export NOTIFICATOR_SRC=/шлях/до/notificator
 docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
 (cd e2e && npx playwright test)
 (cd e2e && npx playwright test tests/health.spec.ts)
