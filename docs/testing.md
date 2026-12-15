@@ -1,15 +1,12 @@
 # Тести
 
-> Розкладка тек і команди нижче — цільові: каркас `app/` і `e2e/` створює SL-2. Поки коду немає, документ — специфікація;
-> після SL-2 звір його з кодом (код важливіший) і виправ розбіжності.
-
 Є рівно три види тестів. Інших (integration, contract, transport, composition) не пиши: поведінку адаптерів, HTTP і збереження
 перевіряють сценарії BDD і E2E.
 
 | Вид | Інструмент | Що бачить | Чого не робить |
 |---|---|---|---|
-| Unit | pytest | лише домен | жодного IO: мережа, файли, база, годинник, випадковість |
-| BDD | pytest-bdd, `# language: uk` | use case-и на справжньому Postgres | жодної мережі; зовнішні сервіси — фейки з `support/` |
+| Unit | pytest | лише core: `domain` і `application` без адаптерів | жодного IO: мережа, файли, база, годинник, випадковість |
+| BDD | pytest-bdd, `# language: uk` | use case-и, збирання застосунку й міграції на справжньому Postgres | мережа заборонена, крім Postgres; зовнішні сервіси — фейки з `support/` |
 | E2E | Playwright (TypeScript) | повний compose-стек | не мокає код застосунку |
 
 ## Що тестуємо → де
@@ -18,6 +15,7 @@
 |---|---|
 | Правило домену (інваріант, обчислення, перехід стану) | Unit |
 | Use case, ролі й доступи, збереження в базі, черга, розклад | BDD |
+| Міграції, налаштування з оточення, збирання застосунку (`bootstrap`) | BDD |
 | Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin) | E2E |
 | HTTP-ендпоінти | E2E |
 | Шлях «повідомлення в чаті → відповідь» через notificator | E2E |
@@ -33,19 +31,22 @@
 app/tests/
   unit/         домен без IO
   acceptance/   features/*.feature (# language: uk) і кроки поруч
-  support/      фейки зовнішніх сервісів, фікстури (uow_factory, час, ID), помічники сценаріїв
+  support/      фікстури (час, ID, портал для async), заборона IO, фейки зовнішніх сервісів (з'являться з адаптерами)
 e2e/
   tests/        *.spec.ts
-  fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin
-  support/      запуск стека, помічники, клієнт MCP
+  support/      адреса стека, помічники
+  fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin — з'являються з адаптерами
 ```
+
+Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml`: API на `127.0.0.1:18000`, Postgres назовні не публікується.
+Пароль БД для одноразового стека лежить у `infra/e2e.env` (тестовий, не секрет).
 
 ## Фейки і детермінізм
 
 - Мокай лише межі: мережу, годинник, випадковість, зовнішні сервіси. Код застосунку не мокай.
 - Годинник і генератор ID — фіксовані через фікстури з `app/tests/support/`; `datetime.now()` і `uuid4()` у тестах не викликай.
-- Unit: заборона мережі й файлів (autouse-фікстура); у BDD заборона знята лише для з'єднання з Postgres.
-- BDD: база справжня (Postgres), не SQLite і не in-memory адаптер. Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`.
+- Unit: заборона мережі й файлів (autouse-фікстура). BDD: мережа заборонена, крім з'єднання з Postgres сценарію; файли дозволені (alembic читає міграції). Заборона діє на Python-сокети; драйвер БД (libpq) її не бачить.
+- BDD: база справжня (Postgres у testcontainers), не SQLite і не in-memory адаптер. Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`. Де випадкові порти контейнерів недосяжні (rootless-сервер), задай `TEST_POSTGRES_PORT=18432` — фіксований порт.
 - Фейк зовнішнього сервісу — один на сервіс, у `app/tests/support/` (BDD) і `e2e/fakes/` (E2E). Він запам'ятовує виклики й
   віддає їх тесту (`GET /__requests`, `DELETE /__requests`), як `e2e/automation/fake-telegram.mjs` у joboffer.
 - E2E: notificator справжній, підмінений лише Telegram Bot API (фейк віддає чергу для `getUpdates` і приймає `sendMessage`).
@@ -60,19 +61,20 @@ e2e/
 uv --directory app sync --locked
 uv --directory app run pytest tests/unit
 uv --directory app run pytest tests/acceptance
-uv --directory app run pytest tests/acceptance/features/search.feature -k "назва сценарію"   # один сценарій
+uv --directory app run pytest tests/acceptance/test_migrations.py -k "одну_голову"   # один сценарій (ім'я тесту — з назви сценарію)
+scripts/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
 uv --directory app run lint-imports
 
-# E2E; два перші рядки — один раз
+# E2E; два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
 npm --prefix e2e ci
 (cd e2e && npx playwright install chromium)
-docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml up -d --build --wait
+docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
 (cd e2e && npx playwright test)
-(cd e2e && npx playwright test tests/search.spec.ts)
-docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml down -v
+(cd e2e && npx playwright test tests/health.spec.ts)
+docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env down -v
 ```
 
-Локально під час роботи запускай лише тести, яких торкається зміна; повний набір — для CI.
+Локально під час роботи запускай лише тести, яких торкається зміна (`scripts/check.sh`); повний набір — для CI на GitHub.
 
 ## Test-first
 
@@ -83,6 +85,8 @@ docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml down
 5. У PR: список поведінок, команда й падіння червоного запуску, SHA червоного коміту.
 
 ## Приклади
+
+Ілюстрація стилю: цих файлів у репо ще нема, перші з'являться з першою поведінкою.
 
 `app/tests/acceptance/features/search.feature`:
 

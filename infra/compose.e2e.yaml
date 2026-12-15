@@ -1,0 +1,10 @@
+# Накладка для E2E: docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
+# API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres назовні не публікується.
+services:
+  postgres:
+    ports: !reset []
+  app:
+    environment:
+      SLATE_ENVIRONMENT: test
+    ports: !override
+      - "127.0.0.1:18000:8000"

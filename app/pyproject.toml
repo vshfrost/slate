@@ -1,0 +1,147 @@
+# Версії — з hexpy-boilerplate (copier.yml, політика: ≥14 днів від релізу). Оновлення — `copier update`.
+[project]
+name = "slate"
+version = "0.0.0"
+description = "Застосунок, яким керують із групи Telegram через двобічний шлюз notificator"
+requires-python = ">=3.14,<3.15"
+dependencies = [
+    "fastapi==0.142.2",
+    "pydantic==2.13.5",
+    "pydantic-settings==2.15.0",
+    "uvicorn==0.54.0",
+    "sqlalchemy[asyncio]==2.1.3",
+    "alembic==1.20.0",
+    "psycopg[binary]==3.3.6",
+]
+
+[dependency-groups]
+# Core-only набір: без infra-пакетів проєкту (scripts/test-core.sh).
+core-test = [
+    "pytest==9.1.1",
+    "pytest-bdd==9.0.0",
+    "anyio==4.15.1",
+    "coverage==7.16.2",
+    "hypothesis==6.168.5",
+]
+dev = [
+    "ruff==0.16.10",
+    "mypy==2.4.0",
+    "import-linter==2.15",
+    "httpx2==2.13.1",  # клієнт starlette.testclient (HTTP-тести в tests/e2e)
+    "testcontainers[postgres]==4.15.0",  # integration: справжній Postgres
+]
+
+[tool.uv]
+default-groups = ["core-test", "dev"]
+# Зріз версій: і transitive-залежності не новіші за знімок шаблону.
+exclude-newer = "2026-10-06T00:00:00Z"
+
+[build-system]
+requires = ["uv_build>=0.12.23,<0.13"]
+build-backend = "uv_build"
+
+# Шари — пакети верхнього рівня в app/ (модуля проєкту нема).
+[tool.uv.build-backend]
+module-name = ["domain", "application", "infrastructure", "bootstrap"]
+module-root = ""
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = ["-ra", "--strict-markers", "--import-mode=importlib"]
+# Корінь app/ у sys.path: core-only середовище не встановлює сам проєкт.
+pythonpath = ["."]
+xfail_strict = true
+filterwarnings = ["error"]
+
+# Межі шарів. TYPE_CHECKING-імпорти теж рахуються.
+[tool.importlinter]
+root_packages = ["domain", "application", "infrastructure", "bootstrap"]
+include_external_packages = true
+exclude_type_checking_imports = false
+
+[[tool.importlinter.contracts]]
+id = "layers"
+name = "Шари: bootstrap → infrastructure → application → domain (лише всередину)"
+type = "layers"
+layers = ["bootstrap", "infrastructure", "application", "domain"]
+
+[[tool.importlinter.contracts]]
+id = "core-no-frameworks"
+name = "Core (domain, application) не імпортує фреймворки та інфраструктурні бібліотеки"
+type = "forbidden"
+source_modules = ["domain", "application"]
+forbidden_modules = [
+    "fastapi", "starlette", "pydantic", "pydantic_settings", "uvicorn",
+    "sqlalchemy", "alembic", "psycopg",
+]
+
+[[tool.importlinter.contracts]]
+id = "core-no-io-stdlib"
+name = "Core не імпортує stdlib з IO, оточенням, годинником чи випадковістю"
+type = "forbidden"
+source_modules = ["domain", "application"]
+forbidden_modules = [
+    "os", "sys", "io", "pathlib", "shutil", "tempfile", "glob", "fileinput",
+    "socket", "ssl", "http", "urllib", "smtplib", "email",
+    "subprocess", "threading", "multiprocessing", "concurrent", "asyncio",
+    "sqlite3", "dbm", "shelve", "pickle",
+    "random", "secrets", "time", "logging", "importlib", "builtins",
+]
+
+[[tool.importlinter.contracts]]
+id = "settings-only-in-bootstrap"
+name = "Оточення й .env читає лише bootstrap"
+type = "forbidden"
+source_modules = ["domain", "application", "infrastructure"]
+forbidden_modules = ["pydantic_settings", "dotenv"]
+
+[[tool.importlinter.contracts]]
+id = "shared-kernel-isolated"
+name = "domain.shared не імпортує контексти домену"
+type = "forbidden"
+source_modules = ["domain.shared"]
+forbidden_modules = ["domain.identity"]
+
+# Явний набір правил, щоб оновлення ruff не міняло його мовчки.
+[tool.ruff]
+target-version = "py314"
+line-length = 88
+
+[tool.ruff.lint]
+select = [
+    "F", "E", "W", "I", "UP", "B", "SIM", "C4", "RUF", "DTZ", "PT", "PL", "PIE", "PERF",
+    "ASYNC", "S", "TRY", "FURB", "LOG", "G", "PTH", "FA", "YTT", "EXE", "T20", "TID",
+]
+ignore = [
+    "E501",   # довжину рядків стереже formatter
+    "TRY003", # довгі повідомлення в exceptions — свідомо, українською
+    "RUF001", "RUF002", "RUF003",  # кирилиця — наша мова
+]
+
+[tool.ruff.lint.flake8-tidy-imports]
+# Відносні імпорти обходили б контракти import-linter.
+ban-relative-imports = "all"
+
+[tool.ruff.lint.per-file-ignores]
+# assert і «магічні» числа — нормальні в тестах; PLR0913 / PLR0917 — фікстури й кроки pytest-bdd
+# отримують аргументи за іменем від pytest, тож «забагато аргументів» там не про читабельність виклику.
+"tests/**" = ["S101", "PLR2004", "PLR0913", "PLR0917"]
+
+[tool.mypy]
+python_version = "3.14"
+strict = true
+files = ["domain", "application", "infrastructure", "bootstrap", "tests"]
+plugins = ["pydantic.mypy"]
+mypy_path = "."
+explicit_package_bases = true
+warn_unreachable = true
+
+[tool.coverage.run]
+branch = true
+source = ["domain", "application", "infrastructure", "bootstrap"]
+
+[tool.coverage.report]
+fail_under = 80
+show_missing = true
+skip_covered = false
+exclude_also = ["if TYPE_CHECKING:"]

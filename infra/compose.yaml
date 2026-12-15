@@ -1,0 +1,41 @@
+# Dev-стек slate. Запуск із кореня репо:
+#   docker compose -f infra/compose.yaml up -d --build
+# Усі порти опубліковані тільки на 127.0.0.1.
+# Пароль БД — з infra/.env (шаблон .env.example); файл не комітиться.
+name: slate-dev
+
+services:
+  postgres:
+    image: postgres:18.6-trixie
+    environment:
+      POSTGRES_DB: slate
+      POSTGRES_USER: slate
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?задай POSTGRES_PASSWORD в infra/.env}
+    volumes:
+      - postgres-data:/var/lib/postgresql
+    ports: ["127.0.0.1:5432:5432"]
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U slate -d slate"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+  app:
+    build:
+      context: ..
+      dockerfile: infra/docker/app.Dockerfile
+    image: slate-app:dev
+    environment:
+      SLATE_ENVIRONMENT: dev
+      SLATE_DATABASE_URL: postgresql+psycopg://slate:${POSTGRES_PASSWORD}@postgres:5432/slate
+    depends_on:
+      postgres: { condition: service_healthy }
+    ports: ["127.0.0.1:8000:8000"]
+    healthcheck:
+      # CMD-SHELL, не CMD: rootless Podman розбиває аргументи CMD по пробілах і ламає `python -c "…"`.
+      test: ["CMD-SHELL", "python -c \"import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/healthz')\""]
+      interval: 10s
+      timeout: 3s
+      retries: 10
+
+volumes:
+  postgres-data:

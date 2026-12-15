@@ -1,0 +1,51 @@
+#!/usr/bin/env bash
+# Швидка локальна перевірка (≤ ~2 хв), одна синхронна команда. Повний CI — scripts/ci.sh (лише на GitHub).
+#   scripts/check.sh                 → тести лише зі змінених файлів відносно origin/main
+#   scripts/check.sh <файл>...       → ті самі перевірки, але тести лише з указаних шляхів
+# Потрібен uv.
+set -euo pipefail
+repo="$(cd "$(dirname "$0")/.." && pwd)"
+cd "$repo"
+
+step() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
+
+if [ "$#" -gt 0 ]; then
+  changed=("$@")
+else
+  changed=()
+  if git rev-parse --verify -q origin/main >/dev/null; then
+    while IFS= read -r f; do changed+=("$f"); done < <(
+      { git diff --name-only --diff-filter=d origin/main; git ls-files --others --exclude-standard; } | sort -u
+    )
+  else
+    echo "нема origin/main: тести змінених файлів пропущено (передай шляхи аргументами)" >&2
+  fi
+fi
+
+if [ -d app ]; then
+  tests=()
+  for f in ${changed[@]+"${changed[@]}"}; do
+    case "$f" in
+      app/tests/*.py) [ -f "$f" ] && tests+=("${f#app/}") ;;
+    esac
+  done
+
+  cd "$repo/app"
+
+  step "app: ruff lint + format"
+  uv run ruff check .
+  uv run ruff format --check .
+
+  step "app: mypy --strict"
+  uv run mypy
+
+  if [ -n "${tests[*]-}" ]; then
+    step "app: pytest"
+    uv run pytest -q "${tests[@]}"
+  else
+    step "app: pytest пропущено (нема змінених тестових файлів)"
+  fi
+  cd "$repo"
+fi
+
+printf '\n\033[1;32m✔ Локальна перевірка пройдена\033[0m (повний CI — на GitHub)\n'

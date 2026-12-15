@@ -1,0 +1,51 @@
+"""Unit of work на AsyncSession: одна транзакція на операцію use case.
+
+Без `commit()` усе відкочується при виході — і при помилці, і при звичайному завершенні.
+Репозиторії контекстів отримують `session` цього UoW.
+"""
+
+from collections.abc import Callable
+from types import TracebackType
+from typing import Self
+
+from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
+
+
+class SqlAlchemyUnitOfWork:
+    def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
+        self._sessions = sessions
+        self._session: AsyncSession | None = None
+
+    @property
+    def session(self) -> AsyncSession:
+        if self._session is None:
+            raise RuntimeError("UnitOfWork використовується поза `async with`")
+        return self._session
+
+    async def __aenter__(self) -> Self:
+        self._session = self._sessions()
+        return self
+
+    async def __aexit__(
+        self,
+        exc_type: type[BaseException] | None,
+        exc: BaseException | None,
+        traceback: TracebackType | None,
+    ) -> None:
+        session, self._session = self.session, None
+        try:
+            await session.rollback()
+        finally:
+            await session.close()
+
+    async def commit(self) -> None:
+        await self.session.commit()
+
+
+type UnitOfWorkFactory = Callable[[], SqlAlchemyUnitOfWork]
+
+
+def unit_of_work_factory(engine: AsyncEngine) -> UnitOfWorkFactory:
+    """Новий UoW на кожну операцію; спільні лише engine і фабрика сесій."""
+    sessions = async_sessionmaker(engine, expire_on_commit=False)
+    return lambda: SqlAlchemyUnitOfWork(sessions)

@@ -1,0 +1,30 @@
+# syntax=docker/dockerfile:1
+# Образ backend (app/). Контекст збірки — корінь репо.
+FROM ghcr.io/astral-sh/uv:0.12.23 AS uv
+
+FROM python:3.14.8-slim-trixie AS build
+COPY --from=uv /uv /usr/local/bin/uv
+ENV UV_COMPILE_BYTECODE=1 \
+    UV_LINK_MODE=copy \
+    UV_PYTHON_DOWNLOADS=never \
+    UV_PROJECT_ENVIRONMENT=/opt/venv
+WORKDIR /src
+# Спершу лише залежності — шар кешується, доки не змінився uv.lock.
+COPY app/pyproject.toml app/uv.lock app/.python-version ./
+RUN uv sync --locked --no-default-groups --no-install-project
+COPY app/domain domain
+COPY app/application application
+COPY app/infrastructure infrastructure
+COPY app/bootstrap bootstrap
+RUN uv sync --locked --no-default-groups --no-editable
+
+FROM python:3.14.8-slim-trixie
+RUN useradd --system --uid 10001 --no-create-home slate
+COPY --from=build /opt/venv /opt/venv
+ENV PATH=/opt/venv/bin:$PATH \
+    PYTHONDONTWRITEBYTECODE=1 \
+    PYTHONUNBUFFERED=1
+USER slate
+EXPOSE 8000
+# Міграції — перед стартом: схема завжди відповідає коду образу.
+CMD ["sh", "-c", "python -m bootstrap.migrate && exec uvicorn --factory bootstrap.api:create_app --host 0.0.0.0 --port 8000"]
