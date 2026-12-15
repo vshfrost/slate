@@ -17,7 +17,11 @@ TEST_DATABASE_URL = "postgresql+psycopg://app:secret-in-test@localhost:5432/app"
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
-    for name in ("ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL"):
+    for name in (
+        "ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL", "VERSION",
+        "CHAT_TOKEN", "NOTIFICATOR_URL", "NOTIFICATOR_TOKEN", "CHAT_CALLBACK_URL",
+        "CHAT_BOT", "BOOTSTRAP_USERS",
+    ):  # fmt: skip
         monkeypatch.delenv(f"{PREFIX}{name}", raising=False)
 
 
@@ -30,6 +34,11 @@ def apps() -> list[FastAPI]:
 def database_url_set(monkeypatch: pytest.MonkeyPatch) -> None:
     # Engine лінивий: адреса потрібна налаштуванням, сама база в цих сценаріях — ні.
     monkeypatch.setenv(f"{PREFIX}DATABASE_URL", TEST_DATABASE_URL)
+    # Налаштування чату обов'язкові, але самі ці сценарії їх не перевіряють.
+    monkeypatch.setenv(f"{PREFIX}CHAT_TOKEN", "chat-token-for-bdd-0001")
+    monkeypatch.setenv(f"{PREFIX}NOTIFICATOR_URL", "http://notificator:8781")
+    monkeypatch.setenv(f"{PREFIX}NOTIFICATOR_TOKEN", "client-token-for-bdd-0002")
+    monkeypatch.setenv(f"{PREFIX}CHAT_CALLBACK_URL", "http://app:8000/chat/action")
 
 
 @given("в оточенні нема адреси бази")

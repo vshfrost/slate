@@ -4,10 +4,12 @@
 екземпляра: кожен `create_app()` будує власні Settings.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 
-from pydantic import Field, SecretStr
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from domain.identity.role import Role
 
 
 class Settings(BaseSettings):
@@ -27,3 +29,29 @@ class Settings(BaseSettings):
     )
     # postgresql+psycopg://user:password@host:5432/db — секрет: у repr і логах прихований.
     database_url: SecretStr
+    # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
+    version: str = Field(default="dev", min_length=1, max_length=64)
+
+    # Чат через notificator.
+    # Токен, яким notificator викликає /chat/inbound і /chat/action (його NOTIFICATOR_CALLBACK_TOKEN_SLATE).
+    chat_token: SecretStr = Field(min_length=16)
+    # Адреса notificator і токен slate як його клієнта (NOTIFICATOR_CLIENTS=slate:<токен>).
+    notificator_url: AnyHttpUrl
+    notificator_token: SecretStr = Field(min_length=16)
+    # Куди notificator віддає натискання кнопок (адреса /chat/action, доступна йому з його мережі).
+    chat_callback_url: AnyHttpUrl
+    # Ім'я бота notificator; без нього — типовий бот.
+    chat_bot: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,32}$")
+    # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
+    bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
+
+    @field_validator("chat_bot", mode="before")
+    @classmethod
+    def _empty_bot_is_default(cls, raw: object) -> object:
+        # compose передає незадану змінну порожнім рядком.
+        return None if raw == "" else raw
+
+    @field_validator("bootstrap_users", mode="before")
+    @classmethod
+    def _parse_bootstrap_users(cls, raw: object) -> object:
+        return ()

@@ -8,9 +8,11 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.ports.messenger import Messenger
 from bootstrap.settings import Settings
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.notificator.messenger import NotificatorMessenger
 
 
 @dataclass(frozen=True, slots=True)
@@ -19,6 +21,7 @@ class Container:
     # Пул з'єднань — один на застосунок; закривається в lifespan (bootstrap.api).
     engine: AsyncEngine
     unit_of_work: UnitOfWorkFactory
+    messenger: Messenger
 
 
 def build_container(settings: Settings) -> Container:
@@ -29,4 +32,10 @@ def build_container(settings: Settings) -> Container:
         settings=settings,
         engine=engine,
         unit_of_work=unit_of_work,
+        messenger=NotificatorMessenger(
+            base_url=str(settings.notificator_url),
+            token=settings.notificator_token.get_secret_value(),
+            callback_url=str(settings.chat_callback_url),
+            bot=settings.chat_bot,
+        ),
     )

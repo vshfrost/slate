@@ -3,9 +3,11 @@ import { defineConfig } from "@playwright/test";
 import { API_URL } from "./support/stack";
 
 // Стек піднімають окремо (docker compose, див. docs/testing.md); тести не залежать від порядку.
+// Тести чату ділять один чат фейкового Telegram, тому файли йдуть по черзі (workers: 1).
 export default defineConfig({
   testDir: "tests",
-  fullyParallel: true,
+  fullyParallel: false,
+  workers: 1,
   forbidOnly: Boolean(process.env["CI"]),
   retries: 0,
   reporter: process.env["CI"] ? [["list"], ["html", { open: "never" }]] : "list",
