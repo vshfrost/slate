@@ -114,6 +114,7 @@ def time_passes(clock: FakeClock, amount: int, unit: str) -> None:
     units = {
         "секунд": "seconds",
         "хвилина": "minutes",
+        "хвилини": "minutes",
         "хвилин": "minutes",
         "година": "hours",
         "доба": "days",
