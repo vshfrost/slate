@@ -36,6 +36,16 @@ services:
       interval: 10s
       timeout: 3s
       retries: 10
+  # Той самий образ, що й app: окремий процес бере задачі з черги. Міграції накочує app.
+  worker:
+    image: slate-app:dev
+    command: ["python", "-m", "bootstrap.worker"]
+    environment:
+      SLATE_ENVIRONMENT: dev
+      SLATE_DATABASE_URL: postgresql+psycopg://slate:${POSTGRES_PASSWORD}@postgres:5432/slate
+    depends_on:
+      app: { condition: service_healthy }
+    restart: unless-stopped
 
 volumes:
   postgres-data:
