@@ -15,4 +15,8 @@ class RetryPolicy:
 
     def next_delay(self, attempts_made: int) -> timedelta | None:
         """Пауза перед наступною спробою; `None` — спроби вичерпано."""
-        return timedelta(0)
+        if attempts_made >= self.max_attempts:
+            return None
+        multiplier: int = self.factor ** max(attempts_made - 1, 0)
+        delay = self.base_delay * multiplier
+        return min(delay, self.max_delay)

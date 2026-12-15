@@ -35,4 +35,17 @@ class Scheduler:
 
     async def tick(self) -> int:
         """Ставить задачі за слотами, що настали; повертає, скільки поставлено саме цим викликом."""
-        return 0
+        now = self._clock.now()
+        queued = 0
+        for entry in self._entries:
+            slot = entry.cron.latest_slot(now, self._zone)
+            if now - slot > self._grace:
+                continue
+            # Ключ слота зайнятий — слот уже поставив цей або інший воркер.
+            job_id = await self._queue.enqueue(
+                entry.kind,
+                entry.payload,
+                unique_key=f"schedule:{entry.name}:{slot.isoformat()}",
+            )
+            queued += job_id is not None
+        return queued

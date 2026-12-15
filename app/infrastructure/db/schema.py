@@ -4,7 +4,7 @@
 """
 
 from infrastructure.db.base import Base
-from infrastructure.jobs.tables import JobRow
+from infrastructure.db.jobs.tables import JobRow
 
 metadata = Base.metadata
 

@@ -5,8 +5,9 @@
 """
 
 from typing import Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr
+from pydantic import Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -29,6 +30,16 @@ class Settings(BaseSettings):
     database_url: SecretStr
     # Часова зона cron-розкладу (назва IANA).
     timezone: str = "Europe/Kyiv"
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError, ValueError:
+            raise ValueError(f"Невідома часова зона: {value}") from None
+        return value
+
     # Воркер: як часто звіряти чергу, якщо сповіщень нема.
     worker_poll_seconds: float = Field(default=5, gt=0)
     job_max_attempts: int = Field(default=5, ge=1)
