@@ -186,8 +186,12 @@ def no_denials(caplog: pytest.LogCaptureFixture) -> None:
 
 @then(parsers.parse('жоден запис у лозі не містить "{fragment}"'))
 def log_never_contains(caplog: pytest.LogCaptureFixture, fragment: str) -> None:
-    assert caplog.records, "у лозі нічого нема: перевірка порожня"
-    assert fragment not in caplog.text
+    # Власні логи pytest-bdd (назви кроків зі сценарію) — не лог застосунку.
+    own = [r for r in caplog.records if not r.name.startswith("pytest_bdd")]
+    assert own, "у лозі застосунку нічого нема: перевірка порожня"
+    for record in own:
+        assert fragment not in record.getMessage()
+        assert fragment not in str(record.args)
 
 
 @then(parsers.parse('use case завершується помилкою "{message}"'))
