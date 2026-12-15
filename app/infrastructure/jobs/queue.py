@@ -85,7 +85,10 @@ class PostgresJobQueue:
 
     async def complete(self, job_id: JobId, *, attempt: int) -> None:
         await self._finish(
-            job_id, state=JobState.SUCCEEDED, finished_at=self._clock.now()
+            job_id,
+            attempt,
+            state=JobState.SUCCEEDED,
+            finished_at=self._clock.now(),
         )
 
     async def fail(
@@ -94,13 +97,18 @@ class PostgresJobQueue:
         if retry_at is None:
             await self._finish(
                 job_id,
+                attempt,
                 state=JobState.FAILED,
                 finished_at=self._clock.now(),
                 last_error=error,
             )
         else:
             await self._finish(
-                job_id, state=JobState.QUEUED, run_at=retry_at, last_error=error
+                job_id,
+                attempt,
+                state=JobState.QUEUED,
+                run_at=retry_at,
+                last_error=error,
             )
 
     async def release_abandoned(
@@ -123,10 +131,16 @@ class PostgresJobQueue:
             )
         return failed.rowcount + requeued.rowcount
 
-    async def _finish(self, job_id: JobId, **values: object) -> None:
+    async def _finish(self, job_id: JobId, attempt: int, **values: object) -> None:
+        # Номер спроби — «токен» захоплення: після тайм-ауту задачу могла взяти інша спроба,
+        # і підсумок запізнілого воркера не має її перезаписати.
         statement = (
             update(JobRow)
-            .where(JobRow.id == job_id.value, JobRow.state == JobState.RUNNING)
+            .where(
+                JobRow.id == job_id.value,
+                JobRow.state == JobState.RUNNING,
+                JobRow.attempts == attempt,
+            )
             .values(locked_by=None, locked_at=None, **values)
         )
         async with self._engine.begin() as conn:

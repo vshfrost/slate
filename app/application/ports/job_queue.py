@@ -45,12 +45,14 @@ class JobQueue(Protocol):
         """Бере найстарішу готову задачу; одну задачу не візьмуть двоє."""
         ...
 
-    async def complete(self, job_id: JobId, *, attempt: int) -> None: ...
+    async def complete(self, job_id: JobId, *, attempt: int) -> None:
+        """Підсумок спроби `attempt`; якщо задачу вже взяла нова спроба, нічого не змінює."""
+        ...
 
     async def fail(
         self, job_id: JobId, error: str, *, attempt: int, retry_at: datetime | None
     ) -> None:
-        """`retry_at` — коли повторити; `None` — задача остаточно `failed`."""
+        """`retry_at` — коли повторити; `None` — задача остаточно `failed`. Чужу спробу не чіпає."""
         ...
 
     async def release_abandoned(
