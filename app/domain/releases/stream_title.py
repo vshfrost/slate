@@ -14,7 +14,7 @@ _SOURCE = {
     "bdrip": "BDRip",
     "hdtv": "HDTV",
 }
-_RANGE = re.compile(
+SEASON_RANGE = re.compile(
     r"\bS(\d{1,2})\s*[-–—]\s*S?(\d{1,2})(?!\d)"
     r"|(?:сезон\w*|season)\s*(\d{1,2})\s*[-–—]\s*(\d{1,2})(?!\d)",
     re.IGNORECASE,
@@ -42,7 +42,7 @@ class WorkNames:
 
 def _seasons(title: str) -> str:
     """«S01», «S01–S02» для серіалу; порожньо для фільму."""
-    m = _RANGE.search(title)
+    m = SEASON_RANGE.search(title)
     if m:
         first, last = int(m[1] or m[3]), int(m[2] or m[4])
         if last > first:
