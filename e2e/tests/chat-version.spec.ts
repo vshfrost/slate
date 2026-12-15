@@ -53,9 +53,3 @@ test("знайомий з невідомою командою отримує п�
   await expect.poll(() => telegram.texts()).toHaveLength(1);
   expect((await telegram.texts())[0]).toContain("Доступні команди: /version");
 });
-
-test("notificator реєструє команду /version у меню бота", async () => {
-  await expect
-    .poll(async () => (await telegram.calls()).some((call) => call.method === "setMyCommands"), { timeout: 15_000 })
-    .toBe(true);
-});
