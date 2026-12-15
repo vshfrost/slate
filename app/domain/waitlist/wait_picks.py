@@ -8,9 +8,16 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass, field
 from typing import Literal
 
-from domain.releases.chain_profile import ChainConfig
+from domain.releases.chain_profile import ChainConfig, effective_hdr
+from domain.releases.quality_sort import RankedRow, best_picks, quality_key
 from domain.releases.release_parse import ParsedRelease, Source
-from domain.releases.stream_title import WorkNames
+from domain.releases.seasons import season_of
+from domain.releases.stream_title import (
+    SEASON_RANGE,
+    StreamRow,
+    WorkNames,
+    build_title,
+)
 
 type FileVerdict = Literal["stream_ok", "remux", "better_release", "unknown"]
 
@@ -21,6 +28,7 @@ UNKNOWN: FileVerdict = "unknown"
 
 MIN_RES = ("1080p", "2160p")  # поріг першого повідомлення
 MAX_CHECKS = 3  # скільки файлів перевіряємо за тайтл
+_GREEN = "🟢"
 
 
 @dataclass(frozen=True, slots=True)
@@ -53,8 +61,39 @@ class Decision:
     )
 
 
+def _key(pick: WaitPick, cfg: ChainConfig) -> list[int]:
+    """quality_key без сідерів і розміру: ріст сідів — не покращення якості."""
+    return [int(part) for part in quality_key(RankedRow(pick.release, 0, 0), cfg)[:-2]]
+
+
+def _in_season(title: str, season: int) -> bool:
+    m = SEASON_RANGE.search(title)
+    if m:
+        first, last = int(m[1] or m[3]), int(m[2] or m[4])
+        if last > first:
+            return first <= season <= last
+    return season_of(title) == season
+
+
 def season_picks(picks: Sequence[WaitPick], season: int | None) -> list[WaitPick]:
-    return []
+    """Фільм (season=None) — усі роздачі; серіал — лише з потрібним сезоном (пакет S01–S03 підходить кожному)."""
+    if season is None:
+        return list(picks)
+    return [p for p in picks if _in_season(p.title, season)]
+
+
+def _ok(pick: WaitPick, checked: Mapping[str, FileVerdict]) -> bool:
+    return checked.get(pick.id) == STREAM_OK
+
+
+def _green(pick: WaitPick) -> bool:
+    return pick.advice.startswith(_GREEN)
+
+
+def _distinct(star: WaitPick | None, disc: WaitPick | None) -> list[WaitPick]:
+    if star is None:
+        return []
+    return [star] if disc is None or disc.id == star.id else [star, disc]
 
 
 def decide(
@@ -64,7 +103,35 @@ def decide(
     season: int | None = None,
     checked: Mapping[str, FileVerdict] | None = None,
 ) -> Decision:
-    return Decision(True, "", [], [])
+    """Чи слати повідомлення і що в ньому показати.
+
+    Перше (notified порожній): ⭐ є, ≥1080p, не екранка. Далі: ключ ⭐ чи 📀 строго кращий за збережений.
+    """
+    checked = checked or {}
+    pool = season_picks(picks, season)
+    star, disc = best_picks(pool)
+    if star is None:
+        return Decision(notify=False, reason="немає ⭐")
+    mains = _distinct(star, disc)
+    key = max(_key(p, cfg) for p in mains)
+    if not notified:
+        if star.source == "cam":
+            return Decision(notify=False, reason="⭐ — екранка")
+        if star.release.res not in MIN_RES:
+            return Decision(notify=False, reason="⭐ нижча за 1080p")
+    elif key <= list(notified):
+        return Decision(notify=False, reason="якість не краща за вже надіслану")
+
+    offers = [("⭐", p) if p is star else ("📀", p) for p in mains]
+    if not any(_green(p) and _ok(p, checked) for p in mains):
+        shown = {p.id for p in mains}
+        green = next(
+            (p for p in pool if p.id not in shown and _green(p) and _ok(p, checked)),
+            None,
+        )
+        if green is not None:
+            offers.append(("🟢", green))
+    return Decision(notify=True, offers=offers, key=key)
 
 
 def next_checks(
@@ -72,10 +139,30 @@ def next_checks(
     checked: Mapping[str, FileVerdict],
     season: int | None = None,
 ) -> list[str]:
-    return ["?"]
+    """id роздач, файли яких ще треба перевірити: ⭐ → 📀 → наступні 🟢; разом з уже перевіреними не більше 3.
+
+    🟢-кандидатів немає, якщо ⭐ чи 📀 уже має 🟢 і «стрім ок».
+    """
+    pool = season_picks(picks, season)
+    mains = _distinct(*best_picks(pool))
+    order = list(mains)
+    if not any(_green(p) and _ok(p, checked) for p in mains):
+        shown = {p.id for p in mains}
+        order += [p for p in pool if p.id not in shown and _green(p)]
+    return [p.id for p in order[:MAX_CHECKS] if p.id not in checked]
 
 
 def pick_line(
     pick: WaitPick, icon: str, names: WorkNames | None, cfg: ChainConfig
 ) -> str:
-    return ""
+    """«⭐ Назва як на TorrServer · сіди 50 · UA»."""
+    row = StreamRow(
+        pick.title,
+        pick.year,
+        pick.release.res,
+        pick.release.source,
+        pick.release.ua_audio,
+    )
+    title = build_title(row, names, effective_hdr(pick.release, cfg).hdr)
+    seeders = "?" if pick.seeders is None else pick.seeders
+    return f"{icon} {title} · сіди {seeders} · {pick.lang}"
