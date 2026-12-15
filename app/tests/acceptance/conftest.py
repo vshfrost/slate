@@ -1,11 +1,13 @@
 """BDD: use case-и на справжньому Postgres (testcontainers, потрібен Docker). Мережа — лише до нього."""
 
 import os
-from collections.abc import Iterator
+from collections.abc import Callable, Iterator
+from datetime import timedelta
 
 import anyio
 import pytest
 from anyio.from_thread import BlockingPortal
+from pytest_bdd import given, parsers, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.community.postgres import PostgresContainer
@@ -13,6 +15,8 @@ from testcontainers.community.postgres import PostgresContainer
 from infrastructure.db.engine import create_engine
 from infrastructure.db.migrate import upgrade
 from infrastructure.db.schema import metadata
+from infrastructure.jobs.queue import PostgresJobQueue
+from tests.support.clock import FakeClock
 from tests.support.core_conftest import clock, ids, portal
 from tests.support.isolation import deny_network_except
 
@@ -91,3 +95,27 @@ def scratch_url(portal: BlockingPortal, engine: AsyncEngine) -> Iterator[str]:
     portal.call(execute, "CREATE DATABASE scratch")
     yield engine.url.set(database="scratch").render_as_string(hide_password=False)
     portal.call(execute, "DROP DATABASE scratch WITH (FORCE)")
+
+
+@pytest.fixture
+def new_queue(engine: AsyncEngine, clock: FakeClock) -> Callable[[], PostgresJobQueue]:
+    """Нова черга на тому ж engine: кожен «воркер» сценарію має власний екземпляр."""
+    return lambda: PostgresJobQueue(engine, clock)
+
+
+@pytest.fixture
+def queue(new_queue: Callable[[], PostgresJobQueue]) -> PostgresJobQueue:
+    return new_queue()
+
+
+@given(parsers.parse("минає {amount:d} {unit}"))
+@when(parsers.parse("минає {amount:d} {unit}"))
+def time_passes(clock: FakeClock, amount: int, unit: str) -> None:
+    units = {
+        "секунд": "seconds",
+        "хвилина": "minutes",
+        "хвилин": "minutes",
+        "година": "hours",
+        "доба": "days",
+    }
+    clock.advance(timedelta(**{units[unit]: amount}))

@@ -27,3 +27,14 @@ class Settings(BaseSettings):
     )
     # postgresql+psycopg://user:password@host:5432/db — секрет: у repr і логах прихований.
     database_url: SecretStr
+    # Часова зона cron-розкладу (назва IANA).
+    timezone: str = "Europe/Kyiv"
+    # Воркер: як часто звіряти чергу, якщо сповіщень нема.
+    worker_poll_seconds: float = Field(default=5, gt=0)
+    job_max_attempts: int = Field(default=5, ge=1)
+    job_retry_base_seconds: float = Field(default=30, gt=0)
+    job_retry_max_seconds: float = Field(default=3600, gt=0)
+    # Задача, захоплена давніше, вважається покинутою воркером, що впав.
+    job_abandoned_after_seconds: float = Field(default=900, gt=0)
+    # Слот розкладу, що минув давніше, не наздоганяємо.
+    schedule_grace_seconds: float = Field(default=600, gt=0)
