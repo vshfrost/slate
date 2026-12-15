@@ -10,6 +10,8 @@ from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from domain.identity.role import Role
+from domain.identity.user import ChatUserId
+from domain.shared.errors import InvalidValue
 
 
 class Settings(BaseSettings):
@@ -54,4 +56,29 @@ class Settings(BaseSettings):
     @field_validator("bootstrap_users", mode="before")
     @classmethod
     def _parse_bootstrap_users(cls, raw: object) -> object:
-        return ()
+        if not isinstance(raw, str):
+            return raw
+        if not raw.strip():
+            return ()
+        entries: list[tuple[str, str]] = []
+        for item in raw.split(","):
+            chat_user_id, separator, role = item.strip().partition(":")
+            if not separator:
+                raise ValueError("користувач задається як `id:роль`")
+            try:
+                chat_user_id = ChatUserId(chat_user_id).value
+            except InvalidValue as error:
+                raise ValueError(error.message) from None
+            entries.append((chat_user_id, role.strip()))
+        ids = [chat_user_id for chat_user_id, _ in entries]
+        if len(set(ids)) != len(ids):
+            raise ValueError("id користувача повторюється")
+        return tuple(entries)
+
+
+class DatabaseSettings(BaseSettings):
+    """Лише адреса бази: для міграцій, яким решта налаштувань (чат, токени) ні до чого."""
+
+    model_config = SettingsConfigDict(env_prefix="SLATE_", frozen=True, extra="ignore")
+
+    database_url: SecretStr

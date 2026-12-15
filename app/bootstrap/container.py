@@ -8,8 +8,10 @@ from dataclasses import dataclass
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.ports.messenger import Messenger
 from bootstrap.settings import Settings
+from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.notificator.messenger import NotificatorMessenger
@@ -22,20 +24,37 @@ class Container:
     engine: AsyncEngine
     unit_of_work: UnitOfWorkFactory
     messenger: Messenger
+    # Use case-и без власного стану: UoW створюється на кожну операцію.
+    handle_chat_message: HandleChatMessage
+    handle_chat_click: HandleChatClick
 
 
 def build_container(settings: Settings) -> Container:
     # Engine лінивий: з'єднання відкриваються при першому запиті, не тут.
     engine = create_engine(settings.database_url.get_secret_value())
     unit_of_work = unit_of_work_factory(engine)
+    messenger = NotificatorMessenger(
+        base_url=str(settings.notificator_url),
+        token=settings.notificator_token.get_secret_value(),
+        callback_url=str(settings.chat_callback_url),
+        bot=settings.chat_bot,
+    )
+    access_log = LoggingAccessLog()
     return Container(
         settings=settings,
         engine=engine,
         unit_of_work=unit_of_work,
-        messenger=NotificatorMessenger(
-            base_url=str(settings.notificator_url),
-            token=settings.notificator_token.get_secret_value(),
-            callback_url=str(settings.chat_callback_url),
-            bot=settings.chat_bot,
+        messenger=messenger,
+        handle_chat_message=HandleChatMessage(
+            uow=unit_of_work,
+            messenger=messenger,
+            access_log=access_log,
+            version=settings.version,
+        ),
+        handle_chat_click=HandleChatClick(
+            uow=unit_of_work,
+            messenger=messenger,
+            access_log=access_log,
+            version=settings.version,
         ),
     )

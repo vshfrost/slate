@@ -8,5 +8,5 @@ class Role(StrEnum):
     USER = "user"
 
     def satisfies(self, required: Role) -> bool:
-        """Чи достатньо цієї ролі для дії, що вимагає `required`."""
-        return False
+        """Чи достатньо цієї ролі для дії, що вимагає `required`: admin може все, що user."""
+        return self is Role.ADMIN or self is required
