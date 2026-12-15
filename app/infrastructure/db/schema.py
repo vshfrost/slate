@@ -4,7 +4,8 @@
 """
 
 from infrastructure.db.base import Base
+from infrastructure.db.jobs.tables import JobRow
 
 metadata = Base.metadata
 
-__all__ = ["metadata"]
+__all__ = ["JobRow", "metadata"]

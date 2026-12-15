@@ -37,6 +37,8 @@ curl http://127.0.0.1:8000/healthz      # {"status":"ok"}
 docker compose -f infra/compose.yaml down
 ```
 
+У compose окрім `app` працює `worker` (`python -m bootstrap.worker`) — фонові задачі й розклад; рішення — у [docs/architecture.md](docs/architecture.md).
+
 ## Перевірки
 
 З кореня репо: `scripts/check.sh` — швидка перевірка змінених файлів (≤ ~2 хв). Повний набір (Unit, BDD, `lint-imports`, E2E)

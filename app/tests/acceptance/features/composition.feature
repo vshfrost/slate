@@ -42,6 +42,7 @@
       | API_PORT    | 70000    |
       | BASE_PATH   | slate    |
       | ENVIRONMENT | qa       |
+      | TIMEZONE    | Mars/Base |
 
   Сценарій: Застосунок змонтований під публічним base path
     Коли створюємо застосунок з base path "/slate"
