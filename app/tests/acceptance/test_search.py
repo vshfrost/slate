@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from pathlib import Path
 from typing import cast
@@ -698,6 +698,13 @@ def run_stream(
 )
 def work_names(catalog: FakeCatalog, ua: str, en: str, year: int) -> None:
     catalog.work = WorkDetails(ua=ua, en=en, year=year)
+
+
+@given(parsers.parse('TMDB знає, що "{title}" — серіал'))
+def tmdb_series(catalog: FakeCatalog, title: str) -> None:
+    for key, found in list(catalog.matches.items()):
+        if key[0] == title:
+            catalog.matches[key] = replace(found, kind="tv")
 
 
 @given("TorrServer віддає файли:")
