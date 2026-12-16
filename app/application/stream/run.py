@@ -191,10 +191,8 @@ class StreamRelease:
         if not files:
             raise _Failed(replies.NO_FILES)
         name = library_name(names, row.title)
-        series = (
-            (record.match is not None and record.match.kind == "tv")
-            or SEASON.search(row.title) is not None
-            or title_episodes(row.title) is not None
+        series = (record.match is not None and record.match.kind == "tv") or _is_series(
+            row.title
         )
         if series:
             entries = series_entries(name, year, files, row.title)
@@ -207,10 +205,14 @@ class StreamRelease:
     async def _names(
         self, record: SearchRecord, row: SearchRow
     ) -> tuple[WorkNames, int | None]:
-        """Назви двома мовами й рік; без TMDB — те, що знали під час пошуку."""
+        """Назви двома мовами й рік.
+
+        TMDB знайшов твір за запитом, а не за обраною роздачею: якщо тип чи рік фільму
+        не збігаються, назву й рік беремо з роздачі, щоб вона не лягла в чужу теку.
+        """
         match = record.match
-        work = WorkDetails()
-        if match is not None:
+        released = release_year(row.title)
+        if match is not None and not (match.kind == "movie" and _is_series(row.title)):
             try:
                 work = await self.catalog.details(match)
             except CatalogUnavailable:
@@ -219,7 +221,22 @@ class StreamRelease:
                     work = WorkDetails(ua=match.title)
                 else:
                     work = WorkDetails(en=match.title)
-        return WorkNames(work.ua, work.en), work.year or release_year(row.title)
+            other_film = (
+                match.kind == "movie"
+                and released is not None
+                and work.year is not None
+                and abs(released - work.year) > 1
+            )
+            if not other_film and (work.ua or work.en):
+                return WorkNames(work.ua, work.en), work.year or released
+        return WorkNames(en=library_name(WorkNames(), row.title)), released
+
+
+def _is_series(release_title: str) -> bool:
+    return (
+        SEASON.search(release_title) is not None
+        or title_episodes(release_title) is not None
+    )
 
 
 def _quality(row: SearchRow) -> str:

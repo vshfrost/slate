@@ -1,6 +1,6 @@
 """Задача заміру швидкості рою після додавання на стрім.
 
-Замір триває 60 с короткими відрізками: між ними воркер бере інші задачі, тож пошук не чекає.
+Замір триває 60 с відрізками по 2 с: між ними воркер бере інші задачі, тож пошук чекає недовго.
 Пік, менший за 5 Мбіт/с, у журнал не пишеться: це не швидкість рою, а простій.
 """
 
@@ -18,7 +18,7 @@ from domain.viewing.speed_calibration import SpeedSample
 
 MEASURE_JOB = "measure"
 MEASURE_FOR = timedelta(seconds=60)
-STEP = timedelta(seconds=5)
+STEP = timedelta(seconds=2)
 MIN_PEAK_MBPS = 5.0
 
 
