@@ -11,6 +11,7 @@ from application.chat import replies
 from application.chat.commands import parse_command
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
+from application.now.show import NowList
 from application.ports.access_log import AccessLog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
@@ -81,6 +82,7 @@ class _ChatUseCase:
 class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
     downloads_list: DownloadsList
+    now_list: NowList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)

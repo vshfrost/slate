@@ -13,6 +13,7 @@ from application.download.add import DownloadRelease
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import WatchDownload
+from application.now.show import NowList
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
@@ -127,6 +128,9 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
             ),
             downloads_list=downloads_list,
+            now_list=NowList(
+                streamer=torrserver, downloads=qbittorrent, messenger=messenger
+            ),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
