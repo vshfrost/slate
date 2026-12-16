@@ -1,6 +1,7 @@
 """Порт Messenger: застосунок відповідає людям у чаті, не знаючи, який це канал."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from typing import Protocol
 
 from domain.identity.access import Action
@@ -16,6 +17,8 @@ class Button:
 
     text: str
     action: Action
+    # Додаткові дані кнопки (який пошук, яка сторінка), повертаються разом з `action`.
+    args: Mapping[str, str | int] = field(default_factory=dict)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

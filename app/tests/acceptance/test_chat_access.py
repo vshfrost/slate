@@ -12,13 +12,18 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.messenger import MessengerUnavailable
+from application.search.clicks import SearchClicks
+from application.search.start import StartSearch
 from domain.identity.access import ACTION_ROLES, Action
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.jobs.queue import PostgresJobQueue
+from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
+from tests.support.search import FakeCatalog
 
 scenarios("features/chat_access.feature")
 
@@ -56,9 +61,21 @@ def failure() -> list[Exception]:
 
 @pytest.fixture
 def message_use_case(
-    uow: UnitOfWorkFactory, messenger: FakeMessenger, build: Build
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    build: Build,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    ids: SequentialIds,
 ) -> HandleChatMessage:
     return HandleChatMessage(
+        start_search=StartSearch(
+            catalog=FakeCatalog(),
+            messenger=messenger,
+            queue=queue,
+            ids=ids,
+            clock=clock,
+        ),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -69,9 +86,13 @@ def message_use_case(
 
 @pytest.fixture
 def click_use_case(
-    uow: UnitOfWorkFactory, messenger: FakeMessenger, build: Build
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    build: Build,
+    clock: FakeClock,
 ) -> HandleChatClick:
     return HandleChatClick(
+        search_clicks=SearchClicks(uow=uow, messenger=messenger, clock=clock),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

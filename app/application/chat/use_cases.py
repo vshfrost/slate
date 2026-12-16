@@ -12,6 +12,8 @@ from application.chat.commands import parse_command
 from application.ports.access_log import AccessLog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
+from application.search.clicks import SearchClicks
+from application.search.start import StartSearch
 from domain.identity.access import ACTION_ROLES, Action, allowed
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
@@ -77,6 +79,25 @@ class _ChatUseCase:
 
 
 class HandleChatMessage(_ChatUseCase):
+    def __init__(
+        self,
+        *,
+        start_search: StartSearch,
+        uow: Callable[[], IdentityUnitOfWork],
+        messenger: Messenger,
+        access_log: AccessLog,
+        version: str,
+        policy: Mapping[Action, Role] = ACTION_ROLES,
+    ) -> None:
+        super().__init__(
+            uow=uow,
+            messenger=messenger,
+            access_log=access_log,
+            version=version,
+            policy=policy,
+        )
+        self._start_search = start_search
+
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
         if user is None:
@@ -89,6 +110,25 @@ class HandleChatMessage(_ChatUseCase):
 
 
 class HandleChatClick(_ChatUseCase):
+    def __init__(
+        self,
+        *,
+        search_clicks: SearchClicks,
+        uow: Callable[[], IdentityUnitOfWork],
+        messenger: Messenger,
+        access_log: AccessLog,
+        version: str,
+        policy: Mapping[Action, Role] = ACTION_ROLES,
+    ) -> None:
+        super().__init__(
+            uow=uow,
+            messenger=messenger,
+            access_log=access_log,
+            version=version,
+            policy=policy,
+        )
+        self._search_clicks = search_clicks
+
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)
         if user is None:

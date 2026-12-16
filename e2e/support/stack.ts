@@ -5,6 +5,12 @@ import { randomUUID } from "node:crypto";
 export const API_URL = process.env["SLATE_E2E_API_URL"] ?? "http://127.0.0.1:18000";
 export const FAKE_TELEGRAM_URL = process.env["SLATE_E2E_TELEGRAM_URL"] ?? "http://127.0.0.1:18081";
 
+export const FAKE_PROWLARR_URL = process.env["SLATE_E2E_PROWLARR_URL"] ?? "http://127.0.0.1:18082";
+export const FAKE_TMDB_URL = process.env["SLATE_E2E_TMDB_URL"] ?? "http://127.0.0.1:18083";
+// Тестові ключі з infra/e2e.env (не секрети).
+export const PROWLARR_API_KEY = "e2e-fake-prowlarr-key";
+export const TMDB_API_KEY = "e2e-fake-tmdb-key";
+
 // Заголовок сліду запиту; значення має відповідати app/infrastructure/http/correlation.py.
 export const CORRELATION_HEADER = "x-correlation-id";
 
@@ -50,6 +56,25 @@ export const telegram = {
   },
 };
 
+async function control(url: string, body?: unknown): Promise<any> {
+  const response = await fetch(url, body === undefined ? {} : { method: "POST", body: JSON.stringify(body) });
+  if (!response.ok) throw new Error(`fake: ${response.status}`);
+  return response.json();
+}
+
+/** Фейкові Prowlarr і TMDB (e2e/fakes/): тест задає, що вони віддають, і читає запити застосунку. */
+export const prowlarr = {
+  releases: (query: string, releases: unknown[]) => control(`${FAKE_PROWLARR_URL}/__releases`, { query, releases }),
+  fail: (query: string, status: number) => control(`${FAKE_PROWLARR_URL}/__releases`, { query, status }),
+  requests: async (): Promise<{ query: string; categories: string[]; type: string; key: boolean }[]> =>
+    (await control(`${FAKE_PROWLARR_URL}/__requests`)).requests,
+};
+export const tmdb = {
+  title: (title: Record<string, unknown>) => control(`${FAKE_TMDB_URL}/__titles`, title),
+  requests: async (): Promise<{ query: string; language: string; year: string | null }[]> =>
+    (await control(`${FAKE_TMDB_URL}/__requests`)).requests,
+};
+
 const composeArgs = [
   "compose", "-p", "slate-e2e",
   "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml",
@@ -57,7 +82,7 @@ const composeArgs = [
 ];
 
 /** Лог сервісу стека (запускається з каталогу e2e/). */
-export function serviceLog(service: "app" | "notificator"): string {
+export function serviceLog(service: "app" | "worker" | "notificator"): string {
   return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8" });
 }
 
