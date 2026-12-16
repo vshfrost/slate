@@ -13,6 +13,7 @@ from application.download.progress import REFRESH_JOB, DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import READY_JOB, WatchDownload, ready_payload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.jobs.processor import JobHandler
 from application.ports.messenger import Button
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -256,8 +257,8 @@ def too_early(portal: BlockingPortal, queue: PostgresJobQueue) -> None:
 
 
 def _run_due(
-    portal: BlockingPortal, queue: PostgresJobQueue, kind: str, handler
-) -> None:  # type: ignore[no-untyped-def]
+    portal: BlockingPortal, queue: PostgresJobQueue, kind: str, handler: JobHandler
+) -> None:
     job = portal.call(queue.claim, "test")
     assert job is not None, f"задачі {kind} нема"
     assert job.kind == kind
