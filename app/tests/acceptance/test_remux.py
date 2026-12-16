@@ -88,7 +88,9 @@ class _Files(FfmpegFiles):
         return self.world.free
 
 
-def _remux(world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock) -> AutoRemux:  # fmt: skip
+def _remux(
+    world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock
+) -> AutoRemux:
     files = _Files(
         downloads_dir=str(world.disk),
         save_path="/downloads",
@@ -109,7 +111,9 @@ def _remux(world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock:
     )
 
 
-def _listing(world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock) -> DownloadsList:  # fmt: skip
+def _listing(
+    world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock
+) -> DownloadsList:
     return DownloadsList(
         downloads=world.downloads,
         messenger=world.messenger,
@@ -154,7 +158,14 @@ def lane(
     return build
 
 
-def _request(portal: BlockingPortal, world: World, uow, queue, clock, name: str) -> None:  # fmt: skip
+def _request(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    name: str,
+) -> None:
     portal.call(_remux(world, uow, queue, clock).request, name, f"v-{name}", name)
 
 
@@ -259,7 +270,9 @@ def outside(world: World, name: str) -> None:
 
 
 @given("список дивляться під час кожного кроку")
-def peeking(world: World, uow, queue: PostgresJobQueue, clock: FakeClock) -> None:
+def peeking(
+    world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock
+) -> None:
     listing = _listing(world, uow, queue, clock)
 
     async def peek() -> None:
@@ -277,7 +290,13 @@ def watched(portal: BlockingPortal, queue: PostgresJobQueue, name: str) -> None:
 
 @given("воркер перевіряє готовність")
 @when("воркер перевіряє готовність")
-def check_ready(portal: BlockingPortal, world: World, uow, queue: PostgresJobQueue, clock: FakeClock) -> None:  # fmt: skip
+def check_ready(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
     watch = WatchDownload(
         downloads=world.downloads,
         messenger=world.messenger,
@@ -303,7 +322,14 @@ def analysis_queued(portal: BlockingPortal, engine: AsyncEngine) -> None:
 
 
 @when("поставлено аналіз і воркер ремуксу бере задачу")
-def request_and_run(portal: BlockingPortal, world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock, lane: Callable[[], ExclusiveLane]) -> None:  # fmt: skip
+def request_and_run(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    lane: Callable[[], ExclusiveLane],
+) -> None:
     _request(portal, world, uow, queue, clock, "Dune")
     assert portal.call(lane().run_next), "задачі ремуксу нема"
 
@@ -314,7 +340,13 @@ def run_lane(portal: BlockingPortal, lane: Callable[[], ExclusiveLane]) -> None:
 
 
 @given("воркер уже тричі обривався на цьому файлі")
-def interrupted(portal: BlockingPortal, world: World, uow, queue, clock) -> None:
+def interrupted(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
     _request(portal, world, uow, queue, clock, "Dune")
 
     async def interrupt() -> None:
@@ -339,6 +371,11 @@ def wrote_aside(world: World) -> None:
 @then("ffmpeg не запускали")
 def no_ffmpeg(world: World) -> None:
     assert world.probe.probed or world.messenger.sent, "задача нічого не зробила"
+    assert world.tools.calls("ffmpeg") == []
+
+
+@then("ffmpeg не викликали")
+def ffmpeg_idle(world: World) -> None:
     assert world.tools.calls("ffmpeg") == []
 
 
@@ -427,18 +464,37 @@ def message_count(world: World, count: int) -> None:
     assert len(world.messenger.sent) == count
 
 
-def _list_text(portal: BlockingPortal, world: World, uow, queue, clock) -> str:
+def _list_text(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> str:
     portal.call(_listing(world, uow, queue, clock).show)
     return world.messenger.sent.pop().text
 
 
 @then(parsers.parse('у списку "{fragment}"'))
-def list_has(portal: BlockingPortal, world: World, uow, queue, clock, fragment: str) -> None:  # fmt: skip
+def list_has(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    fragment: str,
+) -> None:
     assert fragment in _list_text(portal, world, uow, queue, clock)
 
 
 @when("людина відкриває список")
-def open_list(portal: BlockingPortal, world: World, uow, queue, clock) -> None:
+def open_list(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
     portal.call(_listing(world, uow, queue, clock).show)
 
 
@@ -455,14 +511,27 @@ def steps_shown(world: World, first: str, second: str) -> None:
 
 
 @given("поставлено аналіз обох")
-def request_both(portal: BlockingPortal, world: World, uow, queue, clock: FakeClock) -> None:  # fmt: skip
+def request_both(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
     for name in ("Dune", "Arrival"):
         _request(portal, world, uow, queue, clock, name)
         clock.advance(timedelta(seconds=1))
 
 
 @given(parsers.parse('поставлено аналіз "{name}"'))
-def request_one(portal: BlockingPortal, world: World, uow, queue, clock, name: str) -> None:  # fmt: skip
+def request_one(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    name: str,
+) -> None:
     _request(portal, world, uow, queue, clock, name)
 
 
@@ -472,7 +541,9 @@ def other_job(portal: BlockingPortal, queue: PostgresJobQueue) -> None:
 
 
 @when("перший воркер ремуксу застряг у ffmpeg")
-def first_stuck(portal: BlockingPortal, world: World, lane) -> None:
+def first_stuck(
+    portal: BlockingPortal, world: World, lane: Callable[[], ExclusiveLane]
+) -> None:
     world.tools.hold()
     world.running = portal.start_task_soon(lane().run_next)
 
@@ -487,7 +558,7 @@ def first_stuck(portal: BlockingPortal, world: World, lane) -> None:
 
 
 @then("другий воркер ремуксу задачу не бере")
-def second_waits(portal: BlockingPortal, lane) -> None:
+def second_waits(portal: BlockingPortal, lane: Callable[[], ExclusiveLane]) -> None:
     assert portal.call(lane().run_next) is False
 
 
@@ -497,7 +568,9 @@ def let_go(world: World) -> None:
 
 
 @then("другий воркер ремуксу бере задачу")
-def second_runs(portal: BlockingPortal, world: World, lane) -> None:
+def second_runs(
+    portal: BlockingPortal, world: World, lane: Callable[[], ExclusiveLane]
+) -> None:
     if world.running is not None:
         assert world.running.result(timeout=30)
     assert portal.call(lane().run_next)
