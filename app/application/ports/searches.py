@@ -5,6 +5,7 @@ from datetime import datetime, timedelta
 from typing import Protocol
 from uuid import UUID
 
+from application.ports.media import TitleMatch
 from application.ports.unit_of_work import UnitOfWork
 
 SEARCH_TTL = timedelta(hours=24)
@@ -28,6 +29,7 @@ class SearchRow:
     owned: str = ""  # «✅ вже на стрімі» / «✅ скачано» / «✅ качається N%»
     check: str = ""  # короткий висновок перевірки файлу
     dv_note: str = ""  # профіль Dolby Vision у файлі інший, ніж у назві
+    leechers: int = 0
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -42,6 +44,7 @@ class SearchRecord:
     trailers: int = 0
     notes: tuple[str, ...] = ()
     page: int = 1  # відкрита сторінка: оновлення повідомлення її не перегортає
+    match: TitleMatch | None = None  # твір TMDB, за яким шукали
 
 
 class SearchRepository(Protocol):

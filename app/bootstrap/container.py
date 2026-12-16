@@ -120,6 +120,7 @@ def build_container(settings: Settings) -> Container:
                 queue=queue,
                 owned=owned,
                 streamer=torrserver,
+                ids=UuidGenerator(),
             ),
             uow=unit_of_work,
             messenger=messenger,

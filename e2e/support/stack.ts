@@ -9,6 +9,7 @@ export const FAKE_PROWLARR_URL = process.env["SLATE_E2E_PROWLARR_URL"] ?? "http:
 export const FAKE_TMDB_URL = process.env["SLATE_E2E_TMDB_URL"] ?? "http://127.0.0.1:18083";
 export const FAKE_TORRSERVER_URL = process.env["SLATE_E2E_TORRSERVER_URL"] ?? "http://127.0.0.1:18084";
 export const FAKE_QBIT_URL = process.env["SLATE_E2E_QBIT_URL"] ?? "http://127.0.0.1:18085";
+export const FAKE_JELLYFIN_URL = process.env["SLATE_E2E_JELLYFIN_URL"] ?? "http://127.0.0.1:18086";
 // Тестові ключі з infra/e2e.env (не секрети).
 export const PROWLARR_API_KEY = "e2e-fake-prowlarr-key";
 export const TMDB_API_KEY = "e2e-fake-tmdb-key";
@@ -88,6 +89,11 @@ export const tmdb = {
 export const torrserver = {
   requests: async (): Promise<{ action: string; hash: string; title: string; save: boolean }[]> =>
     (await control(`${FAKE_TORRSERVER_URL}/__requests`)).requests,
+  files: (hash: string, files: { id: number; path: string; length: number }[]) =>
+    control(`${FAKE_TORRSERVER_URL}/__files`, { hash, files }),
+};
+export const jellyfin = {
+  refreshes: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).refreshes,
 };
 export const qbittorrent = {
   torrent: (hash: string, progress: number) => control(`${FAKE_QBIT_URL}/__torrents`, { hash, progress }),
@@ -116,4 +122,11 @@ export function runInApp(script: string): { ok: boolean; output: string } {
     const failed = error as { stdout?: string; stderr?: string };
     return { ok: false, output: `${failed.stdout ?? ""}${failed.stderr ?? ""}` };
   }
+}
+
+/** Файли теки `.strm` у контейнері worker: шлях від кореня → вміст. */
+export function strmFiles(): Record<string, string> {
+  const script = "find . -type f -name '*.strm' | sort | while read -r f; do printf '%s\\t%s\\n' \"${f#./}\" \"$(cat \"$f\")\"; done";
+  const output = execFileSync("docker", [...composeArgs, "exec", "-T", "-w", "/strm", "worker", "sh", "-c", script], { encoding: "utf8" });
+  return Object.fromEntries(output.split("\n").filter(Boolean).map((line) => line.split("\t") as [string, string]));
 }

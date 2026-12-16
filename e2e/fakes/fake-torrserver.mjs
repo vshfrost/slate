@@ -1,6 +1,7 @@
-// Фейковий TorrServer для E2E: POST /torrents (list, add, rem), POST /torrent/upload, GET /stream (&stat — файли).
+// Фейковий TorrServer для E2E: POST /torrents (list, add, get, rem), POST /torrent/upload, GET /stream (&stat — файли, &preload).
 // Будь-який торент має один файл — sample.mkv (2 с відео H.264 і українська доріжка AAC), потік віддається з Range.
 //   GET /__requests → виклики [{action, hash, title, save}]; DELETE — очистити журнал і торенти
+//   POST /__files   → {hash, files: [{id, path, length}]}: файли цього торента замість sample.mkv
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
 import { createServer } from "node:http";
@@ -11,6 +12,8 @@ const sample = readFileSync(new URL("./sample.mkv", import.meta.url));
 /** @type {Map<string, {hash: string, title: string}>} */
 const torrents = new Map();
 let requests = [];
+/** @type {Map<string, unknown[]>} */
+const files = new Map();
 
 function send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -57,11 +60,18 @@ createServer((req, res) => {
       }
       return send(res, 200, { requests });
     }
+    if (url.pathname === "/__files") {
+      const wanted = JSON.parse(body.toString("utf8"));
+      files.set(wanted.hash, wanted.files);
+      return send(res, 200, {});
+    }
     if (url.pathname === "/stream" && url.searchParams.has("stat")) {
       const hash = url.searchParams.get("link") ?? "";
       if (!torrents.has(hash)) return send(res, 404, {});
-      requests.push({ action: "stat", hash, title: "", save: url.searchParams.has("save") });
-      return send(res, 200, { hash, file_stats: [{ id: 1, path: "sample.mkv", length: sample.length }] });
+      const action = url.searchParams.has("preload") ? "preload" : "stat";
+      requests.push({ action, hash, title: "", save: url.searchParams.has("save") });
+      const file_stats = files.get(hash) ?? [{ id: 1, path: "sample.mkv", length: sample.length }];
+      return send(res, 200, { hash, file_stats });
     }
     if (url.pathname === "/stream") {
       return torrents.has(url.searchParams.get("link") ?? "") ? stream(req, res) : send(res, 404, {});
@@ -76,6 +86,12 @@ createServer((req, res) => {
     if (url.pathname !== "/torrents") return send(res, 404, {});
     const { action, hash, link, title = "", save_to_db } = JSON.parse(body.toString("utf8"));
     if (action === "list") return send(res, 200, [...torrents.values()]);
+    if (action === "get") {
+      if (!torrents.has(hash)) return send(res, 404, {});
+      requests.push({ action, hash, title: "", save: false });
+      // байт за секунду: 48 Мбіт/с
+      return send(res, 200, { ...torrents.get(hash), download_speed: 6_000_000 });
+    }
     const id = hash ?? /urn:btih:([0-9a-f]{40})/i.exec(link)?.[1].toLowerCase();
     requests.push({ action, hash: id, title, save: Boolean(save_to_db) });
     if (action === "add") {

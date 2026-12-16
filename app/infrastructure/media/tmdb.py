@@ -4,7 +4,7 @@ import asyncio
 from typing import Any
 from urllib.parse import urlencode
 
-from application.ports.media import CatalogUnavailable, TitleMatch
+from application.ports.media import CatalogUnavailable, TitleMatch, WorkDetails
 from infrastructure.media.http import RequestFailed, get_json
 
 POSTER_BASE = "https://image.tmdb.org/t/p/w500"
@@ -45,6 +45,9 @@ class TmdbCatalog:
         times = details.get("episode_run_time") or []
         last = details.get("last_episode_to_air") or {}
         return (times[0] if times else last.get("runtime")) or None
+
+    async def details(self, match: TitleMatch) -> WorkDetails:
+        return WorkDetails()
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         details = await self._get(f"/tv/{tmdb_id}", {})

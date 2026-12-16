@@ -50,7 +50,9 @@ class TorrServer:
             timeout=min(within, _CALL_TIMEOUT),
         )
 
-    async def add(self, source: TorrentSource, title: str, within: float) -> None:
+    async def add(
+        self, source: TorrentSource, title: str, within: float, *, keep: bool = False
+    ) -> None:
         timeout = min(within, _CALL_TIMEOUT)
         if source.content is None:
             body = {
@@ -106,6 +108,12 @@ class TorrServer:
     def stream_url(self, info_hash: str, file_id: int) -> str:
         query = urlencode({"link": info_hash, "index": file_id, "play": ""})
         return f"{self._base_url}/stream?{query}"
+
+    async def preload(self, info_hash: str, file_id: int) -> None:
+        return None
+
+    async def peak_speed(self, info_hash: str, within: float) -> float | None:
+        return None
 
     async def _torrents(self, body: dict[str, Any], within: float) -> Any:
         payload = await asyncio.to_thread(

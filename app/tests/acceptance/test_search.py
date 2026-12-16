@@ -1,6 +1,11 @@
 """Кроки для features/search_*.feature."""
 
 import logging
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import timedelta
+from pathlib import Path
+from typing import cast
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -11,7 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.job_queue import Job
-from application.ports.media import TitleMatch
+from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import Button
 from application.search.check import (
     AUTO_CHECK_JOB,
@@ -25,16 +30,21 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
+from application.stream.measure import MEASURE_JOB, MeasureSpeed
+from application.stream.run import STREAM_JOB, StreamRelease
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.chain_profile import load_chain_config
+from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
 from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.strm import FilesystemStrmLibrary
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
+from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.torrents import (
@@ -51,6 +61,9 @@ scenarios(
     "features/release_card.feature",
     "features/file_check.feature",
     "features/auto_check.feature",
+    "features/stream_torrserver.feature",
+    "features/stream_library.feature",
+    "features/stream_history.feature",
 )
 
 GB = 1024**3
@@ -162,6 +175,7 @@ def clicks(
     queue: PostgresJobQueue,
     owned: OwnedLookup,
     streamer: FakeStreamer,
+    ids: SequentialIds,
 ) -> HandleChatClick:
     return HandleChatClick(
         search_clicks=SearchClicks(
@@ -171,6 +185,7 @@ def clicks(
             queue=queue,
             owned=owned,
             streamer=streamer,
+            ids=ids,
         ),
         uow=uow,
         messenger=messenger,
@@ -595,3 +610,284 @@ def probed_biggest(probe: FakeProbe, limit: int) -> None:
     url, timeout = probe.calls[0]
     assert "index=2&" in url
     assert 0 < timeout <= limit
+
+
+# --- «▶️ Стрім» ---
+
+STREAM_BASE = "http://tv.lan:8090"
+
+
+@dataclass
+class StreamSetup:
+    root: Path
+    base: str = STREAM_BASE
+    library: bool = True
+
+
+@pytest.fixture
+def stream_setup(tmp_path: Path) -> StreamSetup:
+    root = tmp_path / "strm"
+    root.mkdir()
+    return StreamSetup(root)
+
+
+@pytest.fixture
+def media_server() -> FakeMediaServer:
+    return FakeMediaServer()
+
+
+def _stream_release(
+    setup: StreamSetup,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+    streamer: FakeStreamer,
+    media_server: FakeMediaServer,
+) -> StreamRelease:
+    return StreamRelease(
+        searches=uow,
+        viewing=uow,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        catalog=catalog,
+        streamer=streamer,
+        library=FilesystemStrmLibrary(str(setup.root)) if setup.library else None,
+        stream_base=setup.base,
+        media_server=media_server,
+    )
+
+
+@pytest.fixture
+def run_stream(
+    stream_setup: StreamSetup,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+    streamer: FakeStreamer,
+    media_server: FakeMediaServer,
+    portal: BlockingPortal,
+) -> Callable[[], None]:
+    """Виконує наступну задачу стріму; налаштування читаються в мить виконання."""
+
+    def run() -> None:
+        job = portal.call(_claim, queue, STREAM_JOB)
+        use_case = _stream_release(
+            stream_setup,
+            uow,
+            messenger,
+            queue,
+            clock,
+            catalog,
+            streamer,
+            media_server,
+        )
+        portal.call(use_case.execute, job.payload)
+
+    return run
+
+
+@given(
+    parsers.parse(
+        'назви твору за TMDB: українською "{ua}", англійською "{en}", рік {year:d}'
+    )
+)
+def work_names(catalog: FakeCatalog, ua: str, en: str, year: int) -> None:
+    catalog.work = WorkDetails(ua=ua, en=en, year=year)
+
+
+@given("TorrServer віддає файли:")
+def torrent_files(streamer: FakeStreamer, datatable: list[list[str]]) -> None:
+    streamer.file_list = [
+        TorrentFile(int(number), int(size) * 1024**2, path)
+        for number, size, path in datatable[1:]
+    ]
+
+
+@given("тека .strm зникла")
+def library_gone(stream_setup: StreamSetup) -> None:
+    stream_setup.root.rmdir()
+
+
+@given("Jellyfin недоступний")
+def jellyfin_down(media_server: FakeMediaServer) -> None:
+    media_server.down = True
+
+
+@given("не задано адресу потоку")
+def no_stream_base(stream_setup: StreamSetup) -> None:
+    stream_setup.base = ""
+
+
+@given("не задано теку .strm")
+def no_library(stream_setup: StreamSetup) -> None:
+    stream_setup.library = False
+
+
+@given(parsers.parse("швидкість рою за замірами: {speeds}"))
+def swarm_speeds(streamer: FakeStreamer, speeds: str) -> None:
+    streamer.speeds = [float(value) for value in speeds.split(",")]
+
+
+@when("воркер виконує стрім")
+def run_queued_stream(run_stream: Callable[[], None]) -> None:
+    run_stream()
+
+
+@when("людина ставить роздачу на стрім")
+def streams_release(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_stream: Callable[[], None],
+) -> None:
+    card = next(m for m in reversed(messenger.sent) if m.buttons)
+    button = next(b for row in card.buttons for b in row if b.text == "▶️ Стрім")
+    _click(portal, clicks, button)
+    run_stream()
+
+
+@pytest.fixture
+def measured_for() -> list[timedelta]:
+    return []
+
+
+@when("воркер заміряє швидкість до кінця")
+def measure_until_done(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    streamer: FakeStreamer,
+    measured_for: list[timedelta],
+) -> None:
+    measure = MeasureSpeed(uow=uow, queue=queue, clock=clock, streamer=streamer)
+    started = clock.now()
+    for _ in range(100):
+        job = portal.call(queue.claim, "test")
+        if job is None:
+            break
+
+        async def done(claimed: Job = job) -> None:
+            await queue.complete(claimed.id, attempt=claimed.attempts)
+
+        portal.call(done)
+        if job.kind == MEASURE_JOB:
+            portal.call(measure.execute, job.payload)
+    measured_for.append(clock.now() - started)
+
+
+@then(parsers.parse("замір тривав {seconds:d} секунд"))
+def measure_lasted(measured_for: list[timedelta], seconds: int) -> None:
+    assert measured_for == [timedelta(seconds=seconds)]
+
+
+@then(
+    parsers.parse('торент роздачі "{link}" збережено в TorrServer з назвою "{title}"')
+)
+def kept_with_title(streamer: FakeStreamer, link: str, title: str) -> None:
+    info_hash = info_hash_of(link)
+    assert info_hash in streamer.kept
+    assert streamer.titles_added.get(info_hash) == title
+
+
+@then(
+    parsers.parse('торент роздачі "{link}" лишається в TorrServer під назвою "{title}"')
+)
+def stays_with_title(streamer: FakeStreamer, link: str, title: str) -> None:
+    assert streamer.torrents.get(info_hash_of(link)) == title
+
+
+@then(parsers.parse('TorrServer прогріває файл {number:d} роздачі "{link}"'))
+def preloads(streamer: FakeStreamer, number: int, link: str) -> None:
+    assert streamer.preloaded == [(info_hash_of(link), number)]
+
+
+def _strm_files(root: Path) -> list[str]:
+    return sorted(
+        str(path.relative_to(root)) for path in root.rglob("*") if path.is_file()
+    )
+
+
+@then("у теці .strm нема файлів")
+def no_strm(stream_setup: StreamSetup) -> None:
+    assert _strm_files(stream_setup.root) == []
+
+
+@then(parsers.re(r"у теці \.strm лише файли: (?P<files>.+)$"))
+def strm_files(stream_setup: StreamSetup, files: str) -> None:
+    assert _strm_files(stream_setup.root) == _quoted(files)
+
+
+@then(
+    parsers.parse(
+        'файл "{path}" веде на файл {number:d} роздачі "{link}" за адресою "{base}"'
+    )
+)
+def strm_content(
+    stream_setup: StreamSetup, path: str, number: int, link: str, base: str
+) -> None:
+    content = (stream_setup.root / path).read_bytes().decode()
+    assert content == f"{base}/stream?link={info_hash_of(link)}&index={number}&play"
+
+
+@then(parsers.parse("Jellyfin перечитав бібліотеки {count:d} раз"))
+def refreshed(media_server: FakeMediaServer, count: int) -> None:
+    assert media_server.refreshes == count
+
+
+def _rows(
+    portal: BlockingPortal, engine: AsyncEngine, sql: str
+) -> list[tuple[object, ...]]:
+    async def read() -> list[tuple[object, ...]]:
+        async with engine.connect() as conn:
+            return [tuple(row) for row in await conn.execute(text(sql))]
+
+    return portal.call(read)
+
+
+@then(
+    parsers.parse(
+        'в історії запис: людина "{person}", "{title}", якість "{quality}", трекер "{tracker}", зараз'
+    )
+)
+def history_row(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    clock: FakeClock,
+    person: str,
+    title: str,
+    quality: str,
+    tracker: str,
+) -> None:
+    rows = _rows(
+        portal,
+        engine,
+        "SELECT u.chat_user_id, v.title, v.quality, v.tracker, v.watched_at "
+        "FROM views v JOIN users u ON u.id = v.user_id",
+    )
+    assert rows == [(person, title, quality, tracker, clock.now())]
+
+
+@then("історія порожня")
+def no_history(
+    portal: BlockingPortal, engine: AsyncEngine, messenger: FakeMessenger
+) -> None:
+    assert "❌" in _result_text(messenger)
+    assert _rows(portal, engine, "SELECT 1 FROM views") == []
+
+
+@then(parsers.parse("в журналі замірів: {journal}"))
+def journal_rows(portal: BlockingPortal, engine: AsyncEngine, journal: str) -> None:
+    rows = _rows(
+        portal, engine, "SELECT tracker, seeders, leechers, mbps FROM speed_samples"
+    )
+    shown = [
+        f"{tracker}, сіди {seeders}, лічери {leechers}, {cast(float, mbps):g} Мбіт/с"
+        for tracker, seeders, leechers, mbps in rows
+    ]
+    assert shown == ([] if journal == "порожньо" else [journal])

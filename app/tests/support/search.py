@@ -4,6 +4,7 @@ from application.ports.media import (
     CatalogUnavailable,
     IndexUnavailable,
     TitleMatch,
+    WorkDetails,
 )
 from domain.search.releases import FoundRelease
 
@@ -29,6 +30,7 @@ class FakeCatalog:
         self.finds: list[tuple[str, int | None, str]] = []
         self.runtime: int | None = None
         self.episodes: int | None = None
+        self.work = WorkDetails()
         self.down = False
 
     async def find(
@@ -43,6 +45,11 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.runtime
+
+    async def details(self, match: TitleMatch) -> WorkDetails:
+        if self.down:
+            raise CatalogUnavailable("TMDB не відповідає")
+        return self.work
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         if self.down:

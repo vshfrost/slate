@@ -1,0 +1,24 @@
+"""Порти бібліотеки: тека `.strm` і медіасервер (Jellyfin)."""
+
+from collections.abc import Sequence
+from typing import Protocol
+
+
+class LibraryUnavailable(Exception):
+    """Не вдалося записати в теку `.strm`. Текст без шляхів."""
+
+
+class MediaServerUnavailable(Exception):
+    """Jellyfin не відповів. Текст без адрес і ключів."""
+
+
+class StrmLibrary(Protocol):
+    async def write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
+        """(сегменти шляху, вміст). Пишуться всі або жоден; наявні файли замінюються."""
+        ...
+
+
+class MediaServer(Protocol):
+    async def refresh(self) -> None:
+        """Просить перечитати бібліотеки."""
+        ...

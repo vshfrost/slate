@@ -86,6 +86,12 @@ class Settings(BaseSettings):
     qbit_user: str = "admin"
     qbit_password: SecretStr = SecretStr("")
 
+    # «▶️ Стрім».
+    stream_base_url: str | None = None
+    strm_dir: str = ""
+    jellyfin_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8096")
+    jellyfin_api_key: SecretStr = SecretStr("")
+
     @field_validator(
         "prowlarr_url", "tmdb_url", "torrserver_url", "qbit_url", mode="before"
     )

@@ -27,6 +27,11 @@ class FakeStreamer:
         self.removed: list[str] = []
         self.down = False
         self.no_files = False
+        self.titles_added: dict[str, str] = {}  # hash → назва, з якою додали
+        self.kept: set[str] = set()  # збережені в базі TorrServer
+        self.preloaded: list[tuple[str, int]] = []
+        self.file_list: list[TorrentFile] | None = None
+        self.speeds: list[float] = []  # Мбіт/с: по одному на замір, далі нулі
 
     async def listed(self) -> dict[str, str]:
         self._check()
@@ -36,17 +41,39 @@ class FakeStreamer:
         self._check()
         return TorrentSource(info_hash=info_hash_of(link), link=link)
 
-    async def add(self, source: TorrentSource, title: str, within: float) -> None:
+    async def add(
+        self, source: TorrentSource, title: str, within: float, *, keep: bool = False
+    ) -> None:
         self._check()
         self.added.append(source.info_hash)
-        self.torrents[source.info_hash] = title
+        self.titles_added[source.info_hash] = title
+        # Як TorrServer: назву наявного торента повторне додавання не міняє.
+        self.torrents.setdefault(source.info_hash, title)
+        if keep:
+            self.kept.add(source.info_hash)
 
     async def files(self, info_hash: str, within: float) -> list[TorrentFile]:
         self._check()
         if self.no_files:
             self._clock.advance(timedelta(seconds=within))
             return []
-        return [TorrentFile(1, 5_000), TorrentFile(2, 20 * GB), TorrentFile(3, 100)]
+        if self.file_list is not None:
+            return list(self.file_list)
+        return [
+            TorrentFile(1, 5_000, "Film/info.nfo"),
+            TorrentFile(2, 20 * GB, "Film/film.mkv"),
+            TorrentFile(3, 100, "Film/subs.srt"),
+        ]
+
+    async def preload(self, info_hash: str, file_id: int) -> None:
+        self.preloaded.append((info_hash, file_id))
+
+    async def peak_speed(self, info_hash: str, within: float) -> float | None:
+        self._check()
+        if info_hash not in self.torrents:
+            return None
+        self._clock.advance(timedelta(seconds=within))
+        return self.speeds.pop(0) if self.speeds else 0.0
 
     async def remove(self, info_hash: str) -> None:
         self._check()

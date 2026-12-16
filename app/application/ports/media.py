@@ -24,6 +24,15 @@ class TitleMatch:
     poster: str | None = None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WorkDetails:
+    """Назви твору двома мовами й рік виходу; порожньо — невідомо."""
+
+    ua: str = ""
+    en: str = ""
+    year: int | None = None
+
+
 class ReleaseIndex(Protocol):
     async def search(self, query: str) -> list[FoundRelease]: ...
 
@@ -36,5 +45,7 @@ class TitleCatalog(Protocol):
     async def runtime_min(self, match: TitleMatch) -> int | None:
         """Тривалість фільму чи серії, хвилини."""
         ...
+
+    async def details(self, match: TitleMatch) -> WorkDetails: ...
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...

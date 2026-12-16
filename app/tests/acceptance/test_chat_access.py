@@ -103,6 +103,7 @@ def click_use_case(
             queue=queue,
             owned=OwnedLookup(streamer=streamer, downloads=FakeDownloads()),
             streamer=streamer,
+            ids=SequentialIds(start=900),
         ),
         uow=uow,
         messenger=messenger,

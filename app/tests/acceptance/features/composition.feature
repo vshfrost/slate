@@ -65,3 +65,16 @@
     Коли створюємо застосунок
     Тоді engine працює на драйвері "psycopg"
     І кожен виклик unit of work дає новий обʼєкт
+
+  Сценарій: Адреса потоку й тека .strm — окремі від адреси TorrServer
+    Дано в оточенні SLATE_TORRSERVER_URL="http://torrserver:8090"
+    І в оточенні SLATE_STREAM_BASE_URL="http://192.168.0.5:8090"
+    І в оточенні SLATE_STRM_DIR="/strm"
+    Коли читаємо налаштування
+    Тоді адреса TorrServer "http://torrserver:8090", адреса потоку "http://192.168.0.5:8090", тека .strm "/strm"
+
+  Сценарій: Без адреси потоку вона не береться з адреси TorrServer
+    Дано в оточенні SLATE_TORRSERVER_URL="http://torrserver:8090"
+    І в оточенні SLATE_STREAM_BASE_URL=""
+    Коли читаємо налаштування
+    Тоді адресу потоку не задано

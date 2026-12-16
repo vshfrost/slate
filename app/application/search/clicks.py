@@ -6,6 +6,7 @@ from typing import TypeGuard
 from uuid import UUID
 
 from application.ports.clock import Clock
+from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.searches import (
@@ -19,6 +20,7 @@ from application.search import replies
 from application.search.check import CHECK_JOB
 from application.search.owned import OwnedLookup
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 
 LOAD_SECONDS = 5.0  # картка відповідає одразу: .torrent чекаємо недовго
 
@@ -31,8 +33,11 @@ class SearchClicks:
     queue: JobQueue
     owned: OwnedLookup
     streamer: TorrentStreamer
+    ids: IdGenerator
 
-    async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
+    async def execute(
+        self, action: Action, data: Mapping[str, object], user_id: UserId
+    ) -> bool:
         """`False` — дані кнопки хибні."""
         search_id = _uuid_of(data.get("search"))
         number = data.get("page" if action is Action.PAGE else "n")

@@ -1,0 +1,32 @@
+"""Таблиці історії переглянутого й замірів швидкості."""
+
+from datetime import datetime
+from uuid import UUID
+
+from sqlalchemy import DateTime, String, Text
+from sqlalchemy.orm import Mapped, mapped_column
+
+from infrastructure.db.base import Base
+
+
+class ViewRow(Base):
+    __tablename__ = "views"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    user_id: Mapped[UUID] = mapped_column(index=True)
+    title: Mapped[str] = mapped_column(Text)
+    quality: Mapped[str] = mapped_column(Text)
+    tracker: Mapped[str] = mapped_column(Text)
+    info_hash: Mapped[str] = mapped_column(String(64))
+    watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+
+
+class SpeedSampleRow(Base):
+    __tablename__ = "speed_samples"
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    tracker: Mapped[str] = mapped_column(Text, index=True)
+    seeders: Mapped[int | None]
+    leechers: Mapped[int | None]
+    mbps: Mapped[float]
+    measured_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
