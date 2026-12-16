@@ -118,6 +118,12 @@ def settings_are_frozen(attempt: object) -> None:
         attempt()
 
 
+@given("адресу потоку в оточенні лишено порожньою")
+def empty_stream_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Так compose передає незадану змінну.
+    monkeypatch.setenv(f"{PREFIX}STREAM_BASE_URL", "")
+
+
 @when("читаємо налаштування", target_fixture="settings_result")
 def read_settings() -> Settings | ValidationError:
     try:
