@@ -18,6 +18,7 @@ from application.download.progress import REFRESH_JOB
 from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
+from application.now.remove import STREAM_REMOVE_JOB
 from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
 from application.search.start import SEARCH_JOB
 from application.stream.measure import MEASURE_JOB
@@ -45,6 +46,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         DOWNLOAD_JOB: container.download_release.execute,
         READY_JOB: container.watch_download.execute,
         REFRESH_JOB: container.downloads_list.refresh,
+        STREAM_REMOVE_JOB: container.remove_stream.execute,
     }
 
 

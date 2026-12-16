@@ -18,6 +18,8 @@ from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.now.remove import NowClicks
+from application.now.show import NowList
 from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import Button
@@ -178,6 +180,11 @@ def chat(
             catalog=catalog, messenger=messenger, queue=queue, ids=ids, clock=clock
         ),
         downloads_list=listing,
+        now_list=NowList(
+            streamer=FakeStreamer(clock),
+            downloads=FakeDownloads(),
+            messenger=messenger,
+        ),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -209,6 +216,15 @@ def clicks(
         ),
         download_clicks=DownloadClicks(
             downloads=downloads, messenger=messenger, clock=clock, listing=listing
+        ),
+        now_clicks=NowClicks(
+            streamer=streamer,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            listing=NowList(
+                streamer=streamer, downloads=downloads, messenger=messenger
+            ),
         ),
         uow=uow,
         messenger=messenger,

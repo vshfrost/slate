@@ -11,6 +11,8 @@ from application.chat import replies
 from application.chat.commands import parse_command
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
+from application.now.remove import NowClicks
+from application.now.show import NowList
 from application.ports.access_log import AccessLog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
@@ -81,6 +83,7 @@ class _ChatUseCase:
 class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
     downloads_list: DownloadsList
+    now_list: NowList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
@@ -90,6 +93,9 @@ class HandleChatMessage(_ChatUseCase):
         if action is Action.DOWNLOADS:
             if await self._permitted(user, action):
                 await self.downloads_list.show()
+        elif action is Action.NOW:
+            if await self._permitted(user, action):
+                await self.now_list.show()
         elif action is not None:
             await self._perform(user, action)
         elif not text.strip() or text.lstrip().startswith("/"):
@@ -102,6 +108,7 @@ class HandleChatMessage(_ChatUseCase):
 class HandleChatClick(_ChatUseCase):
     search_clicks: SearchClicks
     download_clicks: DownloadClicks
+    now_clicks: NowClicks
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)
@@ -113,10 +120,13 @@ class HandleChatClick(_ChatUseCase):
                 return
             if await self.search_clicks.execute(action, data, user.id):
                 return
-        elif action in _DOWNLOAD_BUTTONS and isinstance(data, dict):
+        elif action in _DOWNLOAD_BUTTONS | _NOW_BUTTONS and isinstance(data, dict):
             if not await self._permitted(user, action):
                 return
-            if await self.download_clicks.execute(action, data):
+            buttons = (
+                self.now_clicks if action in _NOW_BUTTONS else self.download_clicks
+            )
+            if await buttons.execute(action, data):
                 return
         elif action is not None and action is not Action.SEARCH:
             await self._perform(user, action)
@@ -138,6 +148,9 @@ _SEARCH_BUTTONS = frozenset(
 _DOWNLOAD_BUTTONS = frozenset(
     {Action.DOWNLOADS, Action.ITEM, Action.REMOVE, Action.REMOVE_YES}
 )
+
+
+_NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
 
 
 def _action_of(data: object) -> Action | None:

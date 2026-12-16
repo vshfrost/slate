@@ -71,6 +71,11 @@ def stream_line(base: str, info_hash: str, file_id: int) -> str:
     return f"{base.rstrip('/')}/stream?link={info_hash}&index={file_id}&play"
 
 
+def links_to(line: str, info_hash: str) -> bool:
+    """Чи веде вміст `.strm` на потік цього торента."""
+    return f"link={info_hash}&".lower() in line.lower()
+
+
 def release_year(title: str) -> int | None:
     """Рік з назви роздачі: у дужках, інакше останній («1917 2019» → 2019)."""
     bracketed = re.search(r"[(\[](19\d\d|20\d\d)\b", title)

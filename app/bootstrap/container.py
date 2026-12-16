@@ -13,6 +13,8 @@ from application.download.add import DownloadRelease
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import WatchDownload
+from application.now.remove import NowClicks, RemoveStream
+from application.now.show import NowList
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
@@ -66,6 +68,7 @@ class Container:
     download_release: DownloadRelease
     watch_download: WatchDownload
     downloads_list: DownloadsList
+    remove_stream: RemoveStream
 
 
 def build_container(settings: Settings) -> Container:
@@ -111,6 +114,8 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         chain=load_chain_config({}),
     )
+    now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
+    library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
     return Container(
         settings=settings,
         engine=engine,
@@ -127,6 +132,7 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
             ),
             downloads_list=downloads_list,
+            now_list=now_list,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -147,6 +153,13 @@ def build_container(settings: Settings) -> Container:
                 messenger=messenger,
                 clock=clock,
                 listing=downloads_list,
+            ),
+            now_clicks=NowClicks(
+                streamer=torrserver,
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
+                listing=now_list,
             ),
             uow=unit_of_work,
             messenger=messenger,
@@ -189,9 +202,7 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             catalog=catalog,
             streamer=torrserver,
-            library=FilesystemStrmLibrary(settings.strm_dir)
-            if settings.strm_dir
-            else None,
+            library=library,
             stream_base=str(settings.stream_base_url or "").rstrip("/"),
             media_server=jellyfin,
         ),
@@ -217,4 +228,10 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
         ),
         downloads_list=downloads_list,
+        remove_stream=RemoveStream(
+            streamer=torrserver,
+            library=library,
+            messenger=messenger,
+            media_server=jellyfin,
+        ),
     )

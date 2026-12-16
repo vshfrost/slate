@@ -17,6 +17,10 @@ class StrmLibrary(Protocol):
         """(сегменти шляху, вміст). Пишуться всі або жоден; наявні файли замінюються."""
         ...
 
+    async def remove(self, info_hash: str) -> int:
+        """Прибирає `.strm` цього торента й спорожнілі теки творів; повертає кількість файлів."""
+        ...
+
 
 class MediaServer(Protocol):
     async def refresh(self) -> None:

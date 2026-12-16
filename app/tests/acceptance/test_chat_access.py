@@ -13,6 +13,8 @@ from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMe
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.now.remove import NowClicks
+from application.now.show import NowList
 from application.ports.messenger import MessengerUnavailable
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -89,6 +91,11 @@ def message_use_case(
             clock=clock,
         ),
         downloads_list=_listing(messenger, queue, clock),
+        now_list=NowList(
+            streamer=FakeStreamer(clock),
+            downloads=FakeDownloads(),
+            messenger=messenger,
+        ),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -121,6 +128,15 @@ def click_use_case(
             messenger=messenger,
             clock=clock,
             listing=_listing(messenger, queue, clock),
+        ),
+        now_clicks=NowClicks(
+            streamer=streamer,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            listing=NowList(
+                streamer=streamer, downloads=FakeDownloads(), messenger=messenger
+            ),
         ),
         uow=uow,
         messenger=messenger,
