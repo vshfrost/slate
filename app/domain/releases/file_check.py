@@ -45,6 +45,9 @@ class FileAnalysis:
     audio: tuple[Track, ...] = ()
     subtitles: tuple[Track, ...] = ()
     dv_profile: str | None = None  # «P7» — з DOVI configuration record
+    slow: bool = False  # погане переплетення чи moov у кінці: лікується ремуксом
+    duration: float | None = None  # секунд
+    frame_rate: str = ""  # «24000/1001»
 
 
 def _streams(info: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:

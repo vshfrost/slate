@@ -4,7 +4,7 @@
 тому ключ унікальності зайнятий назавжди (розклад спирається на це).
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 
 from sqlalchemy import text, update
@@ -36,7 +36,17 @@ _CLAIM = text(
 
 
 class PostgresJobQueue:
-    def __init__(self, engine: AsyncEngine, clock: Clock) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        clock: Clock,
+        *,
+        only: Collection[str] = (),
+        skip: Collection[str] = (),
+    ) -> None:
+        """`only` — брати й повертати лише ці види задач, `skip` — крім цих."""
+        self._only = only
+        self._skip = skip
         self._engine = engine
         self._clock = clock
 

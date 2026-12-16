@@ -100,6 +100,7 @@ class FakeDownloads:
         self.added: list[tuple[str, str, str]] = []  # hash, назва, категорія
         self.removed: list[tuple[str, bool]] = []  # hash, з файлами
         self.down = False
+        self.stopped: list[str] = []
 
     def put(
         self,
@@ -111,6 +112,8 @@ class FakeDownloads:
         size: int = 10 * GB,
         speed: int = 0,
         eta: int | None = None,
+        content_path: str = "",
+        finished: bool = True,
     ) -> None:
         self.items[info_hash] = DownloadTorrent(
             info_hash=info_hash,
@@ -121,6 +124,8 @@ class FakeDownloads:
             amount_left=int(size * (1 - progress)),
             speed=speed,
             eta=eta,
+            content_path=content_path,
+            finished=finished,
         )
 
     async def progress(self) -> dict[str, float]:
@@ -144,6 +149,10 @@ class FakeDownloads:
     async def ready_from_start(self, info_hash: str) -> int | None:
         self._check()
         return self.from_start.get(info_hash)
+
+    async def stop(self, info_hash: str) -> None:
+        self._check()
+        self.stopped.append(info_hash)
 
     async def remove(self, info_hash: str, *, with_files: bool) -> None:
         self._check()

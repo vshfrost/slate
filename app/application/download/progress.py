@@ -1,6 +1,6 @@
 """`/downloads`: список скачувань, що сам оновлюється."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -13,6 +13,7 @@ from application.ports.messenger import (
     OutgoingMessage,
     SentMessage,
 )
+from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
@@ -26,6 +27,7 @@ class DownloadsList:
     messenger: Messenger
     queue: JobQueue
     clock: Clock
+    remuxes: Callable[[], RemuxUnitOfWork] | None = None
 
     async def show(self) -> None:
         try:

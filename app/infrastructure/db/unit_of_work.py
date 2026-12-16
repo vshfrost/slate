@@ -11,6 +11,7 @@ from typing import Self
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
+from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 
@@ -37,6 +38,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def viewing(self) -> SqlAlchemyViewingRepository:
         return SqlAlchemyViewingRepository(self.session)
+
+    @property
+    def remuxes(self) -> SqlAlchemyRemuxRepository:
+        return SqlAlchemyRemuxRepository(self.session)
 
     async def __aenter__(self) -> Self:
         self._session = self._sessions()

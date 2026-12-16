@@ -18,6 +18,7 @@ from application.ports.torrents import (
     TorrentsUnavailable,
 )
 from application.ports.viewing import View, ViewingUnitOfWork
+from application.remux.run import AutoRemux
 from application.search import replies as search_replies
 from application.stream.naming import history_quality, release_names, release_title
 from domain.identity.ids import UserId
@@ -38,6 +39,7 @@ class DownloadRelease:
     streamer: TorrentStreamer
     downloads: Downloads
     limit_bytes: int
+    remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не додає вдруге й не дублює історію."""

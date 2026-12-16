@@ -10,6 +10,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import MediaServer, MediaServerUnavailable
 from application.ports.messenger import Messenger
 from application.ports.torrents import Downloads, TorrentsUnavailable
+from application.remux.run import AutoRemux
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 READY_JOB = "download_ready"
@@ -35,6 +36,7 @@ class WatchDownload:
     queue: JobQueue
     clock: Clock
     media_server: MediaServer
+    remux: AutoRemux | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Прибраний торент більше не чекають."""
