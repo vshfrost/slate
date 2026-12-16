@@ -271,7 +271,10 @@ def checks_all(
     scan = _scan(uow, queue, clock, world)
 
     async def run() -> None:
-        await scan.execute({})
+        async with uow() as tx:
+            watches = await tx.series.all()
+        for watch in watches:
+            await check.execute({"watch_id": watch.id.hex})
         await _drain(queue, scan, check)
 
     portal.call(run)
