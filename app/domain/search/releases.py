@@ -21,6 +21,7 @@ class FoundRelease:
     seeders: int = -1
     leechers: int = 0
     category: int | None = None
+    info_hash: str = ""  # з індексатора; порожньо — невідомий
 
 
 def merge_releases(
