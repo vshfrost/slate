@@ -234,7 +234,7 @@ def jellyfin_down(world: World) -> None:
     world.media_server.down = True
 
 
-def _when_remuxed(world: World, happen) -> None:
+def _when_remuxed(world: World, happen: Callable[[], object]) -> None:
     """`happen` — коли перевіряють уже готовий результат ffmpeg."""
 
     async def hook() -> None:
