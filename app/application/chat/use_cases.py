@@ -5,7 +5,7 @@
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from application.chat import replies
 from application.chat.commands import parse_command
@@ -27,21 +27,13 @@ class ChatPerson:
     chat_user_id: str
 
 
+@dataclass(frozen=True, kw_only=True)
 class _ChatUseCase:
-    def __init__(
-        self,
-        *,
-        uow: Callable[[], IdentityUnitOfWork],
-        messenger: Messenger,
-        access_log: AccessLog,
-        version: str,
-        policy: Mapping[Action, Role] = ACTION_ROLES,
-    ) -> None:
-        self._uow = uow
-        self._messenger = messenger
-        self._access_log = access_log
-        self._version = version
-        self._policy = policy
+    uow: Callable[[], IdentityUnitOfWork]
+    messenger: Messenger
+    access_log: AccessLog
+    version: str
+    policy: Mapping[Action, Role] = field(default_factory=lambda: ACTION_ROLES)
 
     async def _known_user(self, person: ChatPerson) -> User | None:
         """Користувач за id в каналі; невідомій людині (чи хибному id) відповідаємо «немає доступу» й логуємо."""
@@ -50,94 +42,77 @@ class _ChatUseCase:
         except InvalidValue:
             user = None
         else:
-            async with self._uow() as tx:
+            async with self.uow() as tx:
                 user = await tx.users.find_by_chat_user_id(chat_user_id)
         if user is None:
-            self._access_log.denied(
+            self.access_log.denied(
                 chat_user_id=person.chat_user_id, action=None, reason="unknown_user"
             )
-            await self._messenger.send(replies.no_access())
+            await self.messenger.send(replies.no_access())
         return user
 
+    async def _permitted(self, user: User, action: Action) -> bool:
+        """Чи вистачає ролі; відмову логуємо й відповідаємо «немає доступу»."""
+        if allowed(user.role, action, self.policy):
+            return True
+        self.access_log.denied(
+            chat_user_id=user.chat_user_id.value,
+            action=action.value,
+            reason="role",
+        )
+        await self.messenger.send(replies.no_access())
+        return False
+
     async def _perform(self, user: User, action: Action) -> None:
-        if not allowed(user.role, action, self._policy):
-            self._access_log.denied(
-                chat_user_id=user.chat_user_id.value,
-                action=action.value,
-                reason="role",
-            )
-            await self._messenger.send(replies.no_access())
-            return
-        await self._messenger.send(self._reply_to(action))
+        if await self._permitted(user, action):
+            await self.messenger.send(self._reply_to(action))
 
     def _reply_to(self, action: Action) -> OutgoingMessage:
         # Нова дія — запис тут і в ACTION_ROLES.
         builders: dict[Action, Callable[[], OutgoingMessage]] = {
-            Action.VERSION: lambda: replies.version(self._version),
+            Action.VERSION: lambda: replies.version(self.version),
         }
         return builders[action]()
 
 
+@dataclass(frozen=True, kw_only=True)
 class HandleChatMessage(_ChatUseCase):
-    def __init__(
-        self,
-        *,
-        start_search: StartSearch,
-        uow: Callable[[], IdentityUnitOfWork],
-        messenger: Messenger,
-        access_log: AccessLog,
-        version: str,
-        policy: Mapping[Action, Role] = ACTION_ROLES,
-    ) -> None:
-        super().__init__(
-            uow=uow,
-            messenger=messenger,
-            access_log=access_log,
-            version=version,
-            policy=policy,
-        )
-        self._start_search = start_search
+    start_search: StartSearch
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
         if user is None:
             return
         action = parse_command(text)
-        if action is None:
-            await self._messenger.send(replies.unknown_command())
-            return
-        await self._perform(user, action)
+        if action is not None:
+            await self._perform(user, action)
+        elif not text.strip() or text.lstrip().startswith("/"):
+            await self.messenger.send(replies.unknown_command())
+        elif await self._permitted(user, Action.SEARCH):
+            await self.start_search.execute(text)
 
 
+@dataclass(frozen=True, kw_only=True)
 class HandleChatClick(_ChatUseCase):
-    def __init__(
-        self,
-        *,
-        search_clicks: SearchClicks,
-        uow: Callable[[], IdentityUnitOfWork],
-        messenger: Messenger,
-        access_log: AccessLog,
-        version: str,
-        policy: Mapping[Action, Role] = ACTION_ROLES,
-    ) -> None:
-        super().__init__(
-            uow=uow,
-            messenger=messenger,
-            access_log=access_log,
-            version=version,
-            policy=policy,
-        )
-        self._search_clicks = search_clicks
+    search_clicks: SearchClicks
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)
         if user is None:
             return
         action = _action_of(data)
-        if action is None:
-            await self._messenger.send(replies.unknown_action())
+        if action in _SEARCH_BUTTONS and isinstance(data, dict):
+            if not await self._permitted(user, action):
+                return
+            if await self.search_clicks.execute(action, data):
+                return
+        elif action is not None and action is not Action.SEARCH:
+            await self._perform(user, action)
             return
-        await self._perform(user, action)
+        await self.messenger.send(replies.unknown_action())
+
+
+_SEARCH_BUTTONS = frozenset({Action.PAGE, Action.PICK, Action.WAIT})
 
 
 def _action_of(data: object) -> Action | None:

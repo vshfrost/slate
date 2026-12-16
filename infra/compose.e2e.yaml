@@ -1,6 +1,7 @@
 # Накладка для E2E: docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
 # API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres, notificator і фейковий Telegram назовні
-# не публікуються, окрім фейкового Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді).
+# не публікуються, окрім фейків: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
+# TMDB на 18083 (тест задає, що вони віддають, і читає запити).
 # Notificator — справжній, з репо vshfrost/notificator: каталог з його кодом задає NOTIFICATOR_SRC (scripts/ci.sh).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
 services:
@@ -17,6 +18,8 @@ services:
     depends_on:
       postgres: { condition: service_healthy }
       notificator: { condition: service_healthy }
+      fake-prowlarr: { condition: service_healthy }
+      fake-tmdb: { condition: service_healthy }
   notificator:
     image: python:3.14.8-slim-trixie
     command: ["python", "/run.py"]
@@ -54,6 +57,36 @@ services:
     ports: ["127.0.0.1:18081:8081"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/__requests"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  fake-prowlarr:
+    image: node:24.21.0-alpine
+    user: node
+    command: ["node", "/fake-prowlarr.mjs"]
+    environment:
+      FAKE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:?задай SLATE_PROWLARR_API_KEY}
+      PORT: "9696"
+    volumes:
+      - ../e2e/fakes/fake-prowlarr.mjs:/fake-prowlarr.mjs:ro
+    ports: ["127.0.0.1:18082:9696"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9696/__requests"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  fake-tmdb:
+    image: node:24.21.0-alpine
+    user: node
+    command: ["node", "/fake-tmdb.mjs"]
+    environment:
+      FAKE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:?задай SLATE_TMDB_API_KEY}
+      PORT: "8083"
+    volumes:
+      - ../e2e/fakes/fake-tmdb.mjs:/fake-tmdb.mjs:ro
+    ports: ["127.0.0.1:18083:8083"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8083/__requests"]
       interval: 3s
       timeout: 3s
       retries: 20

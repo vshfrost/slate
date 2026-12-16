@@ -35,6 +35,11 @@ services:
       SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:?задай SLATE_NOTIFICATOR_TOKEN в infra/.env}
       SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:?задай SLATE_CHAT_CALLBACK_URL в infra/.env}
       SLATE_CHAT_BOT: ${SLATE_CHAT_BOT:-}
+      # Пошук (docs/search.md): ключі — з infra/.env.
+      SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}
+      SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
+      SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
+      SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
       SLATE_BOOTSTRAP_USERS: ${SLATE_BOOTSTRAP_USERS:-}
     depends_on:
       postgres: { condition: service_healthy }
@@ -58,6 +63,11 @@ services:
       SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:?задай SLATE_NOTIFICATOR_TOKEN в infra/.env}
       SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:?задай SLATE_CHAT_CALLBACK_URL в infra/.env}
       SLATE_CHAT_BOT: ${SLATE_CHAT_BOT:-}
+      # Пошук (docs/search.md): ключі — з infra/.env.
+      SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}
+      SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
+      SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
+      SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
     depends_on:
       app: { condition: service_healthy }
     restart: unless-stopped

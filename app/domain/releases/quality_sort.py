@@ -49,6 +49,22 @@ def sort_by_quality[T: RankedRow](rows: Sequence[T], cfg: ChainConfig) -> list[T
     return sorted(rows, key=lambda row: quality_key(row, cfg), reverse=True)
 
 
+GOOD_RES = ("1080p", "2160p")
+
+
+class Graded(Protocol):
+    @property
+    def res(self) -> str: ...
+
+    @property
+    def source(self) -> str: ...
+
+
+def is_quality(star: Graded | None) -> bool:
+    """⭐ є, не екранка й не нижча за 1080p — поріг «якісної роздачі», спільний з листом очікування."""
+    return star is not None and star.source != "cam" and star.res in GOOD_RES
+
+
 def best_picks[T: Advised](picks: Sequence[T]) -> tuple[T | None, T | None]:
     """(⭐, 📀): ⭐ — перший рядок із 🟢/🟡; 📀 — перший такий Remux, якщо ⭐ не Remux."""
     good = [p for p in picks if p.advice.startswith(_OK)]

@@ -33,6 +33,8 @@ class SearchRecord:
     created_at: datetime
     message_id: str
     rows: tuple[SearchRow, ...]  # найкращі першими
+    # Чи відома тривалість твору: без неї порада не скаже, чи роздача піде стрімом.
+    rated: bool = False
     trailers: int = 0
     notes: tuple[str, ...] = ()
 

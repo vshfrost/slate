@@ -9,7 +9,12 @@ from dataclasses import dataclass, field
 from typing import Literal
 
 from domain.releases.chain_profile import ChainConfig, effective_hdr
-from domain.releases.quality_sort import RankedRow, best_picks, quality_key
+from domain.releases.quality_sort import (
+    GOOD_RES,
+    RankedRow,
+    best_picks,
+    quality_key,
+)
 from domain.releases.release_parse import ParsedRelease, Source
 from domain.releases.seasons import season_of
 from domain.releases.stream_title import (
@@ -26,7 +31,6 @@ REMUX: FileVerdict = "remux"
 BETTER_RELEASE: FileVerdict = "better_release"
 UNKNOWN: FileVerdict = "unknown"
 
-MIN_RES = ("1080p", "2160p")  # поріг першого повідомлення
 MAX_CHECKS = 3  # скільки файлів перевіряємо за тайтл
 _GREEN = "🟢"
 
@@ -117,7 +121,7 @@ def decide(
     if not notified:
         if star.source == "cam":
             return Decision(notify=False, reason="⭐ — екранка")
-        if star.release.res not in MIN_RES:
+        if star.release.res not in GOOD_RES:
             return Decision(notify=False, reason="⭐ нижча за 1080p")
     elif key <= list(notified):
         return Decision(notify=False, reason="якість не краща за вже надіслану")

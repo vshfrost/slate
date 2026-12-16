@@ -7,7 +7,7 @@
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from domain.identity.role import Role
@@ -69,6 +69,24 @@ class Settings(BaseSettings):
     chat_bot: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,32}$")
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
     bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
+
+    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа TMDB — без другої мови й постера.
+    prowlarr_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:9696")
+    prowlarr_api_key: SecretStr = SecretStr("")
+    # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
+    prowlarr_timeout_seconds: float = Field(default=120, gt=0)
+    tmdb_url: AnyHttpUrl = AnyHttpUrl("https://api.themoviedb.org/3")
+    tmdb_api_key: SecretStr = SecretStr("")
+    # Короткий: TMDB питаємо ще до «шукаю…», поки notificator чекає на відповідь.
+    tmdb_timeout_seconds: float = Field(default=4, gt=0)
+
+    @field_validator("prowlarr_url", "tmdb_url", mode="before")
+    @classmethod
+    def _empty_url_is_default(cls, raw: object, info: ValidationInfo) -> object:
+        # compose передає незадану змінну порожнім рядком.
+        if raw != "" or info.field_name is None:
+            return raw
+        return cls.model_fields[info.field_name].default
 
     @field_validator("chat_bot", mode="before")
     @classmethod

@@ -77,7 +77,10 @@ class NotificatorMessenger:
         if not buttons:
             return
         body["buttons"] = [
-            [{"text": b.text, "data": {"action": b.action.value}} for b in row]
+            [
+                {"text": b.text, "data": {"action": b.action.value, **b.args}}
+                for b in row
+            ]
             for row in buttons
         ]
         body["callback"] = self._callback_url

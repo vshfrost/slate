@@ -3,8 +3,8 @@
 Застосунок, яким керують із групи Telegram через двобічний шлюз notificator. Зовнішні сервіси: Prowlarr, TorrServer,
 qBittorrent, TMDB, Jellyfin.
 
-Зараз є каркас (шари, Postgres, перевірки якості, CI) і чат: користувачі з ролями, вхід від notificator, команда `/version`
-([docs/chat.md](docs/chat.md)). Решта поведінки — в планах.
+Зараз є каркас (шари, Postgres, перевірки якості, CI) чат (користувачі з ролями, вхід від notificator, `/version` — [docs/chat.md](docs/chat.md))
+і пошук роздач із чату ([docs/search.md](docs/search.md)). Решта поведінки — в планах.
 План робіт — [SL-2 «Каркас slate з hexpy-boilerplate»](https://github.com/vshfrost/slate/issues/3) і задачі довкола нього.
 Документація — у [docs/](docs/README.md).
 
@@ -32,7 +32,7 @@ app/bootstrap/       єдине місце, де все з'єднується (s
 Потрібні [uv](https://docs.astral.sh/uv/) (Python 3.14 він поставить сам) і Docker.
 
 ```bash
-cp infra/.env.example infra/.env        # впиши POSTGRES_PASSWORD і налаштування чату (docs/chat.md)
+cp infra/.env.example infra/.env        # впиши POSTGRES_PASSWORD, налаштування чату (docs/chat.md) й пошуку (docs/search.md)
 docker compose -f infra/compose.yaml up -d --build --wait
 curl http://127.0.0.1:8000/healthz      # {"status":"ok"}
 docker compose -f infra/compose.yaml down
