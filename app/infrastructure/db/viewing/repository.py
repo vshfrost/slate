@@ -3,10 +3,12 @@
 from datetime import datetime
 from uuid import UUID
 
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.viewing import View
 from domain.viewing.speed_calibration import SpeedSample
+from infrastructure.db.viewing.tables import SpeedSampleRow, ViewRow
 
 
 class SqlAlchemyViewingRepository:
@@ -14,9 +16,32 @@ class SqlAlchemyViewingRepository:
         self._session = session
 
     async def add_view(self, view: View) -> None:
-        return None
+        await self._session.execute(
+            insert(ViewRow)
+            .values(
+                id=view.id,
+                user_id=view.user_id.value,
+                title=view.title,
+                quality=view.quality,
+                tracker=view.tracker,
+                info_hash=view.info_hash,
+                watched_at=view.watched_at,
+            )
+            .on_conflict_do_nothing()
+        )
 
     async def add_sample(
         self, sample_id: UUID, sample: SpeedSample, measured_at: datetime
     ) -> None:
-        return None
+        await self._session.execute(
+            insert(SpeedSampleRow)
+            .values(
+                id=sample_id,
+                tracker=sample.tracker,
+                seeders=sample.seeders,
+                leechers=sample.leechers,
+                mbps=sample.mbps,
+                measured_at=measured_at,
+            )
+            .on_conflict_do_nothing()
+        )

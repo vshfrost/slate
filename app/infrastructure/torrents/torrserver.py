@@ -1,6 +1,8 @@
 """TorrServer: POST /torrents, POST /torrent/upload, GET /stream (список файлів і потік)."""
 
 import asyncio
+import contextlib
+import http
 import http.client
 import json
 import logging
@@ -21,8 +23,14 @@ logger = logging.getLogger(__name__)
 
 _CALL_TIMEOUT = 10.0
 _POLL = 2.0  # с між запитами списку файлів
+_SPEED_POLL = 1.0  # с між замірами швидкості
+_PRELOAD_WAIT = 1.0
 _BOUNDARY = "slate-torrent-upload"
 _MAX_BODY = 20 * 1024 * 1024
+
+
+class _NotFound(TorrentsUnavailable):
+    """TorrServer відповів 404."""
 
 
 class TorrServer:
@@ -54,17 +62,24 @@ class TorrServer:
         self, source: TorrentSource, title: str, within: float, *, keep: bool = False
     ) -> None:
         timeout = min(within, _CALL_TIMEOUT)
+        title = " ".join(title.split())  # перенос рядка зламав би multipart
         if source.content is None:
             body = {
                 "action": "add",
                 "link": source.link,
                 "title": title,
-                "save_to_db": False,
+                "save_to_db": keep,
             }
             await self._torrents(body, timeout)
             return
-        # Поля `save` нема навмисно: TorrServer зберігає торент у базу за самою його наявністю.
+        # TorrServer зберігає торент у базу за самою наявністю поля `save`: без `keep` його нема.
+        save = (
+            f'--{_BOUNDARY}\r\nContent-Disposition: form-data; name="save"\r\n\r\ntrue\r\n'
+            if keep
+            else ""
+        )
         head = (
+            f"{save}"
             f"--{_BOUNDARY}\r\n"
             f'Content-Disposition: form-data; name="title"\r\n\r\n{title}\r\n'
             f"--{_BOUNDARY}\r\n"
@@ -89,7 +104,9 @@ class TorrServer:
             view = _json(payload)
             stats = view.get("file_stats") if isinstance(view, dict) else None
             files = [
-                TorrentFile(f["id"], int(f.get("length") or 0))
+                TorrentFile(
+                    f["id"], int(f.get("length") or 0), str(f.get("path") or "")
+                )
                 for f in stats or []
                 if isinstance(f, dict) and isinstance(f.get("id"), int)
             ]
@@ -110,10 +127,34 @@ class TorrServer:
         return f"{self._base_url}/stream?{query}"
 
     async def preload(self, info_hash: str, file_id: int) -> None:
-        return None
+        # TorrServer відповідає лише після прогріву, але не кидає його, коли зʼєднання закрито.
+        query = urlencode({"link": info_hash, "index": file_id})
+        url = f"/stream?{query}&preload&stat"
+        with contextlib.suppress(TorrentsUnavailable):
+            await asyncio.to_thread(self._call, url, timeout=_PRELOAD_WAIT, quiet=True)
 
     async def peak_speed(self, info_hash: str, within: float) -> float | None:
-        return None
+        body = json.dumps({"action": "get", "hash": info_hash}).encode()
+        deadline = time.monotonic() + within
+        peak = 0.0
+        while True:
+            try:
+                payload = await asyncio.to_thread(
+                    self._call,
+                    "/torrents",
+                    body,
+                    "application/json",
+                    timeout=_CALL_TIMEOUT / 2,
+                )
+            except _NotFound:
+                return None
+            view = _json(payload)
+            speed = view.get("download_speed") if isinstance(view, dict) else None
+            if isinstance(speed, int | float):
+                peak = max(peak, speed * 8 / 1e6)  # байт/с → Мбіт/с
+            if (left := deadline - time.monotonic()) <= 0:
+                return peak
+            await asyncio.sleep(min(_SPEED_POLL, left))
 
     async def _torrents(self, body: dict[str, Any], within: float) -> Any:
         payload = await asyncio.to_thread(
@@ -132,6 +173,7 @@ class TorrServer:
         content_type: str = "",
         *,
         timeout: float,
+        quiet: bool = False,
     ) -> bytes:
         """POST з тілом `data`, без нього — GET."""
         request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
@@ -143,10 +185,13 @@ class TorrServer:
             with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
                 return bytes(response.read(_MAX_BODY))
         except urllib.error.HTTPError as error:
+            if error.code == http.HTTPStatus.NOT_FOUND:
+                raise _NotFound("TorrServer не відповідає") from None
             reason = f"HTTP {error.code}"
         except (OSError, http.client.HTTPException) as error:
             reason = type(error).__name__
-        logger.warning("TorrServer не відповідає: %s", reason)
+        if not quiet:
+            logger.warning("TorrServer не відповідає: %s", reason)
         raise TorrentsUnavailable("TorrServer не відповідає")
 
 

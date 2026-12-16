@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import delete
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application.ports.media import TitleMatch
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from infrastructure.db.search.tables import SearchResultRow
 
@@ -32,6 +33,7 @@ class SqlAlchemySearchRepository:
                     "trailers": record.trailers,
                     "notes": list(record.notes),
                     "page": record.page,
+                    "match": None if record.match is None else asdict(record.match),
                 },
             )
         )
@@ -55,4 +57,5 @@ class SqlAlchemySearchRepository:
             trailers=row.data["trailers"],
             notes=tuple(row.data["notes"]),
             page=row.data.get("page", 1),
+            match=TitleMatch(**match) if (match := row.data.get("match")) else None,
         )

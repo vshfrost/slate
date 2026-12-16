@@ -19,6 +19,8 @@ from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
 from application.search.check import CHECK_JOB
 from application.search.owned import OwnedLookup
+from application.stream import replies as stream_replies
+from application.stream.run import STREAM_JOB
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 
@@ -51,12 +53,14 @@ class SearchClicks:
         elif action is Action.PAGE and _positive(number):
             await self._show(record, min(number, replies.page_count(record)))
         elif _positive(number) and number <= len(record.rows):
-            await self._release(action, record, number)
+            await self._release(action, record, number, user_id)
         else:
             return False
         return True
 
-    async def _release(self, action: Action, record: SearchRecord, number: int) -> None:
+    async def _release(
+        self, action: Action, record: SearchRecord, number: int, user_id: UserId
+    ) -> None:
         """Кнопки одної роздачі: картка та дії під нею."""
         if action is Action.PICK:
             row = await self._with_owned(record.rows[number - 1])
@@ -68,7 +72,17 @@ class SearchClicks:
                 {"search_id": record.id.hex, "number": number, "message_id": sent.id},
             )
         elif action is Action.STREAM:
-            await self.messenger.send(replies.stream_later(number))
+            sent = await self.messenger.send(stream_replies.adding(number))
+            await self.queue.enqueue(
+                STREAM_JOB,
+                {
+                    "search_id": record.id.hex,
+                    "number": number,
+                    "message_id": sent.id,
+                    "view_id": self.ids.new().hex,
+                    "user_id": str(user_id),
+                },
+            )
         else:
             await self.messenger.send(replies.download_later(number))
 

@@ -120,6 +120,7 @@ class RunSearch:
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
+            match=match,
         )
         async with self.uow() as tx:
             await tx.searches.save(record)
@@ -197,6 +198,7 @@ class RunSearch:
             advice=advice.advice,
             info_hash=info_hash,
             owned=owned.label(info_hash),
+            leechers=found.leechers,
         )
 
 

@@ -1,0 +1,28 @@
+"""Тексти «▶️ Стрім»."""
+
+from application.ports.messenger import OutgoingMessage
+
+NOT_CONFIGURED = "❌ стрім не налаштовано: задай SLATE_STREAM_BASE_URL і SLATE_STRM_DIR"
+NO_FILES = "TorrServer не віддав список файлів за 60 с"
+NO_VIDEO = "у роздачі нема відеофайлу"
+NO_EPISODES = "не розпізнав номери серій у назвах файлів"
+
+
+def adding(number: int) -> OutgoingMessage:
+    return OutgoingMessage(title=f"Роздача {number}", text="⏳ додаю на стрім …")
+
+
+def added(title: str) -> str:
+    return f"▶️ додано, за хвилину буде в Jellyfin\n{title}"
+
+
+def added_without_refresh(title: str) -> str:
+    return (
+        "▶️ додано, але Jellyfin не відповідає: зʼявиться після його наступного "
+        f"сканування бібліотеки\n{title}"
+    )
+
+
+def failed(reason: str, *, left_behind: bool = False) -> str:
+    note = "\n⚠️ торент не вдалося прибрати з TorrServer" if left_behind else ""
+    return f"❌ не додано на стрім: {reason}{note}"

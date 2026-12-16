@@ -17,6 +17,8 @@ from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
 from application.search.start import SEARCH_JOB
+from application.stream.measure import MEASURE_JOB
+from application.stream.run import STREAM_JOB
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
@@ -35,6 +37,8 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SEARCH_JOB: container.run_search.execute,
         CHECK_JOB: container.run_check.execute,
         AUTO_CHECK_JOB: container.auto_check.execute,
+        STREAM_JOB: container.stream_release.execute,
+        MEASURE_JOB: container.measure_speed.execute,
     }
 
 
