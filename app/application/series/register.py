@@ -13,7 +13,7 @@ from application.series import replies
 from domain.releases.library import TorrentFile, series_entries
 from domain.releases.seasons import season_of
 from domain.series.series_check import COMPLETE, INCOMPLETE, analyze_series
-from domain.series.updates import season_entries
+from domain.series.updates import season_entries, seasons_of
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -41,11 +41,11 @@ class RegisterSeries:
 
         Нова роздача того самого сезону пише ті самі `.strm`, тож старий запис прибирається в будь-якому разі.
         """
-        season = season_of(row.title)
-        entries = season_entries(
-            series_entries(streamed.name, streamed.year, streamed.files, row.title),
-            season,
-        )
+        found = series_entries(streamed.name, streamed.year, streamed.files, row.title)
+        seasons = seasons_of(found)
+        # Збірка кількох сезонів: поповнюється останній.
+        season = max(seasons) if len(seasons) > 1 else season_of(row.title)
+        entries = season_entries(found, season)
         ids = {entry.file_id for entry in entries}
         paths = [f.path for f in streamed.files if f.id in ids]
         total = await self._season_total(record, season)
@@ -81,11 +81,10 @@ class RegisterSeries:
                 )
         async with self.uow() as tx:
             for old in await tx.series.all():
-                same_season = (old.name, old.year, old.season) == (
+                same_season = (old.name, old.year) == (
                     streamed.name,
                     streamed.year,
-                    season,
-                )
+                ) and old.season in {season, *seasons}
                 if old.info_hash == streamed.info_hash and watch is not None:
                     watch = replace(watch, fresh=old.fresh)
                 if old.info_hash == streamed.info_hash or same_season:

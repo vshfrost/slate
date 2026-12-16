@@ -28,6 +28,11 @@ def episodes_of(entries: Sequence[StrmEntry]) -> dict[str, int]:
     return {"/".join(entry.path): entry.file_id for entry in entries}
 
 
+def seasons_of(entries: Sequence[StrmEntry]) -> set[int]:
+    """Номери сезонів за теками `Season NN`."""
+    return {int(entry.path[-2].removeprefix("Season ")) for entry in entries}
+
+
 def season_entries(entries: Sequence[StrmEntry], season: int) -> list[StrmEntry]:
     """Серії сезону; коли файли названо іншим сезоном — усі."""
     folder = f"Season {season:02d}"
