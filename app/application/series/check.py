@@ -1,24 +1,49 @@
-"""Планова перевірка: задача на кожен серіал, заміна роздачі, мертві роздачі."""
+"""Планова перевірка неповних серіалів: задача на кожен, заміна роздачі, мертві роздачі."""
 
+import contextlib
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import tzinfo
+from uuid import UUID
 
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.library import MediaServer, StrmLibrary
-from application.ports.messenger import Messenger
-from application.ports.series import SeriesUnitOfWork
-from application.ports.torrents import TorrentStreamer
+from application.ports.library import (
+    LibraryUnavailable,
+    MediaServer,
+    MediaServerUnavailable,
+    StrmLibrary,
+)
+from application.ports.messenger import Messenger, OutgoingMessage
+from application.ports.series import SeriesUnitOfWork, SeriesWatch
+from application.ports.torrents import (
+    TorrentSource,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
+from application.series import replies
 from domain.jobs.cron import CronSchedule
+from domain.releases.library import StrmEntry, series_entries, stream_line
+from domain.series.updates import (
+    dead_since,
+    episodes_of,
+    marked_title,
+    season_entries,
+    to_delete,
+)
 
 SERIES_SCAN_JOB = "series_scan"
 SERIES_CHECK_JOB = "series_check"
 SERIES_NOTIFY_JOB = "series_notify"
+LOAD_SECONDS = 10.0
+ADD_SECONDS = 10.0
+FILES_SECONDS = 60.0
 
 
 @dataclass(frozen=True, kw_only=True)
 class ScanSeries:
+    """За розкладом: по задачі на кожен серіал."""
+
     uow: Callable[[], SeriesUnitOfWork]
     queue: JobQueue
     clock: Clock
@@ -26,22 +51,213 @@ class ScanSeries:
     zone: tzinfo
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        return None
+        now = self.clock.now()
+        # Ключ слота: повтор цієї задачі не ставить перевірки вдруге.
+        slot = max(cron.latest_slot(now, self.zone) for cron in self.crons)
+        async with self.uow() as tx:
+            watches = await tx.series.all()
+        for watch in watches:
+            await self.queue.enqueue(
+                SERIES_CHECK_JOB,
+                {"watch_id": watch.id.hex},
+                unique_key=f"{SERIES_CHECK_JOB}:{watch.id.hex}:{slot.isoformat()}",
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
 class CheckSeries:
+    """Перевірка одного серіалу. Повтор після збою безпечний."""
+
     uow: Callable[[], SeriesUnitOfWork]
     queue: JobQueue
     clock: Clock
     streamer: TorrentStreamer
-    library: StrmLibrary | None
+    library: StrmLibrary | None  # None — теку `.strm` не задано
     stream_base: str
     media_server: MediaServer
     messenger: Messenger
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        return None
+        async with self.uow() as tx:
+            watch = await tx.series.get(UUID(hex=str(payload["watch_id"])))
+        if watch is None:
+            return
+        listed = await self.streamer.listed()
+        source = await self._load(watch)
+        present = watch.info_hash in listed
+        # Magnet замість .torrent нічого не каже про топік: лишаємо як є.
+        updated = (
+            source is not None
+            and source.content is not None
+            and source.info_hash != watch.info_hash
+        )
+        if updated and source is not None:
+            if present:
+                await self._swap(watch, source, listed)
+                return
+            if source.info_hash in listed:
+                # Заміна перервалась уже після прибирання старої: лишилось запамʼятати нову.
+                now = self.clock.now()
+                await self._save(
+                    replace(
+                        watch,
+                        info_hash=source.info_hash,
+                        changed_at=now,
+                        checked_at=now,
+                        dead_at=None,
+                    )
+                )
+                return
+        if not present:
+            # Роздачу прибрали з TorrServer — стежити нема за чим.
+            await self._forget(watch)
+            return
+        await self._unchanged(watch, listed[watch.info_hash], loaded=source is not None)
 
     async def notify(self, payload: Mapping[str, JsonValue]) -> None:
-        return None
+        """Окремою задачею: збій чату повторює лише повідомлення."""
+        await self.messenger.send(
+            OutgoingMessage(title=str(payload["title"]), text=str(payload["text"]))
+        )
+
+    async def _load(self, watch: SeriesWatch) -> TorrentSource | None:
+        try:
+            return await self.streamer.load(watch.torrent_url, LOAD_SECONDS)
+        except TorrentsUnavailable:
+            # Причину вже записав адаптер. Топік міг зникнути: тоді йде відлік мертвої роздачі.
+            return None
+
+    async def _entries(self, watch: SeriesWatch, info_hash: str) -> list[StrmEntry]:
+        files = await self.streamer.files(info_hash, FILES_SECONDS)
+        if not files:
+            raise TorrentsUnavailable("TorrServer не віддав список файлів")
+        return list(series_entries(watch.name, watch.year, files, watch.release_title))
+
+    async def _swap(
+        self, watch: SeriesWatch, source: TorrentSource, listed: Mapping[str, str]
+    ) -> None:
+        """Нова роздача замість старої. Стару прибираємо останньою; збій до `.strm` лишає все як було."""
+        library = self._library()
+        old, new = watch.info_hash, source.info_hash
+        old_episodes = episodes_of(await self._entries(watch, old))
+        old_marks = await self.streamer.viewed(old)
+        title = listed[old]
+        written = False
+        try:
+            await self.streamer.add(source, title, ADD_SECONDS, keep=True)
+            entries = await self._entries(watch, new)
+            if not entries:
+                # Топік віддав щось без серій: стару роздачу не чіпаємо, `checked_at` не рухаємо.
+                return
+            new_episodes = episodes_of(entries)
+            for episode, file_id in old_episodes.items():
+                if file_id in old_marks and episode in new_episodes:
+                    await self.streamer.mark_viewed(new, new_episodes[episode])
+            await library.write(
+                [
+                    (e.path, stream_line(self.stream_base, new, e.file_id))
+                    for e in entries
+                ]
+            )
+            written = True
+        finally:
+            if not written and new not in listed:
+                with contextlib.suppress(TorrentsUnavailable):
+                    await self.streamer.remove(new)
+
+        added = new_episodes.keys() - old_episodes.keys()
+        marks = await self.streamer.viewed(new)
+        fresh = tuple(
+            episode
+            for episode, file_id in new_episodes.items()
+            if (episode in added or episode in watch.fresh) and file_id not in marks
+        )
+        have = len(season_entries(entries, watch.season))
+        await self.streamer.rename(
+            new, marked_title(title, fresh=len(fresh), dead=False)
+        )
+        # Лишились тільки серії, яких у новій роздачі нема.
+        await library.remove(old)
+        if added:
+            # До прибирання старої: повтор після збою вже не побачить, що було нового.
+            await self.queue.enqueue(
+                SERIES_NOTIFY_JOB,
+                {
+                    "title": f"{watch.name} · S{watch.season:02d}",
+                    "text": replies.new_episodes(len(added), have, watch.total),
+                },
+                unique_key=f"{SERIES_NOTIFY_JOB}:{watch.id.hex}:{new}",
+            )
+        await self.streamer.remove(old)
+        await self._refresh()
+        if have >= watch.total:
+            await self._forget(watch)
+            return
+        now = self.clock.now()
+        await self._save(
+            replace(
+                watch,
+                info_hash=new,
+                have=have,
+                fresh=fresh,
+                changed_at=now,
+                checked_at=now,
+                dead_at=None,
+            )
+        )
+
+    async def _unchanged(self, watch: SeriesWatch, title: str, *, loaded: bool) -> None:
+        """Топік той самий (чи не відповідає): переглянуті нові серії й вік роздачі."""
+        now = self.clock.now()
+        if to_delete(watch.dead_at, now):
+            await self._delete(watch)
+            return
+        fresh = await self._unseen(watch)
+        dead_at = dead_since(watch.changed_at, watch.dead_at, now)
+        wanted = marked_title(title, fresh=len(fresh), dead=dead_at is not None)
+        if wanted != title:
+            await self.streamer.rename(watch.info_hash, wanted)
+        await self._save(
+            replace(
+                watch,
+                fresh=fresh,
+                dead_at=dead_at,
+                checked_at=now if loaded else watch.checked_at,
+            )
+        )
+
+    async def _unseen(self, watch: SeriesWatch) -> tuple[str, ...]:
+        if not watch.fresh:
+            return ()
+        episodes = episodes_of(await self._entries(watch, watch.info_hash))
+        marks = await self.streamer.viewed(watch.info_hash)
+        return tuple(
+            e for e in watch.fresh if e in episodes and episodes[e] not in marks
+        )
+
+    async def _delete(self, watch: SeriesWatch) -> None:
+        # Спершу `.strm`, потім торент: без доступу до теки торент лишається.
+        await self._library().remove(watch.info_hash)
+        await self.streamer.remove(watch.info_hash)
+        await self._refresh()
+        await self._forget(watch)
+
+    def _library(self) -> StrmLibrary:
+        if self.library is None or not self.stream_base:
+            raise LibraryUnavailable("теку `.strm` чи адресу потоку не задано")
+        return self.library
+
+    async def _refresh(self) -> None:
+        # Jellyfin побачить зміни й під час власного сканування.
+        with contextlib.suppress(MediaServerUnavailable):
+            await self.media_server.refresh()
+
+    async def _save(self, watch: SeriesWatch) -> None:
+        async with self.uow() as tx:
+            await tx.series.update(watch)
+            await tx.commit()
+
+    async def _forget(self, watch: SeriesWatch) -> None:
+        async with self.uow() as tx:
+            await tx.series.remove(watch.id)
+            await tx.commit()

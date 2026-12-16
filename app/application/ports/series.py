@@ -30,9 +30,7 @@ class SeriesWatch:
 
 
 class SeriesRepository(Protocol):
-    async def add(self, watch: SeriesWatch) -> None:
-        """Замінює записи тієї самої роздачі чи того самого сезону того самого серіалу."""
-        ...
+    async def add(self, watch: SeriesWatch) -> None: ...
 
     async def get(self, watch_id: UUID) -> SeriesWatch | None: ...
 

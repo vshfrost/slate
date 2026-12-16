@@ -31,9 +31,10 @@ class Action(StrEnum):
 
 ACTION_ROLES: Mapping[Action, Role] = {
     **dict.fromkeys(Action, Role.USER),
-    # user — усе, крім нотаток і правки переглянутого.
+    # user — усе, крім нотаток, правки переглянутого й «перестати стежити».
     Action.NOTE: Role.ADMIN,
     Action.LOG: Role.ADMIN,
+    Action.UNWATCH: Role.ADMIN,
 }
 
 

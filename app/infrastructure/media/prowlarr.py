@@ -63,6 +63,7 @@ def _release(item: Any) -> FoundRelease | None:
         title=title,
         indexer=str(item.get("indexer") or "?"),
         link=_without_api_key(link),
+        torrent_url=_torrent_url(item.get("downloadUrl")),
         info_hash=_info_hash(item.get("infoHash"), link),
         size=_number(item.get("size")),
         seeders=-1 if seeders is None else _number(seeders),
@@ -76,6 +77,12 @@ def _release(item: Any) -> FoundRelease | None:
             None,
         ),
     )
+
+
+def _torrent_url(download: object) -> str:
+    if isinstance(download, str) and download.startswith(("http://", "https://")):
+        return _without_api_key(download)
+    return ""
 
 
 def _info_hash(value: object, link: str) -> str:

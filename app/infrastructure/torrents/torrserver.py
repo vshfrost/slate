@@ -1,4 +1,4 @@
-"""TorrServer: POST /torrents, POST /torrent/upload, GET /stream (список файлів і потік)."""
+"""TorrServer: POST /torrents, POST /torrent/upload, POST /viewed, GET /stream (список файлів і потік)."""
 
 import asyncio
 import contextlib
@@ -50,13 +50,18 @@ class TorrServer:
         }
 
     async def load(self, link: str, within: float) -> TorrentSource:
-        return await asyncio.to_thread(
-            load_source,
-            link,
-            prowlarr_url=self._prowlarr_url,
-            api_key=self._api_key,
-            timeout=min(within, _CALL_TIMEOUT),
-        )
+        try:
+            return await asyncio.to_thread(
+                load_source,
+                link,
+                prowlarr_url=self._prowlarr_url,
+                api_key=self._api_key,
+                timeout=min(within, _CALL_TIMEOUT),
+            )
+        except TorrentsUnavailable as error:
+            # Текст без адрес і ключів.
+            logger.warning("Роздачу не прочитано: %s", error)
+            raise
 
     async def add(
         self, source: TorrentSource, title: str, within: float, *, keep: bool = False
@@ -127,13 +132,48 @@ class TorrServer:
         return f"{self._base_url}/stream?{query}"
 
     async def viewed(self, info_hash: str) -> set[int]:
-        return set()
+        answer = await self._viewed({"action": "list", "hash": info_hash})
+        # Без жодної позначки TorrServer віддає null.
+        marks = _json(answer) or [] if answer.strip() else []
+        if not isinstance(marks, list):
+            raise TorrentsUnavailable("TorrServer відповів не списком")
+        return {
+            m["file_index"]
+            for m in marks
+            if isinstance(m, dict) and isinstance(m.get("file_index"), int)
+        }
 
     async def mark_viewed(self, info_hash: str, file_id: int) -> None:
-        return None
+        await self._viewed({"action": "set", "hash": info_hash, "file_index": file_id})
 
     async def rename(self, info_hash: str, title: str) -> None:
-        return None
+        # `set` замінює всі поля: постер і решту беремо з самого торента.
+        current = await self._torrents(
+            {"action": "get", "hash": info_hash}, _CALL_TIMEOUT
+        )
+        kept = current if isinstance(current, dict) else {}
+        body = {
+            "action": "set",
+            "hash": info_hash,
+            "title": title,
+            **{k: kept[k] for k in ("poster", "data", "category") if kept.get(k)},
+        }
+        await asyncio.to_thread(
+            self._call,
+            "/torrents",
+            json.dumps(body).encode(),
+            "application/json",
+            timeout=_CALL_TIMEOUT,
+        )
+
+    async def _viewed(self, body: dict[str, Any]) -> bytes:
+        return await asyncio.to_thread(
+            self._call,
+            "/viewed",
+            json.dumps(body).encode(),
+            "application/json",
+            timeout=_CALL_TIMEOUT,
+        )
 
     async def preload(self, info_hash: str, file_id: int) -> None:
         # TorrServer відповідає лише після прогріву, але не кидає його, коли зʼєднання закрито.

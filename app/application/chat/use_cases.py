@@ -133,6 +133,10 @@ class HandleChatMessage(_ChatUseCase):
             await self.now_list.show()
         elif action is Action.WATCHED:
             await self.watched_list.show(admin=self._takes_notes(user))
+        elif action is Action.SERIES:
+            await self.series_list.show(
+                admin=allowed(user.role, Action.UNWATCH, self.policy)
+            )
         elif action is Action.LOG:
             await self.log_view.execute(user.id, _argument(text))
         else:
@@ -170,6 +174,8 @@ class HandleChatClick(_ChatUseCase):
             return await self.download_clicks.execute(action, data)
         if action in _NOW_BUTTONS:
             return await self.now_clicks.execute(action, data)
+        if action is Action.UNWATCH:
+            return await self.series_list.unwatch(data)
         return await self.watched_clicks.execute(
             action, data, user_id=user.id, admin=self._takes_notes(user)
         )
@@ -195,7 +201,13 @@ _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
 
 _WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE})
 
-_BUTTONS = _SEARCH_BUTTONS | _DOWNLOAD_BUTTONS | _NOW_BUTTONS | _WATCHED_BUTTONS
+_BUTTONS = (
+    _SEARCH_BUTTONS
+    | _DOWNLOAD_BUTTONS
+    | _NOW_BUTTONS
+    | _WATCHED_BUTTONS
+    | {Action.UNWATCH}
+)
 
 
 def _argument(text: str) -> str:

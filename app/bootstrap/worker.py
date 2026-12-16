@@ -28,7 +28,7 @@ from application.series.check import (
 )
 from application.stream.measure import MEASURE_JOB
 from application.stream.run import STREAM_JOB
-from bootstrap.container import Container, build_container
+from bootstrap.container import Container, build_container, series_crons
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
 from infrastructure.jobs.runner import run_worker
@@ -38,8 +38,15 @@ logger = logging.getLogger(__name__)
 
 
 def schedule(settings: Settings) -> Sequence[ScheduleEntry]:
-    """Періодичні задачі."""
-    return ()
+    """Періодичні задачі: перевірка неповних серіалів."""
+    return tuple(
+        ScheduleEntry(
+            name=f"series:{at:%H:%M}", cron=cron, kind=SERIES_SCAN_JOB, payload={}
+        )
+        for at, cron in zip(
+            settings.series_check_times, series_crons(settings), strict=True
+        )
+    )
 
 
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
