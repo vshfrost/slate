@@ -473,6 +473,8 @@ def releases(world: World, query: str, datatable: list[list[str]]) -> None:
             info_hash=info_hash_of(link),
             seeders=100,
             size=10 * GB,
+            # Prowlarr завжди називає категорію: без неї серіал не впізнати.
+            category=5000 if " S0" in name else 2000,
         )
         for name, link in datatable[1:]
     ]
