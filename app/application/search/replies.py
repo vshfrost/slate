@@ -1,16 +1,21 @@
 """Тексти пошуку. Підпис фото в Telegram — до 1024 символів, тож рядки короткі.
 
-Ні посилань, ні назв роздач тут нема: лише якість, вага, сіди й порада.
+Посилань тут нема. У видачі нема й назв роздач — вони лише на картці та у висновку перевірки.
 """
+
+from typing import TYPE_CHECKING
 
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow
 from domain.identity.access import Action
+from domain.releases.file_check import Track, Verdict
 from domain.releases.quality_sort import best_picks, is_quality
+from domain.releases.release_parse import ParsedRelease
 
 PAGE_SIZE = 8
 ROW_BUTTONS = 3  # notificator: не більше 3 кнопок у рядку
 MAX_QUERY = 100
+MAX_REPORT = 3500  # повідомлення Telegram — до 4096 символів разом із заголовком
 SEARCHING_TITLE = "🔎 шукаю …"
 
 _RES = {"2160p": "4K", "1080p": "1080p", "720p": "720p"}
@@ -22,6 +27,9 @@ _SOURCE = {
     "hdtv": "HDTV",
     "cam": "екранка",
 }
+
+if TYPE_CHECKING:
+    from application.search.check import FileCheck
 
 type Keyboard = tuple[tuple[Button, ...], ...]
 
@@ -38,10 +46,119 @@ def search_expired() -> OutgoingMessage:
     return OutgoingMessage(title="Пошук застарів", text="Пошук застарів, повтори.")
 
 
-def release_card_later(number: int) -> OutgoingMessage:
-    return OutgoingMessage(
-        title=f"Роздача {number}", text="Картка роздачі з'явиться пізніше."
+def _release_title(number: int) -> str:
+    return f"Роздача {number}"
+
+
+def release_card(record: SearchRecord, number: int, row: SearchRow) -> OutgoingMessage:
+    seeders = "?" if row.seeders < 0 else str(row.seeders)
+    facts = [
+        f"Роздільність: {_RES.get(row.res, 'невідома')}",
+        f"Джерело: {_SOURCE.get(row.source, 'невідоме')}",
+        f"На екрані: {row.hdr}",
+        f"Вага: {_size(row.size)}",
+        f"Сідери: {seeders}",
+        "Українська доріжка: 🇺🇦" if row.ua else "",
+        f"Порада: {row.advice}",
+        row.owned,
+        f"Перевірка: {row.check}" if row.check else "",
+        row.dv_note,
+    ]
+    args: dict[str, str | int] = {"search": record.id.hex, "n": number}
+    buttons = tuple(
+        Button(label, action, args)
+        for label, action in (
+            ("🔎 Перевірити", Action.CHECK),
+            ("▶️ Стрім", Action.STREAM),
+            ("⬇️ Скачати", Action.DOWNLOAD),
+        )
     )
+    return OutgoingMessage(
+        title=_release_title(number),
+        text=_cut("\n".join([row.title, "", *(f for f in facts if f)])),
+        buttons=(buttons,),
+    )
+
+
+def checking(number: int) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=_release_title(number), text="🔎 перевіряю файл, до хвилини …"
+    )
+
+
+def stream_later(number: int) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=_release_title(number), text="Стрім з'явиться пізніше."
+    )
+
+
+def download_later(number: int) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=_release_title(number), text="Скачування з'явиться пізніше."
+    )
+
+
+_SHORT_VERDICT = {
+    Verdict.STREAM_OK: "✅ стрім ок",
+    Verdict.SLOW: "⚠️ гальмуватиме",
+    Verdict.BETTER_RELEASE: "⛔ інша роздача",
+    Verdict.UNKNOWN: "❔ не вдалося перевірити",
+}
+_VERDICT = {
+    Verdict.STREAM_OK: "✅ стрім ок",
+    Verdict.SLOW: "⚠️ стрім гальмуватиме: краще скачати",
+    Verdict.BETTER_RELEASE: "⛔ краще взяти іншу роздачу",
+}
+
+
+def short_verdict(verdict: Verdict) -> str:
+    return _SHORT_VERDICT[verdict]
+
+
+def dv_note(named: ParsedRelease, found: str, *, was: str, now: str) -> str:
+    if named.dv_profile is None:
+        title = "у назві профілю нема"
+    else:
+        inferred = " (припущено)" if named.dv_profile_inferred else ""
+        title = f"у назві {named.dv_profile}{inferred}"
+    before = f" (за назвою було б {was})" if now != was else ""
+    return f"Dolby Vision: {title}, у файлі {found}; екран покаже {now}{before}"
+
+
+def _tracks(prefix: str, tracks: tuple[Track, ...]) -> str:
+    items = "; ".join(
+        f"#{t.index} {t.codec} {t.language}" + (f" «{t.title}»" if t.title else "")
+        for t in tracks
+    )
+    return f"{prefix}: {items}" if items else ""
+
+
+def _cut(text: str) -> str:
+    return text if len(text) <= MAX_REPORT else text[: MAX_REPORT - 1] + "…"
+
+
+def check_report(row: SearchRow, check: FileCheck) -> str:
+    """Повний висновок перевірки файлу."""
+    analysis = check.analysis
+    if analysis.verdict is Verdict.UNKNOWN:
+        lines = [
+            f"❔ не вдалося перевірити: {check.reason}",
+            f"Порада (без перевірки файлу): {row.advice}",
+        ]
+    else:
+        lines = [
+            _VERDICT[analysis.verdict],
+            *(f"• {problem}" for problem in analysis.problems),
+            row.dv_note or f"Екран покаже: {row.hdr}",
+            f"Порада: {row.advice}",
+            row.owned,
+            _tracks("Відео", analysis.video),
+            _tracks("Аудіо", analysis.audio),
+            _tracks("Субтитри", analysis.subtitles),
+        ]
+    if check.left_behind:
+        lines.append("⚠️ тимчасовий торент не вдалося прибрати з TorrServer")
+    return _cut("\n".join([row.title, "", *(line for line in lines if line)]))
 
 
 def waiting_later() -> OutgoingMessage:
@@ -73,7 +190,7 @@ def _line(row: SearchRow, *, advice: bool = True) -> str:
     seeders = "?" if row.seeders < 0 else str(row.seeders)
     parts = [_quality(row), _size(row.size)]
     if advice:
-        parts += [f"👤{seeders}", "🇺🇦" if row.ua else "", row.advice]
+        parts += [f"👤{seeders}", "🇺🇦" if row.ua else "", row.owned or row.advice]
     return " · ".join(part for part in parts if part)
 
 
@@ -89,11 +206,20 @@ def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     """Текст і кнопки сторінки `page` (з 1)."""
     rows = record.rows
     star, disc = best_picks(rows)
-    head = [
-        f"{icon} №{rows.index(pick) + 1} · {_line(pick, advice=False)}"
+    picks = [
+        (icon, rows.index(pick) + 1, pick)
         for icon, pick in (("⭐", star), ("📀", disc))
         if pick is not None
     ]
+    head = [
+        " · ".join(
+            part
+            for part in (f"{icon} №{n}", _line(pick, advice=False), pick.check)
+            if part
+        )
+        for icon, n, pick in picks
+    ]
+    head += [f"№{n}: {pick.dv_note}" for _, n, pick in picks if pick.dv_note]
     quality = _has_quality(record, star)
     if not rows:
         head.append("Нічого не знайдено.")

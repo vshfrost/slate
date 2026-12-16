@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
+from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
 from application.search.start import SEARCH_JOB
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
@@ -30,7 +31,11 @@ SCHEDULE: Sequence[ScheduleEntry] = ()
 
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
     """Обробники за видом задачі."""
-    return {SEARCH_JOB: container.run_search.execute}
+    return {
+        SEARCH_JOB: container.run_search.execute,
+        CHECK_JOB: container.run_check.execute,
+        AUTO_CHECK_JOB: container.auto_check.execute,
+    }
 
 
 class Worker:

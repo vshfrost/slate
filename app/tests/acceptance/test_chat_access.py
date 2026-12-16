@@ -13,6 +13,7 @@ from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMe
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.messenger import MessengerUnavailable
 from application.search.clicks import SearchClicks
+from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
 from domain.identity.access import ACTION_ROLES, Action
 from domain.identity.role import Role
@@ -24,6 +25,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
+from tests.support.torrents import FakeDownloads, FakeStreamer
 
 scenarios("features/chat_access.feature")
 
@@ -90,9 +92,18 @@ def click_use_case(
     messenger: FakeMessenger,
     build: Build,
     clock: FakeClock,
+    queue: PostgresJobQueue,
 ) -> HandleChatClick:
+    streamer = FakeStreamer(clock)
     return HandleChatClick(
-        search_clicks=SearchClicks(uow=uow, messenger=messenger, clock=clock),
+        search_clicks=SearchClicks(
+            uow=uow,
+            messenger=messenger,
+            clock=clock,
+            queue=queue,
+            owned=OwnedLookup(streamer=streamer, downloads=FakeDownloads()),
+            streamer=streamer,
+        ),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

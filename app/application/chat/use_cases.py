@@ -112,7 +112,16 @@ class HandleChatClick(_ChatUseCase):
         await self.messenger.send(replies.unknown_action())
 
 
-_SEARCH_BUTTONS = frozenset({Action.PAGE, Action.PICK, Action.WAIT})
+_SEARCH_BUTTONS = frozenset(
+    {
+        Action.PAGE,
+        Action.PICK,
+        Action.WAIT,
+        Action.CHECK,
+        Action.STREAM,
+        Action.DOWNLOAD,
+    }
+)
 
 
 def _action_of(data: object) -> Action | None:

@@ -12,7 +12,9 @@ from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
+from application.search.check import AutoCheck, CheckFile, RunCheck
 from application.search.clicks import SearchClicks
+from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
 from bootstrap.settings import Settings
@@ -27,6 +29,9 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
+from infrastructure.probe.ffprobe import Ffprobe
+from infrastructure.torrents.qbittorrent import QBittorrentDownloads
+from infrastructure.torrents.torrserver import TorrServer
 
 # Стеля ваги одного скачування для поради «не влізе»; реальне вільне місце зʼявиться зі скачуванням (SL-10).
 DOWNLOAD_LIMIT_BYTES = 70 * 1024**3
@@ -45,6 +50,8 @@ class Container:
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
     run_search: RunSearch
+    run_check: RunCheck
+    auto_check: AutoCheck
 
 
 def build_container(settings: Settings) -> Container:
@@ -64,6 +71,26 @@ def build_container(settings: Settings) -> Container:
         base_url=str(settings.tmdb_url),
         api_key=settings.tmdb_api_key.get_secret_value(),
         timeout=settings.tmdb_timeout_seconds,
+    )
+    torrserver = TorrServer(
+        base_url=str(settings.torrserver_url),
+        prowlarr_url=str(settings.prowlarr_url),
+        api_key=settings.prowlarr_api_key.get_secret_value(),
+    )
+    owned = OwnedLookup(
+        streamer=torrserver,
+        downloads=QBittorrentDownloads(
+            base_url=str(settings.qbit_url),
+            user=settings.qbit_user,
+            password=settings.qbit_password.get_secret_value(),
+        ),
+    )
+    check_file = CheckFile(
+        streamer=torrserver,
+        probe=Ffprobe(),
+        owned=owned,
+        clock=clock,
+        chain=load_chain_config({}),
     )
     return Container(
         settings=settings,
@@ -87,7 +114,12 @@ def build_container(settings: Settings) -> Container:
         ),
         handle_chat_click=HandleChatClick(
             search_clicks=SearchClicks(
-                uow=unit_of_work, messenger=messenger, clock=clock
+                uow=unit_of_work,
+                messenger=messenger,
+                clock=clock,
+                queue=queue,
+                owned=owned,
+                streamer=torrserver,
             ),
             uow=unit_of_work,
             messenger=messenger,
@@ -107,5 +139,19 @@ def build_container(settings: Settings) -> Container:
             chain=load_chain_config({}),
             advisor=load_advisor_config({}),
             space_bytes=DOWNLOAD_LIMIT_BYTES,
+            queue=queue,
+            owned=owned,
+        ),
+        run_check=RunCheck(
+            uow=unit_of_work,
+            messenger=messenger,
+            check_file=check_file,
+            clock=clock,
+        ),
+        auto_check=AutoCheck(
+            uow=unit_of_work,
+            messenger=messenger,
+            check_file=check_file,
+            clock=clock,
         ),
     )

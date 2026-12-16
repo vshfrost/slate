@@ -31,13 +31,18 @@ class SqlAlchemySearchRepository:
                     "rated": record.rated,
                     "trailers": record.trailers,
                     "notes": list(record.notes),
+                    "page": record.page,
                 },
             )
         )
         await self._session.flush()
 
-    async def get(self, search_id: UUID) -> SearchRecord | None:
-        row = await self._session.get(SearchResultRow, search_id)
+    async def get(
+        self, search_id: UUID, *, for_update: bool = False
+    ) -> SearchRecord | None:
+        row = await self._session.get(
+            SearchResultRow, search_id, with_for_update=for_update or None
+        )
         if row is None:
             return None
         return SearchRecord(
@@ -49,4 +54,5 @@ class SqlAlchemySearchRepository:
             rated=row.data["rated"],
             trailers=row.data["trailers"],
             notes=tuple(row.data["notes"]),
+            page=row.data.get("page", 1),
         )

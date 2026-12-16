@@ -1,5 +1,6 @@
 // Фейковий Prowlarr для E2E: GET /api/v1/search з ключем у заголовку X-Api-Key (інакше 401).
 //   POST /__releases  → {query, releases}: що віддати на запит; {query, status}: відповісти помилкою
+//   GET  /<n>/download?apikey=…&link=<id> → .torrent роздачі <id> (без ключа 401)
 //   GET  /__requests  → прийняті пошуки [{query, categories, type, key}]; DELETE — очистити журнал
 import { createServer } from "node:http";
 
@@ -28,6 +29,12 @@ createServer((req, res) => {
       const { query, ...answer } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
       answers.set(query, answer);
       return send(res, 200, { ok: true });
+    }
+    if (url.pathname.endsWith("/download")) {
+      if (url.searchParams.get("apikey") !== apiKey) return send(res, 401, {});
+      const name = `${url.searchParams.get("link")}.mkv`;
+      res.writeHead(200, { "content-type": "application/x-bittorrent" });
+      return res.end(`d8:announce3:url4:infod6:lengthi1e4:name${Buffer.byteLength(name)}:${name}ee`);
     }
     if (url.pathname !== "/api/v1/search") return send(res, 404, {});
     const query = url.searchParams.get("query") ?? "";

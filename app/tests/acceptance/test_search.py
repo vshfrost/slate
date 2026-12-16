@@ -10,9 +10,19 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.ports.job_queue import Job
 from application.ports.media import TitleMatch
 from application.ports.messenger import Button
+from application.search.check import (
+    AUTO_CHECK_JOB,
+    CHECK_JOB,
+    CHECK_TITLE,
+    AutoCheck,
+    CheckFile,
+    RunCheck,
+)
 from application.search.clicks import SearchClicks
+from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
 from domain.identity.role import Role
@@ -27,11 +37,20 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.torrents import (
+    FakeDownloads,
+    FakeProbe,
+    FakeStreamer,
+    info_hash_of,
+)
 
 scenarios(
     "features/search_two_languages.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
+    "features/release_card.feature",
+    "features/file_check.feature",
+    "features/auto_check.feature",
 )
 
 GB = 1024**3
@@ -55,6 +74,59 @@ def index() -> FakeIndex:
 @pytest.fixture
 def catalog() -> FakeCatalog:
     return FakeCatalog()
+
+
+@pytest.fixture
+def streamer(clock: FakeClock) -> FakeStreamer:
+    return FakeStreamer(clock)
+
+
+@pytest.fixture
+def downloads() -> FakeDownloads:
+    return FakeDownloads()
+
+
+@pytest.fixture
+def probe() -> FakeProbe:
+    return FakeProbe()
+
+
+@pytest.fixture
+def owned(streamer: FakeStreamer, downloads: FakeDownloads) -> OwnedLookup:
+    return OwnedLookup(streamer=streamer, downloads=downloads)
+
+
+@pytest.fixture
+def check_file(
+    streamer: FakeStreamer, probe: FakeProbe, owned: OwnedLookup, clock: FakeClock
+) -> CheckFile:
+    return CheckFile(
+        streamer=streamer,
+        probe=probe,
+        owned=owned,
+        clock=clock,
+        chain=load_chain_config({}),
+    )
+
+
+@pytest.fixture
+def run_check(
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    check_file: CheckFile,
+    clock: FakeClock,
+) -> RunCheck:
+    return RunCheck(uow=uow, messenger=messenger, check_file=check_file, clock=clock)
+
+
+@pytest.fixture
+def auto_check(
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    check_file: CheckFile,
+    clock: FakeClock,
+) -> AutoCheck:
+    return AutoCheck(uow=uow, messenger=messenger, check_file=check_file, clock=clock)
 
 
 @pytest.fixture(autouse=True)
@@ -84,10 +156,22 @@ def chat(
 
 @pytest.fixture
 def clicks(
-    uow: UnitOfWorkFactory, messenger: FakeMessenger, clock: FakeClock
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    clock: FakeClock,
+    queue: PostgresJobQueue,
+    owned: OwnedLookup,
+    streamer: FakeStreamer,
 ) -> HandleChatClick:
     return HandleChatClick(
-        search_clicks=SearchClicks(uow=uow, messenger=messenger, clock=clock),
+        search_clicks=SearchClicks(
+            uow=uow,
+            messenger=messenger,
+            clock=clock,
+            queue=queue,
+            owned=owned,
+            streamer=streamer,
+        ),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -102,6 +186,8 @@ def run_search(
     index: FakeIndex,
     catalog: FakeCatalog,
     clock: FakeClock,
+    queue: PostgresJobQueue,
+    owned: OwnedLookup,
 ) -> RunSearch:
     return RunSearch(
         uow=uow,
@@ -112,6 +198,8 @@ def run_search(
         chain=load_chain_config({}),
         advisor=load_advisor_config({}),
         space_bytes=70 * GB,
+        queue=queue,
+        owned=owned,
     )
 
 
@@ -183,6 +271,7 @@ def prowlarr_releases(index: FakeIndex, query: str, datatable: list[list[str]]) 
             title=row["назва"],
             indexer=row["трекер"],
             link=row["лінк"],
+            info_hash="" if row["трекер"] == "RuTracker" else info_hash_of(row["лінк"]),
             seeders=int(row["сіди"]),
             size=int(row.get("ГБ", "10")) * GB,
         )
@@ -211,6 +300,7 @@ def writes(
     portal.call(chat.execute, ChatPerson(chat_user_id), message)
 
 
+@given(parsers.parse('людина шукає "{message}"'))
 @when(parsers.parse('людина шукає "{message}"'))
 def searches(
     portal: BlockingPortal,
@@ -226,6 +316,7 @@ def searches(
     portal.call(run_search.execute, job.payload)
 
 
+@given(parsers.parse('людина натискає кнопку "{label}"'))
 @when(parsers.parse('людина натискає кнопку "{label}"'))
 def clicks_button(
     portal: BlockingPortal,
@@ -318,3 +409,189 @@ def never_leaks(
     assert not [s for s in shown if fragment in s]
     own = [r for r in caplog.records if not r.name.startswith("pytest_bdd")]
     assert not [r for r in own if fragment in r.getMessage()]
+
+
+async def _claim(queue: PostgresJobQueue, kind: str) -> Job:
+    """Наступна задача потрібного виду; задачі інших видів лишаються виконаними."""
+    while (job := await queue.claim("test")) is not None:
+        await queue.complete(job.id, attempt=job.attempts)
+        if job.kind == kind:
+            return job
+    raise AssertionError(f"задачі {kind} нема в черзі")
+
+
+@given("автоперевірку пропущено")
+def skip_auto_check(portal: BlockingPortal, queue: PostgresJobQueue) -> None:
+    portal.call(_claim, queue, AUTO_CHECK_JOB)
+
+
+@when("воркер виконує автоперевірку")
+def run_auto_check(
+    portal: BlockingPortal, auto_check: AutoCheck, queue: PostgresJobQueue
+) -> None:
+    job = portal.call(_claim, queue, AUTO_CHECK_JOB)
+    portal.call(auto_check.execute, job.payload)
+
+
+def _last_keyboard(messenger: FakeMessenger) -> list[Button]:
+    return [button for row in messenger.sent[-1].buttons for button in row]
+
+
+def _under_message(messenger: FakeMessenger, label: str) -> Button:
+    found = [b for b in _last_keyboard(messenger) if b.text == label]
+    assert found, f"кнопки «{label}» під повідомленням нема"
+    return found[0]
+
+
+def _click(portal: BlockingPortal, clicks: HandleChatClick, button: Button) -> None:
+    data = {"action": button.action.value, **button.args}
+    portal.call(clicks.execute, ChatPerson("1002"), data)
+
+
+@when(parsers.parse('людина натискає під повідомленням "{label}"'))
+def clicks_under_message(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    label: str,
+) -> None:
+    _click(portal, clicks, _under_message(messenger, label))
+
+
+@when(parsers.parse("людина натискає картку номер {number:d}"))
+def clicks_number(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    number: int,
+) -> None:
+    pick = _buttons(messenger)[0]
+    _click(portal, clicks, Button("x", pick.action, {**pick.args, "n": number}))
+
+
+@when("людина перевіряє роздачу")
+def checks_release(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_check: RunCheck,
+    queue: PostgresJobQueue,
+) -> None:
+    _click(portal, clicks, _under_message(messenger, "🔎 Перевірити"))
+    job = portal.call(_claim, queue, CHECK_JOB)
+    portal.call(run_check.execute, job.payload)
+
+
+@then(parsers.parse('останнє повідомлення містить "{fragment}"'))
+def last_has(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in messenger.sent[-1].text
+
+
+@then(parsers.re(r"кнопки повідомлення: (?P<labels>.+)$"))
+def message_buttons(messenger: FakeMessenger, labels: str) -> None:
+    assert [b.text for b in _last_keyboard(messenger)] == _quoted(labels)
+
+
+@then(parsers.parse('висновок містить "{fragment}"'))
+def verdict_has(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in _result_text(messenger)
+
+
+@then(parsers.parse('висновок не містить "{fragment}"'))
+def verdict_has_not(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment not in _result_text(messenger)
+
+
+@then(parsers.parse('в черзі {count:d} задача "{kind}"'))
+def queued_kind(
+    portal: BlockingPortal, engine: AsyncEngine, count: int, kind: str
+) -> None:
+    async def read() -> int:
+        async with engine.connect() as conn:
+            query = text("SELECT count(*) FROM jobs WHERE kind = :kind")
+            return int((await conn.execute(query, {"kind": kind})).scalar_one())
+
+    assert portal.call(read) == count
+
+
+@given(parsers.re(r"у файлі (?P<feature>moov у кінці|погане переплетення|відео AV1)"))
+def file_feature(probe: FakeProbe, feature: str) -> None:
+    if feature == "moov у кінці":
+        probe.moov_at_end = True
+    elif feature == "погане переплетення":
+        probe.interleave_gap = 200 * 1024**2
+    else:
+        probe.video_codec = "av1"
+
+
+@given(parsers.parse("у файлі Dolby Vision профілю {profile:d}"))
+def file_dv(probe: FakeProbe, profile: int) -> None:
+    probe.dv_profile = profile
+
+
+@given("ffprobe не читає файл")
+def probe_fails(probe: FakeProbe) -> None:
+    probe.failing = True
+
+
+@given("TorrServer недоступний")
+def torrserver_down(streamer: FakeStreamer) -> None:
+    streamer.down = True
+
+
+@given("qBittorrent недоступний")
+def qbit_down(downloads: FakeDownloads) -> None:
+    downloads.down = True
+
+
+@given("TorrServer не віддає список файлів")
+def no_files(streamer: FakeStreamer) -> None:
+    streamer.no_files = True
+
+
+@given(parsers.parse('роздача "{link}" вже є в TorrServer'))
+@given(parsers.parse('у TorrServer роздача "{link}" додана'))
+@when(parsers.parse('роздачу "{link}" додали в TorrServer після пошуку'))
+def in_torrserver(streamer: FakeStreamer, link: str) -> None:
+    streamer.torrents[info_hash_of(link)] = "Дюна"
+
+
+@given(parsers.parse('роздача "{link}" лишилась у TorrServer від перерваної перевірки'))
+def leftover(streamer: FakeStreamer, link: str) -> None:
+    streamer.torrents[info_hash_of(link)] = CHECK_TITLE
+
+
+@given(parsers.parse('у qBittorrent роздача "{link}" скачана на {percent:d}%'))
+def in_qbittorrent(downloads: FakeDownloads, link: str, percent: int) -> None:
+    downloads.torrents[info_hash_of(link)] = percent / 100
+
+
+@then("TorrServer нічого не додавали")
+def nothing_added(streamer: FakeStreamer) -> None:
+    assert streamer.added == []
+
+
+@then("TorrServer нічого не прибирали")
+def nothing_removed(streamer: FakeStreamer) -> None:
+    assert streamer.removed == []
+
+
+@then(parsers.parse('торент роздачі "{link}" додано й прибрано'))
+def added_and_removed(streamer: FakeStreamer, link: str) -> None:
+    info_hash = info_hash_of(link)
+    assert info_hash in streamer.added
+    assert info_hash in streamer.removed
+    assert info_hash not in streamer.torrents
+
+
+@then(parsers.parse('торент роздачі "{link}" прибрано'))
+def removed(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) in streamer.removed
+
+
+@then(parsers.parse("ffprobe читав найбільший файл не довше {limit:d} секунд"))
+def probed_biggest(probe: FakeProbe, limit: int) -> None:
+    assert len(probe.calls) == 1
+    url, timeout = probe.calls[0]
+    assert "index=2&" in url
+    assert 0 < timeout <= limit
