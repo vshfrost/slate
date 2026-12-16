@@ -40,6 +40,11 @@ services:
       SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
       SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
       SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
+      # Перевірка файлів і «вже є».
+      SLATE_TORRSERVER_URL: ${SLATE_TORRSERVER_URL:-}
+      SLATE_QBIT_URL: ${SLATE_QBIT_URL:-}
+      SLATE_QBIT_USER: ${SLATE_QBIT_USER:-}
+      SLATE_QBIT_PASSWORD: ${SLATE_QBIT_PASSWORD:-}
       SLATE_BOOTSTRAP_USERS: ${SLATE_BOOTSTRAP_USERS:-}
     depends_on:
       postgres: { condition: service_healthy }
@@ -68,6 +73,11 @@ services:
       SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
       SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
       SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
+      # Перевірка файлів і «вже є».
+      SLATE_TORRSERVER_URL: ${SLATE_TORRSERVER_URL:-}
+      SLATE_QBIT_URL: ${SLATE_QBIT_URL:-}
+      SLATE_QBIT_USER: ${SLATE_QBIT_USER:-}
+      SLATE_QBIT_PASSWORD: ${SLATE_QBIT_PASSWORD:-}
     depends_on:
       app: { condition: service_healthy }
     restart: unless-stopped

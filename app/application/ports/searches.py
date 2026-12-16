@@ -24,6 +24,10 @@ class SearchRow:
     hdr: str  # що покаже екран
     ua: bool
     advice: str
+    info_hash: str = ""  # порожньо — ще невідомий
+    owned: str = ""  # «✅ вже на стрімі» / «✅ скачано» / «✅ качається N%»
+    check: str = ""  # короткий висновок перевірки файлу
+    dv_note: str = ""  # профіль Dolby Vision у файлі інший, ніж у назві
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -37,6 +41,7 @@ class SearchRecord:
     rated: bool = False
     trailers: int = 0
     notes: tuple[str, ...] = ()
+    page: int = 1  # відкрита сторінка: оновлення повідомлення її не перегортає
 
 
 class SearchRepository(Protocol):
@@ -44,7 +49,11 @@ class SearchRepository(Protocol):
         """Записує (повторно з тим самим id — замінює) й прибирає прострочені."""
         ...
 
-    async def get(self, search_id: UUID) -> SearchRecord | None: ...
+    async def get(
+        self, search_id: UUID, *, for_update: bool = False
+    ) -> SearchRecord | None:
+        """`for_update` — тримає запис заблокованим до кінця транзакції."""
+        ...
 
 
 class SearchUnitOfWork(UnitOfWork, Protocol):

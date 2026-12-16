@@ -271,9 +271,7 @@ def prowlarr_releases(index: FakeIndex, query: str, datatable: list[list[str]]) 
             title=row["назва"],
             indexer=row["трекер"],
             link=row["лінк"],
-            info_hash=""
-            if row["трекер"] == "RuTracker"
-            else info_hash_of(row["лінк"]),
+            info_hash="" if row["трекер"] == "RuTracker" else info_hash_of(row["лінк"]),
             seeders=int(row["сіди"]),
             size=int(row.get("ГБ", "10")) * GB,
         )

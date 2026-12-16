@@ -7,6 +7,8 @@ export const FAKE_TELEGRAM_URL = process.env["SLATE_E2E_TELEGRAM_URL"] ?? "http:
 
 export const FAKE_PROWLARR_URL = process.env["SLATE_E2E_PROWLARR_URL"] ?? "http://127.0.0.1:18082";
 export const FAKE_TMDB_URL = process.env["SLATE_E2E_TMDB_URL"] ?? "http://127.0.0.1:18083";
+export const FAKE_TORRSERVER_URL = process.env["SLATE_E2E_TORRSERVER_URL"] ?? "http://127.0.0.1:18084";
+export const FAKE_QBIT_URL = process.env["SLATE_E2E_QBIT_URL"] ?? "http://127.0.0.1:18085";
 // Тестові ключі з infra/e2e.env (не секрети).
 export const PROWLARR_API_KEY = "e2e-fake-prowlarr-key";
 export const TMDB_API_KEY = "e2e-fake-tmdb-key";
@@ -30,7 +32,7 @@ export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 /** Неповторний рядок для тексту, який не має потрапити в лог. */
 export const uniqueMarker = (prefix: string) => `${prefix}-${randomUUID()}`;
 
-export type TelegramCall = { method: string; body: Record<string, any> };
+export type TelegramCall = { method: string; body: Record<string, any>; message_id?: number };
 
 /** Фейковий Telegram (e2e/fakes/fake-telegram.mjs): людина пише в чат, тест читає відповіді notificator. */
 export const telegram = {
@@ -43,6 +45,13 @@ export const telegram = {
       body: JSON.stringify({ user_id: userId, text }),
     });
     if (!response.ok) throw new Error(`fake telegram: ${response.status}`);
+  },
+  /** Натискає кнопку `label` під повідомленням, яким був виклик `call`. */
+  async press(userId: number, call: TelegramCall, label: string): Promise<void> {
+    const buttons: { text: string; callback_data: string }[] = call.body["reply_markup"].inline_keyboard.flat();
+    const button = buttons.find((b) => b.text === label);
+    if (!button) throw new Error(`нема кнопки ${label}`);
+    await control(`${FAKE_TELEGRAM_URL}/__press`, { user_id: userId, message_id: call.message_id, data: button.callback_data });
   },
   async calls(): Promise<TelegramCall[]> {
     const response = await fetch(`${FAKE_TELEGRAM_URL}/__requests`);
@@ -73,6 +82,15 @@ export const tmdb = {
   title: (title: Record<string, unknown>) => control(`${FAKE_TMDB_URL}/__titles`, title),
   requests: async (): Promise<{ query: string; language: string; year: string | null }[]> =>
     (await control(`${FAKE_TMDB_URL}/__requests`)).requests,
+};
+
+/** Фейкові TorrServer і qBittorrent (e2e/fakes/). */
+export const torrserver = {
+  requests: async (): Promise<{ action: string; hash: string; title: string; save: boolean }[]> =>
+    (await control(`${FAKE_TORRSERVER_URL}/__requests`)).requests,
+};
+export const qbittorrent = {
+  torrent: (hash: string, progress: number) => control(`${FAKE_QBIT_URL}/__torrents`, { hash, progress }),
 };
 
 const composeArgs = [

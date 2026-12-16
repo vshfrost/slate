@@ -1,6 +1,7 @@
 // Фейковий Telegram Bot API для E2E slate: справжній notificator опитує його (getUpdates) і шле в нього відповіді.
 //   POST /bot<токен>/<метод>  → відповідь у форматі Telegram; токен звіряється з FAKE_TELEGRAM_TOKEN (інакше 401)
 //   POST /__say               → людина пише в чат: {user_id, name?, text} → update `message` у черзі getUpdates
+//   POST /__press             → людина тисне кнопку: {user_id, message_id, data} → update `callback_query`
 //   GET  /__requests          → прийняті виклики (крім getUpdates) [{method, body}] у порядку надходження
 //   DELETE /__requests        → очистити журнал і чергу update-ів
 // Чат один: FAKE_TELEGRAM_CHAT_ID (notificator слухає лише чат свого бота).
@@ -81,6 +82,21 @@ function say({ user_id, name = "E2E User", text }) {
   wake.forEach((w) => w());
 }
 
+function press({ user_id, message_id, data }) {
+  updates.push({
+    update_id: ++updateId,
+    callback_query: {
+      id: String(updateId),
+      from: { id: Number(user_id), is_bot: false, first_name: "E2E User" },
+      message: { message_id: Number(message_id), chat: chat(), date: 0 },
+      data,
+    },
+  });
+  const wake = waiters;
+  waiters = [];
+  wake.forEach((w) => w());
+}
+
 createServer((req, res) => {
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
@@ -100,6 +116,10 @@ createServer((req, res) => {
       }
       return send(res, 200, { requests });
     }
+    if (path === "/__press" && req.method === "POST") {
+      press(body);
+      return send(res, 200, { ok: true });
+    }
     if (path === "/__say" && req.method === "POST") {
       say(body);
       return send(res, 200, { ok: true });
@@ -107,7 +127,9 @@ createServer((req, res) => {
     const match = /^\/bot([^/]+)\/([A-Za-z]+)$/.exec(path);
     if (!match) return send(res, 404, { ok: false, error_code: 404, description: "Not Found" });
     if (match[1] !== token) return send(res, 401, { ok: false, error_code: 401, description: "Unauthorized" });
-    if (match[2] !== "getUpdates") requests.push({ method: match[2], body });
+    // message_id — id надісланого повідомлення: кнопку під ним тест натискає саме з ним.
+    const call = { method: match[2], body, message_id: /^send/.test(match[2]) ? messageId + 1 : Number(body.message_id) };
+    if (match[2] !== "getUpdates") requests.push(call);
     return telegram(res, match[2], body);
   });
 }).listen(port, "0.0.0.0", () => console.log(`fake telegram on :${port}`));

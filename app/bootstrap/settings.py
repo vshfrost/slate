@@ -80,13 +80,26 @@ class Settings(BaseSettings):
     # Короткий: TMDB питаємо ще до «шукаю…», поки notificator чекає на відповідь.
     tmdb_timeout_seconds: float = Field(default=4, gt=0)
 
-    @field_validator("prowlarr_url", "tmdb_url", mode="before")
+    # Перевірка файлів і «вже є» (docs/search.md). Без пароля qBittorrent його позначок нема.
+    torrserver_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8090")
+    qbit_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8091")
+    qbit_user: str = "admin"
+    qbit_password: SecretStr = SecretStr("")
+
+    @field_validator(
+        "prowlarr_url", "tmdb_url", "torrserver_url", "qbit_url", mode="before"
+    )
     @classmethod
     def _empty_url_is_default(cls, raw: object, info: ValidationInfo) -> object:
         # compose передає незадану змінну порожнім рядком.
         if raw != "" or info.field_name is None:
             return raw
         return cls.model_fields[info.field_name].default
+
+    @field_validator("qbit_user", mode="before")
+    @classmethod
+    def _empty_user_is_default(cls, raw: object) -> object:
+        return "admin" if raw == "" else raw
 
     @field_validator("chat_bot", mode="before")
     @classmethod

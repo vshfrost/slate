@@ -1,20 +1,47 @@
-"""Задачі перевірки файлу роздачі."""
+"""Перевірка файлу роздачі: тимчасовий торент у TorrServer → ffprobe найбільшого файлу → вердикт."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
+from datetime import timedelta
+from typing import cast
+from uuid import UUID
 
 from application.ports.clock import Clock
 from application.ports.job_queue import JsonValue
-from application.ports.messenger import Messenger
-from application.ports.probe import FileProbe
-from application.ports.searches import SearchUnitOfWork
-from application.ports.torrents import TorrentStreamer
+from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.probe import FileProbe, ProbeFailed
+from application.ports.searches import (
+    SEARCH_TTL,
+    SearchRecord,
+    SearchRow,
+    SearchUnitOfWork,
+)
+from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
+from application.search import replies
 from application.search.owned import OwnedLookup
-from domain.releases.chain_profile import ChainConfig
+from domain.releases import ownership
+from domain.releases.chain_profile import ChainConfig, effective_hdr
+from domain.releases.file_check import FileAnalysis, Verdict, analyze
+from domain.releases.quality_sort import best_picks
+from domain.releases.release_parse import DvProfile, parse_release
 
 CHECK_JOB = "check"
 AUTO_CHECK_JOB = "auto_check"
-CHECK_TITLE = "slate-check"
+CHECK_TITLE = ownership.CHECK_TITLE
+CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class FileCheck:
+    analysis: FileAnalysis
+    reason: str = ""  # для UNKNOWN: чому
+    info_hash: str = ""
+    owned: str | None = None  # позначка «вже є» до перевірки; None — не дізнались
+    left_behind: bool = False  # тимчасовий торент не вдалося прибрати
+
+
+class _Failed(Exception):
+    """Перевірку не зроблено; текст іде людині."""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -25,6 +52,86 @@ class CheckFile:
     clock: Clock
     chain: ChainConfig
 
+    async def execute(self, row: SearchRow) -> FileCheck:
+        """Торент, якого в TorrServer не було, прибирається — і після збою."""
+        deadline = self.clock.now() + CHECK_LIMIT
+
+        def left() -> float:
+            seconds = (deadline - self.clock.now()).total_seconds()
+            if seconds <= 0:
+                raise _Failed("вичерпано 60 с")
+            return seconds
+
+        ours = ""  # hash, який прибираємо після перевірки
+        added = False
+        left_behind = False
+        info_hash = row.info_hash
+        owned: str | None = None
+        try:
+            # Без списку не знаємо, чий торент: тоді нічого не додаємо.
+            present = await self.streamer.listed()
+            snapshot = await self.owned.snapshot(present)
+            source = await self.streamer.load(row.link, left())
+            info_hash = source.info_hash
+            owned = snapshot.label(info_hash)
+            title = present.get(info_hash)
+            if title is None:
+                ours = info_hash  # ще до add: збій після прийняття теж прибираємо
+                await self.streamer.add(source, CHECK_TITLE, left())
+            elif title == CHECK_TITLE:
+                ours = info_hash  # лишився від перерваної перевірки
+            added = bool(ours)
+            analysis, reason = await self._analyze(info_hash, left), ""
+        except (TorrentsUnavailable, ProbeFailed, _Failed) as error:
+            analysis, reason = FileAnalysis(verdict=Verdict.UNKNOWN), str(error)
+        finally:
+            if ours:
+                try:
+                    await self.streamer.remove(ours)
+                except TorrentsUnavailable:
+                    left_behind = added
+        return FileCheck(
+            analysis=analysis,
+            reason=reason,
+            info_hash=info_hash,
+            owned=owned,
+            left_behind=left_behind,
+        )
+
+    async def _analyze(self, info_hash: str, left: Callable[[], float]) -> FileAnalysis:
+        files = await self.streamer.files(info_hash, left())
+        if not files:
+            raise _Failed("TorrServer не віддав список файлів за 60 с")
+        biggest = max(files, key=lambda f: f.length)
+        url = self.streamer.stream_url(info_hash, biggest.id)
+        data = await self.probe.probe(url, left())
+        return analyze(
+            data.info,
+            moov_at_end=data.moov_at_end,
+            interleave_gap=data.interleave_gap,
+        )
+
+    def apply(self, row: SearchRow, check: FileCheck) -> SearchRow:
+        """Рядок видачі з висновком; профіль Dolby Vision з файлу виправляє HDR на екрані."""
+        row = replace(
+            row,
+            check=replies.short_verdict(check.analysis.verdict),
+            info_hash=check.info_hash,
+            owned=row.owned if check.owned is None else check.owned,
+        )
+        found = check.analysis.dv_profile
+        named = parse_release(row.title, row.indexer)
+        if found is None:
+            return row
+        if found == named.dv_profile:
+            return replace(row, hdr=effective_hdr(named, self.chain).hdr, dv_note="")
+        real = replace(named, dv_profile=cast(DvProfile, found))
+        was = effective_hdr(named, self.chain).hdr
+        now = effective_hdr(real, self.chain).hdr
+        return replace(
+            row, hdr=now, dv_note=replies.dv_note(named, found, was=was, now=now)
+        )
+
 
 @dataclass(frozen=True, kw_only=True)
 class _CheckJob:
@@ -33,13 +140,63 @@ class _CheckJob:
     check_file: CheckFile
     clock: Clock
 
-    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        return None
+    async def _fresh(self, search_id: UUID) -> SearchRecord | None:
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id)
+        if record is None or self.clock.now() - record.created_at >= SEARCH_TTL:
+            return None
+        return record
+
+    async def _check(
+        self, search_id: UUID, index: int, row: SearchRow
+    ) -> tuple[FileCheck, SearchRow]:
+        """Перевіряє роздачу, записує висновок у пошук і оновлює його повідомлення."""
+        check = await self.check_file.execute(row)
+        async with self.uow() as tx:
+            # Перечитуємо під замком: людина могла гортати, поки йшла перевірка.
+            record = await tx.searches.get(search_id, for_update=True)
+            if record is None:
+                return check, self.check_file.apply(row, check)
+            rows = list(record.rows)
+            rows[index] = updated = self.check_file.apply(rows[index], check)
+            record = replace(record, rows=tuple(rows))
+            await tx.searches.save(record)
+            await tx.commit()
+        text, buttons = replies.results(record, record.page)
+        await self.messenger.edit(
+            SentMessage(record.message_id), MessageEdit(text=text, buttons=buttons)
+        )
+        return check, updated
 
 
 class RunCheck(_CheckJob):
-    pass
+    """Задача кнопки «🔎 Перевірити»: висновок замінює «перевіряю…»."""
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        sent = SentMessage(str(payload["message_id"]))
+        search_id = UUID(str(payload["search_id"]))
+        index = int(str(payload["number"])) - 1
+        record = await self._fresh(search_id)
+        if record is None:
+            expired = replies.search_expired()
+            await self.messenger.edit(
+                sent, MessageEdit(title=expired.title, text=expired.text)
+            )
+            return
+        check, row = await self._check(search_id, index, record.rows[index])
+        await self.messenger.edit(
+            sent, MessageEdit(text=replies.check_report(row, check))
+        )
 
 
 class AutoCheck(_CheckJob):
-    pass
+    """Задача після пошуку: перевіряє ⭐ і 📀 по черзі."""
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        search_id = UUID(str(payload["search_id"]))
+        record = await self._fresh(search_id)
+        if record is None:
+            return
+        for pick in best_picks(record.rows):
+            if pick is not None:
+                await self._check(search_id, record.rows.index(pick), pick)

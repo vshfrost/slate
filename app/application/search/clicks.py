@@ -1,18 +1,26 @@
 """Кнопки під результатом пошуку."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import TypeGuard
 from uuid import UUID
 
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
-from application.ports.searches import SEARCH_TTL, SearchRecord, SearchUnitOfWork
-from application.ports.torrents import TorrentStreamer
+from application.ports.searches import (
+    SEARCH_TTL,
+    SearchRecord,
+    SearchRow,
+    SearchUnitOfWork,
+)
+from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
+from application.search.check import CHECK_JOB
 from application.search.owned import OwnedLookup
 from domain.identity.access import Action
+
+LOAD_SECONDS = 5.0  # картка відповідає одразу: .torrent чекаємо недовго
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -27,19 +35,49 @@ class SearchClicks:
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
         search_id = _uuid_of(data.get("search"))
-        number = data.get({Action.PAGE: "page", Action.PICK: "n"}.get(action, ""))
+        number = data.get("page" if action is Action.PAGE else "n")
         if search_id is None or (action is not Action.WAIT and not _positive(number)):
             return False
         record = await self._fresh(search_id)
         if record is None:
             await self.messenger.send(replies.search_expired())
+        elif action is Action.WAIT:
+            await self.messenger.send(replies.waiting_later())
         elif action is Action.PAGE and _positive(number):
             await self._show(record, min(number, replies.page_count(record)))
-        elif action is Action.PICK and _positive(number):
-            await self.messenger.send(replies.release_card_later(number))
+        elif _positive(number) and number <= len(record.rows):
+            await self._release(action, record, number)
         else:
-            await self.messenger.send(replies.waiting_later())
+            return False
         return True
+
+    async def _release(self, action: Action, record: SearchRecord, number: int) -> None:
+        """Кнопки одної роздачі: картка та дії під нею."""
+        if action is Action.PICK:
+            row = await self._with_owned(record.rows[number - 1])
+            await self.messenger.send(replies.release_card(record, number, row))
+        elif action is Action.CHECK:
+            sent = await self.messenger.send(replies.checking(number))
+            await self.queue.enqueue(
+                CHECK_JOB,
+                {"search_id": record.id.hex, "number": number, "message_id": sent.id},
+            )
+        elif action is Action.STREAM:
+            await self.messenger.send(replies.stream_later(number))
+        else:
+            await self.messenger.send(replies.download_later(number))
+
+    async def _with_owned(self, row: SearchRow) -> SearchRow:
+        """Свіжа позначка «вже є»; hash, якого не дав індексатор, читаємо з .torrent."""
+        info_hash = row.info_hash
+        if not info_hash:
+            try:
+                source = await self.streamer.load(row.link, LOAD_SECONDS)
+                info_hash = source.info_hash
+            except TorrentsUnavailable:
+                return row
+        owned = await self.owned.snapshot()
+        return replace(row, info_hash=info_hash, owned=owned.label(info_hash))
 
     async def _fresh(self, search_id: UUID) -> SearchRecord | None:
         async with self.uow() as tx:
@@ -49,6 +87,12 @@ class SearchClicks:
         return record
 
     async def _show(self, record: SearchRecord, page: int) -> None:
+        async with self.uow() as tx:
+            fresh = await tx.searches.get(record.id, for_update=True)
+            if fresh is not None:
+                record = replace(fresh, page=page)
+                await tx.searches.save(record)
+                await tx.commit()
         text, buttons = replies.results(record, page)
         await self.messenger.edit(
             SentMessage(record.message_id), MessageEdit(text=text, buttons=buttons)

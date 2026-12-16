@@ -1,10 +1,12 @@
 """Індексатор роздач на Prowlarr: GET /api/v1/search, ключ — у заголовку X-Api-Key."""
 
 import asyncio
+import re
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
 from application.ports.media import IndexUnavailable
+from domain.releases.ownership import magnet_hash
 from domain.search.releases import FoundRelease
 from infrastructure.media.http import RequestFailed, get_json
 
@@ -61,6 +63,7 @@ def _release(item: Any) -> FoundRelease | None:
         title=title,
         indexer=str(item.get("indexer") or "?"),
         link=_without_api_key(link),
+        info_hash=_info_hash(item.get("infoHash"), link),
         size=_number(item.get("size")),
         seeders=-1 if seeders is None else _number(seeders),
         leechers=_number(item.get("leechers")),
@@ -73,6 +76,12 @@ def _release(item: Any) -> FoundRelease | None:
             None,
         ),
     )
+
+
+def _info_hash(value: object, link: str) -> str:
+    if isinstance(value, str) and re.fullmatch(r"[0-9a-fA-F]{40}", value):
+        return value.lower()
+    return magnet_hash(link)
 
 
 def _number(value: object) -> int:

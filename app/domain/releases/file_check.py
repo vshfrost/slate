@@ -1,9 +1,14 @@
-"""Вердикт за даними ffprobe (чисті функції)."""
+"""Вердикт за даними ffprobe: стрім ок, гальмуватиме чи краще інша роздача (чисті функції)."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
+
+# Звук і відео в один момент часу далі одне від одного за цей поріг → погане переплетення.
+MAX_INTERLEAVE_GAP = 100 * 1024 * 1024
+SAMPLE_SECONDS = 10
+_SAMPLE_POINTS = (0, 0.25, 0.5, 0.75, 0.95)  # частки тривалості, де міряємо
 
 
 class Verdict(StrEnum):
@@ -11,6 +16,17 @@ class Verdict(StrEnum):
     SLOW = "slow"
     BETTER_RELEASE = "better_release"
     UNKNOWN = "unknown"
+
+
+_WARN = "на клієнті без підтримки Jellyfin перекодовуватиме"
+# (тип доріжки, codec_name) → (повідомлення, чи радимо іншу роздачу).
+# PGS/DTS/TrueHD клієнт (Xiaomi TV Stick 4K) декодує сам: лише попередження.
+_TRANSCODE = {
+    ("subtitle", "hdmv_pgs_subtitle"): (f"PGS-субтитри: {_WARN}", False),
+    ("video", "av1"): ("AV1: Jellyfin перекодовуватиме, сервер не потягне", True),
+    ("audio", "dts"): (f"DTS: {_WARN}", False),
+    ("audio", "truehd"): (f"TrueHD: {_WARN}", False),
+}
 
 
 @dataclass(frozen=True, slots=True)
@@ -28,7 +44,32 @@ class FileAnalysis:
     video: tuple[Track, ...] = ()
     audio: tuple[Track, ...] = ()
     subtitles: tuple[Track, ...] = ()
-    dv_profile: str | None = None
+    dv_profile: str | None = None  # «P7» — з DOVI configuration record
+
+
+def _streams(info: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
+    return [s for s in info.get("streams") or [] if s.get("codec_type") == kind]
+
+
+def _track(stream: Mapping[str, Any]) -> Track:
+    tags = stream.get("tags") or {}
+    return Track(
+        stream.get("index", -1),
+        str(stream.get("codec_name", "")),
+        str(tags.get("language") or "und").lower(),
+        str(tags.get("title", "")),
+    )
+
+
+def _dv_profile(video: Sequence[Mapping[str, Any]]) -> str | None:
+    for stream in video:
+        for data in stream.get("side_data_list") or []:
+            if (
+                data.get("side_data_type") == "DOVI configuration record"
+                and "dv_profile" in data
+            ):
+                return f"P{int(data['dv_profile'])}"
+    return None
 
 
 def analyze(
@@ -37,11 +78,47 @@ def analyze(
     moov_at_end: bool = False,
     interleave_gap: int | None = None,
 ) -> FileAnalysis:
-    return FileAnalysis(verdict=Verdict.UNKNOWN)
+    """Вердикт за JSON `ffprobe -show_format -show_streams` і двома ознаками контейнера."""
+    by_kind = {kind: _streams(info, kind) for kind in ("video", "audio", "subtitle")}
+    slow: list[str] = []
+    if interleave_gap is not None and interleave_gap > MAX_INTERLEAVE_GAP:
+        slow.append("погане переплетення відео й звуку у файлі")
+    if moov_at_end:
+        slow.append("повільний старт стріму: moov у кінці файлу")
+
+    profile = _dv_profile(by_kind["video"])
+    warnings: list[str] = []
+    if profile == "P5":
+        warnings.append("Dolby Vision профілю 5: лише DV-плеєр")
+    other: list[str] = []
+    seen: set[str] = set()
+    for kind, streams in by_kind.items():
+        for stream in streams:
+            hit = _TRANSCODE.get((kind, stream.get("codec_name", "")))
+            if hit and hit[0] not in seen:
+                seen.add(hit[0])
+                (other if hit[1] else warnings).append(hit[0])
+
+    verdict = (
+        Verdict.BETTER_RELEASE if other else Verdict.SLOW if slow else Verdict.STREAM_OK
+    )
+    return FileAnalysis(
+        verdict=verdict,
+        problems=(*slow, *other, *warnings),
+        video=tuple(map(_track, by_kind["video"])),
+        audio=tuple(map(_track, by_kind["audio"])),
+        subtitles=tuple(map(_track, by_kind["subtitle"])),
+        dv_profile=profile,
+    )
 
 
 def sample_starts(info: Mapping[str, Any]) -> list[float]:
-    return []
+    """З яких секунд читати пакети, щоб виміряти переплетення."""
+    try:
+        duration = float((info.get("format") or {}).get("duration") or 0)
+    except ValueError:
+        duration = 0.0
+    return sorted({round(duration * point, 3) for point in _SAMPLE_POINTS})
 
 
 def interleave_gap(
@@ -49,4 +126,29 @@ def interleave_gap(
     packets: Sequence[Mapping[str, Any]],
     starts: Sequence[float],
 ) -> int | None:
-    return None
+    """Найбільша відстань у файлі між відео й аудіо в одному вікні часу; `None` — не виміряти."""
+    video = next((s["index"] for s in _streams(info, "video")), None)
+    audio = {s["index"] for s in _streams(info, "audio")}
+    if video is None or not audio:
+        return None
+    # У кожному вікні — найраніша позиція пакета кожної доріжки; пакети до початку вікна
+    # (відео стартує з попереднього ключового кадру) не рахуються.
+    windows: list[dict[int, int]] = [{} for _ in starts]
+    for packet in packets:
+        try:
+            pts, position = float(packet["pts_time"]), int(packet["pos"])
+        except KeyError, ValueError:
+            continue
+        for first, start in zip(windows, starts, strict=True):
+            if start <= pts <= start + SAMPLE_SECONDS:
+                index = packet["stream_index"]
+                first[index] = min(first.get(index, position), position)
+                break
+    gaps = [
+        abs(window[track] - window[video])
+        for window in windows
+        if video in window
+        for track in audio
+        if track in window
+    ]
+    return max(gaps, default=None)

@@ -16,10 +16,12 @@ from application.ports.media import (
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
-from application.search.owned import OwnedLookup
+from application.search.check import AUTO_CHECK_JOB
+from application.search.owned import Owned, OwnedLookup
 from application.search.payload import match_from_json
 from domain.releases.chain_profile import ChainConfig, effective_hdr
-from domain.releases.quality_sort import RankedRow, sort_by_quality
+from domain.releases.ownership import magnet_hash
+from domain.releases.quality_sort import RankedRow, best_picks, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
 from domain.search.releases import (
@@ -108,12 +110,13 @@ class RunSearch:
         if catalog_down:
             notes.append(CATALOG_DOWN)
 
+        owned = await self.owned.snapshot()
         record = SearchRecord(
             id=UUID(str(payload["search_id"])),
             query=query,
             created_at=self.clock.now(),
             message_id=message_id,
-            rows=tuple(self._row(r, match, runtime, episodes) for r in ranked),
+            rows=tuple(self._row(r, match, runtime, episodes, owned) for r in ranked),
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
@@ -126,6 +129,12 @@ class RunSearch:
             sent,
             MessageEdit(title=replies.results_title(query), text=text, buttons=buttons),
         )
+        if best_picks(record.rows)[0] is not None:
+            await self.queue.enqueue(
+                AUTO_CHECK_JOB,
+                {"search_id": record.id.hex},
+                unique_key=f"{AUTO_CHECK_JOB}:{record.id.hex}",
+            )
 
     async def _season_episodes(
         self, match: TitleMatch, ranked: Sequence[_Ranked]
@@ -149,6 +158,7 @@ class RunSearch:
         match: TitleMatch | None,
         runtime: int | None,
         episodes: Mapping[int, int | None],
+        owned: Owned,
     ) -> SearchRow:
         found, release = ranked.found, ranked.release
         series = analyze_series(
@@ -173,6 +183,7 @@ class RunSearch:
             ),
             self.advisor,
         )
+        info_hash = found.info_hash or magnet_hash(found.link)
         return SearchRow(
             title=found.title,
             link=found.link,
@@ -184,6 +195,8 @@ class RunSearch:
             hdr=effective_hdr(release, self.chain).hdr,
             ua=release.ua_audio,
             advice=advice.advice,
+            info_hash=info_hash,
+            owned=owned.label(info_hash),
         )
 
 

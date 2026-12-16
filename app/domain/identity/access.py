@@ -12,6 +12,9 @@ class Action(StrEnum):
     PAGE = "page"  # «◀️ ▶️» під результатом пошуку
     PICK = "pick"  # номер роздачі
     WAIT = "wait"  # «⏳ Чекати»
+    CHECK = "check"  # «🔎 Перевірити» на картці
+    STREAM = "stream"  # «▶️ Стрім»
+    DOWNLOAD = "download"  # «⬇️ Скачати»
 
 
 ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)
