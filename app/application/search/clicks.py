@@ -5,6 +5,7 @@ from dataclasses import dataclass, replace
 from typing import TypeGuard
 from uuid import UUID
 
+from application.download.add import DOWNLOAD_JOB
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue
@@ -71,10 +72,12 @@ class SearchClicks:
                 CHECK_JOB,
                 {"search_id": record.id.hex, "number": number, "message_id": sent.id},
             )
-        elif action is Action.STREAM:
-            sent = await self.messenger.send(stream_replies.adding(number))
+        else:
+            stream = action is Action.STREAM
+            adding = stream_replies.adding if stream else replies.downloading
+            sent = await self.messenger.send(adding(number))
             await self.queue.enqueue(
-                STREAM_JOB,
+                STREAM_JOB if stream else DOWNLOAD_JOB,
                 {
                     "search_id": record.id.hex,
                     "number": number,
@@ -83,8 +86,6 @@ class SearchClicks:
                     "user_id": str(user_id),
                 },
             )
-        else:
-            await self.messenger.send(replies.download_later(number))
 
     async def _with_owned(self, row: SearchRow) -> SearchRow:
         """Свіжа позначка «вже є»; hash, якого не дав індексатор, читаємо з .torrent."""

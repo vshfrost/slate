@@ -13,6 +13,9 @@ from datetime import timedelta
 from os import getpid
 from zoneinfo import ZoneInfo
 
+from application.download.add import DOWNLOAD_JOB
+from application.download.progress import REFRESH_JOB
+from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
@@ -39,6 +42,9 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         AUTO_CHECK_JOB: container.auto_check.execute,
         STREAM_JOB: container.stream_release.execute,
         MEASURE_JOB: container.measure_speed.execute,
+        DOWNLOAD_JOB: container.download_release.execute,
+        READY_JOB: container.watch_download.execute,
+        REFRESH_JOB: container.downloads_list.refresh,
     }
 
 

@@ -1,5 +1,6 @@
 """Порт історії переглянутого й журналу замірів швидкості."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -12,7 +13,7 @@ from domain.viewing.speed_calibration import SpeedSample
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class View:
-    """Хто, що, в якій якості, з якого трекера й коли поставив на стрім."""
+    """Хто, що, в якій якості, з якого трекера й коли поставив на стрім чи скачування."""
 
     id: UUID
     user_id: UserId
@@ -21,11 +22,17 @@ class View:
     tracker: str
     info_hash: str
     watched_at: datetime
+    downloaded: bool = False  # позначка «скачано»
+    size: int = 0  # байт; лише для скачування
 
 
 class ViewingRepository(Protocol):
     async def add_view(self, view: View) -> None:
         """Повторний запис з тим самим id нічого не додає."""
+        ...
+
+    async def downloaded_sizes(self, info_hashes: Collection[str]) -> dict[str, int]:
+        """hash → розмір скачування з історії: поки qBittorrent його не знає."""
         ...
 
     async def add_sample(

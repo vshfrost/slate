@@ -13,7 +13,7 @@ from application.ports.library import (
     MediaServerUnavailable,
     StrmLibrary,
 )
-from application.ports.media import CatalogUnavailable, TitleCatalog, WorkDetails
+from application.ports.media import TitleCatalog
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.searches import (
     SEARCH_TTL,
@@ -26,20 +26,22 @@ from application.ports.viewing import View, ViewingUnitOfWork
 from application.search import replies as search_replies
 from application.stream import replies
 from application.stream.measure import measure_payload
+from application.stream.naming import (
+    history_quality,
+    is_series,
+    release_names,
+    release_title,
+)
 from domain.identity.ids import UserId
 from domain.releases.library import (
     StrmEntry,
     library_name,
     movie_entries,
-    release_year,
     series_entries,
     stream_line,
 )
 from domain.releases.ownership import CHECK_TITLE
-from domain.releases.release_parse import parse_release
-from domain.releases.seasons import SEASON, title_episodes
-from domain.releases.stream_title import StreamRow, WorkNames, build_title
-from domain.search.releases import other_language
+from domain.releases.stream_title import WorkNames
 
 STREAM_JOB = "stream"
 LOAD_SECONDS = 10.0
@@ -98,7 +100,7 @@ class StreamRelease:
                     id=view_id,
                     user_id=UserId.parse(str(payload["user_id"])),
                     title=added.title,
-                    quality=_quality(row),
+                    quality=history_quality(row),
                     tracker=row.indexer,
                     info_hash=added.info_hash,
                     watched_at=now,
@@ -136,18 +138,8 @@ class StreamRelease:
             present = await self.streamer.listed()
             source = await self.streamer.load(row.link, LOAD_SECONDS)
             info_hash = source.info_hash
-            names, year = await self._names(record, row)
-            title = build_title(
-                StreamRow(
-                    title=row.title,
-                    year=str(year or ""),
-                    res=parse_release(row.title).res,
-                    source=parse_release(row.title).source,
-                    ua_audio=row.ua,
-                ),
-                names,
-                row.hdr,
-            )
+            names, year = await release_names(self.catalog, record, row)
+            title = release_title(row, names, year)
             existing = present.get(info_hash)
             if existing == CHECK_TITLE:
                 # Лишок перевірки: повторне додавання не змінило б назву.
@@ -191,7 +183,7 @@ class StreamRelease:
         if not files:
             raise _Failed(replies.NO_FILES)
         name = library_name(names, row.title)
-        series = (record.match is not None and record.match.kind == "tv") or _is_series(
+        series = (record.match is not None and record.match.kind == "tv") or is_series(
             row.title
         )
         if series:
@@ -201,44 +193,3 @@ class StreamRelease:
         if not entries:
             raise _Failed(replies.NO_EPISODES if series else replies.NO_VIDEO)
         return entries
-
-    async def _names(
-        self, record: SearchRecord, row: SearchRow
-    ) -> tuple[WorkNames, int | None]:
-        """Назви двома мовами й рік.
-
-        TMDB знайшов твір за запитом, а не за обраною роздачею: якщо тип чи рік фільму
-        не збігаються, назву й рік беремо з роздачі, щоб вона не лягла в чужу теку.
-        """
-        match = record.match
-        released = release_year(row.title)
-        if match is not None and not (match.kind == "movie" and _is_series(row.title)):
-            try:
-                work = await self.catalog.details(match)
-            except CatalogUnavailable:
-                # Мова назви з пошуку: протилежна до мови запиту.
-                if other_language(match.title) == "en-US":
-                    work = WorkDetails(ua=match.title)
-                else:
-                    work = WorkDetails(en=match.title)
-            other_film = (
-                match.kind == "movie"
-                and released is not None
-                and work.year is not None
-                and abs(released - work.year) > 1
-            )
-            if not other_film and (work.ua or work.en):
-                return WorkNames(work.ua, work.en), work.year or released
-        return WorkNames(en=library_name(WorkNames(), row.title)), released
-
-
-def _is_series(release_title: str) -> bool:
-    return (
-        SEASON.search(release_title) is not None
-        or title_episodes(release_title) is not None
-    )
-
-
-def _quality(row: SearchRow) -> str:
-    named = parse_release(row.title, row.indexer)
-    return search_replies.quality(row.res, row.hdr, named.source)

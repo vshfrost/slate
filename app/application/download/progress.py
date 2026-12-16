@@ -2,13 +2,22 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 
+from application.download import replies
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.messenger import Messenger
-from application.ports.torrents import Downloads
+from application.ports.messenger import (
+    MessageEdit,
+    Messenger,
+    OutgoingMessage,
+    SentMessage,
+)
+from application.ports.torrents import Downloads, TorrentsUnavailable
+from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 REFRESH_JOB = "downloads_refresh"
+REFRESH_EVERY = timedelta(seconds=10)  # не частіше
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -19,7 +28,58 @@ class DownloadsList:
     clock: Clock
 
     async def show(self) -> None:
-        return None
+        try:
+            message, active = await self._render()
+        except TorrentsUnavailable:
+            await self.messenger.send(replies.message(replies.UNAVAILABLE))
+            return
+        sent = await self.messenger.send(message)
+        if active:
+            await self._schedule(sent.id, 1, message.text)
 
     async def refresh(self, payload: Mapping[str, JsonValue]) -> None:
-        return None
+        """Править те саме повідомлення; без змін у тексті не чіпає його."""
+        message_id, shown = str(payload["message_id"]), str(payload["shown"])
+        step = int(str(payload["step"])) + 1
+        try:
+            message, active = await self._render()
+        except TorrentsUnavailable:
+            await self._schedule(message_id, step, shown)
+            return
+        if message.text != shown:
+            await self.messenger.edit(
+                SentMessage(message_id),
+                MessageEdit(text=message.text, buttons=message.buttons or None),
+            )
+        if active:
+            await self._schedule(message_id, step, message.text)
+
+    async def _render(self) -> tuple[OutgoingMessage, bool]:
+        """Повідомлення зі списком і чи щось ще качається."""
+        ours = sorted(
+            (
+                t
+                for t in await self.downloads.torrents()
+                if t.category == DOWNLOAD_CATEGORY
+            ),
+            key=lambda t: (t.progress >= 1, t.name, t.info_hash),
+        )
+        rows = [
+            (
+                t,
+                None
+                if t.progress >= 1
+                else await self.downloads.ready_from_start(t.info_hash),
+            )
+            for t in ours[: replies.SHOWN]
+        ]
+        rows += [(t, None) for t in ours[replies.SHOWN :]]
+        return replies.listing(rows), any(t.progress < 1 for t in ours)
+
+    async def _schedule(self, message_id: str, step: int, shown: str) -> None:
+        await self.queue.enqueue(
+            REFRESH_JOB,
+            {"message_id": message_id, "step": step, "shown": shown},
+            unique_key=f"downloads:{message_id}:{step}",
+            run_at=self.clock.now() + REFRESH_EVERY,
+        )

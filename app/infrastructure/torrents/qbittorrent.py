@@ -1,18 +1,28 @@
-"""Прогрес торентів qBittorrent: вхід і GET /api/v2/torrents/info."""
+"""qBittorrent WebAPI v2: вхід, список, додавання й видалення торентів."""
 
 import asyncio
+import http
 import http.client
 import json
 import logging
 import urllib.error
 import urllib.request
+from typing import Any
 from urllib.parse import urlencode
 
-from application.ports.torrents import TorrentsUnavailable
+from application.ports.torrents import (
+    DownloadTorrent,
+    TorrentSource,
+    TorrentsUnavailable,
+)
 
 logger = logging.getLogger(__name__)
 
 _TIMEOUT = 5.0  # повільний qBittorrent не гальмує пошук і картку
+_ETA_UNKNOWN = 8_640_000  # так qBittorrent позначає «нескінченність»
+_PIECE_READY = 2
+_BOUNDARY = "slate-qbit-upload"
+_FORM = "application/x-www-form-urlencoded"
 
 
 class QBittorrentDownloads:
@@ -22,40 +32,168 @@ class QBittorrentDownloads:
         self._password = password
 
     async def progress(self) -> dict[str, float]:
+        return {t.info_hash: t.progress for t in await self.torrents()}
+
+    async def torrents(self) -> list[DownloadTorrent]:
+        answer = await self._json("/api/v2/torrents/info")
+        try:
+            return [_torrent(t) for t in answer]
+        except (TypeError, KeyError, ValueError, AttributeError) as error:
+            raise _unavailable(type(error).__name__) from None
+
+    async def free_space(self) -> int | None:
+        answer = await self._json("/api/v2/sync/maindata?rid=0")
+        state = answer.get("server_state") if isinstance(answer, dict) else None
+        free = state.get("free_space_on_disk") if isinstance(state, dict) else None
+        return free if isinstance(free, int) and free >= 0 else None
+
+    async def ready_from_start(self, info_hash: str) -> int | None:
+        query = urlencode({"hash": info_hash})
+        try:
+            states = await self._json(f"/api/v2/torrents/pieceStates?{query}")
+        except TorrentsUnavailable:
+            return None
+        if not isinstance(states, list) or not states:
+            return None
+        ready = next(
+            (i for i, state in enumerate(states) if state != _PIECE_READY), len(states)
+        )
+        return ready * 100 // len(states)
+
+    async def add(self, source: TorrentSource, name: str, category: str) -> None:
+        cookie = await asyncio.to_thread(self._login)
+        # Категорія вже є — 409, це не помилка.
+        await asyncio.to_thread(
+            self._call,
+            "/api/v2/torrents/createCategory",
+            cookie,
+            urlencode({"category": category}).encode(),
+            allow=http.HTTPStatus.CONFLICT,
+        )
+        fields = {
+            "category": category,
+            "rename": " ".join(name.split()),  # перенос рядка зламав би multipart
+            "sequentialDownload": "true",
+            "firstLastPiecePrio": "true",
+        }
+        if source.content is None:
+            body = urlencode({"urls": source.link, **fields}).encode()
+            content_type = _FORM
+        else:
+            body = _multipart(fields, source.content)
+            content_type = f"multipart/form-data; boundary={_BOUNDARY}"
+        answer = await asyncio.to_thread(
+            self._call, "/api/v2/torrents/add", cookie, body, content_type
+        )
+        if not _accepted(answer):
+            raise TorrentsUnavailable("qBittorrent відхилив торент")
+
+    async def remove(self, info_hash: str, *, with_files: bool) -> None:
+        cookie = await asyncio.to_thread(self._login)
+        body = urlencode(
+            {"hashes": info_hash, "deleteFiles": "true" if with_files else "false"}
+        ).encode()
+        await asyncio.to_thread(self._call, "/api/v2/torrents/delete", cookie, body)
+
+    async def _json(self, path: str) -> Any:
+        cookie = await asyncio.to_thread(self._login)
+        payload = await asyncio.to_thread(self._call, path, cookie)
+        try:
+            return json.loads(payload)
+        except ValueError as error:
+            raise _unavailable(type(error).__name__) from None
+
+    def _login(self) -> str:
         if not self._password:
             raise TorrentsUnavailable("Пароль qBittorrent не задано")
-        return await asyncio.to_thread(self._progress)
-
-    def _progress(self) -> dict[str, float]:
-        login = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
+        body = urlencode({"username": self._user, "password": self._password}).encode()
+        request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
             f"{self._base_url}/api/v2/auth/login",
-            data=urlencode(
-                {"username": self._user, "password": self._password}
-            ).encode(),
+            data=body,
             headers={"Referer": self._base_url},
         )
         try:
-            with urllib.request.urlopen(login, timeout=_TIMEOUT) as response:  # noqa: S310
-                cookie = response.headers.get("Set-Cookie", "").partition(";")[0]
-            if not cookie:
-                raise TorrentsUnavailable("qBittorrent відхилив вхід")
-            info = urllib.request.Request(  # noqa: S310
-                f"{self._base_url}/api/v2/torrents/info", headers={"Cookie": cookie}
-            )
-            with urllib.request.urlopen(info, timeout=_TIMEOUT) as response:  # noqa: S310
-                torrents = json.loads(response.read())
-            return {
-                str(t["hash"]).lower(): float(t.get("progress") or 0) for t in torrents
-            }
+            with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:  # noqa: S310
+                cookie = str(response.headers.get("Set-Cookie", "")).partition(";")[0]
         except urllib.error.HTTPError as error:
-            reason = f"HTTP {error.code}"
-        except (
-            OSError,
-            http.client.HTTPException,
-            ValueError,
-            TypeError,
-            KeyError,
-        ) as error:
-            reason = type(error).__name__
-        logger.warning("qBittorrent не відповідає: %s", reason)
-        raise TorrentsUnavailable("qBittorrent не відповідає") from None
+            raise _unavailable(f"HTTP {error.code}") from None
+        except (OSError, http.client.HTTPException) as error:
+            raise _unavailable(type(error).__name__) from None
+        if not cookie:
+            raise TorrentsUnavailable("qBittorrent відхилив вхід")
+        return cookie
+
+    def _call(
+        self,
+        path: str,
+        cookie: str,
+        data: bytes | None = None,
+        content_type: str = _FORM,
+        *,
+        allow: int | None = None,
+    ) -> bytes:
+        """POST з тілом `data`, без нього — GET. Код `allow` — не помилка."""
+        headers = {"Cookie": cookie, "Referer": self._base_url}
+        if data is not None:
+            headers["Content-Type"] = content_type
+        request = urllib.request.Request(  # noqa: S310
+            self._base_url + path, data=data, headers=headers
+        )
+        try:
+            with urllib.request.urlopen(request, timeout=_TIMEOUT) as response:  # noqa: S310
+                return bytes(response.read())
+        except urllib.error.HTTPError as error:
+            if error.code == allow:
+                return b""
+            raise _unavailable(f"HTTP {error.code}") from None
+        except (OSError, http.client.HTTPException) as error:
+            raise _unavailable(type(error).__name__) from None
+
+
+def _unavailable(reason: str) -> TorrentsUnavailable:
+    logger.warning("qBittorrent не відповідає: %s", reason)
+    return TorrentsUnavailable("qBittorrent не відповідає")
+
+
+def _torrent(data: dict[str, Any]) -> DownloadTorrent:
+    eta = int(data.get("eta", _ETA_UNKNOWN))
+    return DownloadTorrent(
+        info_hash=str(data["hash"]).lower(),
+        name=str(data.get("name") or ""),
+        category=str(data.get("category") or ""),
+        progress=float(data.get("progress") or 0),
+        # Без метаданих qBittorrent віддає -1.
+        size=max(0, int(data.get("size") or 0)),
+        amount_left=max(0, int(data.get("amount_left") or 0)),
+        speed=int(data.get("dlspeed") or 0),
+        eta=eta if 0 <= eta < _ETA_UNKNOWN else None,
+    )
+
+
+def _multipart(fields: dict[str, str], content: bytes) -> bytes:
+    parts = "".join(
+        f'--{_BOUNDARY}\r\nContent-Disposition: form-data; name="{key}"\r\n\r\n{value}\r\n'
+        for key, value in fields.items()
+    )
+    head = (
+        f"{parts}--{_BOUNDARY}\r\n"
+        'Content-Disposition: form-data; name="torrents"; filename="release.torrent"\r\n'
+        "Content-Type: application/x-bittorrent\r\n\r\n"
+    ).encode()
+    return head + content + f"\r\n--{_BOUNDARY}--\r\n".encode()
+
+
+def _accepted(answer: bytes) -> bool:
+    """Старі версії: «Ok.»; нові: порожньо чи JSON з лічильниками; «Fails.» — відмова."""
+    text = answer.decode(errors="replace").strip()
+    if text in ("", "Ok."):
+        return True
+    try:
+        data = json.loads(text)
+    except ValueError:
+        return False
+    return (
+        isinstance(data, dict)
+        and data.get("success_count", 0) > 0
+        and not data.get("failure_count")
+    )

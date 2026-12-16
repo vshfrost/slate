@@ -1,8 +1,10 @@
 """Історія переглянутого й заміри швидкості на AsyncSession того ж unit of work."""
 
+from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -26,9 +28,19 @@ class SqlAlchemyViewingRepository:
                 tracker=view.tracker,
                 info_hash=view.info_hash,
                 watched_at=view.watched_at,
+                downloaded=view.downloaded,
+                size=view.size,
             )
             .on_conflict_do_nothing()
         )
+
+    async def downloaded_sizes(self, info_hashes: Collection[str]) -> dict[str, int]:
+        rows = await self._session.execute(
+            select(ViewRow.info_hash, func.max(ViewRow.size).label("size"))
+            .where(ViewRow.downloaded, ViewRow.info_hash.in_(info_hashes))
+            .group_by(ViewRow.info_hash)
+        )
+        return {row.info_hash: row.size for row in rows}
 
     async def add_sample(
         self, sample_id: UUID, sample: SpeedSample, measured_at: datetime
