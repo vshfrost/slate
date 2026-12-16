@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from uuid import UUID
 
 from application.ports.clock import Clock
-from application.ports.job_queue import JsonValue
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import (
     CatalogUnavailable,
     IndexUnavailable,
@@ -16,6 +16,7 @@ from application.ports.media import (
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
+from application.search.owned import OwnedLookup
 from application.search.payload import match_from_json
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.quality_sort import RankedRow, sort_by_quality
@@ -53,6 +54,8 @@ class RunSearch:
     chain: ChainConfig
     advisor: AdvisorConfig
     space_bytes: int
+    queue: JobQueue
+    owned: OwnedLookup
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує той самий результат і те саме повідомлення."""

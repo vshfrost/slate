@@ -1,0 +1,113 @@
+"""Фейки TorrServer, qBittorrent і ffprobe для BDD: віддають задане й запамʼятовують виклики."""
+
+from datetime import timedelta
+from typing import Any
+
+from application.ports.probe import ProbeData, ProbeFailed
+from application.ports.torrents import (
+    TorrentFile,
+    TorrentSource,
+    TorrentsUnavailable,
+)
+from tests.support.clock import FakeClock
+
+GB = 1024**3
+
+
+def info_hash_of(link: str) -> str:
+    """Сталий вигаданий hash роздачі за її лінком."""
+    return link.encode().hex().ljust(40, "0")[:40]
+
+
+class FakeStreamer:
+    def __init__(self, clock: FakeClock) -> None:
+        self._clock = clock
+        self.torrents: dict[str, str] = {}  # hash → назва
+        self.added: list[str] = []
+        self.removed: list[str] = []
+        self.down = False
+        self.no_files = False
+
+    async def listed(self) -> dict[str, str]:
+        self._check()
+        return dict(self.torrents)
+
+    async def load(self, link: str, within: float) -> TorrentSource:
+        self._check()
+        return TorrentSource(info_hash=info_hash_of(link), link=link)
+
+    async def add(self, source: TorrentSource, title: str, within: float) -> None:
+        self._check()
+        self.added.append(source.info_hash)
+        self.torrents[source.info_hash] = title
+
+    async def files(self, info_hash: str, within: float) -> list[TorrentFile]:
+        self._check()
+        if self.no_files:
+            self._clock.advance(timedelta(seconds=within))
+            return []
+        return [TorrentFile(1, 5_000), TorrentFile(2, 20 * GB), TorrentFile(3, 100)]
+
+    async def remove(self, info_hash: str) -> None:
+        self._check()
+        self.removed.append(info_hash)
+        self.torrents.pop(info_hash, None)
+
+    def stream_url(self, info_hash: str, file_id: int) -> str:
+        return f"http://torrserver.test/stream?link={info_hash}&index={file_id}&play"
+
+    def _check(self) -> None:
+        if self.down:
+            raise TorrentsUnavailable("TorrServer не відповідає")
+
+
+class FakeDownloads:
+    def __init__(self) -> None:
+        self.torrents: dict[str, float] = {}
+        self.down = False
+
+    async def progress(self) -> dict[str, float]:
+        if self.down:
+            raise TorrentsUnavailable("qBittorrent не відповідає")
+        return dict(self.torrents)
+
+
+def stream(kind: str, index: int, codec: str, **extra: Any) -> dict[str, Any]:
+    return {"codec_type": kind, "index": index, "codec_name": codec, **extra}
+
+
+class FakeProbe:
+    """Відповідь ffprobe: типово HEVC з українською й англійською доріжками."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[str, float]] = []
+        self.video_codec = "hevc"
+        self.dv_profile: int | None = None
+        self.moov_at_end = False
+        self.interleave_gap: int | None = None
+        self.failing = False
+
+    async def probe(self, url: str, within: float) -> ProbeData:
+        self.calls.append((url, within))
+        if self.failing:
+            raise ProbeFailed("ffprobe не прочитав файл")
+        side = (
+            []
+            if self.dv_profile is None
+            else [
+                {
+                    "side_data_type": "DOVI configuration record",
+                    "dv_profile": self.dv_profile,
+                }
+            ]
+        )
+        streams = [
+            stream("video", 0, self.video_codec, side_data_list=side),
+            stream("audio", 1, "eac3", tags={"language": "ukr", "title": "Дубляж"}),
+            stream("subtitle", 2, "subrip", tags={"language": "eng"}),
+        ]
+        return ProbeData(
+            info={"streams": streams, "format": {"duration": "9600.0"}},
+            moov_at_end=self.moov_at_end,
+            interleave_gap=self.interleave_gap,
+        )

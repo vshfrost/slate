@@ -13,6 +13,7 @@ from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
 from application.search.clicks import SearchClicks
+from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
 from bootstrap.settings import Settings
@@ -27,6 +28,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
+from infrastructure.torrents.torrserver import NoDownloads, TorrServer
 
 # Стеля ваги одного скачування для поради «не влізе»; реальне вільне місце зʼявиться зі скачуванням (SL-10).
 DOWNLOAD_LIMIT_BYTES = 70 * 1024**3
@@ -87,7 +89,12 @@ def build_container(settings: Settings) -> Container:
         ),
         handle_chat_click=HandleChatClick(
             search_clicks=SearchClicks(
-                uow=unit_of_work, messenger=messenger, clock=clock
+                uow=unit_of_work,
+                messenger=messenger,
+                clock=clock,
+                queue=queue,
+                owned=OwnedLookup(streamer=TorrServer(), downloads=NoDownloads()),
+                streamer=TorrServer(),
             ),
             uow=unit_of_work,
             messenger=messenger,
@@ -107,5 +114,7 @@ def build_container(settings: Settings) -> Container:
             chain=load_chain_config({}),
             advisor=load_advisor_config({}),
             space_bytes=DOWNLOAD_LIMIT_BYTES,
+            queue=queue,
+            owned=OwnedLookup(streamer=TorrServer(), downloads=NoDownloads()),
         ),
     )
