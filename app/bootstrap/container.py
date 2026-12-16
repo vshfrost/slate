@@ -12,13 +12,24 @@ from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
+from application.search.clicks import SearchClicks
+from application.search.run import RunSearch
+from application.search.start import StartSearch
 from bootstrap.settings import Settings
+from domain.releases.chain_profile import load_chain_config
+from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.clock import SystemClock
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.ids import UuidGenerator
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.media.prowlarr import ProwlarrIndex
+from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
+
+# Стеля ваги одного скачування для поради «не влізе»; реальне вільне місце зʼявиться зі скачуванням (SL-10).
+DOWNLOAD_LIMIT_BYTES = 70 * 1024**3
 
 
 @dataclass(frozen=True, slots=True)
@@ -33,6 +44,7 @@ class Container:
     # Use case-и без власного стану: UoW створюється на кожну операцію.
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
+    run_search: RunSearch
 
 
 def build_container(settings: Settings) -> Container:
@@ -47,23 +59,53 @@ def build_container(settings: Settings) -> Container:
         bot=settings.chat_bot,
     )
     access_log = LoggingAccessLog()
+    queue = PostgresJobQueue(engine, clock)
+    catalog = TmdbCatalog(
+        base_url=str(settings.tmdb_url),
+        api_key=settings.tmdb_api_key.get_secret_value(),
+        timeout=settings.tmdb_timeout_seconds,
+    )
     return Container(
         settings=settings,
         engine=engine,
         unit_of_work=unit_of_work,
         clock=clock,
-        job_queue=PostgresJobQueue(engine, clock),
+        job_queue=queue,
         messenger=messenger,
         handle_chat_message=HandleChatMessage(
+            start_search=StartSearch(
+                catalog=catalog,
+                messenger=messenger,
+                queue=queue,
+                ids=UuidGenerator(),
+                clock=clock,
+            ),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
             version=settings.version,
         ),
         handle_chat_click=HandleChatClick(
+            search_clicks=SearchClicks(
+                uow=unit_of_work, messenger=messenger, clock=clock
+            ),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
             version=settings.version,
+        ),
+        run_search=RunSearch(
+            uow=unit_of_work,
+            index=ProwlarrIndex(
+                base_url=str(settings.prowlarr_url),
+                api_key=settings.prowlarr_api_key.get_secret_value(),
+                timeout=settings.prowlarr_timeout_seconds,
+            ),
+            catalog=catalog,
+            messenger=messenger,
+            clock=clock,
+            chain=load_chain_config({}),
+            advisor=load_advisor_config({}),
+            space_bytes=DOWNLOAD_LIMIT_BYTES,
         ),
     )

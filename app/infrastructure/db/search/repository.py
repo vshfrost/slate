@@ -1,0 +1,52 @@
+"""Сховище результатів пошуку на AsyncSession того ж unit of work."""
+
+from dataclasses import asdict
+from uuid import UUID
+
+from sqlalchemy import delete
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
+from infrastructure.db.search.tables import SearchResultRow
+
+
+class SqlAlchemySearchRepository:
+    def __init__(self, session: AsyncSession) -> None:
+        self._session = session
+
+    async def save(self, record: SearchRecord) -> None:
+        await self._session.execute(
+            delete(SearchResultRow).where(
+                SearchResultRow.created_at <= record.created_at - SEARCH_TTL
+            )
+        )
+        await self._session.merge(
+            SearchResultRow(
+                id=record.id,
+                created_at=record.created_at,
+                query=record.query,
+                message_id=record.message_id,
+                data={
+                    "rows": [asdict(row) for row in record.rows],
+                    "rated": record.rated,
+                    "trailers": record.trailers,
+                    "notes": list(record.notes),
+                },
+            )
+        )
+        await self._session.flush()
+
+    async def get(self, search_id: UUID) -> SearchRecord | None:
+        row = await self._session.get(SearchResultRow, search_id)
+        if row is None:
+            return None
+        return SearchRecord(
+            id=row.id,
+            query=row.query,
+            created_at=row.created_at,
+            message_id=row.message_id,
+            rows=tuple(SearchRow(**item) for item in row.data["rows"]),
+            rated=row.data["rated"],
+            trailers=row.data["trailers"],
+            notes=tuple(row.data["notes"]),
+        )

@@ -17,11 +17,12 @@ slate не знає Telegram: людина пише боту, notificator вик
 ## Нова дія
 
 1. Додай значення в `Action` і роль у `ACTION_ROLES` (`domain/identity/access.py`). Дія без запису в політиці заборонена всім.
-2. Команда `/<значення>` з'являється сама (береться з `Action`).
+2. Команду `/<значення>` додай у `_COMMANDS` (`application/chat/commands.py`); дії-кнопки команд не мають.
 3. Додай відповідь у `_ChatUseCase._reply_to` (`application/chat/use_cases.py`).
 4. Роль перевіряє use case — не додавай перевірок в HTTP. Сценарій BDD на дію — в `chat_access.feature`.
 
-Кнопка несе дані `{"action": "<значення Action>"}` (так їх збирає адаптер `Messenger`).
+Кнопка несе дані `{"action": "<значення Action>"}` і `Button.args` (так їх збирає адаптер `Messenger`).
+Текст, що не починається з `/`, — пошук ([search.md](search.md)).
 
 ## Налаштування slate
 

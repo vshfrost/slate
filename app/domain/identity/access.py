@@ -8,9 +8,13 @@ from domain.identity.role import Role
 
 class Action(StrEnum):
     VERSION = "version"
+    SEARCH = "search"  # будь-який текст, що не команда
+    PAGE = "page"  # «◀️ ▶️» під результатом пошуку
+    PICK = "pick"  # номер роздачі
+    WAIT = "wait"  # «⏳ Чекати»
 
 
-ACTION_ROLES: Mapping[Action, Role] = {Action.VERSION: Role.USER}
+ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)
 
 
 def allowed(

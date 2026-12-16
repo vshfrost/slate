@@ -1,0 +1,92 @@
+"""Індексатор роздач на Prowlarr: GET /api/v1/search, ключ — у заголовку X-Api-Key."""
+
+import asyncio
+from typing import Any
+from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
+
+from application.ports.media import IndexUnavailable
+from domain.search.releases import FoundRelease
+from infrastructure.media.http import RequestFailed, get_json
+
+# Фільми, серіали, відео (концерти, стендап). Музику, ігри, книги й XXX не беремо.
+CATEGORIES = (2000, 5000, 3020)
+# Типові 100 губили роздачі, коли трекерів кілька.
+LIMIT = 1000
+
+
+class ProwlarrIndex:
+    def __init__(self, *, base_url: str, api_key: str, timeout: float) -> None:
+        self._base_url = base_url.rstrip("/")
+        self._api_key = api_key
+        self._timeout = timeout
+
+    async def search(self, query: str) -> list[FoundRelease]:
+        if not self._api_key:
+            raise IndexUnavailable("Ключ Prowlarr не задано")
+        params = urlencode(
+            {
+                "query": query,
+                "type": "search",
+                "limit": LIMIT,
+                "categories": CATEGORIES,
+            },
+            doseq=True,
+        )
+        try:
+            answer = await asyncio.to_thread(
+                get_json,
+                "Prowlarr",
+                f"{self._base_url}/api/v1/search?{params}",
+                headers={"X-Api-Key": self._api_key},
+                timeout=self._timeout,
+            )
+        except RequestFailed as error:
+            raise IndexUnavailable(str(error)) from None
+        if not isinstance(answer, list):
+            raise IndexUnavailable("Prowlarr відповів не списком")
+        return [found for item in answer if (found := _release(item)) is not None]
+
+
+def _release(item: Any) -> FoundRelease | None:
+    """Рядок відповіді; без назви чи лінка роздача не потрібна."""
+    if not isinstance(item, dict):
+        return None
+    title = str(item.get("title") or "").strip()
+    link = item.get("magnetUrl") or item.get("downloadUrl") or item.get("guid")
+    if not title or not isinstance(link, str) or not link:
+        return None
+    seeders = item.get("seeders")
+    categories = item.get("categories") or []
+    return FoundRelease(
+        title=title,
+        indexer=str(item.get("indexer") or "?"),
+        link=_without_api_key(link),
+        size=_number(item.get("size")),
+        seeders=-1 if seeders is None else _number(seeders),
+        leechers=_number(item.get("leechers")),
+        category=next(
+            (
+                c["id"]
+                for c in categories
+                if isinstance(c, dict) and isinstance(c.get("id"), int)
+            ),
+            None,
+        ),
+    )
+
+
+def _number(value: object) -> int:
+    return int(value) if isinstance(value, int | float) else 0
+
+
+def _without_api_key(link: str) -> str:
+    """Лінк Prowlarr без apikey: ключ не зберігається в базі, його додають при стрімі."""
+    parts = urlsplit(link)
+    if parts.scheme not in ("http", "https"):
+        return link
+    query = [
+        (name, value)
+        for name, value in parse_qsl(parts.query, keep_blank_values=True)
+        if name.lower() != "apikey"
+    ]
+    return urlunsplit(parts._replace(query=urlencode(query)))

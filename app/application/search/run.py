@@ -1,0 +1,191 @@
+"""Задача пошуку: Prowlarr двома мовами → порада → «шукаю…» стає результатом."""
+
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from uuid import UUID
+
+from application.ports.clock import Clock
+from application.ports.job_queue import JsonValue
+from application.ports.media import (
+    CatalogUnavailable,
+    IndexUnavailable,
+    ReleaseIndex,
+    TitleCatalog,
+    TitleMatch,
+)
+from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
+from application.search import replies
+from application.search.payload import match_from_json
+from domain.releases.chain_profile import ChainConfig, effective_hdr
+from domain.releases.quality_sort import RankedRow, sort_by_quality
+from domain.releases.release_parse import parse_release
+from domain.releases.seasons import season_of, title_episodes
+from domain.search.releases import (
+    FoundRelease,
+    merge_releases,
+    other_language,
+    split_year,
+)
+from domain.series.series_check import analyze_series
+from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
+
+MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
+MAX_SEASONS = 5  # скільки різних сезонів питаємо в TMDB за один пошук
+
+INDEX_DOWN = "Пошук не вдався: Prowlarr не відповідає. Спробуй пізніше."
+NO_SECOND_LANGUAGE = "другою мовою не перевірено"
+CATALOG_DOWN = "TMDB не відповідає: шукав лише твоєю назвою, поради неточні"
+
+
+@dataclass(frozen=True, slots=True)
+class _Ranked(RankedRow):
+    found: FoundRelease
+
+
+@dataclass(frozen=True, kw_only=True)
+class RunSearch:
+    uow: Callable[[], SearchUnitOfWork]
+    index: ReleaseIndex
+    catalog: TitleCatalog
+    messenger: Messenger
+    clock: Clock
+    chain: ChainConfig
+    advisor: AdvisorConfig
+    space_bytes: int
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        """Повторне виконання (після збою) переписує той самий результат і те саме повідомлення."""
+        query = str(payload["query"])
+        message_id = str(payload["message_id"])
+        sent = SentMessage(message_id)
+        match = match_from_json(payload["match"])
+        catalog_down = False
+        title, year = split_year(query, self.clock.now().year)
+        if payload["lookup_failed"]:
+            try:
+                match = await self.catalog.find(title, year, other_language(title))
+            except CatalogUnavailable:
+                catalog_down = True
+
+        try:
+            releases = await self.index.search(query)
+        except IndexUnavailable:
+            await self.messenger.edit(
+                sent,
+                MessageEdit(title=replies.results_title(query), text=INDEX_DOWN),
+            )
+            return
+
+        notes: list[str] = []
+        other = _other_query(match, title, year)
+        if other is not None:
+            try:
+                releases += await self.index.search(other)
+            except IndexUnavailable:
+                notes.append(NO_SECOND_LANGUAGE)
+
+        releases, trailers = merge_releases(releases)
+        ranked = sort_by_quality(
+            [
+                _Ranked(parse_release(r.title, r.indexer), r.seeders, r.size, r)
+                for r in releases
+            ],
+            self.chain,
+        )[:MAX_ROWS]
+
+        runtime: int | None = None
+        episodes: dict[int, int | None] = {}
+        if match is not None and ranked:
+            try:
+                runtime = await self.catalog.runtime_min(match)
+                episodes = await self._season_episodes(match, ranked)
+            except CatalogUnavailable:
+                catalog_down = True
+        if catalog_down:
+            notes.append(CATALOG_DOWN)
+
+        record = SearchRecord(
+            id=UUID(str(payload["search_id"])),
+            query=query,
+            created_at=self.clock.now(),
+            message_id=message_id,
+            rows=tuple(self._row(r, match, runtime, episodes) for r in ranked),
+            rated=runtime is not None,
+            trailers=trailers,
+            notes=tuple(notes),
+        )
+        async with self.uow() as tx:
+            await tx.searches.save(record)
+            await tx.commit()
+        text, buttons = replies.results(record, 1)
+        await self.messenger.edit(
+            sent,
+            MessageEdit(title=replies.results_title(query), text=text, buttons=buttons),
+        )
+
+    async def _season_episodes(
+        self, match: TitleMatch, ranked: Sequence[_Ranked]
+    ) -> dict[int, int | None]:
+        """Кількість серій сезонів, яких не названо в самих роздачах."""
+        if match.kind != "tv":
+            return {}
+        seasons = dict.fromkeys(
+            season_of(r.found.title)
+            for r in ranked
+            if title_episodes(r.found.title) is None
+        )
+        return {
+            season: await self.catalog.season_episodes(match.tmdb_id, season)
+            for season in list(seasons)[:MAX_SEASONS]
+        }
+
+    def _row(
+        self,
+        ranked: _Ranked,
+        match: TitleMatch | None,
+        runtime: int | None,
+        episodes: Mapping[int, int | None],
+    ) -> SearchRow:
+        found, release = ranked.found, ranked.release
+        series = analyze_series(
+            found.title,
+            found.category,
+            [],
+            lambda _, season: episodes.get(season),
+        )
+        count = (series.have or series.total) if series.is_series else 1
+        # Тривалість фільму не годиться для серіалу й навпаки.
+        fits = match is not None and (match.kind == "tv") == series.is_series
+        advice = advise(
+            AdviceRequest(
+                title=found.title,
+                size_bytes=found.size,
+                seeders=found.seeders,
+                leechers=found.leechers,
+                runtime_min=runtime if fits and count else None,
+                episodes=count or 1,
+                space_bytes=self.space_bytes,
+                release=release,
+            ),
+            self.advisor,
+        )
+        return SearchRow(
+            title=found.title,
+            link=found.link,
+            indexer=found.indexer,
+            size=found.size,
+            seeders=found.seeders,
+            res=release.res,
+            source=release.source,
+            hdr=effective_hdr(release, self.chain).hdr,
+            ua=release.ua_audio,
+            advice=advice.advice,
+        )
+
+
+def _other_query(match: TitleMatch | None, title: str, year: int | None) -> str | None:
+    """Запит другою назвою (з тим самим роком); `None` — другої назви нема."""
+    if match is None or match.title.casefold() == title.casefold():
+        return None
+    return match.title if year is None else f"{match.title} {year}"

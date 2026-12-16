@@ -3,7 +3,8 @@
 from domain.identity.access import Action
 
 # Команда → дія. Суфікс `@бот` прибирає notificator, тож тут його нема.
-_COMMANDS = {f"/{action.value}": action for action in Action}
+# Решта дій — кнопки чи звичайний текст, команд для них нема.
+_COMMANDS = {f"/{action.value}": action for action in (Action.VERSION,)}
 
 
 def parse_command(text: str) -> Action | None:

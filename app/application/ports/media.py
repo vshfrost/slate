@@ -1,0 +1,40 @@
+"""Порти пошуку: індексатор роздач (Prowlarr) і каталог назв (TMDB)."""
+
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+from domain.search.releases import FoundRelease
+
+
+class IndexUnavailable(Exception):
+    """Індексатор не відповів. Текст без адрес і ключів."""
+
+
+class CatalogUnavailable(Exception):
+    """Каталог назв не відповів. Текст без адрес і ключів."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TitleMatch:
+    """Знайдений твір: `title` — назва запитаною мовою, `poster` — https-адреса."""
+
+    tmdb_id: int
+    kind: Literal["movie", "tv"]
+    title: str
+    poster: str | None = None
+
+
+class ReleaseIndex(Protocol):
+    async def search(self, query: str) -> list[FoundRelease]: ...
+
+
+class TitleCatalog(Protocol):
+    async def find(
+        self, title: str, year: int | None, language: str
+    ) -> TitleMatch | None: ...
+
+    async def runtime_min(self, match: TitleMatch) -> int | None:
+        """Тривалість фільму чи серії, хвилини."""
+        ...
+
+    async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...

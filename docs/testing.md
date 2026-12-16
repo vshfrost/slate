@@ -39,7 +39,8 @@ e2e/
   notificator/  запуск справжнього notificator у стеку E2E (run.py) і його конфіг
 ```
 
-Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml`: API на `127.0.0.1:18000`, фейковий Telegram на `127.0.0.1:18081`,
+Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml`: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr і TMDB на
+`127.0.0.1:18081`–`18083`,
 Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
 `infra/e2e.env` (тестові, не секрети).
 

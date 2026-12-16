@@ -1,7 +1,7 @@
 """Воркер задач. Запуск: `python -m bootstrap.worker`.
 
 Бере задачі з черги й виконує їх обробниками, ставить задачі за розкладом. Конкретні задачі
-реєструються в `HANDLERS` і `SCHEDULE`.
+реєструються в `job_handlers` і `SCHEDULE`.
 """
 
 import asyncio
@@ -15,6 +15,7 @@ from zoneinfo import ZoneInfo
 
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
+from application.search.start import SEARCH_JOB
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
@@ -23,9 +24,13 @@ from infrastructure.jobs.signal import PostgresJobSignal
 
 logger = logging.getLogger(__name__)
 
-# Обробники за видом задачі й періодичні задачі: додаються разом з конкретними задачами.
-HANDLERS: Mapping[str, JobHandler] = {}
+# Періодичні задачі: додаються разом з конкретними задачами.
 SCHEDULE: Sequence[ScheduleEntry] = ()
+
+
+def job_handlers(container: Container) -> Mapping[str, JobHandler]:
+    """Обробники за видом задачі."""
+    return {SEARCH_JOB: container.run_search.execute}
 
 
 class Worker:
@@ -73,7 +78,8 @@ class Worker:
 def build_worker(
     settings: Settings, handlers: Mapping[str, JobHandler] | None = None
 ) -> Worker:
-    return Worker(build_container(settings), HANDLERS if handlers is None else handlers)
+    container = build_container(settings)
+    return Worker(container, job_handlers(container) if handlers is None else handlers)
 
 
 async def _serve(worker: Worker) -> None:
