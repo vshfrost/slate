@@ -258,7 +258,8 @@ def no_job(
     async def count() -> int:
         async with engine.connect() as conn:
             query = text("SELECT count(*) FROM jobs WHERE kind = :kind")
-            return (await conn.execute(query, {"kind": STREAM_REMOVE_JOB})).scalar_one()
+            found = await conn.execute(query, {"kind": STREAM_REMOVE_JOB})
+            return int(found.scalar_one())
 
     assert len(messenger.sent) > 1, "кнопка нічого не відповіла"
     assert portal.call(count) == 0
