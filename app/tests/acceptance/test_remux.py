@@ -596,3 +596,14 @@ def main_worker(portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock) -
 def crashed(portal: BlockingPortal, queue: PostgresJobQueue) -> None:
     job = portal.call(queue.claim, "dead")
     assert job is not None
+
+
+@when("перевірка готовності повторюється")
+def requested_again(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
+    _request(portal, world, uow, queue, clock, "Dune")
