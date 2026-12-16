@@ -237,8 +237,8 @@ def _write(
     portal.call(chat.execute, person, message)
 
 
-@given(parsers.parse('людина "{who}" пише "{message}"'))
-@when(parsers.parse('людина "{who}" пише "{message}"'))
+@given(parsers.re(r'людина "(?P<who>[^"]+)" пише "(?P<message>[^"]*)"$'))
+@when(parsers.re(r'людина "(?P<who>[^"]+)" пише "(?P<message>[^"]*)"$'))
 def writes(
     portal: BlockingPortal, chat: HandleChatMessage, who: str, message: str
 ) -> None:
