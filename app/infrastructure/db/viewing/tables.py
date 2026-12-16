@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import BigInteger, DateTime, String, Text, false, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.db.base import Base
@@ -19,6 +19,8 @@ class ViewRow(Base):
     tracker: Mapped[str] = mapped_column(Text)
     info_hash: Mapped[str] = mapped_column(String(64))
     watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
+    downloaded: Mapped[bool] = mapped_column(server_default=false())
+    size: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
 
 
 class SpeedSampleRow(Base):

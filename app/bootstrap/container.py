@@ -9,6 +9,10 @@ from dataclasses import dataclass
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
+from application.download.add import DownloadRelease
+from application.download.progress import DownloadsList
+from application.download.remove import DownloadClicks
+from application.download.watch import WatchDownload
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
@@ -37,7 +41,8 @@ from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
 
-# Стеля ваги одного скачування для поради «не влізе»; реальне вільне місце зʼявиться зі скачуванням (SL-10).
+# Стеля всіх скачувань slate разом і ваги одного для поради «не влізе». Вільне місце на диску
+# перевіряє саме скачування (application/download/add.py).
 DOWNLOAD_LIMIT_BYTES = 70 * 1024**3
 
 
@@ -58,6 +63,9 @@ class Container:
     auto_check: AutoCheck
     stream_release: StreamRelease
     measure_speed: MeasureSpeed
+    download_release: DownloadRelease
+    watch_download: WatchDownload
+    downloads_list: DownloadsList
 
 
 def build_container(settings: Settings) -> Container:
@@ -83,13 +91,18 @@ def build_container(settings: Settings) -> Container:
         prowlarr_url=str(settings.prowlarr_url),
         api_key=settings.prowlarr_api_key.get_secret_value(),
     )
-    owned = OwnedLookup(
-        streamer=torrserver,
-        downloads=QBittorrentDownloads(
-            base_url=str(settings.qbit_url),
-            user=settings.qbit_user,
-            password=settings.qbit_password.get_secret_value(),
-        ),
+    qbittorrent = QBittorrentDownloads(
+        base_url=str(settings.qbit_url),
+        user=settings.qbit_user,
+        password=settings.qbit_password.get_secret_value(),
+    )
+    owned = OwnedLookup(streamer=torrserver, downloads=qbittorrent)
+    jellyfin = Jellyfin(
+        base_url=str(settings.jellyfin_url),
+        api_key=settings.jellyfin_api_key.get_secret_value(),
+    )
+    downloads_list = DownloadsList(
+        downloads=qbittorrent, messenger=messenger, queue=queue, clock=clock
     )
     check_file = CheckFile(
         streamer=torrserver,
@@ -113,6 +126,7 @@ def build_container(settings: Settings) -> Container:
                 ids=UuidGenerator(),
                 clock=clock,
             ),
+            downloads_list=downloads_list,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -127,6 +141,12 @@ def build_container(settings: Settings) -> Container:
                 owned=owned,
                 streamer=torrserver,
                 ids=UuidGenerator(),
+            ),
+            download_clicks=DownloadClicks(
+                downloads=qbittorrent,
+                messenger=messenger,
+                clock=clock,
+                listing=downloads_list,
             ),
             uow=unit_of_work,
             messenger=messenger,
@@ -173,12 +193,28 @@ def build_container(settings: Settings) -> Container:
             if settings.strm_dir
             else None,
             stream_base=str(settings.stream_base_url or "").rstrip("/"),
-            media_server=Jellyfin(
-                base_url=str(settings.jellyfin_url),
-                api_key=settings.jellyfin_api_key.get_secret_value(),
-            ),
+            media_server=jellyfin,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
         ),
+        download_release=DownloadRelease(
+            searches=unit_of_work,
+            viewing=unit_of_work,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            catalog=catalog,
+            streamer=torrserver,
+            downloads=qbittorrent,
+            limit_bytes=DOWNLOAD_LIMIT_BYTES,
+        ),
+        watch_download=WatchDownload(
+            downloads=qbittorrent,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            media_server=jellyfin,
+        ),
+        downloads_list=downloads_list,
     )

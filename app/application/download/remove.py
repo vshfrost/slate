@@ -1,0 +1,74 @@
+"""Кнопки списку скачувань: картка, питання й видалення."""
+
+from collections.abc import Mapping
+from dataclasses import dataclass
+from datetime import timedelta
+
+from application.download import replies
+from application.download.progress import DownloadsList
+from application.ports.clock import Clock
+from application.ports.messenger import Messenger
+from application.ports.torrents import Downloads, TorrentsUnavailable
+from domain.identity.access import Action
+from domain.releases.ownership import DOWNLOAD_CATEGORY
+
+CONFIRM_FOR = timedelta(minutes=10)  # старе «Так» не видаляє
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadClicks:
+    downloads: Downloads
+    messenger: Messenger
+    clock: Clock
+    listing: DownloadsList
+
+    async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
+        """`False` — дані кнопки хибні."""
+        if action is Action.DOWNLOADS:
+            await self.listing.show()
+            return True
+        info_hash, files, until = data.get("h"), data.get("files"), data.get("until")
+        if not isinstance(info_hash, str) or not info_hash:
+            return False
+        if action is not Action.ITEM and (
+            type(files) is not int or files not in (0, 1)
+        ):
+            return False
+        now = int(self.clock.now().timestamp())
+        if action is Action.REMOVE_YES:
+            if type(until) is not int:
+                return False
+            if now >= until:
+                await self._say(replies.STALE)
+                return True
+        try:
+            # Категорію перевіряємо на кожному кроці: чужий торент не чіпаємо.
+            torrent = next(
+                (
+                    t
+                    for t in await self.downloads.torrents()
+                    if t.info_hash == info_hash and t.category == DOWNLOAD_CATEGORY
+                ),
+                None,
+            )
+            if torrent is None:
+                await self._say(replies.GONE)
+            elif action is Action.ITEM:
+                await self.messenger.send(replies.item(torrent))
+            elif type(files) is int and action is Action.REMOVE:
+                await self.messenger.send(
+                    replies.confirm(
+                        torrent,
+                        files=files,
+                        until=now + int(CONFIRM_FOR.total_seconds()),
+                    )
+                )
+            elif type(files) is int:
+                await self.downloads.remove(info_hash, with_files=bool(files))
+                await self._say(replies.removed(torrent.name, files=files))
+        except TorrentsUnavailable:
+            await self._say(replies.UNAVAILABLE)
+        return True
+
+    async def _say(self, text: str) -> None:
+        await self.messenger.send(replies.message(text))

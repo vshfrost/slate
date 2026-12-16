@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from application.chat import replies
 from application.chat.commands import parse_command
+from application.download.progress import DownloadsList
+from application.download.remove import DownloadClicks
 from application.ports.access_log import AccessLog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
@@ -78,13 +80,17 @@ class _ChatUseCase:
 @dataclass(frozen=True, kw_only=True)
 class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
+    downloads_list: DownloadsList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
         if user is None:
             return
         action = parse_command(text)
-        if action is not None:
+        if action is Action.DOWNLOADS:
+            if await self._permitted(user, action):
+                await self.downloads_list.show()
+        elif action is not None:
             await self._perform(user, action)
         elif not text.strip() or text.lstrip().startswith("/"):
             await self.messenger.send(replies.unknown_command())
@@ -95,6 +101,7 @@ class HandleChatMessage(_ChatUseCase):
 @dataclass(frozen=True, kw_only=True)
 class HandleChatClick(_ChatUseCase):
     search_clicks: SearchClicks
+    download_clicks: DownloadClicks
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)
@@ -105,6 +112,11 @@ class HandleChatClick(_ChatUseCase):
             if not await self._permitted(user, action):
                 return
             if await self.search_clicks.execute(action, data, user.id):
+                return
+        elif action in _DOWNLOAD_BUTTONS and isinstance(data, dict):
+            if not await self._permitted(user, action):
+                return
+            if await self.download_clicks.execute(action, data):
                 return
         elif action is not None and action is not Action.SEARCH:
             await self._perform(user, action)
@@ -121,6 +133,10 @@ _SEARCH_BUTTONS = frozenset(
         Action.STREAM,
         Action.DOWNLOAD,
     }
+)
+
+_DOWNLOAD_BUTTONS = frozenset(
+    {Action.DOWNLOADS, Action.ITEM, Action.REMOVE, Action.REMOVE_YES}
 )
 
 

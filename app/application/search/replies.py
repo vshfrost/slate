@@ -56,7 +56,7 @@ def release_card(record: SearchRecord, number: int, row: SearchRow) -> OutgoingM
         f"Роздільність: {_RES.get(row.res, 'невідома')}",
         f"Джерело: {_SOURCE.get(row.source, 'невідоме')}",
         f"На екрані: {row.hdr}",
-        f"Вага: {_size(row.size)}",
+        f"Вага: {size_text(row.size)}",
         f"Сідери: {seeders}",
         "Українська доріжка: 🇺🇦" if row.ua else "",
         f"Порада: {row.advice}",
@@ -86,9 +86,9 @@ def checking(number: int) -> OutgoingMessage:
     )
 
 
-def download_later(number: int) -> OutgoingMessage:
+def downloading(number: int) -> OutgoingMessage:
     return OutgoingMessage(
-        title=_release_title(number), text="Скачування з'явиться пізніше."
+        title=_release_title(number), text="⏳ додаю на скачування …"
     )
 
 
@@ -179,7 +179,7 @@ def _quality(row: SearchRow) -> str:
     return " ".join(word for word in words if word) or "якість невідома"
 
 
-def _size(size: int) -> str:
+def size_text(size: int) -> str:
     if size <= 0:
         return "? ГБ"
     gigabytes = f"{size / 1024**3:.1f}".removesuffix(".0")
@@ -188,7 +188,7 @@ def _size(size: int) -> str:
 
 def _line(row: SearchRow, *, advice: bool = True) -> str:
     seeders = "?" if row.seeders < 0 else str(row.seeders)
-    parts = [_quality(row), _size(row.size)]
+    parts = [_quality(row), size_text(row.size)]
     if advice:
         parts += [f"👤{seeders}", "🇺🇦" if row.ua else "", row.owned or row.advice]
     return " · ".join(part for part in parts if part)

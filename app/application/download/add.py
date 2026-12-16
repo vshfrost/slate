@@ -1,0 +1,121 @@
+"""Задача «⬇️ Скачати»: перевірка місця → qBittorrent → історія."""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass
+from uuid import UUID
+
+from application.download import replies
+from application.download.watch import CHECK_EVERY, ready_payload
+from application.ports.clock import Clock
+from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.media import TitleCatalog
+from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.searches import SEARCH_TTL, SearchUnitOfWork
+from application.ports.torrents import (
+    Downloads,
+    DownloadTorrent,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
+from application.ports.viewing import View, ViewingUnitOfWork
+from application.search import replies as search_replies
+from application.stream.naming import history_quality, release_names, release_title
+from domain.identity.ids import UserId
+from domain.releases.ownership import DOWNLOAD_CATEGORY
+
+DOWNLOAD_JOB = "download"
+LOAD_SECONDS = 10.0
+
+
+@dataclass(frozen=True, kw_only=True)
+class DownloadRelease:
+    searches: Callable[[], SearchUnitOfWork]
+    viewing: Callable[[], ViewingUnitOfWork]
+    messenger: Messenger
+    queue: JobQueue
+    clock: Clock
+    catalog: TitleCatalog
+    streamer: TorrentStreamer
+    downloads: Downloads
+    limit_bytes: int
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        """Повторне виконання (після збою) не додає вдруге й не дублює історію."""
+        sent = SentMessage(str(payload["message_id"]))
+        view_id = UUID(str(payload["view_id"]))
+        async with self.searches() as tx:
+            record = await tx.searches.get(UUID(str(payload["search_id"])))
+        if record is None or self.clock.now() - record.created_at >= SEARCH_TTL:
+            expired = search_replies.search_expired()
+            await self.messenger.edit(
+                sent, MessageEdit(title=expired.title, text=expired.text)
+            )
+            return
+        row = record.rows[int(str(payload["number"])) - 1]
+
+        try:
+            source = await self.streamer.load(row.link, LOAD_SECONDS)
+            torrents = await self.downloads.torrents()
+            present = next(
+                (t for t in torrents if t.info_hash == source.info_hash), None
+            )
+            if present is not None and present.category != DOWNLOAD_CATEGORY:
+                await self._say(sent, replies.FOREIGN)
+                return
+            names, year = await release_names(self.catalog, record, row)
+            title = release_title(row, names, year)
+            if present is None:
+                refusal = await self._refusal(row.size, torrents)
+                if refusal:
+                    await self._say(sent, refusal)
+                    return
+                # До додавання: після збою повтор побачить торент, а очікування вже є.
+                await self.queue.enqueue(
+                    *ready_payload(source.info_hash, view_id.hex, title),
+                    unique_key=f"ready:{view_id.hex}:0",
+                    run_at=self.clock.now() + CHECK_EVERY,
+                )
+                await self.downloads.add(source, title, DOWNLOAD_CATEGORY)
+        except TorrentsUnavailable as error:
+            await self._say(sent, replies.failed(str(error)))
+            return
+
+        async with self.viewing() as tx:
+            await tx.viewing.add_view(
+                View(
+                    id=view_id,
+                    user_id=UserId.parse(str(payload["user_id"])),
+                    title=title,
+                    quality=history_quality(row),
+                    tracker=row.indexer,
+                    info_hash=source.info_hash,
+                    watched_at=self.clock.now(),
+                    downloaded=True,
+                    size=row.size,
+                )
+            )
+            await tx.commit()
+        reply = replies.added if present is None else replies.already
+        await self._say(sent, reply(title))
+
+    async def _refusal(self, size: int, torrents: list[DownloadTorrent]) -> str:
+        """Чому роздача не вміститься; порожньо — вміститься."""
+        if size <= 0:
+            return replies.UNKNOWN_SIZE
+        ours = [t for t in torrents if t.category == DOWNLOAD_CATEGORY]
+        async with self.viewing() as tx:
+            # Magnet без метаданих qBittorrent рахує за 0: беремо розмір з історії.
+            stored = await tx.viewing.downloaded_sizes(
+                [t.info_hash for t in ours if t.size <= 0]
+            )
+        used = sum(t.size for t in ours) + sum(stored.values())
+        if used + size > self.limit_bytes:
+            return replies.over_limit(self.limit_bytes, used, size)
+        free = await self.downloads.free_space()
+        needed = size + sum(t.amount_left for t in torrents) + sum(stored.values())
+        if free is not None and needed > free:
+            return replies.no_space(free, needed)
+        return ""
+
+    async def _say(self, sent: SentMessage, text: str) -> None:
+        await self.messenger.edit(sent, MessageEdit(text=text))

@@ -1,0 +1,379 @@
+"""Кроки для features/download_progress.feature і download_remove.feature."""
+
+from datetime import timedelta
+
+import pytest
+from anyio.from_thread import BlockingPortal
+from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
+from application.download.progress import REFRESH_JOB, DownloadsList
+from application.download.remove import DownloadClicks
+from application.download.watch import READY_JOB, WatchDownload, ready_payload
+from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.jobs.processor import JobHandler
+from application.ports.messenger import Button
+from application.search.clicks import SearchClicks
+from application.search.owned import OwnedLookup
+from application.search.start import StartSearch
+from domain.identity.role import Role
+from domain.identity.user import ChatUserId
+from infrastructure.audit.access_log import LoggingAccessLog
+from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.jobs.queue import PostgresJobQueue
+from tests.support.clock import FakeClock
+from tests.support.ids import SequentialIds
+from tests.support.library import FakeMediaServer
+from tests.support.messenger import FakeMessenger
+from tests.support.search import FakeCatalog
+from tests.support.torrents import FakeDownloads, FakeStreamer
+
+scenarios("features/download_progress.feature", "features/download_remove.feature")
+
+GB = 1024**3
+
+
+@pytest.fixture
+def uow(engine: AsyncEngine) -> UnitOfWorkFactory:
+    return unit_of_work_factory(engine)
+
+
+@pytest.fixture
+def messenger() -> FakeMessenger:
+    return FakeMessenger()
+
+
+@pytest.fixture
+def downloads() -> FakeDownloads:
+    return FakeDownloads()
+
+
+@pytest.fixture
+def media_server() -> FakeMediaServer:
+    return FakeMediaServer()
+
+
+@pytest.fixture
+def listing(
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> DownloadsList:
+    return DownloadsList(
+        downloads=downloads, messenger=messenger, queue=queue, clock=clock
+    )
+
+
+@pytest.fixture
+def chat(
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    ids: SequentialIds,
+    clock: FakeClock,
+    listing: DownloadsList,
+) -> HandleChatMessage:
+    return HandleChatMessage(
+        start_search=StartSearch(
+            catalog=FakeCatalog(),
+            messenger=messenger,
+            queue=queue,
+            ids=ids,
+            clock=clock,
+        ),
+        downloads_list=listing,
+        uow=uow,
+        messenger=messenger,
+        access_log=LoggingAccessLog(),
+        version="test",
+    )
+
+
+@pytest.fixture
+def clicks(
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    ids: SequentialIds,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    listing: DownloadsList,
+) -> HandleChatClick:
+    streamer = FakeStreamer(clock)
+    return HandleChatClick(
+        search_clicks=SearchClicks(
+            uow=uow,
+            messenger=messenger,
+            clock=clock,
+            queue=queue,
+            owned=OwnedLookup(streamer=streamer, downloads=downloads),
+            streamer=streamer,
+            ids=ids,
+        ),
+        download_clicks=DownloadClicks(
+            downloads=downloads, messenger=messenger, clock=clock, listing=listing
+        ),
+        uow=uow,
+        messenger=messenger,
+        access_log=LoggingAccessLog(),
+        version="test",
+    )
+
+
+@given(parsers.parse('в базі є людина чату "{chat_user_id}"'))
+def person(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    ids: SequentialIds,
+    chat_user_id: str,
+) -> None:
+    entry = ProvisionEntry(ChatUserId(chat_user_id), Role.USER)
+    portal.call(ProvisionUsers(uow=uow, ids=ids).execute, [entry])
+
+
+@given(
+    parsers.parse(
+        'качається "{name}" на {size:d} ГБ: {percent:d}%, з початку {start:d}%, '
+        "{speed:d} байт/с, лишилось {eta:d} с"
+    )
+)
+def downloading(
+    downloads: FakeDownloads,
+    name: str,
+    size: int,
+    percent: int,
+    start: int,
+    speed: int,
+    eta: int,
+) -> None:
+    downloads.put(
+        name, name=name, size=size * GB, progress=percent / 100, speed=speed, eta=eta
+    )
+    downloads.from_start[name] = start
+
+
+@given(parsers.parse('скачано "{name}" на {size:d} ГБ'))
+def downloaded(downloads: FakeDownloads, name: str, size: int) -> None:
+    downloads.put(name, name=name, size=size * GB, progress=1.0)
+
+
+@when(parsers.parse('скачано вже {percent:d}% "{name}"'))
+def advanced(downloads: FakeDownloads, percent: int, name: str) -> None:
+    downloads.put(
+        name,
+        name=name,
+        size=20 * GB,
+        progress=percent / 100,
+        speed=5242880,
+        eta=720,
+    )
+
+
+@given(parsers.parse('у qBittorrent є чужий торент "{name}"'))
+def foreign(downloads: FakeDownloads, name: str) -> None:
+    downloads.put(name, name=name, category="claude")
+
+
+@given("qBittorrent недоступний")
+@when("qBittorrent зник")
+def qbit_down(downloads: FakeDownloads) -> None:
+    downloads.down = True
+
+
+@given("Jellyfin недоступний")
+def jellyfin_down(media_server: FakeMediaServer) -> None:
+    media_server.down = True
+
+
+@given("людина відкриває /downloads")
+@when("людина відкриває /downloads")
+def opens(portal: BlockingPortal, chat: HandleChatMessage) -> None:
+    portal.call(chat.execute, ChatPerson("1002"), "/downloads")
+
+
+def _shown(messenger: FakeMessenger) -> str:
+    assert messenger.sent, "повідомлення зі списком нема"
+    return messenger.sent[-1].text
+
+
+@then(parsers.parse('список містить "{fragment}"'))
+def list_has(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in _shown(messenger)
+
+
+@then(parsers.parse('список не містить "{fragment}"'))
+def list_has_not(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment not in _shown(messenger)
+
+
+def _buttons(messenger: FakeMessenger) -> list[Button]:
+    assert messenger.sent, "повідомлення нема"
+    return [button for row in messenger.sent[-1].buttons for button in row]
+
+
+def _labels(values: str) -> list[str]:
+    return [value.strip().strip('"') for value in values.split(",")]
+
+
+@then(parsers.re(r"кнопки списку: (?P<labels>.+)$"))
+@then(parsers.re(r"останнє повідомлення має кнопки: (?P<labels>.+)$"))
+def has_buttons(messenger: FakeMessenger, labels: str) -> None:
+    assert [b.text for b in _buttons(messenger)] == _labels(labels)
+
+
+def _pending(portal: BlockingPortal, engine: AsyncEngine, kind: str) -> list[object]:
+    async def read() -> list[object]:
+        async with engine.connect() as conn:
+            query = text(
+                "SELECT run_at FROM jobs WHERE kind = :kind AND state = 'queued'"
+            )
+            return [row[0] for row in await conn.execute(query, {"kind": kind})]
+
+    return portal.call(read)
+
+
+@then(parsers.parse("до оновлення списку {seconds:d} секунд"))
+def refresh_in(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, seconds: int
+) -> None:
+    expected = [clock.now() + timedelta(seconds=seconds)]
+    assert _pending(portal, engine, REFRESH_JOB) == expected
+
+
+@then("оновлення списку не заплановано")
+def no_refresh(
+    portal: BlockingPortal, engine: AsyncEngine, messenger: FakeMessenger
+) -> None:
+    assert messenger.sent, "списку нема"
+    assert _pending(portal, engine, REFRESH_JOB) == []
+
+
+@then("оновлювати список ще рано")
+def too_early(portal: BlockingPortal, queue: PostgresJobQueue) -> None:
+    assert portal.call(queue.claim, "test") is None
+
+
+def _run_due(
+    portal: BlockingPortal, queue: PostgresJobQueue, kind: str, handler: JobHandler
+) -> None:
+    job = portal.call(queue.claim, "test")
+    assert job is not None, f"задачі {kind} нема"
+    assert job.kind == kind
+    portal.call(handler, job.payload)
+
+    async def done() -> None:
+        await queue.complete(job.id, attempt=job.attempts)
+
+    portal.call(done)
+
+
+@when("воркер оновлює список")
+def refreshes(
+    portal: BlockingPortal, queue: PostgresJobQueue, listing: DownloadsList
+) -> None:
+    _run_due(portal, queue, REFRESH_JOB, listing.refresh)
+
+
+@then(parsers.parse('у тому самому повідомленні "{fragment}"'))
+def edited(messenger: FakeMessenger, fragment: str) -> None:
+    assert messenger.edits, "редагування нема"
+    sent, change = messenger.edits[-1]
+    assert sent.id == "m1"
+    assert fragment in (change.text or "")
+    assert len(messenger.sent) == 1
+
+
+@then("повідомлення не редагували")
+def not_edited(messenger: FakeMessenger) -> None:
+    assert messenger.edits == []
+
+
+@given(parsers.parse('за скачуванням "{name}" стежать'))
+def watched(
+    portal: BlockingPortal, queue: PostgresJobQueue, clock: FakeClock, name: str
+) -> None:
+    async def enqueue() -> None:
+        kind, payload = ready_payload(name, "v1", name)
+        await queue.enqueue(kind, payload, run_at=clock.now() + timedelta(seconds=30))
+
+    portal.call(enqueue)
+
+
+@when("воркер перевіряє готовність")
+def checks_ready(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+) -> None:
+    watch = WatchDownload(
+        downloads=downloads,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        media_server=media_server,
+    )
+    _run_due(portal, queue, READY_JOB, watch.execute)
+
+
+@then("про готовність не повідомляли")
+def not_told(
+    portal: BlockingPortal, engine: AsyncEngine, messenger: FakeMessenger
+) -> None:
+    assert messenger.sent == []
+
+
+@then(parsers.parse('надіслано "{title}" з текстом "{body}"'))
+def told(messenger: FakeMessenger, title: str, body: str) -> None:
+    expected = [(title, body.replace("\\n", "\n"))]
+    assert [(m.title, m.text) for m in messenger.sent] == expected
+
+
+@then(parsers.parse("Jellyfin перечитав бібліотеки {count:d} раз"))
+def refreshed(media_server: FakeMediaServer, count: int) -> None:
+    assert media_server.refreshes == count
+
+
+@then("перевірку готовності не заплановано")
+def no_watch(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert _pending(portal, engine, READY_JOB) == []
+
+
+@when(parsers.parse('людина тисне "{label}"'))
+def presses(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    label: str,
+) -> None:
+    keyboard = next((m.buttons for m in reversed(messenger.sent) if m.buttons), ())
+    found = [b for row in keyboard for b in row if b.text == label]
+    assert found, f"кнопки «{label}» нема"
+    data = {"action": found[0].action.value, **found[0].args}
+    portal.call(clicks.execute, ChatPerson("1002"), data)
+
+
+@when(parsers.parse('"{name}" перенесли в іншу категорію'))
+def moved(downloads: FakeDownloads, name: str) -> None:
+    downloads.put(name, name=name, category="claude", progress=1.0)
+
+
+@then("нічого не прибрано")
+def nothing_removed(messenger: FakeMessenger, downloads: FakeDownloads) -> None:
+    assert len(messenger.sent) > 1, "кнопка нічого не відповіла"
+    assert downloads.removed == []
+
+
+@then(parsers.re(r'"(?P<name>[^"]+)" прибрано (?P<how>разом із файлами|без файлів)'))
+def removed(downloads: FakeDownloads, name: str, how: str) -> None:
+    assert downloads.removed == [(name, how == "разом із файлами")]
+
+
+@then(parsers.parse('останнє повідомлення каже "{fragment}"'))
+def last_says(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in messenger.sent[-1].text

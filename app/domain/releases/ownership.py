@@ -6,6 +6,8 @@ from collections.abc import Mapping, Set
 
 # Назва тимчасового торента перевірки: такий торент не вважається «вже на стрімі».
 CHECK_TITLE = "slate-check"
+# Категорія qBittorrent наших скачувань: прогрес і видалення діють лише на неї.
+DOWNLOAD_CATEGORY = "slate"
 
 _BTIH = re.compile(r"xt=urn:btih:([0-9a-z]+)", re.IGNORECASE)
 

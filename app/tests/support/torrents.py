@@ -5,6 +5,7 @@ from typing import Any
 
 from application.ports.probe import ProbeData, ProbeFailed
 from application.ports.torrents import (
+    DownloadTorrent,
     TorrentFile,
     TorrentSource,
     TorrentsUnavailable,
@@ -90,13 +91,65 @@ class FakeStreamer:
 
 class FakeDownloads:
     def __init__(self) -> None:
-        self.torrents: dict[str, float] = {}
+        self.items: dict[str, DownloadTorrent] = {}
+        self.from_start: dict[str, int] = {}
+        self.free: int | None = 500 * GB
+        self.added: list[tuple[str, str, str]] = []  # hash, назва, категорія
+        self.removed: list[tuple[str, bool]] = []  # hash, з файлами
         self.down = False
 
+    def put(
+        self,
+        info_hash: str,
+        *,
+        name: str = "Фільм",
+        category: str = "slate",
+        progress: float = 0.0,
+        size: int = 10 * GB,
+        speed: int = 0,
+        eta: int | None = None,
+    ) -> None:
+        self.items[info_hash] = DownloadTorrent(
+            info_hash=info_hash,
+            name=name,
+            category=category,
+            progress=progress,
+            size=size,
+            amount_left=int(size * (1 - progress)),
+            speed=speed,
+            eta=eta,
+        )
+
     async def progress(self) -> dict[str, float]:
+        self._check()
+        return {h: t.progress for h, t in self.items.items()}
+
+    async def torrents(self) -> list[DownloadTorrent]:
+        self._check()
+        return list(self.items.values())
+
+    async def free_space(self) -> int | None:
+        self._check()
+        return self.free
+
+    async def add(self, source: TorrentSource, name: str, category: str) -> None:
+        self._check()
+        self.added.append((source.info_hash, name, category))
+        # Як qBittorrent з magnet: доки нема метаданих, розмір 0.
+        self.put(source.info_hash, name=name, category=category, size=0)
+
+    async def ready_from_start(self, info_hash: str) -> int | None:
+        self._check()
+        return self.from_start.get(info_hash)
+
+    async def remove(self, info_hash: str, *, with_files: bool) -> None:
+        self._check()
+        self.removed.append((info_hash, with_files))
+        self.items.pop(info_hash, None)
+
+    def _check(self) -> None:
         if self.down:
             raise TorrentsUnavailable("qBittorrent не відповідає")
-        return dict(self.torrents)
 
 
 def stream(kind: str, index: int, codec: str, **extra: Any) -> dict[str, Any]:

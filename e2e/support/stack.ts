@@ -97,6 +97,9 @@ export const jellyfin = {
 };
 export const qbittorrent = {
   torrent: (hash: string, progress: number) => control(`${FAKE_QBIT_URL}/__torrents`, { hash, progress }),
+  reset: async (): Promise<void> => void (await fetch(`${FAKE_QBIT_URL}/__requests`, { method: "DELETE" })),
+  state: async (): Promise<{ added: Record<string, string>[]; deleted: Record<string, string>[] }> =>
+    control(`${FAKE_QBIT_URL}/__requests`),
 };
 
 const composeArgs = [

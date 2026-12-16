@@ -1,0 +1,65 @@
+"""Назва й якість обраної роздачі — спільні для стріму та скачування."""
+
+from application.ports.media import CatalogUnavailable, TitleCatalog, WorkDetails
+from application.ports.searches import SearchRecord, SearchRow
+from application.search import replies as search_replies
+from domain.releases.library import library_name, release_year
+from domain.releases.release_parse import parse_release
+from domain.releases.seasons import SEASON, title_episodes
+from domain.releases.stream_title import StreamRow, WorkNames, build_title
+from domain.search.releases import other_language
+
+
+def release_title(row: SearchRow, names: WorkNames, year: int | None) -> str:
+    """«UA / EN · сезон · рік · якість»."""
+    named = parse_release(row.title)
+    return build_title(
+        StreamRow(
+            title=row.title,
+            year=str(year or ""),
+            res=named.res,
+            source=named.source,
+            ua_audio=row.ua,
+        ),
+        names,
+        row.hdr,
+    )
+
+
+async def release_names(
+    catalog: TitleCatalog, record: SearchRecord, row: SearchRow
+) -> tuple[WorkNames, int | None]:
+    """Назви двома мовами й рік.
+
+    TMDB знайшов твір за запитом, а не за обраною роздачею: якщо тип чи рік фільму
+    не збігаються, назву й рік беремо з роздачі, щоб вона не лягла в чужу теку.
+    """
+    match = record.match
+    released = release_year(row.title)
+    if match is not None and not (match.kind == "movie" and is_series(row.title)):
+        try:
+            work = await catalog.details(match)
+        except CatalogUnavailable:
+            # Мова назви з пошуку: протилежна до мови запиту.
+            if other_language(match.title) == "en-US":
+                work = WorkDetails(ua=match.title)
+            else:
+                work = WorkDetails(en=match.title)
+        other_film = (
+            match.kind == "movie"
+            and released is not None
+            and work.year is not None
+            and abs(released - work.year) > 1
+        )
+        if not other_film and (work.ua or work.en):
+            return WorkNames(work.ua, work.en), work.year or released
+    return WorkNames(en=library_name(WorkNames(), row.title)), released
+
+
+def is_series(release: str) -> bool:
+    return SEASON.search(release) is not None or title_episodes(release) is not None
+
+
+def history_quality(row: SearchRow) -> str:
+    named = parse_release(row.title, row.indexer)
+    return search_replies.quality(row.res, row.hdr, named.source)
