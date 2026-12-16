@@ -19,6 +19,9 @@ class Action(StrEnum):
     ITEM = "item"  # номер у списку скачувань
     REMOVE = "remove"  # «🧹 Видалити з файлами» і «лише торент»
     REMOVE_YES = "remove_yes"  # «Так» під питанням про видалення
+    NOW = "now"  # `/now` і «Ні» під питанням про стрім
+    DROP = "drop"  # «🗑» біля стріму
+    DROP_YES = "drop_yes"  # «Так» під питанням про стрім
 
 
 ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)

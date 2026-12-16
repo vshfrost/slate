@@ -76,7 +76,7 @@ def _eta(seconds: int | None) -> str:
     return f"{hours} год {minutes} хв" if hours else f"{minutes} хв"
 
 
-def _line(torrent: DownloadTorrent, from_start: int | None) -> str:
+def line(torrent: DownloadTorrent, from_start: int | None) -> str:
     size = size_text(torrent.size)
     if torrent.progress >= 1:
         return f"{_name(torrent)} · ✅ готово · {size}"
@@ -94,7 +94,7 @@ def listing(
     if not torrents:
         return OutgoingMessage(title=LIST_TITLE, text=EMPTY)
     shown = torrents[:SHOWN]
-    lines = [f"{n}. {_line(t, start)}" for n, (t, start) in enumerate(shown, 1)]
+    lines = [f"{n}. {line(t, start)}" for n, (t, start) in enumerate(shown, 1)]
     if len(torrents) > SHOWN:
         lines.append(f"… і ще {len(torrents) - SHOWN}")
     buttons = [

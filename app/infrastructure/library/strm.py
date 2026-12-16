@@ -7,10 +7,12 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from application.ports.library import LibraryUnavailable
+from domain.releases.library import links_to
 
 logger = logging.getLogger(__name__)
 
 _FAILED = "не вдалося записати .strm у теку бібліотеки"
+_NOT_REMOVED = "не вдалося прибрати .strm з теки бібліотеки"
 
 
 class FilesystemStrmLibrary:
@@ -21,7 +23,35 @@ class FilesystemStrmLibrary:
         await asyncio.to_thread(self._write, files)
 
     async def remove(self, info_hash: str) -> int:
-        return 0  # заглушка
+        return await asyncio.to_thread(self._remove, info_hash)
+
+    def _remove(self, info_hash: str) -> int:
+        # Без примонтованої теки `.strm` лишилися б, а Jellyfin показував би мертвий запис.
+        if not self._root.is_dir():
+            logger.warning("Теки .strm нема")
+            raise LibraryUnavailable(_NOT_REMOVED)
+        removed = 0
+        try:
+            for path in list(self._root.rglob("*.strm")):
+                if path.is_file() and links_to(
+                    path.read_text(errors="ignore"), info_hash
+                ):
+                    path.unlink()
+                    removed += 1
+                    self._prune(path.parent)
+        except OSError as error:
+            logger.warning("Прибирання .strm не вдалося: %s", type(error).__name__)
+            raise LibraryUnavailable(_NOT_REMOVED) from None
+        return removed
+
+    def _prune(self, folder: Path) -> None:
+        """Прибирає спорожнілі теки твору й сезону; `movies/` і `shows/` лишаються."""
+        while len(folder.relative_to(self._root).parts) > 1:
+            try:
+                folder.rmdir()
+            except OSError:  # у теці ще щось є
+                return
+            folder = folder.parent
 
     def _write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
         # Кореня не створюємо: без примонтованої теки файли лягли б повз Jellyfin.
