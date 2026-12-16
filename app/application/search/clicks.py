@@ -6,6 +6,7 @@ from typing import TypeGuard
 from uuid import UUID
 
 from application.ports.clock import Clock
+from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.searches import (
@@ -18,7 +19,10 @@ from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
 from application.search.check import CHECK_JOB
 from application.search.owned import OwnedLookup
+from application.stream import replies as stream_replies
+from application.stream.run import STREAM_JOB
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 
 LOAD_SECONDS = 5.0  # картка відповідає одразу: .torrent чекаємо недовго
 
@@ -31,8 +35,11 @@ class SearchClicks:
     queue: JobQueue
     owned: OwnedLookup
     streamer: TorrentStreamer
+    ids: IdGenerator
 
-    async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
+    async def execute(
+        self, action: Action, data: Mapping[str, object], user_id: UserId
+    ) -> bool:
         """`False` — дані кнопки хибні."""
         search_id = _uuid_of(data.get("search"))
         number = data.get("page" if action is Action.PAGE else "n")
@@ -46,12 +53,14 @@ class SearchClicks:
         elif action is Action.PAGE and _positive(number):
             await self._show(record, min(number, replies.page_count(record)))
         elif _positive(number) and number <= len(record.rows):
-            await self._release(action, record, number)
+            await self._release(action, record, number, user_id)
         else:
             return False
         return True
 
-    async def _release(self, action: Action, record: SearchRecord, number: int) -> None:
+    async def _release(
+        self, action: Action, record: SearchRecord, number: int, user_id: UserId
+    ) -> None:
         """Кнопки одної роздачі: картка та дії під нею."""
         if action is Action.PICK:
             row = await self._with_owned(record.rows[number - 1])
@@ -63,7 +72,17 @@ class SearchClicks:
                 {"search_id": record.id.hex, "number": number, "message_id": sent.id},
             )
         elif action is Action.STREAM:
-            await self.messenger.send(replies.stream_later(number))
+            sent = await self.messenger.send(stream_replies.adding(number))
+            await self.queue.enqueue(
+                STREAM_JOB,
+                {
+                    "search_id": record.id.hex,
+                    "number": number,
+                    "message_id": sent.id,
+                    "view_id": self.ids.new().hex,
+                    "user_id": str(user_id),
+                },
+            )
         else:
             await self.messenger.send(replies.download_later(number))
 

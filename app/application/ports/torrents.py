@@ -3,6 +3,8 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from domain.releases.library import TorrentFile
+
 
 class TorrentsUnavailable(Exception):
     """TorrServer, qBittorrent чи .torrent-лінк не відповів. Текст без адрес і ключів."""
@@ -17,10 +19,13 @@ class TorrentSource:
     content: bytes | None = None
 
 
-@dataclass(frozen=True, slots=True)
-class TorrentFile:
-    id: int
-    length: int
+__all__ = [
+    "Downloads",
+    "TorrentFile",
+    "TorrentSource",
+    "TorrentStreamer",
+    "TorrentsUnavailable",
+]
 
 
 class TorrentStreamer(Protocol):
@@ -32,8 +37,10 @@ class TorrentStreamer(Protocol):
         """magnet читається з лінка, .torrent-лінк завантажується."""
         ...
 
-    async def add(self, source: TorrentSource, title: str, within: float) -> None:
-        """Додає торент, не зберігаючи його в базі TorrServer."""
+    async def add(
+        self, source: TorrentSource, title: str, within: float, *, keep: bool = False
+    ) -> None:
+        """Додає торент; `keep` — зберегти в базі TorrServer (стрім), інакше тимчасовий."""
         ...
 
     async def files(self, info_hash: str, within: float) -> list[TorrentFile]:
@@ -43,6 +50,14 @@ class TorrentStreamer(Protocol):
     async def remove(self, info_hash: str) -> None: ...
 
     def stream_url(self, info_hash: str, file_id: int) -> str: ...
+
+    async def preload(self, info_hash: str, file_id: int) -> None:
+        """Просить TorrServer наповнити буфер файлу; не чекає і не скаржиться на збій."""
+        ...
+
+    async def peak_speed(self, info_hash: str, within: float) -> float | None:
+        """Найбільша швидкість завантаження за `within` секунд, Мбіт/с; `None` — торента нема."""
+        ...
 
 
 class Downloads(Protocol):

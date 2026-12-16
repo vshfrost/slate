@@ -86,8 +86,20 @@ class Settings(BaseSettings):
     qbit_user: str = "admin"
     qbit_password: SecretStr = SecretStr("")
 
+    # «▶️ Стрім» (docs/stream.md). Адреса потоку в `.strm` — та, яку відкривають і ТВ, і Jellyfin;
+    # з `torrserver_url` вона не виводиться навмисно.
+    stream_base_url: AnyHttpUrl | None = None
+    strm_dir: str = ""
+    jellyfin_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8096")
+    jellyfin_api_key: SecretStr = SecretStr("")
+
     @field_validator(
-        "prowlarr_url", "tmdb_url", "torrserver_url", "qbit_url", mode="before"
+        "prowlarr_url",
+        "tmdb_url",
+        "torrserver_url",
+        "qbit_url",
+        "jellyfin_url",
+        mode="before",
     )
     @classmethod
     def _empty_url_is_default(cls, raw: object, info: ValidationInfo) -> object:
@@ -95,6 +107,11 @@ class Settings(BaseSettings):
         if raw != "" or info.field_name is None:
             return raw
         return cls.model_fields[info.field_name].default
+
+    @field_validator("stream_base_url", mode="before")
+    @classmethod
+    def _empty_stream_base_is_unset(cls, raw: object) -> object:
+        return None if raw == "" else raw
 
     @field_validator("qbit_user", mode="before")
     @classmethod

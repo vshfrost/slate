@@ -104,7 +104,7 @@ class HandleChatClick(_ChatUseCase):
         if action in _SEARCH_BUTTONS and isinstance(data, dict):
             if not await self._permitted(user, action):
                 return
-            if await self.search_clicks.execute(action, data):
+            if await self.search_clicks.execute(action, data, user.id):
                 return
         elif action is not None and action is not Action.SEARCH:
             await self._perform(user, action)

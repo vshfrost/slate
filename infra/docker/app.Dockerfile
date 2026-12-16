@@ -22,6 +22,8 @@ FROM python:3.14.8-slim-trixie
 # ffprobe (пакет ffmpeg) читає заголовки файлу роздачі під час перевірки.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home slate
+# Точка монтування теки .strm: іменований том успадковує власника.
+RUN mkdir /strm && chown slate /strm
 COPY --from=build /opt/venv /opt/venv
 # Версія збірки для `/version`: `docker build --build-arg SLATE_VERSION=<тег чи sha>`.
 ARG SLATE_VERSION=dev

@@ -86,12 +86,6 @@ def checking(number: int) -> OutgoingMessage:
     )
 
 
-def stream_later(number: int) -> OutgoingMessage:
-    return OutgoingMessage(
-        title=_release_title(number), text="Стрім з'явиться пізніше."
-    )
-
-
 def download_later(number: int) -> OutgoingMessage:
     return OutgoingMessage(
         title=_release_title(number), text="Скачування з'явиться пізніше."
@@ -171,6 +165,12 @@ def results_title(query: str) -> str:
 
 def page_count(record: SearchRecord) -> int:
     return max(1, -(-len(record.rows) // PAGE_SIZE))
+
+
+def quality(res: str, hdr: str, source: str) -> str:
+    """«4K Dolby Vision · WEB-DL» — для історії переглянутого."""
+    screen = " ".join(w for w in (_RES.get(res, ""), "" if hdr == "SDR" else hdr) if w)
+    return " · ".join(p for p in (screen, _SOURCE.get(source, "")) if p)
 
 
 def _quality(row: SearchRow) -> str:

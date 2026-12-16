@@ -20,7 +20,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL", "VERSION",
         "CHAT_TOKEN", "NOTIFICATOR_URL", "NOTIFICATOR_TOKEN", "CHAT_CALLBACK_URL",
-        "CHAT_BOT", "BOOTSTRAP_USERS",
+        "CHAT_BOT", "BOOTSTRAP_USERS", "TORRSERVER_URL", "STREAM_BASE_URL", "STRM_DIR",
     ):  # fmt: skip
         monkeypatch.delenv(f"{PREFIX}{name}", raising=False)
 
@@ -118,6 +118,12 @@ def settings_are_frozen(attempt: object) -> None:
         attempt()
 
 
+@given("адресу потоку в оточенні лишено порожньою")
+def empty_stream_base(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Так compose передає незадану змінну.
+    monkeypatch.setenv(f"{PREFIX}STREAM_BASE_URL", "")
+
+
 @when("читаємо налаштування", target_fixture="settings_result")
 def read_settings() -> Settings | ValidationError:
     try:
@@ -178,3 +184,26 @@ def engine_driver(apps: list[FastAPI], driver: str) -> None:
 def uow_is_fresh(apps: list[FastAPI]) -> None:
     container = container_of(apps[0])
     assert container.unit_of_work() is not container.unit_of_work()
+
+
+@then(
+    parsers.parse(
+        'адреса TorrServer "{torrserver}", адреса потоку "{stream}", тека .strm "{folder}"'
+    )
+)
+def stream_settings(
+    settings_result: Settings | ValidationError,
+    torrserver: str,
+    stream: str,
+    folder: str,
+) -> None:
+    assert isinstance(settings_result, Settings)
+    assert str(settings_result.torrserver_url).rstrip("/") == torrserver
+    assert str(settings_result.stream_base_url).rstrip("/") == stream
+    assert settings_result.strm_dir == folder
+
+
+@then("адресу потоку не задано")
+def no_stream_settings(settings_result: Settings | ValidationError) -> None:
+    assert isinstance(settings_result, Settings)
+    assert settings_result.stream_base_url is None

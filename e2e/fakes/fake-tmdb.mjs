@@ -1,5 +1,6 @@
 // Фейковий TMDB API v3 для E2E: пошук і тривалість фільму; api_key звіряється (інакше 401).
-//   POST /__titles    → {query, language, id, title, poster_path, runtime}: фільм на такий пошук; {query, status}: помилка
+//   POST /__titles    → {query, language, id, title, poster_path, runtime, names, release_date}: фільм на такий пошук;
+//                       names — назви за мовою ({"uk-UA": …}); {query, status}: помилка
 //   GET  /__requests  → прийняті пошуки [{query, language, year}]; DELETE — очистити журнал
 import { createServer } from "node:http";
 
@@ -42,7 +43,9 @@ createServer((req, res) => {
     const movie = /^\/3\/movie\/(\d+)$/.exec(url.pathname);
     if (movie) {
       const found = titles.find((t) => t.id === Number(movie[1]));
-      return send(res, found ? 200 : 404, found ? { runtime: found.runtime } : {});
+      const title = found?.names?.[url.searchParams.get("language")] ?? found?.title;
+      const details = found && { runtime: found.runtime, title, release_date: found.release_date };
+      return send(res, found ? 200 : 404, details ?? {});
     }
     return send(res, 404, {});
   });

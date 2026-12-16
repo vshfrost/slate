@@ -17,6 +17,8 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
+from application.stream.measure import MeasureSpeed
+from application.stream.run import StreamRelease
 from bootstrap.settings import Settings
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
@@ -26,6 +28,8 @@ from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.ids import UuidGenerator
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.strm import FilesystemStrmLibrary
+from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
@@ -52,6 +56,8 @@ class Container:
     run_search: RunSearch
     run_check: RunCheck
     auto_check: AutoCheck
+    stream_release: StreamRelease
+    measure_speed: MeasureSpeed
 
 
 def build_container(settings: Settings) -> Container:
@@ -120,6 +126,7 @@ def build_container(settings: Settings) -> Container:
                 queue=queue,
                 owned=owned,
                 streamer=torrserver,
+                ids=UuidGenerator(),
             ),
             uow=unit_of_work,
             messenger=messenger,
@@ -153,5 +160,25 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             check_file=check_file,
             clock=clock,
+        ),
+        stream_release=StreamRelease(
+            searches=unit_of_work,
+            viewing=unit_of_work,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            catalog=catalog,
+            streamer=torrserver,
+            library=FilesystemStrmLibrary(settings.strm_dir)
+            if settings.strm_dir
+            else None,
+            stream_base=str(settings.stream_base_url or "").rstrip("/"),
+            media_server=Jellyfin(
+                base_url=str(settings.jellyfin_url),
+                api_key=settings.jellyfin_api_key.get_secret_value(),
+            ),
+        ),
+        measure_speed=MeasureSpeed(
+            uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
         ),
     )
