@@ -27,7 +27,12 @@ class Action(StrEnum):
     LOG = "log"  # `/log <назва>`
 
 
-ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)
+ACTION_ROLES: Mapping[Action, Role] = {
+    **dict.fromkeys(Action, Role.USER),
+    # user — усе, крім нотаток і правки переглянутого.
+    Action.NOTE: Role.ADMIN,
+    Action.LOG: Role.ADMIN,
+}
 
 
 def allowed(
