@@ -24,6 +24,9 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
+from application.series.check import CheckSeries, ScanSeries
+from application.series.register import RegisterSeries
+from application.series.show import SeriesList
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
 from application.watched.clicks import WatchedClicks
@@ -31,6 +34,7 @@ from application.watched.log import LogView
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from bootstrap.settings import Settings
+from domain.jobs.cron import CronSchedule
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
@@ -74,6 +78,8 @@ class Container:
     watch_download: WatchDownload
     downloads_list: DownloadsList
     remove_stream: RemoveStream
+    scan_series: ScanSeries
+    check_series: CheckSeries
 
 
 def build_container(settings: Settings) -> Container:
@@ -125,6 +131,9 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
     watched_notes = WatchedNotes(uow=unit_of_work, messenger=messenger, clock=clock)
+    zone = ZoneInfo(settings.timezone)
+    series_list = SeriesList(uow=unit_of_work, messenger=messenger, zone=zone)
+    stream_base = str(settings.stream_base_url or "").rstrip("/")
     return Container(
         settings=settings,
         engine=engine,
@@ -143,6 +152,7 @@ def build_container(settings: Settings) -> Container:
             downloads_list=downloads_list,
             now_list=now_list,
             watched_list=watched_list,
+            series_list=series_list,
             watched_notes=watched_notes,
             log_view=LogView(
                 uow=unit_of_work,
@@ -179,6 +189,7 @@ def build_container(settings: Settings) -> Container:
                 listing=now_list,
             ),
             watched_clicks=WatchedClicks(listing=watched_list, notes=watched_notes),
+            series_list=series_list,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -221,8 +232,14 @@ def build_container(settings: Settings) -> Container:
             catalog=catalog,
             streamer=torrserver,
             library=library,
-            stream_base=str(settings.stream_base_url or "").rstrip("/"),
+            stream_base=stream_base,
             media_server=jellyfin,
+            series=RegisterSeries(
+                uow=unit_of_work,
+                catalog=catalog,
+                clock=clock,
+                times=settings.series_check_times,
+            ),
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -252,4 +269,29 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             media_server=jellyfin,
         ),
+        scan_series=ScanSeries(
+            uow=unit_of_work,
+            queue=queue,
+            clock=clock,
+            crons=series_crons(settings),
+            zone=zone,
+        ),
+        check_series=CheckSeries(
+            uow=unit_of_work,
+            queue=queue,
+            clock=clock,
+            streamer=torrserver,
+            library=library,
+            stream_base=stream_base,
+            media_server=jellyfin,
+            messenger=messenger,
+        ),
+    )
+
+
+def series_crons(settings: Settings) -> tuple[CronSchedule, ...]:
+    """Cron на кожен час перевірки серіалів."""
+    return tuple(
+        CronSchedule.parse(f"{at.minute} {at.hour} * * *")
+        for at in settings.series_check_times
     )

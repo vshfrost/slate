@@ -126,6 +126,15 @@ class TorrServer:
         query = urlencode({"link": info_hash, "index": file_id, "play": ""})
         return f"{self._base_url}/stream?{query}"
 
+    async def viewed(self, info_hash: str) -> set[int]:
+        return set()
+
+    async def mark_viewed(self, info_hash: str, file_id: int) -> None:
+        return None
+
+    async def rename(self, info_hash: str, title: str) -> None:
+        return None
+
     async def preload(self, info_hash: str, file_id: int) -> None:
         # TorrServer відповідає лише після прогріву, але не кидає його, коли зʼєднання закрито.
         query = urlencode({"link": info_hash, "index": file_id})

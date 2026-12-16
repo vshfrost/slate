@@ -18,6 +18,7 @@ from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
+from application.series.show import SeriesList
 from application.watched.clicks import WatchedClicks
 from application.watched.log import LogView
 from application.watched.notes import WatchedNotes
@@ -102,6 +103,7 @@ class HandleChatMessage(_ChatUseCase):
     watched_list: WatchedList
     watched_notes: WatchedNotes
     log_view: LogView
+    series_list: SeriesList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
@@ -143,6 +145,7 @@ class HandleChatClick(_ChatUseCase):
     download_clicks: DownloadClicks
     now_clicks: NowClicks
     watched_clicks: WatchedClicks
+    series_list: SeriesList
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)

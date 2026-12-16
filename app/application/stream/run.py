@@ -24,6 +24,7 @@ from application.ports.searches import (
 from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.ports.viewing import View, ViewingUnitOfWork
 from application.search import replies as search_replies
+from application.series.register import RegisterSeries
 from application.stream import replies
 from application.stream.measure import measure_payload
 from application.stream.naming import (
@@ -71,6 +72,7 @@ class StreamRelease:
     library: StrmLibrary | None  # None — теку `.strm` не задано
     stream_base: str  # порожньо — адресу потоку не задано
     media_server: MediaServer
+    series: RegisterSeries
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""

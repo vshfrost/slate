@@ -25,6 +25,8 @@ class Action(StrEnum):
     WATCHED = "watched"  # `/watched` і гортання
     NOTE = "note"  # «📝 нотатка»
     LOG = "log"  # `/log <назва>`
+    SERIES = "series"  # `/series`
+    UNWATCH = "unwatch"  # «перестати стежити»
 
 
 ACTION_ROLES: Mapping[Action, Role] = {

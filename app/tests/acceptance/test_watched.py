@@ -30,6 +30,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
+from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.watched import Watched, watched
 
@@ -84,6 +85,7 @@ def chat(
         watched_list=parts.listing,
         watched_notes=parts.notes,
         log_view=parts.log,
+        series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -129,6 +131,7 @@ def clicks(
             ),
         ),
         watched_clicks=parts.clicks,
+        series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
