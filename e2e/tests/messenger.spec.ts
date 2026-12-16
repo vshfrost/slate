@@ -131,3 +131,16 @@ asyncio.run(main())
   expect(run.ok, run.output).toBe(true);
   expect(run.output.trim()).toBe("unavailable");
 });
+
+test("send: повна сторінка кирилицею (4000 знаків) доходить цілою", async () => {
+  const marker = uniqueMarker("long");
+  const run = runInApp(
+    script(`
+await messenger.send(OutgoingMessage(title="Переглянуте", text="${marker} " + "ї" * 3900))
+`),
+  );
+  expect(run.ok, run.output).toBe(true);
+  await expect
+    .poll(async () => (await telegram.texts()).find((t) => t.includes(marker))?.includes("ї".repeat(3900)), { timeout: 15_000 })
+    .toBe(true);
+});

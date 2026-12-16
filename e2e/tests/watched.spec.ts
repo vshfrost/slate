@@ -1,0 +1,47 @@
+import { expect, test } from "@playwright/test";
+
+import { ADMIN_ID, telegram, uniqueMarker, USER_ID } from "../support/stack";
+
+test.beforeEach(async () => {
+  await telegram.reset();
+});
+
+const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
+const labels = (body: Record<string, any>): string[] =>
+  (body["reply_markup"]?.inline_keyboard ?? []).flat().map((b: { text: string }) => b.text);
+const wait = { timeout: 30_000 };
+const shown = async (method: RegExp, fragment: string, button?: string) => {
+  const find = async () =>
+    (await telegram.calls()).filter(
+      (c) => method.test(c.method) && text(c.body).includes(fragment) && (!button || labels(c.body).includes(button)),
+    );
+  await expect.poll(async () => (await find()).length, wait).toBeGreaterThan(0);
+  return (await find()).at(-1)!;
+};
+
+test("/log, /watched і «📝»: довга українська сторінка доходить, нотатка лягає в запис", async () => {
+  const marker = uniqueMarker("log").slice(0, 12);
+  // Двадцять довгих кириличних записів — найбільше повідомлення списку.
+  for (let n = 1; n <= 20; n++) {
+    await telegram.say(ADMIN_ID, `/log ${marker} ${n} ${"Дюна ".repeat(12)}`);
+    await shown(/^send/, `✅ записано: ${marker} ${n} `);
+  }
+  await telegram.say(ADMIN_ID, "/watched");
+  // Клавіатура додається редагуванням уже надісланого повідомлення.
+  const sent = await shown(/^send/, `1. ${marker} 20 `);
+  const list = await shown(/^edit/, `1. ${marker} 20 `, "📝 нотатка 1–10");
+  expect(text(list.body)).toContain("E2E User");
+  expect(text(sent.body)).toContain("вручну");
+
+  await telegram.press(ADMIN_ID, { ...list, message_id: Number(list.body["message_id"]) }, "📝 нотатка 1–10");
+  const numbers = await shown(/^edit/, `1. ${marker} 20 `, "📝 1");
+  await telegram.press(ADMIN_ID, { ...numbers, message_id: Number(numbers.body["message_id"]) }, "📝 1");
+  await shown(/^send/, "Напиши нотатку");
+  await telegram.say(ADMIN_ID, `нотатка ${marker}`);
+  await shown(/^send/, "нотатку записано");
+
+  await telegram.reset();
+  await telegram.say(USER_ID, "/watched");
+  const seen = await shown(/^send/, `📝 нотатка ${marker}`);
+  expect(labels(seen.body)).toEqual([]);
+});
