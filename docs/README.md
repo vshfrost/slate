@@ -1,5 +1,11 @@
 # Документація
 
 - [testing.md](testing.md) — види тестів (Unit, BDD, E2E), що де перевіряти, фейки, команди, test-first.
+- [architecture.md](architecture.md) — рішення: черга задач і воркер, розклад.
+- [search.md](search.md) — пошук із чату: потік, правила видачі, налаштування Prowlarr і TMDB.
+- [stream.md](stream.md) — «▶️ Стрім»: файли `.strm`, Jellyfin, замір швидкості, налаштування.
+- [download.md](download.md) — «⬇️ Скачати» й `/downloads`: ліміт місця, категорія qBittorrent, видалення.
+- [now.md](now.md) — `/now`: стріми й скачування одним списком, прибирання стріму.
+- [chat.md](chat.md) — чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
 - [adapters.md](adapters.md) — як додати зовнішній сервіс: порт, адаптер, фейки, тести.
 - `agent-training/` — приклади змерджених PR цього репо (тека може ще не існувати).
