@@ -23,6 +23,11 @@ from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
 from application.search.start import SEARCH_JOB
 from application.stream.measure import MEASURE_JOB
 from application.stream.run import STREAM_JOB
+from application.waitlist.check import (
+    WAIT_CHECK_JOB,
+    WAIT_CRON,
+    WAIT_SCAN_JOB,
+)
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
@@ -32,7 +37,10 @@ from infrastructure.jobs.signal import PostgresJobSignal
 logger = logging.getLogger(__name__)
 
 # Періодичні задачі: додаються разом з конкретними задачами.
-SCHEDULE: Sequence[ScheduleEntry] = ()
+SCHEDULE: Sequence[ScheduleEntry] = (
+    # Лист очікування: о 09:00 і 18:00 за `SLATE_TIMEZONE`.
+    ScheduleEntry(name="waitlist", cron=WAIT_CRON, kind=WAIT_SCAN_JOB, payload={}),
+)
 
 
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
@@ -47,6 +55,8 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         READY_JOB: container.watch_download.execute,
         REFRESH_JOB: container.downloads_list.refresh,
         STREAM_REMOVE_JOB: container.remove_stream.execute,
+        WAIT_SCAN_JOB: container.scan_waitlist.execute,
+        WAIT_CHECK_JOB: container.check_waiting.execute,
     }
 
 

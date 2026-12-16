@@ -97,6 +97,8 @@ class DownloadRelease:
                 )
             )
             await tx.commit()
+        if self.fulfilled is not None:
+            await self.fulfilled(payload)
         reply = replies.added if present is None else replies.already
         await self._say(sent, reply(title))
 

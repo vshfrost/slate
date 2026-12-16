@@ -52,7 +52,7 @@ class SearchClicks:
         if record is None:
             await self.messenger.send(replies.search_expired())
         elif action is Action.WAIT:
-            await self.messenger.send(replies.waiting_later())
+            await self.waiting.execute(record)
         elif action is Action.PAGE and _positive(number):
             await self._show(record, min(number, replies.page_count(record)))
         elif _positive(number) and number <= len(record.rows):

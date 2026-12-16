@@ -99,6 +99,9 @@ class HandleChatMessage(_ChatUseCase):
         elif action is Action.NOW:
             if await self._permitted(user, action):
                 await self.now_list.show()
+        elif action is Action.WAIT:
+            if await self._permitted(user, action):
+                await self.waitlist.show()
         elif action is not None:
             await self._perform(user, action)
         elif not text.strip() or text.lstrip().startswith("/"):
@@ -119,10 +122,13 @@ class HandleChatClick(_ChatUseCase):
         if user is None:
             return
         action = _action_of(data)
-        if action in _SEARCH_BUTTONS and isinstance(data, dict):
+        if action in _SEARCH_BUTTONS | _WAIT_BUTTONS and isinstance(data, dict):
             if not await self._permitted(user, action):
                 return
-            if await self.search_clicks.execute(action, data, user.id):
+            clicks = (
+                self.search_clicks if action in _SEARCH_BUTTONS else self.wait_clicks
+            )
+            if await clicks.execute(action, data, user.id):
                 return
         elif action in _DOWNLOAD_BUTTONS | _NOW_BUTTONS and isinstance(data, dict):
             if not await self._permitted(user, action):
@@ -155,6 +161,10 @@ _DOWNLOAD_BUTTONS = frozenset(
 
 
 _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
+
+_WAIT_BUTTONS = frozenset(
+    {Action.UNWAIT, Action.WAIT_STREAM, Action.WAIT_DOWNLOAD, Action.WAIT_KEEP}
+)
 
 
 def _action_of(data: object) -> Action | None:

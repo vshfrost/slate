@@ -109,6 +109,8 @@ class StreamRelease:
                 )
             )
             await tx.commit()
+        if self.fulfilled is not None:
+            await self.fulfilled(payload)
         await self.queue.enqueue(
             *measure_payload(view_id, added.info_hash, row, now),
             unique_key=f"measure:{view_id.hex}:0",

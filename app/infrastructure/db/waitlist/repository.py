@@ -1,10 +1,16 @@
 """Лист очікування на AsyncSession того ж unit of work."""
 
+from dataclasses import asdict
+from typing import Literal, cast
 from uuid import UUID
 
+from sqlalchemy import delete, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.waitlist import WaitEntry
+from application.ports.searches import SearchRow
+from application.ports.waitlist import Offer, WaitEntry
+from infrastructure.db.waitlist.tables import WaitlistRow
 
 
 class SqlAlchemyWaitlistRepository:
@@ -12,18 +18,81 @@ class SqlAlchemyWaitlistRepository:
         self._session = session
 
     async def add(self, entry: WaitEntry) -> bool:
-        return False
+        added = await self._session.execute(
+            insert(WaitlistRow)
+            .values(
+                id=entry.id,
+                kind=entry.kind,
+                tmdb_id=entry.tmdb_id,
+                season=entry.season,
+                ua=entry.ua,
+                en=entry.en,
+                year=entry.year,
+                added_at=entry.added_at,
+                notified=_notified(entry),
+                offer=_offer(entry),
+            )
+            .on_conflict_do_nothing()
+            .returning(WaitlistRow.id)
+        )
+        return added.first() is not None
 
     async def get(
         self, entry_id: UUID, *, for_update: bool = False
     ) -> WaitEntry | None:
-        return None
+        row = await self._session.get(
+            WaitlistRow, entry_id, with_for_update=for_update or None
+        )
+        return None if row is None else _entry(row)
 
     async def all(self) -> list[WaitEntry]:
-        return []
+        rows = await self._session.scalars(
+            select(WaitlistRow).order_by(WaitlistRow.added_at, WaitlistRow.id)
+        )
+        return [_entry(row) for row in rows]
 
     async def save(self, entry: WaitEntry) -> None:
-        return None
+        await self._session.execute(
+            update(WaitlistRow)
+            .where(WaitlistRow.id == entry.id)
+            .values(notified=_notified(entry), offer=_offer(entry))
+        )
 
     async def remove(self, entry_id: UUID) -> None:
+        await self._session.execute(
+            delete(WaitlistRow).where(WaitlistRow.id == entry_id)
+        )
+
+
+def _notified(entry: WaitEntry) -> list[int] | None:
+    return None if entry.notified is None else list(entry.notified)
+
+
+def _offer(entry: WaitEntry) -> dict[str, object] | None:
+    if entry.offer is None:
         return None
+    return {
+        "id": entry.offer.id.hex,
+        "rows": [asdict(row) for row in entry.offer.rows],
+    }
+
+
+def _entry(row: WaitlistRow) -> WaitEntry:
+    offer = row.offer
+    return WaitEntry(
+        id=row.id,
+        kind=cast(Literal["movie", "tv"], row.kind),
+        tmdb_id=row.tmdb_id,
+        season=row.season,
+        ua=row.ua,
+        en=row.en,
+        year=row.year,
+        added_at=row.added_at,
+        notified=None if row.notified is None else tuple(row.notified),
+        offer=None
+        if offer is None
+        else Offer(
+            id=UUID(hex=offer["id"]),
+            rows=tuple(SearchRow(**item) for item in offer["rows"]),
+        ),
+    )

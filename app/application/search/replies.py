@@ -155,10 +155,6 @@ def check_report(row: SearchRow, check: FileCheck) -> str:
     return _cut("\n".join([row.title, "", *(line for line in lines if line)]))
 
 
-def waiting_later() -> OutgoingMessage:
-    return OutgoingMessage(title="Чекати", text="Лист очікування з'явиться пізніше.")
-
-
 def results_title(query: str) -> str:
     return f"🔎 {short(query)}"
 
