@@ -14,6 +14,7 @@ from application.download.remove import DownloadClicks
 from application.download.watch import READY_JOB, WatchDownload, ready_payload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobHandler
+from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.messenger import Button
 from application.search.clicks import SearchClicks
@@ -119,6 +120,15 @@ def clicks(
         ),
         download_clicks=DownloadClicks(
             downloads=downloads, messenger=messenger, clock=clock, listing=listing
+        ),
+        now_clicks=NowClicks(
+            streamer=streamer,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            listing=NowList(
+                streamer=streamer, downloads=downloads, messenger=messenger
+            ),
         ),
         uow=uow,
         messenger=messenger,

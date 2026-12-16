@@ -20,6 +20,9 @@ class FilesystemStrmLibrary:
     async def write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
         await asyncio.to_thread(self._write, files)
 
+    async def remove(self, info_hash: str) -> int:
+        return 0  # заглушка
+
     def _write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
         # Кореня не створюємо: без примонтованої теки файли лягли б повз Jellyfin.
         if not self._root.is_dir():

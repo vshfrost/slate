@@ -27,6 +27,7 @@ class FakeStreamer:
         self.added: list[str] = []
         self.removed: list[str] = []
         self.down = False
+        self.remove_fails = False
         self.no_files = False
         self.titles_added: dict[str, str] = {}  # hash → назва, з якою додали
         self.kept: set[str] = set()  # збережені в базі TorrServer
@@ -78,6 +79,8 @@ class FakeStreamer:
 
     async def remove(self, info_hash: str) -> None:
         self._check()
+        if self.remove_fails:
+            raise TorrentsUnavailable("TorrServer не відповідає")
         self.removed.append(info_hash)
         self.torrents.pop(info_hash, None)
 
