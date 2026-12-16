@@ -19,3 +19,16 @@ def test_version_command_is_recognized(text: str) -> None:
 )
 def test_anything_else_is_not_a_command(text: str) -> None:
     assert parse_command(text) is None
+
+
+@pytest.mark.parametrize(
+    ("text", "action"),
+    [
+        ("/watched", Action.WATCHED),
+        ("/WATCHED", Action.WATCHED),
+        ("/log Dune", Action.LOG),
+        ("/log", Action.LOG),
+    ],
+)
+def test_history_commands_are_recognized(text: str, action: Action) -> None:
+    assert parse_command(text) is action

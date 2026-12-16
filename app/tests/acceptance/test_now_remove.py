@@ -32,6 +32,7 @@ from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
+from tests.support.watched import watched as watched_parts
 
 scenarios("features/now_remove.feature")
 
@@ -103,6 +104,9 @@ def chat(
         ),
         downloads_list=downloads_list,
         now_list=listing,
+        watched_list=watched_parts(uow, messenger, clock, ids).listing,
+        watched_notes=watched_parts(uow, messenger, clock, ids).notes,
+        log_view=watched_parts(uow, messenger, clock, ids).log,
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -145,6 +149,9 @@ def clicks(
             clock=clock,
             listing=listing,
         ),
+        watched_clicks=watched_parts(
+            uow, messenger, clock, SequentialIds(start=700)
+        ).clicks,
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

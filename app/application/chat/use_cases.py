@@ -18,6 +18,10 @@ from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
+from application.watched.clicks import WatchedClicks
+from application.watched.log import LogView
+from application.watched.notes import WatchedNotes
+from application.watched.show import WatchedList
 from domain.identity.access import ACTION_ROLES, Action, allowed
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
@@ -29,6 +33,7 @@ class ChatPerson:
     """Людина, що пише: id в каналі від перевіреного notificator. Ім'я не потрібне й не зберігається."""
 
     chat_user_id: str
+    name: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -84,6 +89,9 @@ class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
     downloads_list: DownloadsList
     now_list: NowList
+    watched_list: WatchedList
+    watched_notes: WatchedNotes
+    log_view: LogView
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
@@ -109,12 +117,17 @@ class HandleChatClick(_ChatUseCase):
     search_clicks: SearchClicks
     download_clicks: DownloadClicks
     now_clicks: NowClicks
+    watched_clicks: WatchedClicks
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)
         if user is None:
             return
         action = _action_of(data)
+        if action in (Action.WATCHED, Action.NOTE) and isinstance(data, dict):
+            if not await self.watched_clicks.execute(action, data, user):
+                await self.messenger.send(replies.unknown_action())
+            return
         if action in _SEARCH_BUTTONS and isinstance(data, dict):
             if not await self._permitted(user, action):
                 return

@@ -24,6 +24,7 @@ class View:
     watched_at: datetime
     downloaded: bool = False  # позначка «скачано»
     size: int = 0  # байт; лише для скачування
+    note: str = ""
 
 
 class ViewingRepository(Protocol):

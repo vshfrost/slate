@@ -22,6 +22,9 @@ class Action(StrEnum):
     NOW = "now"  # `/now` і «Ні» під питанням про стрім
     DROP = "drop"  # «🗑» біля стріму
     DROP_YES = "drop_yes"  # «Так» під питанням про стрім
+    WATCHED = "watched"  # `/watched` і гортання
+    NOTE = "note"  # «📝 нотатка»
+    LOG = "log"  # `/log <назва>`
 
 
 ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)
