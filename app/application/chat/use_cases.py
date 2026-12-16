@@ -18,6 +18,8 @@ from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
+from application.waitlist.clicks import WaitClicks
+from application.waitlist.show import WaitList
 from domain.identity.access import ACTION_ROLES, Action, allowed
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
@@ -84,6 +86,7 @@ class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
     downloads_list: DownloadsList
     now_list: NowList
+    waitlist: WaitList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
@@ -109,6 +112,7 @@ class HandleChatClick(_ChatUseCase):
     search_clicks: SearchClicks
     download_clicks: DownloadClicks
     now_clicks: NowClicks
+    wait_clicks: WaitClicks
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)

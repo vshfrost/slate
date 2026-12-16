@@ -58,6 +58,7 @@ from tests.support.torrents import (
     FakeStreamer,
     info_hash_of,
 )
+from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 
 scenarios(
     "features/search_two_languages.feature",
@@ -185,6 +186,7 @@ def chat(
             downloads=FakeDownloads(),
             messenger=messenger,
         ),
+        waitlist=wait_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -213,6 +215,7 @@ def clicks(
             owned=owned,
             streamer=streamer,
             ids=ids,
+            waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
             downloads=downloads, messenger=messenger, clock=clock, listing=listing
@@ -226,6 +229,7 @@ def clicks(
                 streamer=streamer, downloads=downloads, messenger=messenger
             ),
         ),
+        wait_clicks=wait_clicks(uow, messenger, queue, clock, ids),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

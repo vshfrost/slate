@@ -11,7 +11,7 @@ class Action(StrEnum):
     SEARCH = "search"  # будь-який текст, що не команда
     PAGE = "page"  # «◀️ ▶️» під результатом пошуку
     PICK = "pick"  # номер роздачі
-    WAIT = "wait"  # «⏳ Чекати»
+    WAIT = "wait"  # «⏳ Чекати» і `/wait`
     CHECK = "check"  # «🔎 Перевірити» на картці
     STREAM = "stream"  # «▶️ Стрім»
     DOWNLOAD = "download"  # «⬇️ Скачати»
@@ -22,6 +22,10 @@ class Action(StrEnum):
     NOW = "now"  # `/now` і «Ні» під питанням про стрім
     DROP = "drop"  # «🗑» біля стріму
     DROP_YES = "drop_yes"  # «Так» під питанням про стрім
+    UNWAIT = "unwait"  # «🗑» у `/wait`
+    WAIT_STREAM = "wait_stream"  # «стрімити» під повідомленням листа
+    WAIT_DOWNLOAD = "wait_download"  # «скачати» там само
+    WAIT_KEEP = "wait_keep"  # «Ще чекаємо»
 
 
 ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)

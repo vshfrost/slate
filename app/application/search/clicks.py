@@ -22,6 +22,7 @@ from application.search.check import CHECK_JOB
 from application.search.owned import OwnedLookup
 from application.stream import replies as stream_replies
 from application.stream.run import STREAM_JOB
+from application.waitlist.add import AddToWaitlist
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 
@@ -37,6 +38,7 @@ class SearchClicks:
     owned: OwnedLookup
     streamer: TorrentStreamer
     ids: IdGenerator
+    waiting: AddToWaitlist
 
     async def execute(
         self, action: Action, data: Mapping[str, object], user_id: UserId

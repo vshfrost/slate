@@ -68,6 +68,9 @@ class TmdbCatalog:
             None,
         )
 
+    async def newest_season(self, tmdb_id: int) -> int:
+        return 0
+
     async def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         if not self._api_key:
             raise CatalogUnavailable("Ключ TMDB не задано")

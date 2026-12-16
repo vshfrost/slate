@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -25,6 +26,11 @@ from application.search.run import RunSearch
 from application.search.start import StartSearch
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
+from application.waitlist.add import AddToWaitlist
+from application.waitlist.check import CheckWaiting, ScanWaitlist
+from application.waitlist.clicks import WaitClicks
+from application.waitlist.fulfil import FulfilWait
+from application.waitlist.show import WaitList
 from bootstrap.settings import Settings
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
@@ -69,6 +75,8 @@ class Container:
     watch_download: WatchDownload
     downloads_list: DownloadsList
     remove_stream: RemoveStream
+    scan_waitlist: ScanWaitlist
+    check_waiting: CheckWaiting
 
 
 def build_container(settings: Settings) -> Container:
@@ -115,6 +123,24 @@ def build_container(settings: Settings) -> Container:
         chain=load_chain_config({}),
     )
     now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
+    waitlist = WaitList(uow=unit_of_work, messenger=messenger)
+    fulfil_wait = FulfilWait(uow=unit_of_work)
+    run_search = RunSearch(
+        uow=unit_of_work,
+        index=ProwlarrIndex(
+            base_url=str(settings.prowlarr_url),
+            api_key=settings.prowlarr_api_key.get_secret_value(),
+            timeout=settings.prowlarr_timeout_seconds,
+        ),
+        catalog=catalog,
+        messenger=messenger,
+        clock=clock,
+        chain=load_chain_config({}),
+        advisor=load_advisor_config({}),
+        space_bytes=DOWNLOAD_LIMIT_BYTES,
+        queue=queue,
+        owned=owned,
+    )
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
     return Container(
         settings=settings,
@@ -133,6 +159,7 @@ def build_container(settings: Settings) -> Container:
             ),
             downloads_list=downloads_list,
             now_list=now_list,
+            waitlist=waitlist,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -147,6 +174,22 @@ def build_container(settings: Settings) -> Container:
                 owned=owned,
                 streamer=torrserver,
                 ids=UuidGenerator(),
+                waiting=AddToWaitlist(
+                    uow=unit_of_work,
+                    catalog=catalog,
+                    messenger=messenger,
+                    clock=clock,
+                    ids=UuidGenerator(),
+                ),
+            ),
+            wait_clicks=WaitClicks(
+                uow=unit_of_work,
+                searches=unit_of_work,
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
+                ids=UuidGenerator(),
+                listing=waitlist,
             ),
             download_clicks=DownloadClicks(
                 downloads=qbittorrent,
@@ -166,22 +209,7 @@ def build_container(settings: Settings) -> Container:
             access_log=access_log,
             version=settings.version,
         ),
-        run_search=RunSearch(
-            uow=unit_of_work,
-            index=ProwlarrIndex(
-                base_url=str(settings.prowlarr_url),
-                api_key=settings.prowlarr_api_key.get_secret_value(),
-                timeout=settings.prowlarr_timeout_seconds,
-            ),
-            catalog=catalog,
-            messenger=messenger,
-            clock=clock,
-            chain=load_chain_config({}),
-            advisor=load_advisor_config({}),
-            space_bytes=DOWNLOAD_LIMIT_BYTES,
-            queue=queue,
-            owned=owned,
-        ),
+        run_search=run_search,
         run_check=RunCheck(
             uow=unit_of_work,
             messenger=messenger,
@@ -205,6 +233,7 @@ def build_container(settings: Settings) -> Container:
             library=library,
             stream_base=str(settings.stream_base_url or "").rstrip("/"),
             media_server=jellyfin,
+            fulfilled=fulfil_wait,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -219,6 +248,7 @@ def build_container(settings: Settings) -> Container:
             streamer=torrserver,
             downloads=qbittorrent,
             limit_bytes=DOWNLOAD_LIMIT_BYTES,
+            fulfilled=fulfil_wait,
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,
@@ -233,5 +263,19 @@ def build_container(settings: Settings) -> Container:
             library=library,
             messenger=messenger,
             media_server=jellyfin,
+        ),
+        scan_waitlist=ScanWaitlist(
+            uow=unit_of_work,
+            queue=queue,
+            clock=clock,
+            zone=ZoneInfo(settings.timezone),
+        ),
+        check_waiting=CheckWaiting(
+            uow=unit_of_work,
+            search=run_search,
+            check_file=check_file,
+            messenger=messenger,
+            ids=UuidGenerator(),
+            chain=load_chain_config({}),
         ),
     )

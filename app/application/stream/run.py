@@ -1,6 +1,6 @@
 """Задача «▶️ Стрім»: торент у TorrServer → `.strm` у бібліотеку Jellyfin → історія."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
@@ -71,6 +71,8 @@ class StreamRelease:
     library: StrmLibrary | None  # None — теку `.strm` не задано
     stream_base: str  # порожньо — адресу потоку не задано
     media_server: MediaServer
+    # Прибирає запис листа очікування, коли роздачу додано.
+    fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""

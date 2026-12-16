@@ -1,6 +1,7 @@
-// Фейковий TMDB API v3 для E2E: пошук і тривалість фільму; api_key звіряється (інакше 401).
+// Фейковий TMDB API v3 для E2E: пошук, тривалість фільму й сезони серіалу; api_key звіряється (інакше 401).
 //   POST /__titles    → {query, language, id, title, poster_path, runtime, names, release_date}: фільм на такий пошук;
-//                       names — назви за мовою ({"uk-UA": …}); {query, status}: помилка
+//                       names — назви за мовою ({"uk-UA": …}); {query, status}: помилка;
+//                       seasons ([{season_number, episode_count}]) — тоді це серіал
 //   GET  /__requests  → прийняті пошуки [{query, language, year}]; DELETE — очистити журнал
 import { createServer } from "node:http";
 
@@ -36,7 +37,10 @@ createServer((req, res) => {
       const found = titles.find((t) => t.query === query);
       if (found?.status) return send(res, found.status, {});
       const results = found
-        ? [{ id: found.id, media_type: "movie", title: found.title, poster_path: found.poster_path }]
+        ? [{
+            id: found.id, media_type: found.seasons ? "tv" : "movie",
+            title: found.title, name: found.title, poster_path: found.poster_path,
+          }]
         : [];
       return send(res, 200, { results });
     }
@@ -45,6 +49,15 @@ createServer((req, res) => {
       const found = titles.find((t) => t.id === Number(movie[1]));
       const title = found?.names?.[url.searchParams.get("language")] ?? found?.title;
       const details = found && { runtime: found.runtime, title, release_date: found.release_date };
+      return send(res, found ? 200 : 404, details ?? {});
+    }
+    const show = /^\/3\/tv\/(\d+)$/.exec(url.pathname);
+    if (show) {
+      const found = titles.find((t) => t.id === Number(show[1]) && t.seasons);
+      const name = found?.names?.[url.searchParams.get("language")] ?? found?.title;
+      const details = found && {
+        name, first_air_date: found.release_date, seasons: found.seasons, episode_run_time: [found.runtime],
+      };
       return send(res, found ? 200 : 404, details ?? {});
     }
     return send(res, 404, {});

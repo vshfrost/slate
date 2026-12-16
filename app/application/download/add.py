@@ -1,6 +1,6 @@
 """Задача «⬇️ Скачати»: перевірка місця → qBittorrent → історія."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -38,6 +38,8 @@ class DownloadRelease:
     streamer: TorrentStreamer
     downloads: Downloads
     limit_bytes: int
+    # Прибирає запис листа очікування, коли роздачу додано.
+    fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не додає вдруге й не дублює історію."""

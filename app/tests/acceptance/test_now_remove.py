@@ -32,6 +32,7 @@ from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
+from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 
 scenarios("features/now_remove.feature")
 
@@ -103,6 +104,7 @@ def chat(
         ),
         downloads_list=downloads_list,
         now_list=listing,
+        waitlist=wait_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -131,6 +133,7 @@ def clicks(
             owned=OwnedLookup(streamer=streamer, downloads=downloads),
             streamer=streamer,
             ids=ids,
+            waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
             downloads=downloads,
@@ -145,6 +148,7 @@ def clicks(
             clock=clock,
             listing=listing,
         ),
+        wait_clicks=wait_clicks(uow, messenger, queue, clock, ids),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

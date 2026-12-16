@@ -169,6 +169,7 @@ class FakeProbe:
         self.moov_at_end = False
         self.interleave_gap: int | None = None
         self.failing = False
+        self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
 
     async def probe(self, url: str, within: float) -> ProbeData:
         self.calls.append((url, within))
@@ -185,7 +186,12 @@ class FakeProbe:
             ]
         )
         streams = [
-            stream("video", 0, self.video_codec, side_data_list=side),
+            stream(
+                "video",
+                0,
+                "av1" if any(h in url for h in self.av1) else self.video_codec,
+                side_data_list=side,
+            ),
             stream("audio", 1, "eac3", tags={"language": "ukr", "title": "Дубляж"}),
             stream("subtitle", 2, "subrip", tags={"language": "eng"}),
         ]
