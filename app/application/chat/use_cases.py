@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 
 from application.chat import replies
 from application.chat.commands import parse_command
+from application.download.progress import DownloadsList
+from application.download.remove import DownloadClicks
 from application.ports.access_log import AccessLog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
@@ -78,6 +80,7 @@ class _ChatUseCase:
 @dataclass(frozen=True, kw_only=True)
 class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
+    downloads_list: DownloadsList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
@@ -95,6 +98,7 @@ class HandleChatMessage(_ChatUseCase):
 @dataclass(frozen=True, kw_only=True)
 class HandleChatClick(_ChatUseCase):
     search_clicks: SearchClicks
+    download_clicks: DownloadClicks
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)

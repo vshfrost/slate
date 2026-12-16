@@ -10,6 +10,8 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
+from application.download.progress import DownloadsList
+from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.messenger import MessengerUnavailable
 from application.search.clicks import SearchClicks
@@ -56,6 +58,14 @@ def _capture_logs(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
 
 
+def _listing(
+    messenger: FakeMessenger, queue: PostgresJobQueue, clock: FakeClock
+) -> DownloadsList:
+    return DownloadsList(
+        downloads=FakeDownloads(), messenger=messenger, queue=queue, clock=clock
+    )
+
+
 @pytest.fixture
 def failure() -> list[Exception]:
     return []
@@ -78,6 +88,7 @@ def message_use_case(
             ids=ids,
             clock=clock,
         ),
+        downloads_list=_listing(messenger, queue, clock),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -104,6 +115,12 @@ def click_use_case(
             owned=OwnedLookup(streamer=streamer, downloads=FakeDownloads()),
             streamer=streamer,
             ids=SequentialIds(start=900),
+        ),
+        download_clicks=DownloadClicks(
+            downloads=FakeDownloads(),
+            messenger=messenger,
+            clock=clock,
+            listing=_listing(messenger, queue, clock),
         ),
         uow=uow,
         messenger=messenger,

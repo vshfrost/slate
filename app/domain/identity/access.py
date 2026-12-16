@@ -15,6 +15,10 @@ class Action(StrEnum):
     CHECK = "check"  # «🔎 Перевірити» на картці
     STREAM = "stream"  # «▶️ Стрім»
     DOWNLOAD = "download"  # «⬇️ Скачати»
+    DOWNLOADS = "downloads"  # `/downloads`
+    ITEM = "item"  # номер у списку скачувань
+    REMOVE = "remove"  # «🧹 Видалити з файлами» і «лише торент»
+    REMOVE_YES = "remove_yes"  # «Так» під питанням про видалення
 
 
 ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)

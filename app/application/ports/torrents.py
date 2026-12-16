@@ -19,7 +19,22 @@ class TorrentSource:
     content: bytes | None = None
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DownloadTorrent:
+    """Торент qBittorrent. `size` 0 — метадані magnet ще не прийшли."""
+
+    info_hash: str
+    name: str
+    category: str
+    progress: float  # 0..1
+    size: int
+    amount_left: int
+    speed: int  # байт/с
+    eta: int | None  # секунд; None — невідомо
+
+
 __all__ = [
+    "DownloadTorrent",
     "Downloads",
     "TorrentFile",
     "TorrentSource",
@@ -64,3 +79,21 @@ class Downloads(Protocol):
     async def progress(self) -> dict[str, float]:
         """hash → прогрес 0..1 торентів qBittorrent."""
         ...
+
+    async def torrents(self) -> list[DownloadTorrent]:
+        """Усі торенти qBittorrent, чужі категорії теж."""
+        ...
+
+    async def free_space(self) -> int | None:
+        """Вільне місце на диску скачувань, байт; `None` — невідомо."""
+        ...
+
+    async def add(self, source: TorrentSource, name: str, category: str) -> None:
+        """Ставить на скачування послідовно, перші й останні шматки першими."""
+        ...
+
+    async def ready_from_start(self, info_hash: str) -> int | None:
+        """Скільки відсотків готово підряд з першого шматка; `None` — невідомо."""
+        ...
+
+    async def remove(self, info_hash: str, *, with_files: bool) -> None: ...

@@ -14,6 +14,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
+from application.download.add import DOWNLOAD_JOB, DownloadRelease
+from application.download.progress import DownloadsList
+from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
@@ -64,6 +67,7 @@ scenarios(
     "features/stream_torrserver.feature",
     "features/stream_library.feature",
     "features/stream_history.feature",
+    "features/download_add.feature",
 )
 
 GB = 1024**3
@@ -148,6 +152,18 @@ def _capture_logs(caplog: pytest.LogCaptureFixture) -> None:
 
 
 @pytest.fixture
+def listing(
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> DownloadsList:
+    return DownloadsList(
+        downloads=downloads, messenger=messenger, queue=queue, clock=clock
+    )
+
+
+@pytest.fixture
 def chat(
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
@@ -155,11 +171,13 @@ def chat(
     queue: PostgresJobQueue,
     ids: SequentialIds,
     clock: FakeClock,
+    listing: DownloadsList,
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
             catalog=catalog, messenger=messenger, queue=queue, ids=ids, clock=clock
         ),
+        downloads_list=listing,
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -176,6 +194,8 @@ def clicks(
     owned: OwnedLookup,
     streamer: FakeStreamer,
     ids: SequentialIds,
+    downloads: FakeDownloads,
+    listing: DownloadsList,
 ) -> HandleChatClick:
     return HandleChatClick(
         search_clicks=SearchClicks(
@@ -186,6 +206,9 @@ def clicks(
             owned=owned,
             streamer=streamer,
             ids=ids,
+        ),
+        download_clicks=DownloadClicks(
+            downloads=downloads, messenger=messenger, clock=clock, listing=listing
         ),
         uow=uow,
         messenger=messenger,
@@ -578,7 +601,7 @@ def leftover(streamer: FakeStreamer, link: str) -> None:
 
 @given(parsers.parse('у qBittorrent роздача "{link}" скачана на {percent:d}%'))
 def in_qbittorrent(downloads: FakeDownloads, link: str, percent: int) -> None:
-    downloads.torrents[info_hash_of(link)] = percent / 100
+    downloads.put(info_hash_of(link), progress=percent / 100)
 
 
 @then("TorrServer нічого не додавали")
@@ -898,3 +921,130 @@ def journal_rows(portal: BlockingPortal, engine: AsyncEngine, journal: str) -> N
         for tracker, seeders, leechers, mbps in rows
     ]
     assert shown == ([] if journal == "порожньо" else [journal])
+
+
+# --- «⬇️ Скачати» ---
+
+
+@pytest.fixture
+def run_download(
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    portal: BlockingPortal,
+) -> Callable[[], None]:
+    def run() -> None:
+        job = portal.call(_claim, queue, DOWNLOAD_JOB)
+        use_case = DownloadRelease(
+            searches=uow,
+            viewing=uow,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            catalog=catalog,
+            streamer=streamer,
+            downloads=downloads,
+            limit_bytes=70 * GB,
+        )
+        portal.call(use_case.execute, job.payload)
+
+    return run
+
+
+@when("людина ставить роздачу на скачування")
+@given("людина ставить роздачу на скачування")
+def downloads_release(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_download: Callable[[], None],
+) -> None:
+    card = next(m for m in reversed(messenger.sent) if m.buttons)
+    button = next(b for row in card.buttons for b in row if b.text == "⬇️ Скачати")
+    _click(portal, clicks, button)
+    run_download()
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent є торент "{name}" категорії "{category}" на {size:d} ГБ, скачано {percent:d}%'
+    )
+)
+def other_torrent(
+    downloads: FakeDownloads, name: str, category: str, size: int, percent: int
+) -> None:
+    downloads.put(
+        info_hash_of(name),
+        name=name,
+        category=category,
+        size=size * GB,
+        progress=percent / 100,
+    )
+
+
+@given(parsers.parse('роздача "{link}" є в qBittorrent у категорії "{category}"'))
+def present_in(downloads: FakeDownloads, link: str, category: str) -> None:
+    downloads.put(info_hash_of(link), category=category, progress=0.5)
+
+
+@given(parsers.parse("на диску скачувань вільно {size:d} ГБ"))
+def free_space(downloads: FakeDownloads, size: int) -> None:
+    downloads.free = size * GB
+
+
+@then(
+    parsers.parse(
+        'qBittorrent отримав роздачу "{link}" як "{name}" у категорії "{category}"'
+    )
+)
+def qbit_added(downloads: FakeDownloads, link: str, name: str, category: str) -> None:
+    assert downloads.added == [(info_hash_of(link), name, category)]
+
+
+@then("qBittorrent нічого не додавали")
+def qbit_nothing(downloads: FakeDownloads) -> None:
+    assert downloads.added == []
+    assert downloads.removed == []
+
+
+@then(parsers.parse('відповідь на скачування містить "{fragment}"'))
+def download_reply(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in _result_text(messenger)
+
+
+@then(parsers.parse("у скачуваннях додано {count:d} роздач"))
+def added_count(downloads: FakeDownloads, count: int) -> None:
+    assert len(downloads.added) == count
+
+
+@then(parsers.re(r"позначки «скачано» в історії: (?P<marks>.+)$"))
+def download_marks(portal: BlockingPortal, engine: AsyncEngine, marks: str) -> None:
+    rows = _rows(portal, engine, "SELECT downloaded FROM views ORDER BY downloaded")
+    expected = [] if marks == "порожньо" else [m == "так" for m in _quoted(marks)]
+    assert [downloaded for (downloaded,) in rows] == expected
+
+
+@then(
+    parsers.parse(
+        'в історії скачування: людина "{person}", "{title}", якість "{quality}", трекер "{tracker}"'
+    )
+)
+def download_history(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    person: str,
+    title: str,
+    quality: str,
+    tracker: str,
+) -> None:
+    rows = _rows(
+        portal,
+        engine,
+        "SELECT u.chat_user_id, v.title, v.quality, v.tracker "
+        "FROM views v JOIN users u ON u.id = v.user_id WHERE v.downloaded",
+    )
+    assert rows == [(person, title, quality, tracker)]
