@@ -78,9 +78,17 @@ services:
       SLATE_QBIT_URL: ${SLATE_QBIT_URL:-}
       SLATE_QBIT_USER: ${SLATE_QBIT_USER:-}
       SLATE_QBIT_PASSWORD: ${SLATE_QBIT_PASSWORD:-}
+      # «▶️ Стрім» (docs/stream.md): .strm пише лише worker. Без теки на хості стрім «не налаштовано».
+      SLATE_STREAM_BASE_URL: ${SLATE_STREAM_BASE_URL:-}
+      SLATE_STRM_DIR: ${SLATE_STRM_HOST_DIR:+/strm}
+      SLATE_JELLYFIN_URL: ${SLATE_JELLYFIN_URL:-}
+      SLATE_JELLYFIN_API_KEY: ${SLATE_JELLYFIN_API_KEY:-}
+    volumes:
+      - ${SLATE_STRM_HOST_DIR:-strm-data}:/strm
     depends_on:
       app: { condition: service_healthy }
     restart: unless-stopped
 
 volumes:
   postgres-data:
+  strm-data:
