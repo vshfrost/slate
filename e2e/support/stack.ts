@@ -94,11 +94,13 @@ export const torrserver = {
 };
 export const jellyfin = {
   refreshes: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).refreshes,
+  sessions: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).sessions,
 };
 export const qbittorrent = {
-  torrent: (hash: string, progress: number) => control(`${FAKE_QBIT_URL}/__torrents`, { hash, progress }),
+  torrent: (hash: string, progress: number, more: Record<string, unknown> = {}) =>
+    control(`${FAKE_QBIT_URL}/__torrents`, { hash, progress, ...more }),
   reset: async (): Promise<void> => void (await fetch(`${FAKE_QBIT_URL}/__requests`, { method: "DELETE" })),
-  state: async (): Promise<{ added: Record<string, string>[]; deleted: Record<string, string>[] }> =>
+  state: async (): Promise<{ added: Record<string, string>[]; deleted: Record<string, string>[]; stopped: string[] }> =>
     control(`${FAKE_QBIT_URL}/__requests`),
 };
 
@@ -125,6 +127,24 @@ export function runInApp(script: string): { ok: boolean; output: string } {
     const failed = error as { stdout?: string; stderr?: string };
     return { ok: false, output: `${failed.stdout ?? ""}${failed.stderr ?? ""}` };
   }
+}
+
+/** Кладе файл з e2e/ у теку скачувань контейнера worker. */
+export function putDownload(source: string, name: string): void {
+  execFileSync("docker", [...composeArgs, "cp", source, `worker:/downloads/${name}`]);
+}
+
+/** Чи `moov` стоїть перед `mdat` у файлі теки скачувань; і які файли там лежать. */
+export function downloadedMp4(name: string): { moovFirst: boolean; files: string[] } {
+  const script = `
+import pathlib
+data = pathlib.Path("/downloads/${name}").read_bytes()
+print(int(data.find(b"moov") < data.find(b"mdat")))
+print(*[p.name for p in pathlib.Path("/downloads").iterdir()], sep="\\n")
+`;
+  const output = execFileSync("docker", [...composeArgs, "exec", "-T", "worker", "python", "-c", script], { encoding: "utf8" });
+  const [first, ...files] = output.trim().split("\n");
+  return { moovFirst: first === "1", files };
 }
 
 /** Файли теки `.strm` у контейнері worker: шлях від кореня → вміст. */

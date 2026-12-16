@@ -59,6 +59,10 @@ class WatchDownload:
         if torrent.progress < 1:
             await self._again(payload)
             return
+        if self.remux is not None:
+            await self.remux.request(
+                torrent.info_hash, str(payload["view_id"]), str(payload["title"])
+            )
         try:
             await self.media_server.refresh()
             refreshed = True

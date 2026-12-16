@@ -19,15 +19,22 @@ _TOP_LEVEL_BOX = re.compile(r"type:'(\w+)' parent:'root'")
 
 
 class Ffprobe:
-    def __init__(self, *, executable: str = "ffprobe") -> None:
+    def __init__(
+        self,
+        *,
+        executable: str = "ffprobe",
+        # Типово лише мережеві протоколи потоку: не file:, concat: тощо.
+        protocols: str = "http,https,tcp,tls,crypto",
+    ) -> None:
         self._executable = executable
+        self._protocols = protocols
 
     async def probe(self, url: str, within: float) -> ProbeData:
         try:
             async with asyncio.timeout(within):
                 return await self._probe(url)
         except TimeoutError:
-            raise ProbeFailed("ffprobe не вклався в 60 с") from None
+            raise ProbeFailed(f"ffprobe не вклався в {within:.0f} с") from None
 
     async def _probe(self, url: str) -> ProbeData:
         out, _ = await self._run(
@@ -72,9 +79,8 @@ class Ffprobe:
                 self._executable,
                 "-v",
                 level,
-                # Лише мережеві протоколи потоку: не file:, concat: тощо.
                 "-protocol_whitelist",
-                "http,https,tcp,tls,crypto",
+                self._protocols,
                 *args,
                 stdout=asyncio.subprocess.PIPE,
                 stderr=asyncio.subprocess.PIPE,

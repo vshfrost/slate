@@ -1,4 +1,4 @@
-// Фейковий qBittorrent WebAPI для E2E: вхід з паролем FAKE_QBIT_PASSWORD, список, додавання й видалення торентів.
+// Фейковий qBittorrent WebAPI для E2E: вхід з паролем FAKE_QBIT_PASSWORD, список, додавання й видалення й зупинка торентів.
 //   POST /__torrents  → {hash, progress, …}: такий торент є у qBittorrent (наявний — оновлюється)
 //   GET  /__requests  → шляхи прийнятих викликів, поля додавань і видалень; DELETE — очистити все
 import { createServer } from "node:http";
@@ -10,6 +10,7 @@ let torrents = [];
 let requests = [];
 let added = [];
 let deleted = [];
+let stopped = [];
 
 function upsert(torrent) {
   const found = torrents.find((t) => t.hash === torrent.hash);
@@ -28,8 +29,8 @@ createServer((req, res) => {
       res.end(JSON.stringify(payload));
     };
     if (path === "/__requests") {
-      if (req.method === "DELETE") [requests, torrents, added, deleted] = [[], [], [], []];
-      return json(200, { requests, added, deleted });
+      if (req.method === "DELETE") [requests, torrents, added, deleted, stopped] = [[], [], [], [], []];
+      return json(200, { requests, added, deleted, stopped });
     }
     if (path === "/__torrents") {
       upsert(JSON.parse(body));
@@ -52,6 +53,10 @@ createServer((req, res) => {
       if (!hash) return res.writeHead(200).end("Fails.");
       upsert({ hash, name: form.rename, category: form.category, progress: 0, size: 1024 ** 3, amount_left: 1024 ** 3, dlspeed: 0, eta: 8640000 });
       return res.writeHead(200).end("Ok.");
+    }
+    if (path === "/api/v2/torrents/stop") {
+      stopped.push(form.hashes);
+      return res.writeHead(200).end();
     }
     if (path === "/api/v2/torrents/delete") {
       deleted.push(form);

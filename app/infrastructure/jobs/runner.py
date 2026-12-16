@@ -8,6 +8,7 @@ from datetime import timedelta
 from application.jobs.processor import JobProcessor
 from application.jobs.scheduler import Scheduler
 from application.ports.job_queue import JobSignal
+from infrastructure.jobs.lane import ExclusiveLane
 
 logger = logging.getLogger(__name__)
 
@@ -32,6 +33,19 @@ async def run_worker(
                 # База недоступна чи обірвалось з'єднання: не падаємо, пробуємо знову за інтервал.
                 logger.exception("Збій циклу воркера")
                 await _pause(poll_interval, stop)
+
+
+async def run_lane(
+    *, lane: ExclusiveLane, poll_interval: timedelta, stop: asyncio.Event
+) -> None:
+    """Смуга довгих задач поруч із основним циклом; задачу, що виконується, дочекується."""
+    while not stop.is_set():
+        try:
+            if not await lane.run_next():
+                await _pause(poll_interval, stop)
+        except Exception:
+            logger.exception("Збій смуги ремуксу")
+            await _pause(poll_interval, stop)
 
 
 async def _sleep(

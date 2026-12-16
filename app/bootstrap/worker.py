@@ -9,6 +9,7 @@ import logging
 import signal
 import socket
 from collections.abc import Mapping, Sequence
+from dataclasses import replace
 from datetime import timedelta
 from os import getpid
 from zoneinfo import ZoneInfo
@@ -19,6 +20,7 @@ from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.now.remove import STREAM_REMOVE_JOB
+from application.remux.run import REMUX_JOB
 from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
 from application.search.start import SEARCH_JOB
 from application.stream.measure import MEASURE_JOB
@@ -26,7 +28,9 @@ from application.stream.run import STREAM_JOB
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
-from infrastructure.jobs.runner import run_worker
+from infrastructure.jobs.lane import ExclusiveLane
+from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.jobs.runner import run_lane, run_worker
 from infrastructure.jobs.signal import PostgresJobSignal
 
 logger = logging.getLogger(__name__)
@@ -37,7 +41,9 @@ SCHEDULE: Sequence[ScheduleEntry] = ()
 
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
     """Обробники за видом задачі."""
+    remux = container.auto_remux
     return {
+        **({REMUX_JOB: remux.execute} if remux else {}),
         SEARCH_JOB: container.run_search.execute,
         CHECK_JOB: container.run_check.execute,
         AUTO_CHECK_JOB: container.auto_check.execute,
@@ -63,13 +69,32 @@ class Worker:
             max_delay=timedelta(seconds=settings.job_retry_max_seconds),
             abandoned_after=timedelta(seconds=settings.job_abandoned_after_seconds),
         )
+        worker_id = f"{socket.gethostname()}:{getpid()}"
+        # Ремукс триває довго, тому йде окремою смугою: решта черги його не чекає.
         self._processor = JobProcessor(
-            queue=container.job_queue,
+            queue=PostgresJobQueue(
+                container.engine, container.clock, skip=(REMUX_JOB,)
+            ),
             handlers=handlers,
             retry=retry,
             clock=container.clock,
-            worker_id=f"{socket.gethostname()}:{getpid()}",
+            worker_id=worker_id,
         )
+        remux_handlers = {k: v for k, v in handlers.items() if k == REMUX_JOB}
+        self._lane = ExclusiveLane(
+            container.engine,
+            JobProcessor(
+                queue=PostgresJobQueue(
+                    container.engine, container.clock, only=(REMUX_JOB,)
+                ),
+                handlers=remux_handlers,
+                # Хто тримає замок смуги, той знає: `running` — покинуті.
+                retry=replace(retry, abandoned_after=timedelta()),
+                clock=container.clock,
+                worker_id=worker_id,
+            ),
+        )
+        self._has_lane = bool(remux_handlers)
         self._scheduler = Scheduler(
             queue=container.job_queue,
             clock=container.clock,
@@ -81,13 +106,24 @@ class Worker:
     async def run(self, stop: asyncio.Event) -> None:
         """Працює до `stop`, потім закриває пул з'єднань."""
         try:
-            await run_worker(
-                processor=self._processor,
-                scheduler=self._scheduler,
-                signal=PostgresJobSignal(self._container.engine),
-                poll_interval=self._poll_interval,
-                stop=stop,
-            )
+            async with asyncio.TaskGroup() as tasks:
+                tasks.create_task(
+                    run_worker(
+                        processor=self._processor,
+                        scheduler=self._scheduler,
+                        signal=PostgresJobSignal(self._container.engine),
+                        poll_interval=self._poll_interval,
+                        stop=stop,
+                    )
+                )
+                if self._has_lane:
+                    tasks.create_task(
+                        run_lane(
+                            lane=self._lane,
+                            poll_interval=self._poll_interval,
+                            stop=stop,
+                        )
+                    )
         finally:
             await self._container.engine.dispose()
 

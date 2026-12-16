@@ -112,15 +112,24 @@ def analyze(
         audio=tuple(map(_track, by_kind["audio"])),
         subtitles=tuple(map(_track, by_kind["subtitle"])),
         dv_profile=profile,
+        slow=bool(slow),
+        duration=_duration(info),
+        frame_rate=str(by_kind["video"][0].get("r_frame_rate", ""))
+        if by_kind["video"]
+        else "",
     )
+
+
+def _duration(info: Mapping[str, Any]) -> float | None:
+    try:
+        return float((info.get("format") or {})["duration"])
+    except KeyError, TypeError, ValueError:
+        return None
 
 
 def sample_starts(info: Mapping[str, Any]) -> list[float]:
     """З яких секунд читати пакети, щоб виміряти переплетення."""
-    try:
-        duration = float((info.get("format") or {}).get("duration") or 0)
-    except ValueError:
-        duration = 0.0
+    duration = _duration(info) or 0.0
     return sorted({round(duration * point, 3) for point in _SAMPLE_POINTS})
 
 

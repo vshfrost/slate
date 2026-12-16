@@ -18,6 +18,7 @@ from application.now.show import NowList
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
+from application.remux.run import AutoRemux
 from application.search.check import AutoCheck, CheckFile, RunCheck
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -40,6 +41,7 @@ from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
+from infrastructure.remux.ffmpeg import FfmpegFiles
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
 
@@ -69,6 +71,7 @@ class Container:
     watch_download: WatchDownload
     downloads_list: DownloadsList
     remove_stream: RemoveStream
+    auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
 
 
 def build_container(settings: Settings) -> Container:
@@ -105,8 +108,28 @@ def build_container(settings: Settings) -> Container:
         api_key=settings.jellyfin_api_key.get_secret_value(),
     )
     downloads_list = DownloadsList(
-        downloads=qbittorrent, messenger=messenger, queue=queue, clock=clock
+        downloads=qbittorrent,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        remuxes=unit_of_work if settings.downloads_dir else None,
     )
+    auto_remux = None
+    if settings.downloads_dir:
+        auto_remux = AutoRemux(
+            remuxes=unit_of_work,
+            downloads=qbittorrent,
+            files=FfmpegFiles(
+                downloads_dir=settings.downloads_dir,
+                save_path=settings.qbit_save_path,
+            ),
+            probe=Ffprobe(protocols="file"),
+            media_server=jellyfin,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            dv_convert=settings.remux_dv_convert,
+        )
     check_file = CheckFile(
         streamer=torrserver,
         probe=Ffprobe(),
@@ -219,6 +242,7 @@ def build_container(settings: Settings) -> Container:
             streamer=torrserver,
             downloads=qbittorrent,
             limit_bytes=DOWNLOAD_LIMIT_BYTES,
+            remux=auto_remux,
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,
@@ -226,6 +250,7 @@ def build_container(settings: Settings) -> Container:
             queue=queue,
             clock=clock,
             media_server=jellyfin,
+            remux=auto_remux,
         ),
         downloads_list=downloads_list,
         remove_stream=RemoveStream(
@@ -234,4 +259,5 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             media_server=jellyfin,
         ),
+        auto_remux=auto_remux,
     )

@@ -77,6 +77,8 @@ class DownloadRelease:
                     unique_key=f"ready:{view_id.hex}:0",
                     run_at=self.clock.now() + CHECK_EVERY,
                 )
+                if self.remux is not None:
+                    await self.remux.expect(source.info_hash)
                 await self.downloads.add(source, title, DOWNLOAD_CATEGORY)
         except TorrentsUnavailable as error:
             await self._say(sent, replies.failed(str(error)))
