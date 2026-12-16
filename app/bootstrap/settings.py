@@ -5,6 +5,7 @@
 """
 
 from typing import Annotated, Literal
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
@@ -31,6 +32,28 @@ class Settings(BaseSettings):
     )
     # postgresql+psycopg://user:password@host:5432/db — секрет: у repr і логах прихований.
     database_url: SecretStr
+    # Часова зона cron-розкладу (назва IANA).
+    timezone: str = "Europe/Kyiv"
+
+    @field_validator("timezone")
+    @classmethod
+    def _known_timezone(cls, value: str) -> str:
+        try:
+            ZoneInfo(value)
+        except ZoneInfoNotFoundError, ValueError:
+            raise ValueError(f"Невідома часова зона: {value}") from None
+        return value
+
+    # Воркер: як часто звіряти чергу, якщо сповіщень нема.
+    worker_poll_seconds: float = Field(default=5, gt=0)
+    job_max_attempts: int = Field(default=5, ge=1)
+    job_retry_base_seconds: float = Field(default=30, gt=0)
+    job_retry_max_seconds: float = Field(default=3600, gt=0)
+    # Задача, захоплена давніше, вважається покинутою воркером, що впав.
+    job_abandoned_after_seconds: float = Field(default=900, gt=0)
+    # Слот розкладу, що минув давніше, не наздоганяємо.
+    schedule_grace_seconds: float = Field(default=600, gt=0)
+
     # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
     version: str = Field(default="dev", min_length=1, max_length=64)
 

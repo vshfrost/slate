@@ -6,6 +6,9 @@
 services:
   postgres:
     ports: !reset []
+  worker:
+    environment:
+      SLATE_ENVIRONMENT: test
   app:
     environment:
       SLATE_ENVIRONMENT: test

@@ -1,0 +1,147 @@
+"""Черга задач у Postgres: `FOR UPDATE SKIP LOCKED` для захоплення, NOTIFY для пробудження воркерів.
+
+Кожна операція — окрема коротка транзакція. Задача лишається в таблиці після виконання,
+тому ключ унікальності зайнятий назавжди (розклад спирається на це).
+"""
+
+from collections.abc import Mapping
+from datetime import datetime, timedelta
+
+from sqlalchemy import text, update
+from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from application.ports.clock import Clock
+from application.ports.job_queue import Job, JobState, JsonValue
+from domain.jobs.ids import JobId
+from infrastructure.db.jobs.tables import JobRow
+
+CHANNEL = "slate_jobs"
+ABANDONED_REASON = "воркер перестав відповідати"
+
+_CLAIM = text(
+    """
+    UPDATE jobs
+    SET state = 'running', attempts = attempts + 1, locked_by = :worker, locked_at = :now
+    WHERE id = (
+        SELECT id FROM jobs
+        WHERE state = 'queued' AND run_at <= :now
+        ORDER BY run_at, created_at, id
+        LIMIT 1
+        FOR UPDATE SKIP LOCKED
+    )
+    RETURNING id, kind, payload, attempts
+    """
+)
+
+
+class PostgresJobQueue:
+    def __init__(self, engine: AsyncEngine, clock: Clock) -> None:
+        self._engine = engine
+        self._clock = clock
+
+    async def enqueue(
+        self,
+        kind: str,
+        payload: Mapping[str, JsonValue],
+        *,
+        unique_key: str | None = None,
+        run_at: datetime | None = None,
+    ) -> JobId | None:
+        now = self._clock.now()
+        statement = (
+            insert(JobRow)
+            .values(
+                kind=kind,
+                payload=payload,
+                unique_key=unique_key,
+                run_at=run_at or now,
+                created_at=now,
+            )
+            .on_conflict_do_nothing(index_elements=[JobRow.unique_key])
+            .returning(JobRow.id)
+        )
+        async with self._engine.begin() as conn:
+            job_id = (await conn.execute(statement)).scalar()
+            if job_id is None:
+                return None
+            # NOTIFY доставляється після commit цієї транзакції.
+            await conn.execute(
+                text("SELECT pg_notify(:channel, :kind)"),
+                {"channel": CHANNEL, "kind": kind},
+            )
+        return JobId(job_id)
+
+    async def claim(self, worker: str) -> Job | None:
+        async with self._engine.begin() as conn:
+            row = (
+                await conn.execute(_CLAIM, {"worker": worker, "now": self._clock.now()})
+            ).first()
+        if row is None:
+            return None
+        return Job(
+            id=JobId(row.id), kind=row.kind, payload=row.payload, attempts=row.attempts
+        )
+
+    async def complete(self, job_id: JobId, *, attempt: int) -> None:
+        await self._finish(
+            job_id,
+            attempt,
+            state=JobState.SUCCEEDED,
+            finished_at=self._clock.now(),
+        )
+
+    async def fail(
+        self, job_id: JobId, error: str, *, attempt: int, retry_at: datetime | None
+    ) -> None:
+        if retry_at is None:
+            await self._finish(
+                job_id,
+                attempt,
+                state=JobState.FAILED,
+                finished_at=self._clock.now(),
+                last_error=error,
+            )
+        else:
+            await self._finish(
+                job_id,
+                attempt,
+                state=JobState.QUEUED,
+                run_at=retry_at,
+                last_error=error,
+            )
+
+    async def release_abandoned(
+        self, *, older_than: timedelta, max_attempts: int
+    ) -> int:
+        now = self._clock.now()
+        abandoned = (
+            JobRow.state == JobState.RUNNING,
+            JobRow.locked_at <= now - older_than,
+        )
+        exhausted = update(JobRow).where(*abandoned, JobRow.attempts >= max_attempts)
+        retried = update(JobRow).where(*abandoned, JobRow.attempts < max_attempts)
+        release = {"locked_by": None, "locked_at": None, "last_error": ABANDONED_REASON}
+        async with self._engine.begin() as conn:
+            failed = await conn.execute(
+                exhausted.values(state=JobState.FAILED, finished_at=now, **release)
+            )
+            requeued = await conn.execute(
+                retried.values(state=JobState.QUEUED, run_at=now, **release)
+            )
+        return failed.rowcount + requeued.rowcount
+
+    async def _finish(self, job_id: JobId, attempt: int, **values: object) -> None:
+        # Номер спроби — «токен» захоплення: після тайм-ауту задачу могла взяти інша спроба,
+        # і підсумок запізнілого воркера не має її перезаписати.
+        statement = (
+            update(JobRow)
+            .where(
+                JobRow.id == job_id.value,
+                JobRow.state == JobState.RUNNING,
+                JobRow.attempts == attempt,
+            )
+            .values(locked_by=None, locked_at=None, **values)
+        )
+        async with self._engine.begin() as conn:
+            await conn.execute(statement)
