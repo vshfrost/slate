@@ -10,6 +10,8 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from infrastructure.db.identity.repository import SqlAlchemyUserRepository
+
 
 class SqlAlchemyUnitOfWork:
     def __init__(self, sessions: async_sessionmaker[AsyncSession]) -> None:
@@ -21,6 +23,10 @@ class SqlAlchemyUnitOfWork:
         if self._session is None:
             raise RuntimeError("UnitOfWork використовується поза `async with`")
         return self._session
+
+    @property
+    def users(self) -> SqlAlchemyUserRepository:
+        return SqlAlchemyUserRepository(self.session)
 
     async def __aenter__(self) -> Self:
         self._session = self._sessions()

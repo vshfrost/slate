@@ -4,6 +4,7 @@
 """
 
 from infrastructure.db.base import Base
+from infrastructure.db.identity import tables as _identity_tables  # noqa: F401
 from infrastructure.db.jobs.tables import JobRow
 
 metadata = Base.metadata

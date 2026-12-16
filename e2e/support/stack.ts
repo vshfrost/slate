@@ -1,5 +1,76 @@
+import { execFileSync } from "node:child_process";
+import { randomUUID } from "node:crypto";
+
 // Адреси E2E-стека з infra/compose.e2e.yaml: порти опубліковані лише на 127.0.0.1 у діапазоні 18000-18999.
 export const API_URL = process.env["SLATE_E2E_API_URL"] ?? "http://127.0.0.1:18000";
+export const FAKE_TELEGRAM_URL = process.env["SLATE_E2E_TELEGRAM_URL"] ?? "http://127.0.0.1:18081";
 
 // Заголовок сліду запиту; значення має відповідати app/infrastructure/http/correlation.py.
 export const CORRELATION_HEADER = "x-correlation-id";
+
+// Тестові значення з infra/e2e.env (не секрети).
+export const CHAT_TOKEN = process.env["SLATE_CHAT_TOKEN"] ?? "e2e-chat-token-notificator-to-slate";
+export const NOTIFICATOR_CLIENT_TOKEN = process.env["NOTIFICATOR_CLIENT_TOKEN"] ?? "e2e-client-token-slate-to-notificator";
+export const BUILD_VERSION = process.env["SLATE_VERSION"] ?? "e2e-build-7";
+export const CHAT_ID = Number(process.env["FAKE_TELEGRAM_CHAT_ID"] ?? "-100777");
+
+// Користувачі з SLATE_BOOTSTRAP_USERS в infra/e2e.env; STRANGER у базі нема.
+export const ADMIN_ID = 1001;
+export const USER_ID = 1002;
+export const STRANGER_ID = 9999;
+
+export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
+
+/** Неповторний рядок для тексту, який не має потрапити в лог. */
+export const uniqueMarker = (prefix: string) => `${prefix}-${randomUUID()}`;
+
+export type TelegramCall = { method: string; body: Record<string, any> };
+
+/** Фейковий Telegram (e2e/fakes/fake-telegram.mjs): людина пише в чат, тест читає відповіді notificator. */
+export const telegram = {
+  async reset(): Promise<void> {
+    await fetch(`${FAKE_TELEGRAM_URL}/__requests`, { method: "DELETE" });
+  },
+  async say(userId: number, text: string): Promise<void> {
+    const response = await fetch(`${FAKE_TELEGRAM_URL}/__say`, {
+      method: "POST",
+      body: JSON.stringify({ user_id: userId, text }),
+    });
+    if (!response.ok) throw new Error(`fake telegram: ${response.status}`);
+  },
+  async calls(): Promise<TelegramCall[]> {
+    const response = await fetch(`${FAKE_TELEGRAM_URL}/__requests`);
+    return ((await response.json()) as { requests: TelegramCall[] }).requests;
+  },
+  /** Тексти повідомлень (sendMessage, підписи sendPhoto), які бот надіслав у чат. */
+  async texts(): Promise<string[]> {
+    return (await telegram.calls())
+      .filter((call) => call.method === "sendMessage" || call.method === "sendPhoto")
+      .map((call) => String(call.body["text"] ?? call.body["caption"] ?? ""));
+  },
+};
+
+const composeArgs = [
+  "compose", "-p", "slate-e2e",
+  "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml",
+  "--env-file", "../infra/e2e.env",
+];
+
+/** Лог сервісу стека (запускається з каталогу e2e/). */
+export function serviceLog(service: "app" | "notificator"): string {
+  return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8" });
+}
+
+/** Виконує Python у контейнері app з його оточенням і налаштуваннями; код іде в stdin. */
+export function runInApp(script: string): { ok: boolean; output: string } {
+  try {
+    const output = execFileSync("docker", [...composeArgs, "exec", "-T", "app", "python", "-"], {
+      input: script,
+      encoding: "utf8",
+    });
+    return { ok: true, output };
+  } catch (error) {
+    const failed = error as { stdout?: string; stderr?: string };
+    return { ok: false, output: `${failed.stdout ?? ""}${failed.stderr ?? ""}` };
+  }
+}

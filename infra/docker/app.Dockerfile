@@ -21,10 +21,13 @@ RUN uv sync --locked --no-default-groups --no-editable
 FROM python:3.14.8-slim-trixie
 RUN useradd --system --uid 10001 --no-create-home slate
 COPY --from=build /opt/venv /opt/venv
+# Версія збірки для `/version`: `docker build --build-arg SLATE_VERSION=<тег чи sha>`.
+ARG SLATE_VERSION=dev
 ENV PATH=/opt/venv/bin:$PATH \
     PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1
+    PYTHONUNBUFFERED=1 \
+    SLATE_VERSION=$SLATE_VERSION
 USER slate
 EXPOSE 8000
-# Міграції — перед стартом: схема завжди відповідає коду образу.
-CMD ["sh", "-c", "python -m bootstrap.migrate && exec uvicorn --factory bootstrap.api:create_app --host 0.0.0.0 --port 8000"]
+# Міграції й початкові користувачі — перед стартом: схема відповідає коду образу, а користувачі — оточенню.
+CMD ["sh", "-c", "python -m bootstrap.migrate && python -m bootstrap.users && exec uvicorn --factory bootstrap.api:create_app --host 0.0.0.0 --port 8000"]

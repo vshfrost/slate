@@ -3,7 +3,7 @@
 import asyncio
 import logging
 
-from bootstrap.settings import Settings
+from bootstrap.settings import DatabaseSettings
 from infrastructure.db.engine import create_engine
 from infrastructure.db.migrate import upgrade
 
@@ -20,7 +20,7 @@ def main() -> None:
     logging.basicConfig(
         level=logging.INFO, format="%(levelname)s [%(name)s] %(message)s"
     )
-    asyncio.run(_migrate(Settings().database_url.get_secret_value()))
+    asyncio.run(_migrate(DatabaseSettings().database_url.get_secret_value()))
 
 
 if __name__ == "__main__":

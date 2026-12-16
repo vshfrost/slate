@@ -4,11 +4,15 @@
 екземпляра: кожен `create_app()` будує власні Settings.
 """
 
-from typing import Literal
+from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import Field, SecretStr, field_validator
-from pydantic_settings import BaseSettings, SettingsConfigDict
+from pydantic import AnyHttpUrl, Field, SecretStr, field_validator
+from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
+
+from domain.identity.role import Role
+from domain.identity.user import ChatUserId
+from domain.shared.errors import InvalidValue
 
 
 class Settings(BaseSettings):
@@ -49,3 +53,55 @@ class Settings(BaseSettings):
     job_abandoned_after_seconds: float = Field(default=900, gt=0)
     # Слот розкладу, що минув давніше, не наздоганяємо.
     schedule_grace_seconds: float = Field(default=600, gt=0)
+
+    # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
+    version: str = Field(default="dev", min_length=1, max_length=64)
+
+    # Чат через notificator.
+    # Токен, яким notificator викликає /chat/inbound і /chat/action (його NOTIFICATOR_CALLBACK_TOKEN_SLATE).
+    chat_token: SecretStr = Field(min_length=16)
+    # Адреса notificator і токен slate як його клієнта (NOTIFICATOR_CLIENTS=slate:<токен>).
+    notificator_url: AnyHttpUrl
+    notificator_token: SecretStr = Field(min_length=16)
+    # Куди notificator віддає натискання кнопок (адреса /chat/action, доступна йому з його мережі).
+    chat_callback_url: AnyHttpUrl
+    # Ім'я бота notificator; без нього — типовий бот.
+    chat_bot: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,32}$")
+    # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
+    bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
+
+    @field_validator("chat_bot", mode="before")
+    @classmethod
+    def _empty_bot_is_default(cls, raw: object) -> object:
+        # compose передає незадану змінну порожнім рядком.
+        return None if raw == "" else raw
+
+    @field_validator("bootstrap_users", mode="before")
+    @classmethod
+    def _parse_bootstrap_users(cls, raw: object) -> object:
+        if not isinstance(raw, str):
+            return raw
+        if not raw.strip():
+            return ()
+        entries: list[tuple[str, str]] = []
+        for item in raw.split(","):
+            chat_user_id, separator, role = item.strip().partition(":")
+            if not separator:
+                raise ValueError("користувач задається як `id:роль`")
+            try:
+                chat_user_id = ChatUserId(chat_user_id).value
+            except InvalidValue as error:
+                raise ValueError(error.message) from None
+            entries.append((chat_user_id, role.strip()))
+        ids = [chat_user_id for chat_user_id, _ in entries]
+        if len(set(ids)) != len(ids):
+            raise ValueError("id користувача повторюється")
+        return tuple(entries)
+
+
+class DatabaseSettings(BaseSettings):
+    """Лише адреса бази: для міграцій, яким решта налаштувань (чат, токени) ні до чого."""
+
+    model_config = SettingsConfigDict(env_prefix="SLATE_", frozen=True, extra="ignore")
+
+    database_url: SecretStr

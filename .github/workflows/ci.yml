@@ -1,4 +1,4 @@
-# Той самий scripts/ci.sh, що й локально. Секретів не використовує.
+# Той самий scripts/ci.sh, що й локально. Секрет: NOTIFICATOR_DEPLOY_KEY (deploy key notificator лише на читання, для E2E).
 name: CI
 
 on:
@@ -24,5 +24,15 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: "0.12.23"
+      # E2E піднімає справжній notificator: його код — у приватному репо, читається deploy key.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: vshfrost/notificator
+          ref: 8cef98515577561de6c2d4bc2d792d0440b1e8d616db026243255634c094da99
+          ssh-key: ${{ secrets.NOTIFICATOR_DEPLOY_KEY }}
+          path: .notificator
+          persist-credentials: false
       - name: CI
         run: scripts/ci.sh
+        env:
+          NOTIFICATOR_SRC: ${{ github.workspace }}/.notificator

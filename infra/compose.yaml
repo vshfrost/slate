@@ -23,10 +23,19 @@ services:
     build:
       context: ..
       dockerfile: infra/docker/app.Dockerfile
+      args:
+        SLATE_VERSION: ${SLATE_VERSION:-dev}
     image: slate-app:dev
     environment:
       SLATE_ENVIRONMENT: dev
       SLATE_DATABASE_URL: postgresql+psycopg://slate:${POSTGRES_PASSWORD}@postgres:5432/slate
+      # Чат через notificator (див. README): токени — з infra/.env.
+      SLATE_CHAT_TOKEN: ${SLATE_CHAT_TOKEN:?задай SLATE_CHAT_TOKEN в infra/.env}
+      SLATE_NOTIFICATOR_URL: ${SLATE_NOTIFICATOR_URL:?задай SLATE_NOTIFICATOR_URL в infra/.env}
+      SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:?задай SLATE_NOTIFICATOR_TOKEN в infra/.env}
+      SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:?задай SLATE_CHAT_CALLBACK_URL в infra/.env}
+      SLATE_CHAT_BOT: ${SLATE_CHAT_BOT:-}
+      SLATE_BOOTSTRAP_USERS: ${SLATE_BOOTSTRAP_USERS:-}
     depends_on:
       postgres: { condition: service_healthy }
     ports: ["127.0.0.1:8000:8000"]
@@ -43,6 +52,12 @@ services:
     environment:
       SLATE_ENVIRONMENT: dev
       SLATE_DATABASE_URL: postgresql+psycopg://slate:${POSTGRES_PASSWORD}@postgres:5432/slate
+      # Ті самі налаштування чату, що й app: контейнер збирає Messenger для обох процесів.
+      SLATE_CHAT_TOKEN: ${SLATE_CHAT_TOKEN:?задай SLATE_CHAT_TOKEN в infra/.env}
+      SLATE_NOTIFICATOR_URL: ${SLATE_NOTIFICATOR_URL:?задай SLATE_NOTIFICATOR_URL в infra/.env}
+      SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:?задай SLATE_NOTIFICATOR_TOKEN в infra/.env}
+      SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:?задай SLATE_CHAT_CALLBACK_URL в infra/.env}
+      SLATE_CHAT_BOT: ${SLATE_CHAT_BOT:-}
     depends_on:
       app: { condition: service_healthy }
     restart: unless-stopped

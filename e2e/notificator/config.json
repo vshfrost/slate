@@ -1,0 +1,10 @@
+{
+  "channels": ["telegram"],
+  "callbacks": {"slate": ["http://app:8000/chat/"]},
+  "bots": {
+    "default": {
+      "inbound": {"source": "slate", "url": "http://app:8000/chat/inbound"},
+      "commands": [{"command": "version", "description": "Версія збірки"}]
+    }
+  }
+}

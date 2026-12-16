@@ -1,0 +1,18 @@
+"""Таблиці контексту identity."""
+
+from uuid import UUID
+
+from sqlalchemy import CheckConstraint, String
+from sqlalchemy.orm import Mapped, mapped_column
+
+from infrastructure.db.base import Base
+
+
+class UserRow(Base):
+    __tablename__ = "users"
+    __table_args__ = (CheckConstraint("role IN ('admin', 'user')", name="role"),)
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    # Id людини в каналі чату; один id — один користувач.
+    chat_user_id: Mapped[str] = mapped_column(String(64), unique=True)
+    role: Mapped[str] = mapped_column(String(16))

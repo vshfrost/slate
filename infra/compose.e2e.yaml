@@ -1,5 +1,8 @@
 # Накладка для E2E: docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
-# API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres назовні не публікується.
+# API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres, notificator і фейковий Telegram назовні
+# не публікуються, окрім фейкового Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді).
+# Notificator — справжній, з репо vshfrost/notificator: каталог з його кодом задає NOTIFICATOR_SRC (scripts/ci.sh).
+# Усі токени тут — тестові (infra/e2e.env), не секрети.
 services:
   postgres:
     ports: !reset []
@@ -11,3 +14,46 @@ services:
       SLATE_ENVIRONMENT: test
     ports: !override
       - "127.0.0.1:18000:8000"
+    depends_on:
+      postgres: { condition: service_healthy }
+      notificator: { condition: service_healthy }
+  notificator:
+    image: python:3.14.8-slim-trixie
+    command: ["python", "/run.py"]
+    environment:
+      NOTIFICATOR_CLIENTS: slate:${NOTIFICATOR_CLIENT_TOKEN:?задай NOTIFICATOR_CLIENT_TOKEN}
+      NOTIFICATOR_CALLBACK_TOKEN_SLATE: ${SLATE_CHAT_TOKEN:?задай SLATE_CHAT_TOKEN}
+      NOTIFICATOR_STATE: /var/lib/notificator/queue
+      TELEGRAM_BOT_TOKEN: ${FAKE_TELEGRAM_TOKEN:?задай FAKE_TELEGRAM_TOKEN}
+      TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
+      E2E_TELEGRAM_API: http://fake-telegram:8081
+      PYTHONUNBUFFERED: "1"
+    volumes:
+      - ${NOTIFICATOR_SRC:?задай NOTIFICATOR_SRC — каталог з кодом notificator}/notificator:/opt/notificator/notificator:ro
+      - ../e2e/notificator/run.py:/run.py:ro
+      - ../e2e/notificator/config.json:/etc/notificator/config.json:ro
+    tmpfs:
+      - /var/lib/notificator
+    depends_on:
+      fake-telegram: { condition: service_healthy }
+    healthcheck:
+      # CMD-SHELL, не CMD: rootless Podman розбиває аргументи CMD по пробілах і ламає `python -c "…"`.
+      test: ["CMD-SHELL", "python -c \"import socket, urllib.request; urllib.request.urlopen('http://%s:8781/healthz' % socket.gethostbyname(socket.gethostname()))\""]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  fake-telegram:
+    image: node:24.21.0-alpine
+    user: node
+    command: ["node", "/fake-telegram.mjs"]
+    environment:
+      FAKE_TELEGRAM_TOKEN: ${FAKE_TELEGRAM_TOKEN:?задай FAKE_TELEGRAM_TOKEN}
+      FAKE_TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
+    volumes:
+      - ../e2e/fakes/fake-telegram.mjs:/fake-telegram.mjs:ro
+    ports: ["127.0.0.1:18081:8081"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/__requests"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
