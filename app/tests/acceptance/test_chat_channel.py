@@ -3,12 +3,18 @@
 import logging
 
 import pytest
+from fastapi import FastAPI
 from pydantic import ValidationError
 from pytest_bdd import given, parsers, scenarios, then, when
 
+import bootstrap.api
+import bootstrap.worker
 from bootstrap.api import create_app
+from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from bootstrap.worker import build_worker
+from infrastructure.notificator.messenger import NotificatorMessenger
+from infrastructure.telegram.messenger import TelegramMessenger
 
 scenarios("features/chat_channel.feature")
 
@@ -87,14 +93,26 @@ def log_settings(result: Result, caplog: pytest.LogCaptureFixture) -> None:
 
 
 @when(
-    parsers.re(r"пробуємо запустити (?P<process>застосунок|worker)"),
-    target_fixture="refusal",
+    parsers.re(r"запускаємо (?P<process>застосунок|worker)"),
+    target_fixture="started",
 )
-def start_process(process: str) -> Exception:
+def start_process(
+    process: str, monkeypatch: pytest.MonkeyPatch
+) -> tuple[list[Container], object]:
+    """Контейнери, що зібрав процес, і сам процес (чи помилка запуску)."""
+    built: list[Container] = []
+
+    def spy(settings: Settings) -> Container:
+        built.append(build_container(settings))
+        return built[-1]
+
+    monkeypatch.setattr(bootstrap.api, "build_container", spy)
+    monkeypatch.setattr(bootstrap.worker, "build_container", spy)
     start = create_app if process == "застосунок" else build_worker
-    with pytest.raises(Exception) as caught:  # noqa: PT011 — текст перевіряє крок «Тоді»
-        start(Settings())
-    return caught.value
+    try:
+        return built, start(Settings())
+    except Exception as error:  # крок «Тоді» перевіряє, що запуск вдався
+        return built, error
 
 
 @then(parsers.parse('обрано канал "{channel}"'))
@@ -125,11 +143,21 @@ def token_hidden(result: Result, caplog: pytest.LogCaptureFixture) -> None:
     assert BOT_TOKEN not in caplog.text
 
 
-@then("запуск відмовляє: канал ще не підтримано")
-def refused_as_unsupported(refusal: Exception) -> None:
-    assert "ще не підтримано" in str(refusal)
+Started = tuple[list[Container], object]
 
 
-@then("у відмові нема токена бота")
-def refusal_without_token(refusal: Exception) -> None:
-    assert BOT_TOKEN not in str(refusal)
+@then(parsers.re(r"контейнер підставив адаптер (?P<channel>Telegram|notificator)"))
+def adapter_used(started: Started, channel: str) -> None:
+    built, process = started
+    assert not isinstance(process, Exception), repr(process)
+    adapter = TelegramMessenger if channel == "Telegram" else NotificatorMessenger
+    assert [type(container.messenger) for container in built] == [adapter]
+
+
+@then("маршрутів /chat/inbound і /chat/action нема")
+def no_chat_routes(started: Started) -> None:
+    _, app = started
+    assert isinstance(app, FastAPI), repr(app)
+    paths = app.openapi()["paths"]
+    assert "/healthz" in paths
+    assert not [path for path in paths if path.startswith("/chat/")]
