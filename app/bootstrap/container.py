@@ -93,14 +93,16 @@ class Container:
 
 
 def build_container(settings: Settings) -> Container:
+    # Перед усім іншим: канал без адаптера не має запускати застосунок.
+    chat = settings.notificator()
     # Engine лінивий: з'єднання відкриваються при першому запиті, не тут.
     engine = create_engine(settings.database_url.get_secret_value())
     unit_of_work = unit_of_work_factory(engine)
     clock = SystemClock()
     messenger = NotificatorMessenger(
-        base_url=str(settings.notificator_url),
-        token=settings.notificator_token.get_secret_value(),
-        callback_url=str(settings.chat_callback_url),
+        base_url=str(chat.url),
+        token=chat.token.get_secret_value(),
+        callback_url=str(chat.callback_url),
         users=unit_of_work,
         bot=settings.chat_bot,
     )
