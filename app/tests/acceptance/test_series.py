@@ -477,7 +477,6 @@ def chat(
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
-            catalog=FakeCatalog(),
             messenger=messenger,
             queue=queue,
             ids=ids,

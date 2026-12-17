@@ -30,7 +30,6 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
-from tests.support.search import FakeCatalog
 from tests.support.series import series_list
 from tests.support.telegram import telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
@@ -90,7 +89,6 @@ def message_use_case(
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
-            catalog=FakeCatalog(),
             messenger=messenger,
             queue=queue,
             ids=ids,

@@ -29,7 +29,6 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
-from tests.support.search import FakeCatalog
 from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
@@ -69,7 +68,6 @@ def chat(
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
-            catalog=FakeCatalog(),
             messenger=messenger,
             queue=queue,
             ids=ids,

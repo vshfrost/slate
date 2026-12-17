@@ -190,7 +190,7 @@ def chat(
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
-            catalog=catalog, messenger=messenger, queue=queue, ids=ids, clock=clock
+            messenger=messenger, queue=queue, ids=ids, clock=clock
         ),
         downloads_list=listing,
         now_list=NowList(
