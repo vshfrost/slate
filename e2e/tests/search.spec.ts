@@ -21,7 +21,13 @@ const release = (title: string, guid: string, extra: Record<string, unknown> = {
 
 /** Тексти й підписи нових повідомлень. */
 const sent = () => telegram.texts();
-const edits = async () => (await telegram.calls()).filter((call) => call.method.startsWith("editMessage"));
+/** Правки підтвердження саме цього пошуку: стек спільний, тож інші повідомлення правляться й далі. */
+async function acknowledgementEdits(query: string) {
+  const calls = await telegram.calls();
+  const ack = calls.find((c) => c.method === "sendMessage" && String(c.body["text"]).includes(`Зрозумів, шукаю ${query}`));
+  expect(ack?.message_id).toBeTruthy();
+  return calls.filter((c) => c.method.startsWith("editMessage") && c.message_id === ack!.message_id);
+}
 
 const allSent = async () => JSON.stringify(await telegram.calls());
 const logs = () => serviceLog("app") + serviceLog("worker");
@@ -52,7 +58,7 @@ test("назва в чаті → підтвердження → результа
   expect(result).toContain("20 ГБ");
   const labels = photo.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
   expect(labels).toEqual(["1", "2"]);
-  expect(await edits()).toEqual([]);
+  expect(await acknowledgementEdits(query)).toEqual([]);
 
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
   expect(asked.map((r) => r.query)).toEqual([query, other]);
@@ -69,7 +75,7 @@ test("Prowlarr відповідає 500 → зрозуміле повідомл�
   await prowlarr.fail(query, 500);
   await telegram.say(USER_ID, query);
   await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Prowlarr не відповідає");
-  expect(await edits()).toEqual([]);
+  expect(await acknowledgementEdits(query)).toEqual([]);
   expectNoSecrets(await allSent());
   expectNoSecrets(logs());
 });
