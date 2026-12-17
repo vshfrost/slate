@@ -32,7 +32,7 @@ app/bootstrap/       єдине місце, де все з'єднується (s
 Потрібні [uv](https://docs.astral.sh/uv/) (Python 3.14 він поставить сам) і Docker.
 
 ```bash
-cp infra/.env.example infra/.env        # впиши POSTGRES_PASSWORD, налаштування чату (docs/chat.md) й пошуку (docs/search.md)
+cp infra/.env.example infra/.env        # впиши SLATE_DB_PASSWORD, налаштування чату (docs/chat.md) й пошуку (docs/search.md)
 docker compose -f infra/compose.yaml up -d --build --wait
 curl http://127.0.0.1:8000/healthz      # {"status":"ok"}
 docker compose -f infra/compose.yaml down

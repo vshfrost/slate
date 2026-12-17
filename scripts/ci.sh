@@ -33,7 +33,7 @@ cd "$repo"
 
 step "infra: compose-конфіг валідний"
 # Placeholder лише для інтерполяції: справжній пароль — в infra/.env, у CI він не потрібен.
-POSTGRES_PASSWORD=ci-config-check SLATE_CHAT_TOKEN=ci-config-check SLATE_NOTIFICATOR_URL=http://notificator:8781 \
+SLATE_DB_PASSWORD=ci-config-check SLATE_CHAT_TOKEN=ci-config-check SLATE_NOTIFICATOR_URL=http://notificator:8781 \
   SLATE_NOTIFICATOR_TOKEN=ci-config-check SLATE_CHAT_CALLBACK_URL=http://app:8000/chat/action \
   docker compose -f infra/compose.yaml config -q
 
