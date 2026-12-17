@@ -29,8 +29,10 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
+from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
+from tests.support.watched import watched as watched_parts
 
 scenarios("features/chat_access.feature")
 
@@ -98,6 +100,10 @@ def message_use_case(
             messenger=messenger,
         ),
         waitlist=wait_list(uow, messenger),
+        watched_list=watched_parts(uow, messenger, clock, ids).listing,
+        watched_notes=watched_parts(uow, messenger, clock, ids).notes,
+        log_view=watched_parts(uow, messenger, clock, ids).log,
+        series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -142,6 +148,10 @@ def click_use_case(
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, SequentialIds(start=800)),
+        watched_clicks=watched_parts(
+            uow, messenger, clock, SequentialIds(start=700)
+        ).clicks,
+        series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

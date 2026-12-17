@@ -231,6 +231,7 @@ class RunSearch:
             ua=release.ua_audio,
             advice=advice.advice,
             info_hash=info_hash,
+            torrent_url=found.torrent_url,
             owned=owned.label(info_hash),
             leechers=found.leechers,
         )

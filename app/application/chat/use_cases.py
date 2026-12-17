@@ -18,8 +18,13 @@ from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
+from application.series.show import SeriesList
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
+from application.watched.clicks import WatchedClicks
+from application.watched.log import LogView
+from application.watched.notes import WatchedNotes
+from application.watched.show import WatchedList
 from domain.identity.access import ACTION_ROLES, Action, allowed
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
@@ -28,9 +33,13 @@ from domain.shared.errors import InvalidValue
 
 @dataclass(frozen=True, slots=True)
 class ChatPerson:
-    """Людина, що пише: id в каналі від перевіреного notificator. Ім'я не потрібне й не зберігається."""
+    """Людина, що пише: id й імʼя в каналі від перевіреного notificator. Імʼя — для історії переглянутого."""
 
     chat_user_id: str
+    name: str = ""
+
+
+_NAME_LENGTH = 64
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -55,6 +64,10 @@ class _ChatUseCase:
                 chat_user_id=person.chat_user_id, action=None, reason="unknown_user"
             )
             await self.messenger.send(replies.no_access())
+        elif name := " ".join(person.name.split())[:_NAME_LENGTH].strip():
+            async with self.uow() as tx:
+                await tx.users.set_name(user.id, name)
+                await tx.commit()
         return user
 
     async def _permitted(self, user: User, action: Action) -> bool:
@@ -68,6 +81,9 @@ class _ChatUseCase:
         )
         await self.messenger.send(replies.no_access())
         return False
+
+    def _takes_notes(self, user: User) -> bool:
+        return allowed(user.role, Action.NOTE, self.policy)
 
     async def _perform(self, user: User, action: Action) -> None:
         if await self._permitted(user, action):
@@ -87,27 +103,49 @@ class HandleChatMessage(_ChatUseCase):
     downloads_list: DownloadsList
     now_list: NowList
     waitlist: WaitList
+    watched_list: WatchedList
+    watched_notes: WatchedNotes
+    log_view: LogView
+    series_list: SeriesList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
         user = await self._known_user(person)
         if user is None:
             return
-        action = parse_command(text)
-        if action is Action.DOWNLOADS:
-            if await self._permitted(user, action):
-                await self.downloads_list.show()
-        elif action is Action.NOW:
-            if await self._permitted(user, action):
-                await self.now_list.show()
-        elif action is Action.WAIT:
-            if await self._permitted(user, action):
-                await self.waitlist.show()
-        elif action is not None:
-            await self._perform(user, action)
-        elif not text.strip() or text.lstrip().startswith("/"):
+        if text.lstrip().startswith("/"):
+            # Команда замість нотатки скасовує очікування.
+            await self.watched_notes.claim(user.id)
+            await self._command(user, text)
+        elif not text.strip():
             await self.messenger.send(replies.unknown_command())
+        elif (view_id := await self.watched_notes.claim(user.id)) is not None:
+            if await self._permitted(user, Action.NOTE):
+                await self.watched_notes.write(view_id, text)
         elif await self._permitted(user, Action.SEARCH):
             await self.start_search.execute(text)
+
+    async def _command(self, user: User, text: str) -> None:
+        action = parse_command(text)
+        if action is None:
+            await self.messenger.send(replies.unknown_command())
+        elif not await self._permitted(user, action):
+            return
+        elif action is Action.DOWNLOADS:
+            await self.downloads_list.show()
+        elif action is Action.NOW:
+            await self.now_list.show()
+        elif action is Action.WAIT:
+            await self.waitlist.show()
+        elif action is Action.WATCHED:
+            await self.watched_list.show(admin=self._takes_notes(user))
+        elif action is Action.SERIES:
+            await self.series_list.show(
+                admin=allowed(user.role, Action.UNWATCH, self.policy)
+            )
+        elif action is Action.LOG:
+            await self.log_view.execute(user.id, _argument(text))
+        else:
+            await self.messenger.send(self._reply_to(action))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,32 +154,39 @@ class HandleChatClick(_ChatUseCase):
     download_clicks: DownloadClicks
     now_clicks: NowClicks
     wait_clicks: WaitClicks
+    watched_clicks: WatchedClicks
+    series_list: SeriesList
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         user = await self._known_user(person)
         if user is None:
             return
         action = _action_of(data)
-        if action in _SEARCH_BUTTONS | _WAIT_BUTTONS and isinstance(data, dict):
+        if action in _BUTTONS and isinstance(data, dict):
             if not await self._permitted(user, action):
                 return
-            clicks = (
-                self.search_clicks if action in _SEARCH_BUTTONS else self.wait_clicks
-            )
-            if await clicks.execute(action, data, user.id):
-                return
-        elif action in _DOWNLOAD_BUTTONS | _NOW_BUTTONS and isinstance(data, dict):
-            if not await self._permitted(user, action):
-                return
-            buttons = (
-                self.now_clicks if action in _NOW_BUTTONS else self.download_clicks
-            )
-            if await buttons.execute(action, data):
+            if await self._press(user, action, data):
                 return
         elif action is not None and action is not Action.SEARCH:
             await self._perform(user, action)
             return
         await self.messenger.send(replies.unknown_action())
+
+    async def _press(self, user: User, action: Action, data: dict[str, object]) -> bool:
+        """`False` — дані кнопки хибні."""
+        if action in _SEARCH_BUTTONS:
+            return await self.search_clicks.execute(action, data, user.id)
+        if action in _DOWNLOAD_BUTTONS:
+            return await self.download_clicks.execute(action, data)
+        if action in _NOW_BUTTONS:
+            return await self.now_clicks.execute(action, data)
+        if action in _WAIT_BUTTONS:
+            return await self.wait_clicks.execute(action, data, user.id)
+        if action is Action.UNWATCH:
+            return await self.series_list.unwatch(data)
+        return await self.watched_clicks.execute(
+            action, data, user_id=user.id, admin=self._takes_notes(user)
+        )
 
 
 _SEARCH_BUTTONS = frozenset(
@@ -165,6 +210,23 @@ _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
 _WAIT_BUTTONS = frozenset(
     {Action.UNWAIT, Action.WAIT_STREAM, Action.WAIT_DOWNLOAD, Action.WAIT_KEEP}
 )
+
+_WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE})
+
+_BUTTONS = (
+    _SEARCH_BUTTONS
+    | _DOWNLOAD_BUTTONS
+    | _NOW_BUTTONS
+    | _WAIT_BUTTONS
+    | _WATCHED_BUTTONS
+    | {Action.UNWATCH}
+)
+
+
+def _argument(text: str) -> str:
+    """Текст після команди."""
+    words = text.split(maxsplit=1)
+    return words[1] if len(words) > 1 else ""
 
 
 def _action_of(data: object) -> Action | None:

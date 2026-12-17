@@ -1,7 +1,7 @@
 """Воркер задач. Запуск: `python -m bootstrap.worker`.
 
 Бере задачі з черги й виконує їх обробниками, ставить задачі за розкладом. Конкретні задачі
-реєструються в `job_handlers` і `SCHEDULE`.
+реєструються в `job_handlers` і `schedule`.
 """
 
 import asyncio
@@ -21,6 +21,11 @@ from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.now.remove import STREAM_REMOVE_JOB
 from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
 from application.search.start import SEARCH_JOB
+from application.series.check import (
+    SERIES_CHECK_JOB,
+    SERIES_NOTIFY_JOB,
+    SERIES_SCAN_JOB,
+)
 from application.stream.measure import MEASURE_JOB
 from application.stream.run import STREAM_JOB
 from application.waitlist.check import (
@@ -28,7 +33,7 @@ from application.waitlist.check import (
     WAIT_CRON,
     WAIT_SCAN_JOB,
 )
-from bootstrap.container import Container, build_container
+from bootstrap.container import Container, build_container, series_crons
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
 from infrastructure.jobs.runner import run_worker
@@ -36,11 +41,22 @@ from infrastructure.jobs.signal import PostgresJobSignal
 
 logger = logging.getLogger(__name__)
 
-# Періодичні задачі: додаються разом з конкретними задачами.
+# Лист очікування: о 09:00 і 18:00 за `SLATE_TIMEZONE`.
 SCHEDULE: Sequence[ScheduleEntry] = (
-    # Лист очікування: о 09:00 і 18:00 за `SLATE_TIMEZONE`.
     ScheduleEntry(name="waitlist", cron=WAIT_CRON, kind=WAIT_SCAN_JOB, payload={}),
 )
+
+
+def schedule(settings: Settings) -> Sequence[ScheduleEntry]:
+    """Періодичні задачі, що залежать від налаштувань: перевірка неповних серіалів."""
+    return tuple(
+        ScheduleEntry(
+            name=f"series:{at:%H:%M}", cron=cron, kind=SERIES_SCAN_JOB, payload={}
+        )
+        for at, cron in zip(
+            settings.series_check_times, series_crons(settings), strict=True
+        )
+    )
 
 
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
@@ -57,6 +73,9 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         STREAM_REMOVE_JOB: container.remove_stream.execute,
         WAIT_SCAN_JOB: container.scan_waitlist.execute,
         WAIT_CHECK_JOB: container.check_waiting.execute,
+        SERIES_SCAN_JOB: container.scan_series.execute,
+        SERIES_CHECK_JOB: container.check_series.execute,
+        SERIES_NOTIFY_JOB: container.check_series.notify,
     }
 
 
@@ -84,7 +103,7 @@ class Worker:
             queue=container.job_queue,
             clock=container.clock,
             zone=ZoneInfo(settings.timezone),
-            entries=SCHEDULE,
+            entries=(*SCHEDULE, *schedule(settings)),
             grace=timedelta(seconds=settings.schedule_grace_seconds),
         )
 

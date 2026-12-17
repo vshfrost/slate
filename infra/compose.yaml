@@ -46,6 +46,7 @@ services:
       SLATE_QBIT_USER: ${SLATE_QBIT_USER:-}
       SLATE_QBIT_PASSWORD: ${SLATE_QBIT_PASSWORD:-}
       SLATE_BOOTSTRAP_USERS: ${SLATE_BOOTSTRAP_USERS:-}
+      SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}
     depends_on:
       postgres: { condition: service_healthy }
     ports: ["127.0.0.1:8000:8000"]
@@ -83,6 +84,9 @@ services:
       SLATE_STRM_DIR: ${SLATE_STRM_HOST_DIR:+/strm}
       SLATE_JELLYFIN_URL: ${SLATE_JELLYFIN_URL:-}
       SLATE_JELLYFIN_API_KEY: ${SLATE_JELLYFIN_API_KEY:-}
+      # Неповні серіали (docs/series.md): час перевірки й зона, за якою він.
+      SLATE_SERIES_CHECK_TIMES: ${SLATE_SERIES_CHECK_TIMES:-}
+      SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}
     volumes:
       - ${SLATE_STRM_HOST_DIR:-strm-data}:/strm
     depends_on:

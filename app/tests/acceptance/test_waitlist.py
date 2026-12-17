@@ -2,7 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import UTC, datetime, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -31,6 +31,7 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
+from application.series.register import RegisterSeries
 from application.stream.run import STREAM_JOB, StreamRelease
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
@@ -54,6 +55,7 @@ from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.series import series_list
 from tests.support.torrents import (
     FakeDownloads,
     FakeProbe,
@@ -61,6 +63,8 @@ from tests.support.torrents import (
     info_hash_of,
 )
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
+from tests.support.watched import Watched
+from tests.support.watched import watched as watched_parts
 
 scenarios(
     "features/wait_list.feature",
@@ -111,6 +115,10 @@ class World:
             downloads_list=self._downloads_list(),
             now_list=self._now_list(),
             waitlist=wait_list(self.uow, self.messenger),
+            watched_list=self._watched().listing,
+            watched_notes=self._watched().notes,
+            log_view=self._watched().log,
+            series_list=series_list(self.uow, self.messenger),
             uow=self.uow,
             messenger=self.messenger,
             access_log=LoggingAccessLog(),
@@ -147,6 +155,8 @@ class World:
             wait_clicks=wait_clicks(
                 self.uow, self.messenger, self.queue, self.clock, self.ids
             ),
+            watched_clicks=self._watched().clicks,
+            series_list=series_list(self.uow, self.messenger),
             uow=self.uow,
             messenger=self.messenger,
             access_log=LoggingAccessLog(),
@@ -190,6 +200,11 @@ class World:
             messenger=self.messenger,
             queue=self.queue,
             clock=self.clock,
+        )
+
+    def _watched(self) -> Watched:
+        return watched_parts(
+            self.uow, self.messenger, self.clock, SequentialIds(start=700)
         )
 
     def _now_list(self) -> NowList:
@@ -650,6 +665,12 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             library=FilesystemStrmLibrary(str(root)),
             stream_base="http://tv.lan:8090",
             media_server=FakeMediaServer(),
+            series=RegisterSeries(
+                uow=world.uow,
+                catalog=world.catalog,
+                clock=world.clock,
+                times=(time(9), time(18)),
+            ),
             fulfilled=fulfilled,
         ).execute
     else:

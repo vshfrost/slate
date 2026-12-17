@@ -95,7 +95,8 @@ class NotificatorMessenger:
     ) -> dict[str, Any]:
         request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань: лише http/https)
             self._base_url + path,
-            data=json.dumps(body).encode("utf-8"),
+            # Кирилиця як \uXXXX не вміщує сторінку в ліміт тіла notificator (16 КБ).
+            data=json.dumps(body, ensure_ascii=False).encode("utf-8"),
             method=method,
             headers={
                 "Content-Type": "application/json",

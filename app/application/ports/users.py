@@ -3,6 +3,7 @@
 from typing import Protocol
 
 from application.ports.unit_of_work import UnitOfWork
+from domain.identity.ids import UserId
 from domain.identity.user import ChatUserId, User
 
 
@@ -10,6 +11,10 @@ class UserRepository(Protocol):
     async def find_by_chat_user_id(self, chat_user_id: ChatUserId) -> User | None: ...
 
     async def add(self, user: User) -> None: ...
+
+    async def set_name(self, user_id: UserId, name: str) -> None:
+        """Імʼя з чату для історії переглянутого."""
+        ...
 
     async def update(self, user: User) -> None: ...
 

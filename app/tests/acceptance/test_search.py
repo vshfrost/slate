@@ -3,7 +3,7 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import timedelta
+from datetime import time, timedelta
 from pathlib import Path
 from typing import cast
 
@@ -35,6 +35,7 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
+from application.series.register import RegisterSeries
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
 from application.stream.run import STREAM_JOB, StreamRelease
 from domain.identity.role import Role
@@ -52,6 +53,7 @@ from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.series import series_list
 from tests.support.torrents import (
     FakeDownloads,
     FakeProbe,
@@ -59,6 +61,7 @@ from tests.support.torrents import (
     info_hash_of,
 )
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
+from tests.support.watched import watched as watched_parts
 
 scenarios(
     "features/search_two_languages.feature",
@@ -71,6 +74,7 @@ scenarios(
     "features/stream_library.feature",
     "features/stream_history.feature",
     "features/download_add.feature",
+    "features/series_register.feature",
 )
 
 GB = 1024**3
@@ -187,6 +191,10 @@ def chat(
             messenger=messenger,
         ),
         waitlist=wait_list(uow, messenger),
+        watched_list=watched_parts(uow, messenger, clock, ids).listing,
+        watched_notes=watched_parts(uow, messenger, clock, ids).notes,
+        log_view=watched_parts(uow, messenger, clock, ids).log,
+        series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -230,6 +238,10 @@ def clicks(
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, ids),
+        watched_clicks=watched_parts(
+            uow, messenger, clock, SequentialIds(start=700)
+        ).clicks,
+        series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -700,6 +712,9 @@ def _stream_release(
         library=FilesystemStrmLibrary(str(setup.root)) if setup.library else None,
         stream_base=setup.base,
         media_server=media_server,
+        series=RegisterSeries(
+            uow=uow, catalog=catalog, clock=clock, times=(time(9), time(18))
+        ),
     )
 
 
@@ -788,6 +803,7 @@ def run_queued_stream(run_stream: Callable[[], None]) -> None:
     run_stream()
 
 
+@given("людина ставить роздачу на стрім")
 @when("людина ставить роздачу на стрім")
 def streams_release(
     portal: BlockingPortal,
@@ -1068,3 +1084,43 @@ def download_history(
         "FROM views v JOIN users u ON u.id = v.user_id WHERE v.downloaded",
     )
     assert rows == [(person, title, quality, tracker)]
+
+
+# --- неповні серіали ---
+
+
+def topic_url(link: str) -> str:
+    return f"https://prowlarr.test/1/download?link={link}"
+
+
+@given(parsers.parse('у роздачі "{link}" є лінк на .torrent топіка'))
+def has_torrent_link(index: FakeIndex, streamer: FakeStreamer, link: str) -> None:
+    for query, releases in index.releases.items():
+        index.releases[query] = [
+            replace(r, torrent_url=topic_url(link)) if r.link == link else r
+            for r in releases
+        ]
+    streamer.topics[topic_url(link)] = info_hash_of(link)
+
+
+@given(parsers.parse("за TMDB у сезоні {count:d} серій"))
+def season_has(catalog: FakeCatalog, count: int) -> None:
+    catalog.episodes = count
+
+
+@given(parsers.parse("у роздачі серії з {first:d} по {last:d}"))
+def release_episodes(streamer: FakeStreamer, first: int, last: int) -> None:
+    streamer.file_list = [
+        TorrentFile(n, 900 * 1024**2, f"Dune/Dune.S01E{n:02d}.mkv")
+        for n in range(first, last + 1)
+    ]
+
+
+@when("людина відкриває /series")
+def opens_series(portal: BlockingPortal, chat: HandleChatMessage) -> None:
+    portal.call(chat.execute, ChatPerson("1002"), "/series")
+
+
+@then(parsers.parse('у списку серіалів {count:d} раз "{fragment}"'))
+def series_rows(messenger: FakeMessenger, count: int, fragment: str) -> None:
+    assert messenger.sent[-1].text.count(fragment) == count

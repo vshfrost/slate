@@ -4,13 +4,15 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.viewing import View
+from application.ports.viewing import HistoryEntry, View
+from domain.identity.ids import UserId
 from domain.viewing.speed_calibration import SpeedSample
-from infrastructure.db.viewing.tables import SpeedSampleRow, ViewRow
+from infrastructure.db.identity.tables import UserRow
+from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
 
 
 class SqlAlchemyViewingRepository:
@@ -30,9 +32,60 @@ class SqlAlchemyViewingRepository:
                 watched_at=view.watched_at,
                 downloaded=view.downloaded,
                 size=view.size,
+                note=view.note,
             )
             .on_conflict_do_nothing()
         )
+
+    async def recent(self, *, limit: int, offset: int) -> list[HistoryEntry]:
+        rows = await self._session.execute(
+            select(ViewRow, UserRow.name, UserRow.role)
+            .outerjoin(UserRow, UserRow.id == ViewRow.user_id)
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [
+            HistoryEntry(
+                id=view.id,
+                title=view.title,
+                quality=view.quality,
+                watched_at=view.watched_at,
+                who=name or "",
+                role=role or "",
+                note=view.note,
+            )
+            for view, name, role in rows
+        ]
+
+    async def title_of(self, view_id: UUID) -> str | None:
+        return await self._session.scalar(
+            select(ViewRow.title).where(ViewRow.id == view_id)
+        )
+
+    async def set_note(self, view_id: UUID, note: str) -> None:
+        await self._session.execute(
+            update(ViewRow).where(ViewRow.id == view_id).values(note=note)
+        )
+
+    async def await_note(
+        self, user_id: UserId, view_id: UUID, asked_at: datetime
+    ) -> None:
+        values = {"view_id": view_id, "asked_at": asked_at}
+        await self._session.execute(
+            insert(NotePromptRow)
+            .values(user_id=user_id.value, **values)
+            .on_conflict_do_update(index_elements=["user_id"], set_=values)
+        )
+
+    async def take_awaited_note(self, user_id: UserId) -> tuple[UUID, datetime] | None:
+        rows = await self._session.execute(
+            delete(NotePromptRow)
+            .where(NotePromptRow.user_id == user_id.value)
+            .returning(NotePromptRow.view_id, NotePromptRow.asked_at)
+        )
+        row = rows.first()
+        return None if row is None else (row.view_id, row.asked_at)
 
     async def downloaded_sizes(self, info_hashes: Collection[str]) -> dict[str, int]:
         rows = await self._session.execute(

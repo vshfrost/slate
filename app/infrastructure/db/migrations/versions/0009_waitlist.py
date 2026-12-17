@@ -12,7 +12,7 @@ from sqlalchemy.dialects import postgresql
 
 revision: str = "0009"
 # 0007 і 0008 — у SL-12 і SL-13: хто зливається другим, переставляє це на 0008.
-down_revision: str | None = "0006"
+down_revision: str | None = "0008"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

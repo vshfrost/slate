@@ -4,6 +4,7 @@
 екземпляра: кожен `create_app()` будує власні Settings.
 """
 
+from datetime import time
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -35,6 +36,11 @@ class Settings(BaseSettings):
     # Часова зона cron-розкладу (назва IANA).
     timezone: str = "Europe/Kyiv"
 
+    @field_validator("timezone", mode="before")
+    @classmethod
+    def _empty_timezone_is_default(cls, raw: object) -> object:
+        return "Europe/Kyiv" if raw == "" else raw
+
     @field_validator("timezone")
     @classmethod
     def _known_timezone(cls, value: str) -> str:
@@ -51,6 +57,8 @@ class Settings(BaseSettings):
     job_retry_max_seconds: float = Field(default=3600, gt=0)
     # Задача, захоплена давніше, вважається покинутою воркером, що впав.
     job_abandoned_after_seconds: float = Field(default=900, gt=0)
+    # Коли перевіряти неповні серіали, за `timezone`: `09:00,18:00`.
+    series_check_times: Annotated[tuple[time, ...], NoDecode] = (time(9), time(18))
     # Слот розкладу, що минув давніше, не наздоганяємо.
     schedule_grace_seconds: float = Field(default=600, gt=0)
 
@@ -117,6 +125,22 @@ class Settings(BaseSettings):
     @classmethod
     def _empty_user_is_default(cls, raw: object) -> object:
         return "admin" if raw == "" else raw
+
+    @field_validator("series_check_times", mode="before")
+    @classmethod
+    def _parse_times(cls, raw: object) -> object:
+        if not isinstance(raw, str):
+            return raw
+        if not raw.strip():
+            # compose передає незадану змінну порожнім рядком.
+            return cls.model_fields["series_check_times"].default
+        try:
+            times = [time.fromisoformat(item.strip()) for item in raw.split(",")]
+        except ValueError:
+            raise ValueError("час перевірки задається як `09:00,18:00`") from None
+        if any(t.second or t.microsecond or t.tzinfo for t in times):
+            raise ValueError("час перевірки задається як `09:00,18:00`")
+        return tuple(sorted(set(times)))
 
     @field_validator("chat_bot", mode="before")
     @classmethod
