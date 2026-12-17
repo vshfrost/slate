@@ -85,7 +85,7 @@ class Settings(BaseSettings):
     prowlarr_timeout_seconds: float = Field(default=120, gt=0)
     tmdb_url: AnyHttpUrl = AnyHttpUrl("https://api.themoviedb.org/3")
     tmdb_api_key: SecretStr = SecretStr("")
-    # Короткий: TMDB питаємо ще до «шукаю…», поки notificator чекає на відповідь.
+    # Короткий: без відповіді TMDB пошук іде далі лише назвою з чату.
     tmdb_timeout_seconds: float = Field(default=4, gt=0)
 
     # Перевірка файлів і «вже є» (docs/search.md). Без пароля qBittorrent його позначок нема.

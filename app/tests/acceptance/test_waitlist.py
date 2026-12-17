@@ -107,7 +107,6 @@ class World:
     def chat(self) -> HandleChatMessage:
         return HandleChatMessage(
             start_search=StartSearch(
-                catalog=self.catalog,
                 messenger=self.messenger,
                 queue=self.queue,
                 ids=self.ids,

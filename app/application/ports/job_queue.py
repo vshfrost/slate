@@ -14,6 +14,10 @@ type JsonValue = (
 )
 
 
+class JobAbandoned(Exception):
+    """Збій, після якого задачу не повторюють: вона одразу провалена."""
+
+
 class JobState(StrEnum):
     QUEUED = "queued"
     RUNNING = "running"

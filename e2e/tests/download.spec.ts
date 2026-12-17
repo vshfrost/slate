@@ -34,7 +34,7 @@ test("«Скачати» качає послідовно, /downloads показ�
   const name = `Фільм ${id} / ${id} · 2021 · 1080p · WEB-DL · UA`;
 
   await telegram.say(USER_ID, id);
-  const result = async () => (await calls(/^editMessage/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
+  const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
   await telegram.press(USER_ID, await shown(/^send/, release), "⬇️ Скачати");
@@ -72,7 +72,7 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
   }]);
 
   await telegram.say(USER_ID, id);
-  const result = async () => (await calls(/^editMessage/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
+  const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
   await telegram.press(USER_ID, await shown(/^send/, release), "⬇️ Скачати");

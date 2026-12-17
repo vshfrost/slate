@@ -26,7 +26,7 @@ async function stream(work: { title: string; ua: string; release: string; hash: 
     magnetUrl: `magnet:?xt=urn:btih:${work.hash}`, infoHash: work.hash,
   }]);
   await telegram.say(USER_ID, query);
-  const result = async () => (await calls(/^editMessage/, "Сторінка 1")).filter((call) => text(call.body).includes(query));
+  const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
   await expect.poll(async () => (await calls(/^send/, work.release)).length, wait).toBe(1);

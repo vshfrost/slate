@@ -16,7 +16,7 @@ PAGE_SIZE = 8
 ROW_BUTTONS = 3  # notificator: не більше 3 кнопок у рядку
 MAX_QUERY = 100
 MAX_REPORT = 3500  # повідомлення Telegram — до 4096 символів разом із заголовком
-SEARCHING_TITLE = "🔎 шукаю …"
+ACCEPTED_TITLE = "🔎 Пошук"
 
 _RES = {"2160p": "4K", "1080p": "1080p", "720p": "720p"}
 _SOURCE = {
@@ -38,8 +38,12 @@ def short(query: str) -> str:
     return query if len(query) <= MAX_QUERY else query[: MAX_QUERY - 1] + "…"
 
 
-def searching(query: str, poster: str | None) -> OutgoingMessage:
-    return OutgoingMessage(title=SEARCHING_TITLE, text=short(query), image=poster)
+def accepted(query: str) -> OutgoingMessage:
+    return OutgoingMessage(title=ACCEPTED_TITLE, text=f"Зрозумів, шукаю {short(query)}")
+
+
+def search_failed(query: str, reason: str) -> OutgoingMessage:
+    return OutgoingMessage(title=results_title(query), text=reason)
 
 
 def search_expired() -> OutgoingMessage:

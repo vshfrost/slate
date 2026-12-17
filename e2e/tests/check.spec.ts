@@ -22,7 +22,7 @@ async function search(releases: unknown[]) {
   await telegram.say(USER_ID, query);
   // Правки результату саме цього пошуку: notificator може донести правку попереднього тесту вже після reset.
   const results = async (fragment: string) =>
-    (await calls(/^editMessage/, fragment)).filter((call) => text(call.body).includes(query));
+    (await calls(/^(send|editMessage)/, fragment)).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await results("Сторінка 1")).length, wait).toBeGreaterThan(0);
   return results;
 }

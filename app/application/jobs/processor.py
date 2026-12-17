@@ -3,7 +3,7 @@
 from collections.abc import Awaitable, Callable, Mapping
 
 from application.ports.clock import Clock
-from application.ports.job_queue import Job, JobQueue, JsonValue
+from application.ports.job_queue import Job, JobAbandoned, JobQueue, JsonValue
 from domain.jobs.retry import RetryPolicy
 
 type JobHandler = Callable[[Mapping[str, JsonValue]], Awaitable[None]]
@@ -37,7 +37,8 @@ class JobProcessor:
         try:
             await self._run(job)
         except Exception as error:
-            delay = self._retry.next_delay(job.attempts)
+            abandoned = isinstance(error, JobAbandoned)
+            delay = None if abandoned else self._retry.next_delay(job.attempts)
             retry_at = None if delay is None else self._clock.now() + delay
             await self._queue.fail(
                 job.id,

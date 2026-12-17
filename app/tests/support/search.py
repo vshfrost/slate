@@ -15,9 +15,12 @@ class FakeIndex:
         self.queries: list[str] = []
         self.failing: set[str] = set()
         self.down = False
+        self.crash = False
 
     async def search(self, query: str) -> list[FoundRelease]:
         self.queries.append(query)
+        if self.crash:
+            raise RuntimeError("несподіваний збій")
         if self.down or query in self.failing:
             raise IndexUnavailable("Prowlarr не відповідає")
         return list(self.releases.get(query, []))
