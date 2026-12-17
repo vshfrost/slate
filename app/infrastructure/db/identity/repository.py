@@ -21,6 +21,13 @@ class SqlAlchemyUserRepository:
         row = (await self._session.execute(query)).first()
         return None if row is None else _user(*row)
 
+    async def chat_identity(self, user_id: UserId) -> tuple[ChatUserId, str] | None:
+        query = select(TelegramUserRow.chat_user_id, TelegramUserRow.name).where(
+            TelegramUserRow.user_id == user_id.value
+        )
+        row = (await self._session.execute(query)).first()
+        return None if row is None else (ChatUserId(row.chat_user_id), row.name)
+
     async def find_by_name(self, name: str) -> User | None:
         query = _people().where(func.lower(TelegramUserRow.name) == name.lower())
         found = (await self._session.execute(query.limit(2))).all()

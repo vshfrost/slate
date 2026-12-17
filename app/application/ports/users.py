@@ -10,6 +10,10 @@ from domain.identity.user import ChatUserId, User
 class UserRepository(Protocol):
     async def find_by_chat_user_id(self, chat_user_id: ChatUserId) -> User | None: ...
 
+    async def chat_identity(self, user_id: UserId) -> tuple[ChatUserId, str] | None:
+        """Id у чаті та імʼя людини; `None` — прив'язки нема."""
+        ...
+
     async def find_by_name(self, name: str) -> User | None:
         """Без урахування регістру; `None` — нема або таких кілька."""
         ...

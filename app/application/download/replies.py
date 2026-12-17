@@ -6,6 +6,7 @@ from application.ports.messenger import Button, OutgoingMessage
 from application.ports.torrents import DownloadTorrent
 from application.search.replies import size_text
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 
 LIST_TITLE = "⬇️ Скачування"
 READY_TITLE = "⬇️ готово в Jellyfin"
@@ -49,13 +50,13 @@ def no_space(free: int, needed: int) -> str:
     )
 
 
-def ready(name: str, *, refreshed: bool) -> OutgoingMessage:
+def ready(name: str, *, refreshed: bool, mention: UserId | None) -> OutgoingMessage:
     note = (
         ""
         if refreshed
         else "\nJellyfin не відповідає: зʼявиться після його наступного сканування"
     )
-    return OutgoingMessage(title=READY_TITLE, text=name + note)
+    return OutgoingMessage(title=READY_TITLE, text=name + note, mention=mention)
 
 
 def _name(torrent: DownloadTorrent) -> str:

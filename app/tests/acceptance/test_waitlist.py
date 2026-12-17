@@ -611,6 +611,13 @@ def offers_count(world: World, count: int) -> None:
     assert len(_offers(world)) == count
 
 
+@then(parsers.re(r"повідомлення про роздачу тегають: (?P<people>.+)$"))
+def offers_tag(portal: BlockingPortal, world: World, people: str) -> None:
+    chats = _chats(portal, world)
+    got = [chats.get(str(m.mention), "ніхто") for m in _offers(world)]
+    assert got == _quoted(people)
+
+
 @then(parsers.re(r"Prowlarr для листа спитано про (?P<queries>.+)$"))
 def asked(world: World, queries: str) -> None:
     assert world.index.queries == _quoted(queries)

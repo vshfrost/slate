@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from typing import Protocol
 
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 
 
 class MessengerUnavailable(Exception):
@@ -27,6 +28,7 @@ class OutgoingMessage:
     text: str
     buttons: tuple[tuple[Button, ...], ...] = ()
     image: str | None = None
+    mention: UserId | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

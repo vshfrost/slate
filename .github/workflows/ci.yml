@@ -28,7 +28,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: vshfrost/notificator
-          ref: 8cef98515577561de6c2d4bc2d792d0440b1e8d616db026243255634c094da99
+          ref: 77865ded3f2b23552a8d7d1afd44758eeb9b1a971567e64717651c4cf94cc8d8
           ssh-key: ${{ secrets.NOTIFICATOR_DEPLOY_KEY }}
           path: .notificator
           persist-credentials: false

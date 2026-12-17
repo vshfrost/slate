@@ -101,6 +101,7 @@ def build_container(settings: Settings) -> Container:
         base_url=str(settings.notificator_url),
         token=settings.notificator_token.get_secret_value(),
         callback_url=str(settings.chat_callback_url),
+        users=unit_of_work,
         bot=settings.chat_bot,
     )
     access_log = LoggingAccessLog()

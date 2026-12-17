@@ -138,6 +138,7 @@ class RunSearch:
                 text=text,
                 buttons=buttons,
                 image=None if record.match is None else record.match.poster,
+                mention=record.user_id,
             )
         )
         record = replace(record, message_id=sent.id)
