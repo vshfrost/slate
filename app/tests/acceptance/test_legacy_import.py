@@ -22,7 +22,7 @@ from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_facto
 from tests.support.ids import SequentialIds
 from tests.support.legacy_catalog import LegacyCatalog
 
-scenarios("features/legacy_import.feature")
+scenarios("features/legacy_import.feature", "features/legacy_import_errors.feature")
 
 SAMPLES = Path(__file__).resolve().parents[1] / "support" / "legacy"
 
@@ -309,3 +309,19 @@ def sample_kept(
         "SELECT tracker, mbps, seeders, leechers FROM speed_samples ORDER BY mbps DESC",
     )
     assert tuple(found[0]) == (tracker, mbps, seeders, leechers)
+
+
+@given(parsers.parse('файл "{name}" має вміст "{content}"'))
+def content_is(folder: Path, name: str, content: str) -> None:
+    (folder / name).write_text(content, encoding="utf-8")
+
+
+@given("TMDB не відповідає")
+def catalog_down(catalog: LegacyCatalog) -> None:
+    catalog.down = True
+
+
+@then(parsers.parse('перенесення не вдалося з повідомленням "{message}"'))
+def failed(outcome: Outcome, message: str) -> None:
+    assert outcome.code == 1
+    assert message in outcome.err
