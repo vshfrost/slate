@@ -248,3 +248,40 @@ def alembic_without_connection() -> RuntimeError:
 @then(parsers.parse('помилка вказує на "{fragment}"'))
 def failure_mentions(failure: Exception, fragment: str) -> None:
     assert fragment in str(failure)
+
+
+@given("в старій схемі є пошук")
+def old_search(portal: BlockingPortal, scratch_url: str) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO searches (id, created_at, query, message_id, data) "
+        "VALUES ('00000000-0000-0000-0000-0000000000b1', now(), 'Дюна', 'm1', '{}')",
+    )
+
+
+def _execute(portal: BlockingPortal, url: str, sql: str) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(text(sql))
+
+    _on_scratch(portal, url, work)
+
+
+@then(parsers.parse("в таблиці {table} {count:d} рядок без автора"))
+def without_author(
+    portal: BlockingPortal, scratch_url: str, table: str, count: int
+) -> None:
+    columns = _rows(
+        portal,
+        scratch_url,
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = :t AND column_name = 'user_id'",
+        t=table,
+    )
+    assert columns == [("user_id",)], f"у {table} нема колонки user_id"
+    assert _rows(
+        portal,
+        scratch_url,
+        f"SELECT count(*), count(user_id) FROM {table}",
+    ) == [(count, 0)]

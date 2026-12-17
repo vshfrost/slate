@@ -7,6 +7,7 @@ from uuid import UUID
 
 from application.ports.media import TitleMatch
 from application.ports.unit_of_work import UnitOfWork
+from domain.identity.ids import UserId
 
 SEARCH_TTL = timedelta(hours=24)
 
@@ -46,6 +47,7 @@ class SearchRecord:
     notes: tuple[str, ...] = ()
     page: int = 1  # відкрита сторінка: оновлення повідомлення її не перегортає
     match: TitleMatch | None = None  # твір TMDB, за яким шукали
+    user_id: UserId | None = None  # хто шукав; None — записаний до появи авторів
 
 
 class SearchRepository(Protocol):
