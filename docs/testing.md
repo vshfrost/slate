@@ -48,7 +48,7 @@ Notificator у стеку справжній: його код (репо `vshfros
 `e2e/notificator/run.py` підміняє лише адресу Telegram Bot API (у notificator вона зашита) і `listen`. Змінну
 `NOTIFICATOR_SRC` треба задати для кожної команди `docker compose` зі стеком E2E, зокрема `logs` (його читає `serviceLog`).
 У CI workflow клонує notificator (зафіксований коміт) у `.notificator` секретом `NOTIFICATOR_DEPLOY_KEY` (приватна частина
-read-only deploy key репо `vshfrost/notificator`); новий коміт notificator — оновити `ref` у `.github/workflows/ci.yml`.
+read-only deploy key репо `vshfrost/notificator`); новий коміт notificator — записати його SHA (один рядок) у `ci/notificator.ref`.
 Тести чату ділять один чат фейкового Telegram, тому Playwright працює в одному потоці (`workers: 1`), а кожен тест
 починає з `telegram.reset()`.
 
