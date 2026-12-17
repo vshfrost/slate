@@ -41,8 +41,8 @@ class HistoryEntry:
 
 
 class ViewingRepository(Protocol):
-    async def add_view(self, view: View) -> None:
-        """Повторний запис з тим самим id нічого не додає."""
+    async def add_view(self, view: View) -> bool:
+        """Повторний запис з тим самим id нічого не додає й повертає `False`."""
         ...
 
     async def recent(self, *, limit: int, offset: int) -> list[HistoryEntry]:
@@ -69,7 +69,7 @@ class ViewingRepository(Protocol):
 
     async def add_sample(
         self, sample_id: UUID, sample: SpeedSample, measured_at: datetime
-    ) -> None:
+    ) -> bool:
         """Повторний запис з тим самим id нічого не додає."""
         ...
 

@@ -9,6 +9,7 @@
 - [now.md](now.md) — `/now`: стріми й скачування одним списком, прибирання стріму.
 - [waitlist.md](waitlist.md) — лист очікування: «⏳ Чекати», `/wait`, перевірка за розкладом, кнопки повідомлення.
 - [watched.md](watched.md) — `/watched`, нотатки й `/log`: історія переглянутого.
+- [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [chat.md](chat.md) — чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
 - [adapters.md](adapters.md) — як додати зовнішній сервіс: порт, адаптер, фейки, тести.

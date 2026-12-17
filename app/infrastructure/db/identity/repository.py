@@ -19,13 +19,14 @@ class SqlAlchemyUserRepository:
         row = await self._session.scalar(
             select(UserRow).where(UserRow.chat_user_id == chat_user_id.value)
         )
-        if row is None:
-            return None
-        return User(
-            id=UserId(UUID(str(row.id))),
-            chat_user_id=ChatUserId(row.chat_user_id),
-            role=Role(row.role),
+        return None if row is None else _user(row)
+
+    async def find_by_name(self, name: str) -> User | None:
+        rows = await self._session.scalars(
+            select(UserRow).where(func.lower(UserRow.name) == name.lower()).limit(2)
         )
+        found = rows.all()
+        return _user(found[0]) if len(found) == 1 else None
 
     async def add(self, user: User) -> None:
         self._session.add(
@@ -55,3 +56,11 @@ class SqlAlchemyUserRepository:
         return (
             await self._session.scalar(select(func.count()).select_from(UserRow)) or 0
         )
+
+
+def _user(row: UserRow) -> User:
+    return User(
+        id=UserId(UUID(str(row.id))),
+        chat_user_id=ChatUserId(row.chat_user_id),
+        role=Role(row.role),
+    )

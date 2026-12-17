@@ -62,7 +62,7 @@ def _release(item: Any) -> FoundRelease | None:
     return FoundRelease(
         title=title,
         indexer=str(item.get("indexer") or "?"),
-        link=_without_api_key(link),
+        link=without_apikey(link),
         torrent_url=_torrent_url(item.get("downloadUrl")),
         info_hash=_info_hash(item.get("infoHash"), link),
         size=_number(item.get("size")),
@@ -81,7 +81,7 @@ def _release(item: Any) -> FoundRelease | None:
 
 def _torrent_url(download: object) -> str:
     if isinstance(download, str) and download.startswith(("http://", "https://")):
-        return _without_api_key(download)
+        return without_apikey(download)
     return ""
 
 
@@ -95,7 +95,7 @@ def _number(value: object) -> int:
     return int(value) if isinstance(value, int | float) else 0
 
 
-def _without_api_key(link: str) -> str:
+def without_apikey(link: str) -> str:
     """Лінк Prowlarr без apikey: ключ не зберігається в базі, його додають при стрімі."""
     parts = urlsplit(link)
     if parts.scheme not in ("http", "https"):
