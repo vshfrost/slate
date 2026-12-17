@@ -3,7 +3,6 @@
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue
-from application.ports.media import TitleCatalog
 from application.ports.messenger import Messenger
 from application.search import replies
 from domain.identity.ids import UserId
@@ -16,7 +15,6 @@ class StartSearch:
     def __init__(
         self,
         *,
-        catalog: TitleCatalog | None = None,  # не потрібен: TMDB питає задача
         messenger: Messenger,
         queue: JobQueue,
         ids: IdGenerator,
