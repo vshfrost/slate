@@ -31,6 +31,8 @@ class DownloadTorrent:
     amount_left: int
     speed: int  # байт/с
     eta: int | None  # секунд; None — невідомо
+    content_path: str = ""  # файл чи тека торента очима qBittorrent
+    finished: bool = True  # файли на місці: не переносяться й не перевіряються
 
 
 __all__ = [
@@ -104,6 +106,10 @@ class Downloads(Protocol):
 
     async def ready_from_start(self, info_hash: str) -> int | None:
         """Скільки відсотків готово підряд з першого шматка; `None` — невідомо."""
+        ...
+
+    async def stop(self, info_hash: str) -> None:
+        """Зупиняє торент: файл більше не читається й не докачується."""
         ...
 
     async def remove(self, info_hash: str, *, with_files: bool) -> None: ...

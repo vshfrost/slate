@@ -18,6 +18,7 @@ from application.ports.torrents import (
     TorrentsUnavailable,
 )
 from application.ports.viewing import View, ViewingUnitOfWork
+from application.remux.run import AutoRemux
 from application.search import replies as search_replies
 from application.stream.naming import history_quality, release_names, release_title
 from domain.identity.ids import UserId
@@ -38,6 +39,7 @@ class DownloadRelease:
     streamer: TorrentStreamer
     downloads: Downloads
     limit_bytes: int
+    remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
 
@@ -77,6 +79,8 @@ class DownloadRelease:
                     unique_key=f"ready:{view_id.hex}:0",
                     run_at=self.clock.now() + CHECK_EVERY,
                 )
+                if self.remux is not None:
+                    await self.remux.expect(source.info_hash)
                 await self.downloads.add(source, title, DOWNLOAD_CATEGORY)
         except TorrentsUnavailable as error:
             await self._say(sent, replies.failed(str(error)))

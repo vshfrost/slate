@@ -1,5 +1,7 @@
 """Тексти скачування."""
 
+from collections.abc import Mapping
+
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.torrents import DownloadTorrent
 from application.search.replies import size_text
@@ -76,10 +78,11 @@ def _eta(seconds: int | None) -> str:
     return f"{hours} год {minutes} хв" if hours else f"{minutes} хв"
 
 
-def line(torrent: DownloadTorrent, from_start: int | None) -> str:
+def line(torrent: DownloadTorrent, from_start: int | None, step: str = "") -> str:
+    """`step` — стан авторемуксу скачаного замість «готово»."""
     size = size_text(torrent.size)
     if torrent.progress >= 1:
-        return f"{_name(torrent)} · ✅ готово · {size}"
+        return f"{_name(torrent)} · {step or '✅ готово'} · {size}"
     parts = [_name(torrent), f"{int(torrent.progress * 100 + 1e-6)}%"]
     if from_start is not None:
         parts.append(f"готово з початку {from_start}%")
@@ -89,12 +92,17 @@ def line(torrent: DownloadTorrent, from_start: int | None) -> str:
 
 def listing(
     torrents: list[tuple[DownloadTorrent, int | None]],
+    steps: Mapping[str, str] | None = None,
 ) -> OutgoingMessage:
     """(торент, «готово з початку»). Номер під списком відкриває дії."""
     if not torrents:
         return OutgoingMessage(title=LIST_TITLE, text=EMPTY)
     shown = torrents[:SHOWN]
-    lines = [f"{n}. {line(t, start)}" for n, (t, start) in enumerate(shown, 1)]
+    steps = steps or {}
+    lines = [
+        f"{n}. {line(t, start, steps.get(t.info_hash, ''))}"
+        for n, (t, start) in enumerate(shown, 1)
+    ]
     if len(torrents) > SHOWN:
         lines.append(f"… і ще {len(torrents) - SHOWN}")
     buttons = [

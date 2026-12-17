@@ -5,6 +5,7 @@
 - [search.md](search.md) — пошук із чату: потік, правила видачі, налаштування Prowlarr і TMDB.
 - [stream.md](stream.md) — «▶️ Стрім»: файли `.strm`, Jellyfin, замір швидкості, налаштування.
 - [download.md](download.md) — «⬇️ Скачати» й `/downloads`: ліміт місця, категорія qBittorrent, видалення.
+- [remux.md](remux.md) — авторемукс скачаного: умови, смуга worker, налаштування, Dolby Vision.
 - [now.md](now.md) — `/now`: стріми й скачування одним списком, прибирання стріму.
 - [waitlist.md](waitlist.md) — лист очікування: «⏳ Чекати», `/wait`, перевірка за розкладом, кнопки повідомлення.
 - [watched.md](watched.md) — `/watched`, нотатки й `/log`: історія переглянутого.

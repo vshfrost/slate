@@ -4,7 +4,7 @@
 тому ключ унікальності зайнятий назавжди (розклад спирається на це).
 """
 
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 
 from sqlalchemy import text, update
@@ -19,6 +19,7 @@ from infrastructure.db.jobs.tables import JobRow
 CHANNEL = "slate_jobs"
 ABANDONED_REASON = "воркер перестав відповідати"
 
+# Порожній `only` — усі види.
 _CLAIM = text(
     """
     UPDATE jobs
@@ -26,6 +27,8 @@ _CLAIM = text(
     WHERE id = (
         SELECT id FROM jobs
         WHERE state = 'queued' AND run_at <= :now
+            AND (cardinality(CAST(:only AS text[])) = 0 OR kind = ANY(CAST(:only AS text[])))
+            AND NOT kind = ANY(CAST(:skip AS text[]))
         ORDER BY run_at, created_at, id
         LIMIT 1
         FOR UPDATE SKIP LOCKED
@@ -36,7 +39,17 @@ _CLAIM = text(
 
 
 class PostgresJobQueue:
-    def __init__(self, engine: AsyncEngine, clock: Clock) -> None:
+    def __init__(
+        self,
+        engine: AsyncEngine,
+        clock: Clock,
+        *,
+        only: Collection[str] = (),
+        skip: Collection[str] = (),
+    ) -> None:
+        """`only` — брати й повертати лише ці види задач, `skip` — крім цих."""
+        self._only = only
+        self._skip = skip
         self._engine = engine
         self._clock = clock
 
@@ -75,7 +88,15 @@ class PostgresJobQueue:
     async def claim(self, worker: str) -> Job | None:
         async with self._engine.begin() as conn:
             row = (
-                await conn.execute(_CLAIM, {"worker": worker, "now": self._clock.now()})
+                await conn.execute(
+                    _CLAIM,
+                    {
+                        "worker": worker,
+                        "now": self._clock.now(),
+                        "only": list(self._only),
+                        "skip": list(self._skip),
+                    },
+                )
             ).first()
         if row is None:
             return None
@@ -118,6 +139,8 @@ class PostgresJobQueue:
         abandoned = (
             JobRow.state == JobState.RUNNING,
             JobRow.locked_at <= now - older_than,
+            JobRow.kind.not_in(self._skip),
+            *((JobRow.kind.in_(self._only),) if self._only else ()),
         )
         exhausted = update(JobRow).where(*abandoned, JobRow.attempts >= max_attempts)
         retried = update(JobRow).where(*abandoned, JobRow.attempts < max_attempts)

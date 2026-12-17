@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { jellyfin, prowlarr, qbittorrent, telegram, tmdb, uniqueMarker, USER_ID } from "../support/stack";
+import { downloadedMp4, jellyfin, prowlarr, putDownload, qbittorrent, telegram, tmdb, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -58,4 +58,35 @@ test("«Скачати» качає послідовно, /downloads показ�
   expect((await qbittorrent.state()).deleted).toEqual([]);
   await telegram.press(USER_ID, question, "Так");
   await expect.poll(async () => (await qbittorrent.state()).deleted, wait).toEqual([{ hashes: hash, deleteFiles: "false" }]);
+});
+
+test("скачаний mp4 з moov у кінці ремукситься на місці: торент зупинено, людині сказано", async () => {
+  test.setTimeout(150_000);
+  const id = uniqueMarker("remux").replaceAll("-", "");
+  const hash = createHash("sha1").update(id).digest("hex");
+  const release = `${id} 2021 1080p WEB-DL Ukr`;
+  const file = `${id}.mp4`;
+  await prowlarr.releases(id, [{
+    title: release, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3, categories: [{ id: 2000 }],
+    magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
+  }]);
+
+  await telegram.say(USER_ID, id);
+  const result = async () => (await calls(/^editMessage/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
+  await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
+  await telegram.press(USER_ID, (await result()).at(-1)!, "1");
+  await telegram.press(USER_ID, await shown(/^send/, release), "⬇️ Скачати");
+  await shown(/^editMessage/, "⬇️ качаю");
+
+  putDownload("fakes/slow.mp4", file);
+  expect(downloadedMp4(file).moovFirst).toBe(false);
+  const sessions = await jellyfin.sessions();
+  await qbittorrent.torrent(hash, 1, { content_path: `/downloads/${file}`, state: "uploading" });
+
+  await expect.poll(async () => (await calls(/^send/, "ремукс готовий")).filter((c) => text(c.body).includes(id)).length, { timeout: 90_000 }).toBe(1);
+  const after = downloadedMp4(file);
+  expect(after.moovFirst).toBe(true);
+  expect(after.files.filter((name) => name.startsWith(".slate-"))).toEqual([]);
+  expect((await qbittorrent.state()).stopped).toContain(hash);
+  expect(await jellyfin.sessions()).toBeGreaterThan(sessions);
 });

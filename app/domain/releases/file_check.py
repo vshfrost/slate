@@ -45,6 +45,9 @@ class FileAnalysis:
     audio: tuple[Track, ...] = ()
     subtitles: tuple[Track, ...] = ()
     dv_profile: str | None = None  # «P7» — з DOVI configuration record
+    slow: bool = False  # погане переплетення чи moov у кінці: лікується ремуксом
+    duration: float | None = None  # секунд
+    frame_rate: str = ""  # «24000/1001»
 
 
 def _streams(info: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:
@@ -109,15 +112,24 @@ def analyze(
         audio=tuple(map(_track, by_kind["audio"])),
         subtitles=tuple(map(_track, by_kind["subtitle"])),
         dv_profile=profile,
+        slow=bool(slow),
+        duration=_duration(info),
+        frame_rate=str(by_kind["video"][0].get("r_frame_rate", ""))
+        if by_kind["video"]
+        else "",
     )
+
+
+def _duration(info: Mapping[str, Any]) -> float | None:
+    try:
+        return float((info.get("format") or {})["duration"])
+    except KeyError, TypeError, ValueError:
+        return None
 
 
 def sample_starts(info: Mapping[str, Any]) -> list[float]:
     """З яких секунд читати пакети, щоб виміряти переплетення."""
-    try:
-        duration = float((info.get("format") or {}).get("duration") or 0)
-    except ValueError:
-        duration = 0.0
+    duration = _duration(info) or 0.0
     return sorted({round(duration * point, 3) for point in _SAMPLE_POINTS})
 
 

@@ -60,6 +60,8 @@ services:
   worker:
     image: slate-app:dev
     command: ["python", "-m", "bootstrap.worker"]
+    # Авторемукс замінює файли qBittorrent: worker має писати в теку скачувань (docs/remux.md).
+    user: "${SLATE_WORKER_USER:-10001}"
     environment:
       SLATE_ENVIRONMENT: dev
       SLATE_DATABASE_URL: postgresql+psycopg://slate:${POSTGRES_PASSWORD}@postgres:5432/slate
@@ -84,11 +86,16 @@ services:
       SLATE_STRM_DIR: ${SLATE_STRM_HOST_DIR:+/strm}
       SLATE_JELLYFIN_URL: ${SLATE_JELLYFIN_URL:-}
       SLATE_JELLYFIN_API_KEY: ${SLATE_JELLYFIN_API_KEY:-}
+      # Авторемукс (docs/remux.md): без теки скачувань на хості вимкнений.
+      SLATE_DOWNLOADS_DIR: ${SLATE_DOWNLOADS_HOST_DIR:+/downloads}
+      SLATE_QBIT_SAVE_PATH: ${SLATE_QBIT_SAVE_PATH:-}
+      SLATE_REMUX_DV_CONVERT: ${SLATE_REMUX_DV_CONVERT:-}
       # Неповні серіали (docs/series.md): час перевірки й зона, за якою він.
       SLATE_SERIES_CHECK_TIMES: ${SLATE_SERIES_CHECK_TIMES:-}
       SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}
     volumes:
       - ${SLATE_STRM_HOST_DIR:-strm-data}:/strm
+      - ${SLATE_DOWNLOADS_HOST_DIR:-downloads-data}:/downloads
     depends_on:
       app: { condition: service_healthy }
     restart: unless-stopped
@@ -96,3 +103,4 @@ services:
 volumes:
   postgres-data:
   strm-data:
+  downloads-data:

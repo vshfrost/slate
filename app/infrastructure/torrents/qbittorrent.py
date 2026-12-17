@@ -85,8 +85,21 @@ class QBittorrentDownloads:
         answer = await asyncio.to_thread(
             self._call, "/api/v2/torrents/add", cookie, body, content_type
         )
-        if not _accepted(answer):
+        if not _accepted(answer or b""):
             raise TorrentsUnavailable("qBittorrent відхилив торент")
+
+    async def stop(self, info_hash: str) -> None:
+        cookie = await asyncio.to_thread(self._login)
+        body = urlencode({"hashes": info_hash}).encode()
+        answer = await asyncio.to_thread(
+            self._call,
+            "/api/v2/torrents/stop",
+            cookie,
+            body,
+            allow=http.HTTPStatus.NOT_FOUND,
+        )
+        if answer is None:  # qBittorrent 4.x знає лише pause
+            await asyncio.to_thread(self._call, "/api/v2/torrents/pause", cookie, body)
 
     async def remove(self, info_hash: str, *, with_files: bool) -> None:
         cookie = await asyncio.to_thread(self._login)
@@ -99,7 +112,7 @@ class QBittorrentDownloads:
         cookie = await asyncio.to_thread(self._login)
         payload = await asyncio.to_thread(self._call, path, cookie)
         try:
-            return json.loads(payload)
+            return json.loads(payload or b"")
         except ValueError as error:
             raise _unavailable(type(error).__name__) from None
 
@@ -131,8 +144,8 @@ class QBittorrentDownloads:
         content_type: str = _FORM,
         *,
         allow: int | None = None,
-    ) -> bytes:
-        """POST з тілом `data`, без нього — GET. Код `allow` — не помилка."""
+    ) -> bytes | None:
+        """POST з тілом `data`, без нього — GET. Код `allow` — не помилка: вертає `None`."""
         headers = {"Cookie": cookie, "Referer": self._base_url}
         if data is not None:
             headers["Content-Type"] = content_type
@@ -144,7 +157,7 @@ class QBittorrentDownloads:
                 return bytes(response.read())
         except urllib.error.HTTPError as error:
             if error.code == allow:
-                return b""
+                return None
             raise _unavailable(f"HTTP {error.code}") from None
         except (OSError, http.client.HTTPException) as error:
             raise _unavailable(type(error).__name__) from None
@@ -167,6 +180,17 @@ def _torrent(data: dict[str, Any]) -> DownloadTorrent:
         amount_left=max(0, int(data.get("amount_left") or 0)),
         speed=int(data.get("dlspeed") or 0),
         eta=eta if 0 <= eta < _ETA_UNKNOWN else None,
+        content_path=str(data.get("content_path") or ""),
+        finished=_finished(str(data.get("state") or "")),
+    )
+
+
+def _finished(state: str) -> bool:
+    """Не переносить і не перевіряє файли: `…UP` і `uploading` (без стану — теж)."""
+    return (
+        not state
+        or state == "uploading"
+        or (state.endswith("UP") and state != "checkingUP")
     )
 
 

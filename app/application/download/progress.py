@@ -1,6 +1,6 @@
 """`/downloads`: список скачувань, що сам оновлюється."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -13,11 +13,15 @@ from application.ports.messenger import (
     OutgoingMessage,
     SentMessage,
 )
-from application.ports.torrents import Downloads, TorrentsUnavailable
+from application.ports.remux import Remux, RemuxUnitOfWork
+from application.ports.torrents import Downloads, DownloadTorrent, TorrentsUnavailable
+from application.remux import replies as remux_replies
 from domain.releases.ownership import DOWNLOAD_CATEGORY
+from domain.releases.remux import RemuxState
 
 REFRESH_JOB = "downloads_refresh"
 REFRESH_EVERY = timedelta(seconds=10)  # не частіше
+_BUSY = (RemuxState.WAITING, RemuxState.ANALYZING, RemuxState.REMUXING)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -26,6 +30,7 @@ class DownloadsList:
     messenger: Messenger
     queue: JobQueue
     clock: Clock
+    remuxes: Callable[[], RemuxUnitOfWork] | None = None
 
     async def show(self) -> None:
         try:
@@ -74,7 +79,22 @@ class DownloadsList:
             for t in ours[: replies.SHOWN]
         ]
         rows += [(t, None) for t in ours[replies.SHOWN :]]
-        return replies.listing(rows), any(t.progress < 1 for t in ours)
+        remuxes = await self._remuxes(ours)
+        steps = {
+            t.info_hash: remux_replies.step(remuxes[t.info_hash], downloaded=True)
+            for t in ours
+            if t.progress >= 1 and t.info_hash in remuxes
+        }
+        active = any(t.progress < 1 for t in ours) or any(
+            remuxes[h].state in _BUSY for h in steps
+        )
+        return replies.listing(rows, steps), active
+
+    async def _remuxes(self, torrents: list[DownloadTorrent]) -> dict[str, Remux]:
+        if self.remuxes is None:
+            return {}
+        async with self.remuxes() as tx:
+            return await tx.remuxes.of([t.info_hash for t in torrents])
 
     async def _schedule(self, message_id: str, step: int, shown: str) -> None:
         await self.queue.enqueue(

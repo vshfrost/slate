@@ -26,3 +26,7 @@ class MediaServer(Protocol):
     async def refresh(self) -> None:
         """Просить перечитати бібліотеки."""
         ...
+
+    async def is_playing(self, filename: str) -> bool:
+        """Чи відкритий зараз у когось файл з таким іменем (пауза теж рахується)."""
+        ...

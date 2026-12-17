@@ -101,6 +101,18 @@ class Settings(BaseSettings):
     jellyfin_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8096")
     jellyfin_api_key: SecretStr = SecretStr("")
 
+    # Авторемукс (docs/remux.md). Без теки скачувань його нема.
+    downloads_dir: str = ""  # тека скачувань, як її бачить worker
+    qbit_save_path: str = "/downloads"  # та сама тека, як її бачить qBittorrent
+    remux_dv_convert: bool = False  # Dolby Vision P7 → P8.1 через dovi_tool
+
+    @field_validator("qbit_save_path", "remux_dv_convert", mode="before")
+    @classmethod
+    def _empty_is_default(cls, raw: object, info: ValidationInfo) -> object:
+        if raw != "" or info.field_name is None:
+            return raw
+        return cls.model_fields[info.field_name].default
+
     @field_validator(
         "prowlarr_url",
         "tmdb_url",
