@@ -11,6 +11,7 @@ from application.ports.library import MediaServer, MediaServerUnavailable
 from application.ports.messenger import Messenger
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.remux.run import AutoRemux
+from domain.identity.ids import UserId
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 READY_JOB = "download_ready"
@@ -72,8 +73,14 @@ class WatchDownload:
             refreshed = True
         except MediaServerUnavailable:
             refreshed = False
+        # Задача, поставлена до появи авторів, його не має.
+        author = payload.get("user_id")
         await self.messenger.send(
-            replies.ready(str(payload["title"]), refreshed=refreshed)
+            replies.ready(
+                str(payload["title"]),
+                refreshed=refreshed,
+                mention=None if author is None else UserId.parse(str(author)),
+            )
         )
 
     async def _again(self, payload: Mapping[str, JsonValue]) -> None:

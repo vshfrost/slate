@@ -147,14 +147,14 @@ class CheckWaiting:
         if not await self._update(entry.id, offer=offer):
             return
         names = WorkNames(entry.ua, entry.en)
-        message = replies.offer(
+        offered = replies.offer(
             entry,
             offer.id.hex,
             [icon for icon, _ in decision.offers],
             [pick_line(p, icon, names, self.chain) for icon, p in decision.offers],
         )
         try:
-            await self.messenger.send(message)
+            await self.messenger.send(replace(offered, mention=entry.user_id))
         except MessengerUnavailable:
             # Нового повідомлення нема: кнопки попереднього мають працювати далі.
             await self._update(entry.id, offer=entry.offer)

@@ -9,6 +9,7 @@ import json
 import logging
 import urllib.error
 import urllib.request
+from collections.abc import Callable
 from typing import Any
 
 from application.ports.messenger import (
@@ -18,10 +19,14 @@ from application.ports.messenger import (
     OutgoingMessage,
     SentMessage,
 )
+from application.ports.users import IdentityUnitOfWork
+from domain.identity.ids import UserId
 
 logger = logging.getLogger(__name__)
 
 type Keyboard = tuple[tuple[Button, ...], ...]
+
+TIMEOUT_SECONDS = 10.0
 
 
 class NotificatorMessenger:
@@ -31,14 +36,14 @@ class NotificatorMessenger:
         base_url: str,
         token: str,
         callback_url: str,
+        users: Callable[[], IdentityUnitOfWork] | None = None,
         bot: str | None = None,
-        timeout: float = 10.0,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._token = token
         self._callback_url = callback_url
+        self._users = users
         self._bot = bot
-        self._timeout = timeout
 
     async def send(self, message: OutgoingMessage) -> SentMessage:
         body: dict[str, Any] = {
@@ -52,6 +57,10 @@ class NotificatorMessenger:
             body["bot"] = self._bot
         if message.image is not None:
             body["image"] = message.image
+        if message.mention is not None:
+            mention = await self._mention(message.mention)
+            if mention is not None:
+                body["mention"] = mention
         self._add_buttons(body, message.buttons)
         answer = await self._call("POST", "/v1/notify", body)
         sent_id = answer.get("id")
@@ -72,6 +81,19 @@ class NotificatorMessenger:
         if not body:
             return
         await self._call("PATCH", f"/v1/messages/{sent.id}", body)
+
+    async def _mention(self, user_id: UserId) -> dict[str, Any] | None:
+        """`None` — тегнути нема як: без id Telegram чи імені notificator відмовить."""
+        if self._users is None:
+            return None
+        async with self._users() as tx:
+            identity = await tx.users.chat_identity(user_id)
+        if identity is None:
+            return None
+        chat_user_id, name = identity
+        if not chat_user_id.value.isdecimal() or not name.strip():
+            return None
+        return {"id": int(chat_user_id.value), "name": name}
 
     def _add_buttons(self, body: dict[str, Any], buttons: Keyboard) -> None:
         if not buttons:
@@ -104,7 +126,7 @@ class NotificatorMessenger:
             },
         )
         try:
-            with urllib.request.urlopen(request, timeout=self._timeout) as response:  # noqa: S310
+            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
                 payload = response.read(65536)
         except urllib.error.HTTPError as error:
             logger.warning("notificator %s %s: HTTP %d", method, path[:16], error.code)

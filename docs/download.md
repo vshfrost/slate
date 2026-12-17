@@ -2,7 +2,7 @@
 
 «⬇️ Скачати» на картці → задача `download` (`application/download/add.py`): перевірка місця → qBittorrent
 (категорія `slate`, послідовно, перші й останні шматки першими) → історія (`views.downloaded`).
-`download_ready` кожні 30 с чекає 100% → оновлення Jellyfin, «⬇️ готово в Jellyfin» і [авторемукс](remux.md).
+`download_ready` кожні 30 с чекає 100% → оновлення Jellyfin, «⬇️ готово в Jellyfin» з тегом того, хто скачував ([chat.md](chat.md)), і [авторемукс](remux.md).
 `/downloads` — список; задача `downloads_refresh` править те саме повідомлення раз на 10 с, поки щось качається.
 
 ## Обмеження, які легко порушити
