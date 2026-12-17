@@ -60,14 +60,22 @@ class AutoRemux:
         """Скачування почалось: після 100% буде аналіз."""
         await self._save(Remux(info_hash=info_hash, state=RemuxState.WAITING))
 
-    async def request(self, info_hash: str, view_id: str, title: str) -> None:
+    async def request(
+        self, info_hash: str, view_id: str, title: str, user_id: JsonValue = None
+    ) -> None:
         """Докачалось: ставить задачу аналізу. Повтор стану наявного запису не чіпає."""
         async with self.remuxes() as tx:
             record = await tx.remuxes.get(info_hash)
         if record is None:
             await self.expect(info_hash)
         await self._enqueue(
-            {"info_hash": info_hash, "view_id": view_id, "title": title, "step": 0}
+            {
+                "info_hash": info_hash,
+                "view_id": view_id,
+                "title": title,
+                "step": 0,
+                "user_id": user_id,
+            }
         )
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:

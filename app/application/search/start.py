@@ -7,6 +7,7 @@ from application.ports.media import CatalogUnavailable, TitleCatalog, TitleMatch
 from application.ports.messenger import Messenger
 from application.search import replies
 from application.search.payload import match_to_json
+from domain.identity.ids import UserId
 from domain.search.releases import other_language, split_year
 
 SEARCH_JOB = "search"
@@ -29,7 +30,7 @@ class StartSearch:
         self._ids = ids
         self._clock = clock
 
-    async def execute(self, text: str) -> None:
+    async def execute(self, text: str, user_id: UserId) -> None:
         query = " ".join(text.split())[:MAX_QUERY]
         title, year = split_year(query, self._clock.now().year)
         match: TitleMatch | None = None
@@ -50,5 +51,6 @@ class StartSearch:
                 "message_id": sent.id,
                 "match": match_to_json(match),
                 "lookup_failed": lookup_failed,
+                "user_id": str(user_id),
             },
         )

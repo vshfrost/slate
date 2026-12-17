@@ -33,3 +33,10 @@
 ### Запуск
 
 Сервіс `worker` у `infra/compose.yaml` використовує образ `app` і стартує після нього (міграції накочує `app`).
+
+## Автор у пошуках і задачах
+
+`searches.user_id` і `waitlist.user_id` — хто додав; NULL — записано до появи авторів. Задачі `search`,
+`auto_check`, `check`, `stream`, `download`, `download_ready`, `remux`, `wait_check` несуть `user_id` у
+payload і передають його далі. Нова задача в цьому ланцюжку робить так само й читає поле через
+`payload.get`: у черзі можуть лежати задачі без нього.

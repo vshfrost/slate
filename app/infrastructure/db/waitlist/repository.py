@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.searches import SearchRow
 from application.ports.waitlist import Offer, WaitEntry
+from domain.identity.ids import UserId
 from infrastructure.db.waitlist.tables import WaitlistRow
 
 
@@ -31,6 +32,7 @@ class SqlAlchemyWaitlistRepository:
                 added_at=entry.added_at,
                 notified=_notified(entry),
                 offer=_offer(entry),
+                user_id=None if entry.user_id is None else entry.user_id.value,
             )
             .on_conflict_do_nothing()
             .returning(WaitlistRow.id)
@@ -88,6 +90,7 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         en=row.en,
         year=row.year,
         added_at=row.added_at,
+        user_id=None if row.user_id is None else UserId(row.user_id),
         notified=None if row.notified is None else tuple(row.notified),
         offer=None
         if offer is None

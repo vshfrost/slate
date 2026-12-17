@@ -5,7 +5,7 @@ Id записів виводяться з їхнього вмісту, тож п
 
 from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
 from uuid import NAMESPACE_URL, UUID, uuid5
 
@@ -54,16 +54,29 @@ class ImportLegacy:
     zone: tzinfo
 
     async def execute(
-        self, data: LegacyData, users: Mapping[str, ChatUserId]
+        self,
+        data: LegacyData,
+        users: Mapping[str, ChatUserId],
+        waitlist_owner: str | None = None,
     ) -> ImportReport:
         """`users` — імʼя старого агента → людина чату; решта шукаються за імʼям у чаті.
 
+        `waitlist_owner` — автор перенесеного листа: старий агент його не зберігав.
+
         `CatalogUnavailable` і `LegacyDataError` лишають базу без змін.
         """
+        if data.waiting and not waitlist_owner:
+            raise LegacyDataError(
+                "не знаю, хто додав старий лист очікування: "
+                "додай --waitlist-owner <ім'я>"
+            )
         skipped: list[str] = []
         # TMDB — до транзакції: мережа не тримає її відкритою.
         waiting = await self._waiting(data.waiting, skipped)
         async with self.uow() as tx:
+            if waiting and waitlist_owner:
+                owner = await _owner(tx, waitlist_owner, users)
+                waiting = [replace(entry, user_id=owner) for entry in waiting]
             report = ImportReport(
                 views=await self._views(tx, data.views, users),
                 series=await self._series(tx, data.series, skipped),
@@ -232,6 +245,23 @@ async def _people(
             "не знаю, чиї записи в історії переглянутого: " + "; ".join(unknown)
         )
     return people
+
+
+async def _owner(
+    tx: LegacyUnitOfWork, who: str, users: Mapping[str, ChatUserId]
+) -> UserId:
+    chat_user_id = users.get(who)
+    user = (
+        await tx.users.find_by_name(who)
+        if chat_user_id is None
+        else await tx.users.find_by_chat_user_id(chat_user_id)
+    )
+    if user is None:
+        raise LegacyDataError(
+            f"--waitlist-owner: людину «{who}» не знайдено в slate; "
+            f"якщо імʼя в чаті інше, додай --user {who}=<id в чаті>"
+        )
+    return user.id
 
 
 def _id(*parts: object) -> UUID:
