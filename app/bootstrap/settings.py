@@ -17,16 +17,18 @@ from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
 
 
-class ChannelNotSupported(Exception):
-    pass
-
-
 @dataclass(frozen=True, slots=True)
 class NotificatorChat:
     service_token: SecretStr
     url: AnyHttpUrl
     token: SecretStr
     callback_url: AnyHttpUrl
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramChat:
+    bot_token: SecretStr
+    chat_id: str
 
 
 def _required_for(channel: str, value: object, info: ValidationInfo) -> object:
@@ -135,25 +137,30 @@ class Settings(BaseSettings):
     def _required_for_notificator(cls, value: object, info: ValidationInfo) -> object:
         return _required_for("notificator", value, info)
 
-    def notificator(self) -> NotificatorChat:
-        """Налаштування чату для запуску: поки є адаптер лише notificator."""
+    def chat(self) -> NotificatorChat | TelegramChat:
+        """Налаштування вибраного каналу; що його поля задані, вже перевірили валідатори."""
         if (
-            self.chat_channel != "notificator"
-            or self.chat_token is None
-            or self.notificator_url is None
-            or self.notificator_token is None
-            or self.chat_callback_url is None
+            self.chat_channel == "telegram"
+            and self.telegram_bot_token is not None
+            and self.telegram_chat_id is not None
         ):
-            raise ChannelNotSupported(
-                f"канал «{self.chat_channel}» ще не підтримано: "
-                "задай SLATE_CHAT_CHANNEL=notificator"
+            return TelegramChat(
+                bot_token=self.telegram_bot_token, chat_id=self.telegram_chat_id
             )
-        return NotificatorChat(
-            service_token=self.chat_token,
-            url=self.notificator_url,
-            token=self.notificator_token,
-            callback_url=self.chat_callback_url,
-        )
+        if (
+            self.chat_channel == "notificator"
+            and self.chat_token is not None
+            and self.notificator_url is not None
+            and self.notificator_token is not None
+            and self.chat_callback_url is not None
+        ):
+            return NotificatorChat(
+                service_token=self.chat_token,
+                url=self.notificator_url,
+                token=self.notificator_token,
+                callback_url=self.chat_callback_url,
+            )
+        raise ValueError(f"канал «{self.chat_channel}» налаштовано не повністю")
 
     # Ім'я бота notificator; без нього — типовий бот.
     chat_bot: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,32}$")

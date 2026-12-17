@@ -10,6 +10,7 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from infrastructure.db.chat_messages.repository import SqlAlchemyChatMessageRepository
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
@@ -32,6 +33,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def users(self) -> SqlAlchemyUserRepository:
         return SqlAlchemyUserRepository(self.session)
+
+    @property
+    def chat_messages(self) -> SqlAlchemyChatMessageRepository:
+        return SqlAlchemyChatMessageRepository(self.session)
 
     @property
     def searches(self) -> SqlAlchemySearchRepository:

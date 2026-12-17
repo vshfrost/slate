@@ -4,6 +4,7 @@
 сесій БД: unit of work створюється заново на кожну операцію.
 """
 
+import asyncio
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
@@ -39,7 +40,7 @@ from application.watched.clicks import WatchedClicks
 from application.watched.log import LogView
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
-from bootstrap.settings import Settings
+from bootstrap.settings import Settings, TelegramChat
 from domain.jobs.cron import CronSchedule
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
@@ -56,6 +57,7 @@ from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
+from infrastructure.telegram.messenger import TelegramMessenger
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
 
@@ -93,19 +95,11 @@ class Container:
 
 
 def build_container(settings: Settings) -> Container:
-    # Перед усім іншим: канал без адаптера не має запускати застосунок.
-    chat = settings.notificator()
     # Engine лінивий: з'єднання відкриваються при першому запиті, не тут.
     engine = create_engine(settings.database_url.get_secret_value())
     unit_of_work = unit_of_work_factory(engine)
     clock = SystemClock()
-    messenger = NotificatorMessenger(
-        base_url=str(chat.url),
-        token=chat.token.get_secret_value(),
-        callback_url=str(chat.callback_url),
-        users=unit_of_work,
-        bot=settings.chat_bot,
-    )
+    messenger = build_messenger(settings, unit_of_work, clock)
     access_log = LoggingAccessLog()
     queue = PostgresJobQueue(engine, clock)
     catalog = TmdbCatalog(
@@ -359,6 +353,28 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             messenger=messenger,
         ),
+    )
+
+
+def build_messenger(
+    settings: Settings, unit_of_work: UnitOfWorkFactory, clock: Clock
+) -> Messenger:
+    """Адаптер вибраного каналу чату."""
+    chat = settings.chat()
+    if isinstance(chat, TelegramChat):
+        return TelegramMessenger(
+            token=chat.bot_token.get_secret_value(),
+            chat_id=chat.chat_id,
+            unit_of_work=unit_of_work,
+            clock=clock,
+            sleep=asyncio.sleep,
+        )
+    return NotificatorMessenger(
+        base_url=str(chat.url),
+        token=chat.token.get_secret_value(),
+        callback_url=str(chat.callback_url),
+        users=unit_of_work,
+        bot=settings.chat_bot,
     )
 
 
