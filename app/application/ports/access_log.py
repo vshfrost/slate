@@ -5,5 +5,5 @@ from typing import Protocol
 
 class AccessLog(Protocol):
     def denied(self, *, chat_user_id: str, action: str | None, reason: str) -> None:
-        """`reason`: `unknown_user` або `role`; `action` — `None`, якщо дію ще не розпізнано."""
+        """`reason`: `invalid_id` або `role`; `action` — `None`, якщо дію ще не розпізнано."""
         ...

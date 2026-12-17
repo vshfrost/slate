@@ -212,6 +212,7 @@ def build_container(settings: Settings) -> Container:
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
+            ids=UuidGenerator(),
             version=settings.version,
         ),
         handle_chat_click=HandleChatClick(
@@ -258,6 +259,7 @@ def build_container(settings: Settings) -> Container:
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
+            ids=UuidGenerator(),
             version=settings.version,
         ),
         run_search=run_search,

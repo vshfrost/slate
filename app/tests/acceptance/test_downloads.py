@@ -102,6 +102,7 @@ def chat(
         messenger=messenger,
         access_log=LoggingAccessLog(),
         version="test",
+        ids=SequentialIds(start=500),
     )
 
 
@@ -148,6 +149,7 @@ def clicks(
         messenger=messenger,
         access_log=LoggingAccessLog(),
         version="test",
+        ids=SequentialIds(start=600),
     )
 
 

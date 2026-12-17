@@ -5,10 +5,16 @@ from application.ports.messenger import OutgoingMessage
 
 
 def no_access() -> OutgoingMessage:
-    # Однакова відповідь і невідомій людині, і тому, кому не вистачає ролі: не розкриває, що саме не так.
     return OutgoingMessage(
         title="Немає доступу",
         text="У тебе немає доступу до цієї дії.",
+    )
+
+
+def welcome(name: str) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=f"Вітаю, {name}!" if name else "Вітаю!",
+        text="Тепер ти користувач slate.",
     )
 
 

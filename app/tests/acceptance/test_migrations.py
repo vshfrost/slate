@@ -1,5 +1,8 @@
 """Кроки для features/migrations.feature."""
 
+from collections.abc import Awaitable, Callable
+from typing import Any
+
 import pytest
 from alembic import command
 from alembic.autogenerate import compare_metadata
@@ -110,6 +113,115 @@ def scratch_in_environment(monkeypatch: pytest.MonkeyPatch, scratch_url: str) ->
 @when("запускаємо міграції через bootstrap")
 def migrate_via_bootstrap() -> None:
     migrate_main()
+
+
+def _on_scratch(
+    portal: BlockingPortal, url: str, work: Callable[[AsyncEngine], Awaitable[object]]
+) -> Any:
+    async def run() -> object:
+        scratch = create_engine(url)
+        try:
+            return await work(scratch)
+        finally:
+            await scratch.dispose()
+
+    return portal.call(run)
+
+
+def _rows(portal: BlockingPortal, url: str, sql: str, **params: str) -> list[Any]:
+    async def work(scratch: AsyncEngine) -> list[Any]:
+        async with scratch.connect() as conn:
+            return [tuple(row) for row in await conn.execute(text(sql), params)]
+
+    rows: list[Any] = _on_scratch(portal, url, work)
+    return rows
+
+
+@given(parsers.parse("міграції накочено до {revision:d}"))
+def migrated_to(portal: BlockingPortal, scratch_url: str, revision: int) -> None:
+    _on_scratch(portal, scratch_url, lambda s: upgrade(s, f"{revision:04d}"))
+
+
+@when(parsers.parse("міграції відкочено з head до {revision:d}"))
+def migrated_back(portal: BlockingPortal, scratch_url: str, revision: int) -> None:
+    _on_scratch(portal, scratch_url, lambda s: downgrade(s, f"{revision:04d}"))
+
+
+@given(
+    parsers.re(
+        r'в старій схемі є людина "(?P<chat_id>[^"]*)" з id "(?P<user_id>[^"]*)", '
+        r'роллю "(?P<role>[^"]*)" та імʼям "(?P<name>[^"]*)"'
+    )
+)
+def old_person(
+    portal: BlockingPortal,
+    scratch_url: str,
+    chat_id: str,
+    user_id: str,
+    role: str,
+    name: str,
+) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO users (id, chat_user_id, role, name) "
+                    "VALUES (:id, :chat_id, :role, :name)"
+                ),
+                {"id": user_id, "chat_id": chat_id, "role": role, "name": name},
+            )
+
+    _on_scratch(portal, scratch_url, work)
+
+
+@then(
+    parsers.re(
+        r'в telegram_users є "(?P<chat_id>[^"]*)" з user_id "(?P<user_id>[^"]*)" '
+        r'та імʼям "(?P<name>[^"]*)"'
+    )
+)
+def moved(
+    portal: BlockingPortal, scratch_url: str, chat_id: str, user_id: str, name: str
+) -> None:
+    [(found,)] = _rows(
+        portal, scratch_url, "SELECT to_regclass('telegram_users')::text"
+    )
+    assert found, "таблиці telegram_users нема"
+    rows = _rows(
+        portal,
+        scratch_url,
+        "SELECT user_id::text, name FROM telegram_users WHERE chat_user_id = :c",
+        c=chat_id,
+    )
+    assert rows == [(user_id, name)]
+
+
+@then(parsers.parse('в таблиці users лишились колонки "{columns}"'))
+def users_columns(portal: BlockingPortal, scratch_url: str, columns: str) -> None:
+    rows = _rows(
+        portal,
+        scratch_url,
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'users' ORDER BY column_name",
+    )
+    assert [name for (name,) in rows] == columns.split(", ")
+
+
+@then(
+    parsers.parse(
+        'в старій схемі людина "{chat_id}" має id "{user_id}" та імʼя "{name}"'
+    )
+)
+def restored(
+    portal: BlockingPortal, scratch_url: str, chat_id: str, user_id: str, name: str
+) -> None:
+    rows = _rows(
+        portal,
+        scratch_url,
+        "SELECT id::text, name FROM users WHERE chat_user_id = :c",
+        c=chat_id,
+    )
+    assert rows == [(user_id, name)]
 
 
 @then("версія в базі дорівнює голові міграцій")

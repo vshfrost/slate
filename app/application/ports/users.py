@@ -14,7 +14,12 @@ class UserRepository(Protocol):
         """Без урахування регістру; `None` — нема або таких кілька."""
         ...
 
-    async def add(self, user: User) -> None: ...
+    async def add(self, user: User, *, name: str = "") -> bool:
+        """Користувач і його прив'язка до чату.
+
+        `False` — цей id у чаті вже прив'язаний (паралельна реєстрація): не комітити.
+        """
+        ...
 
     async def set_name(self, user_id: UserId, name: str) -> None:
         """Імʼя з чату для історії переглянутого."""

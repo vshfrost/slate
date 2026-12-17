@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from application.ports.viewing import HistoryEntry, View
 from domain.identity.ids import UserId
 from domain.viewing.speed_calibration import SpeedSample
-from infrastructure.db.identity.tables import UserRow
+from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
 
 
@@ -41,8 +41,9 @@ class SqlAlchemyViewingRepository:
 
     async def recent(self, *, limit: int, offset: int) -> list[HistoryEntry]:
         rows = await self._session.execute(
-            select(ViewRow, UserRow.name, UserRow.role)
+            select(ViewRow, TelegramUserRow.name, UserRow.role)
             .outerjoin(UserRow, UserRow.id == ViewRow.user_id)
+            .outerjoin(TelegramUserRow, TelegramUserRow.user_id == ViewRow.user_id)
             .order_by(ViewRow.watched_at.desc(), ViewRow.id.desc())
             .limit(limit)
             .offset(offset)

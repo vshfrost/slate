@@ -8,7 +8,7 @@
 1. Збери в одну теку `watched.md` (з `TORR_MEDIA_DIR` старого агента) і `series_watch.json`,
    `waitlist.json`, `speed_log.json` (з `TORR_STATE_DIR`). Файли там `0600`, а slate в контейнері —
    uid 10001: скопіюй їх і дай копіям право читання.
-2. Люди з історії вже мають бути в slate (`SLATE_BOOTSTRAP_USERS`).
+2. Люди з історії вже мають бути в slate (`SLATE_BOOTSTRAP_USERS` або хоч раз написали боту).
 3. ```bash
    docker compose -f infra/compose.yaml run --rm -v /шлях/до/теки:/legacy:ro app \
      python -m bootstrap.import_legacy /legacy --user <старе імʼя>=<id в чаті>

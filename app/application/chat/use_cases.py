@@ -1,6 +1,6 @@
 """Use case-и чату: людина пише або натискає кнопку.
 
-Порядок завжди один: хто це (невідомим нічого не розкриваємо) → яка дія → чи вистачає ролі → виконання.
+Порядок завжди один: хто це (нову людину реєструємо) → яка дія → чи вистачає ролі → виконання.
 Роль перевіряється тут, у use case, на кожну дію, а не в HTTP-адаптері. Відповідь іде через Messenger.
 """
 
@@ -14,6 +14,7 @@ from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.access_log import AccessLog
+from application.ports.ids import IdGenerator
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
@@ -26,6 +27,7 @@ from application.watched.log import LogView
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from domain.identity.access import ACTION_ROLES, Action, allowed
+from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
 from domain.shared.errors import InvalidValue
@@ -47,28 +49,47 @@ class _ChatUseCase:
     uow: Callable[[], IdentityUnitOfWork]
     messenger: Messenger
     access_log: AccessLog
+    ids: IdGenerator
     version: str
     policy: Mapping[Action, Role] = field(default_factory=lambda: ACTION_ROLES)
 
-    async def _known_user(self, person: ChatPerson) -> User | None:
-        """Користувач за id в каналі; невідомій людині (чи хибному id) відповідаємо «немає доступу» й логуємо."""
+    async def _sender(self, person: ChatPerson) -> User | None:
+        """Користувач за id в каналі; нову людину реєструємо з роллю user і вітаємо.
+
+        `None` — id хибний: такій людині нема кого реєструвати, тож лише лог.
+        """
         try:
             chat_user_id = ChatUserId(person.chat_user_id)
         except InvalidValue:
-            user = None
-        else:
+            self.access_log.denied(
+                chat_user_id=person.chat_user_id, action=None, reason="invalid_id"
+            )
+            return None
+        name = " ".join(person.name.split())[:_NAME_LENGTH].strip()
+        async with self.uow() as tx:
+            user = await tx.users.find_by_chat_user_id(chat_user_id)
+        if user is None:
+            new = User(
+                id=UserId(self.ids.new()), chat_user_id=chat_user_id, role=Role.USER
+            )
+            if await self._register(new, name):
+                await self.messenger.send(replies.welcome(name))
+                return new
+            # Інше повідомлення тієї ж людини зареєструвало її першим.
             async with self.uow() as tx:
                 user = await tx.users.find_by_chat_user_id(chat_user_id)
-        if user is None:
-            self.access_log.denied(
-                chat_user_id=person.chat_user_id, action=None, reason="unknown_user"
-            )
-            await self.messenger.send(replies.no_access())
-        elif name := " ".join(person.name.split())[:_NAME_LENGTH].strip():
+        if user is not None and name:
             async with self.uow() as tx:
                 await tx.users.set_name(user.id, name)
                 await tx.commit()
         return user
+
+    async def _register(self, user: User, name: str) -> bool:
+        async with self.uow() as tx:
+            added = await tx.users.add(user, name=name)
+            if added:
+                await tx.commit()
+        return added
 
     async def _permitted(self, user: User, action: Action) -> bool:
         """Чи вистачає ролі; відмову логуємо й відповідаємо «немає доступу»."""
@@ -109,7 +130,7 @@ class HandleChatMessage(_ChatUseCase):
     series_list: SeriesList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
-        user = await self._known_user(person)
+        user = await self._sender(person)
         if user is None:
             return
         if text.lstrip().startswith("/"):
@@ -158,7 +179,7 @@ class HandleChatClick(_ChatUseCase):
     series_list: SeriesList
 
     async def execute(self, person: ChatPerson, data: object) -> None:
-        user = await self._known_user(person)
+        user = await self._sender(person)
         if user is None:
             return
         action = _action_of(data)
