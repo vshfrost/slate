@@ -1,6 +1,6 @@
 # Документація
 
-- [testing.md](testing.md) — види тестів (Unit, BDD, E2E), що де перевіряти, фейки, команди, test-first.
+- [testing.md](testing.md) — види тестів (Unit, BDD, E2E), що де перевіряти, фейки, команди, test-first і що йде в `test:` коміт, а що в коміти з кодом.
 - [architecture.md](architecture.md) — рішення: черга задач і воркер, розклад.
 - [search.md](search.md) — пошук із чату: потік, правила видачі, налаштування Prowlarr і TMDB.
 - [stream.md](stream.md) — «▶️ Стрім»: файли `.strm`, Jellyfin, замір швидкості, налаштування.
