@@ -88,7 +88,7 @@ def install_chat(
         body = await _parse(request, InboundBody)
         if len(body.text) > MAX_TEXT:
             return _error(request, 413, "too_large", "Повідомлення задовге")
-        person = ChatPerson(str(body.user.id))
+        person = ChatPerson(str(body.user.id), body.user.name)
         try:
             await handle_message.execute(person, body.text)
         except MessengerUnavailable:
@@ -100,7 +100,7 @@ def install_chat(
         if (rejected := _authenticate(request, service_token)) is not None:
             return rejected
         body = await _parse(request, ActionBody)
-        person = ChatPerson(str(body.user.id))
+        person = ChatPerson(str(body.user.id), body.user.name)
         try:
             await handle_click.execute(person, body.data)
         except MessengerUnavailable:

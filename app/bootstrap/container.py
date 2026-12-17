@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -25,6 +26,10 @@ from application.search.run import RunSearch
 from application.search.start import StartSearch
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
+from application.watched.clicks import WatchedClicks
+from application.watched.log import LogView
+from application.watched.notes import WatchedNotes
+from application.watched.show import WatchedList
 from bootstrap.settings import Settings
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
@@ -116,6 +121,10 @@ def build_container(settings: Settings) -> Container:
     )
     now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
+    watched_list = WatchedList(
+        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+    )
+    watched_notes = WatchedNotes(uow=unit_of_work, messenger=messenger, clock=clock)
     return Container(
         settings=settings,
         engine=engine,
@@ -133,6 +142,14 @@ def build_container(settings: Settings) -> Container:
             ),
             downloads_list=downloads_list,
             now_list=now_list,
+            watched_list=watched_list,
+            watched_notes=watched_notes,
+            log_view=LogView(
+                uow=unit_of_work,
+                messenger=messenger,
+                clock=clock,
+                ids=UuidGenerator(),
+            ),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -161,6 +178,7 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
                 listing=now_list,
             ),
+            watched_clicks=WatchedClicks(listing=watched_list, notes=watched_notes),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
