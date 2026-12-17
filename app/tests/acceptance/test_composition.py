@@ -21,6 +21,7 @@ def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
         "ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL", "VERSION",
         "CHAT_TOKEN", "NOTIFICATOR_URL", "NOTIFICATOR_TOKEN", "CHAT_CALLBACK_URL",
         "CHAT_BOT", "BOOTSTRAP_USERS", "TORRSERVER_URL", "STREAM_BASE_URL", "STRM_DIR",
+        "DOWNLOAD_LIMIT_GB", "TV_DOLBY_VISION", "TV_MAX_MBPS",
     ):  # fmt: skip
         monkeypatch.delenv(f"{PREFIX}{name}", raising=False)
 
@@ -203,7 +204,30 @@ def stream_settings(
     assert settings_result.strm_dir == folder
 
 
+@given("ліміт і профіль ТВ в оточенні лишено порожніми")
+def empty_server_profile(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("DOWNLOAD_LIMIT_GB", "TV_DOLBY_VISION", "TV_MAX_MBPS"):
+        monkeypatch.setenv(f"{PREFIX}{name}", "")
+
+
 @then("адресу потоку не задано")
 def no_stream_settings(settings_result: Settings | ValidationError) -> None:
     assert isinstance(settings_result, Settings)
     assert settings_result.stream_base_url is None
+
+
+@then(
+    parsers.parse(
+        'ліміт скачувань {limit:d} ГБ, Dolby Vision "{dolby}", '
+        "межа бітрейту ТВ {mbps:d} Мбіт/с"
+    )
+)
+def server_profile(
+    settings_result: Settings | ValidationError, limit: int, dolby: str, mbps: int
+) -> None:
+    assert isinstance(settings_result, Settings)
+    assert (
+        settings_result.download_limit_gb,
+        settings_result.tv_dolby_vision,
+        settings_result.tv_max_mbps,
+    ) == (limit, dolby == "увімкнено", mbps)

@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
     version: str = Field(default="dev", min_length=1, max_length=64)
 
+    download_limit_gb: int = 70
+    tv_dolby_vision: bool = True
+    tv_max_mbps: int = 150
+
     # Чат через notificator.
     # Токен, яким notificator викликає /chat/inbound і /chat/action (його NOTIFICATOR_CALLBACK_TOKEN_SLATE).
     chat_token: SecretStr = Field(min_length=16)
