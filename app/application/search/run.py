@@ -46,6 +46,16 @@ class _Ranked(RankedRow):
     found: FoundRelease
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Found:
+    """Що дав пошук: рядки видачі з порадою й те, чого не вдалося дізнатись."""
+
+    rows: tuple[SearchRow, ...]
+    rated: bool
+    trailers: int
+    notes: tuple[str, ...]
+
+
 @dataclass(frozen=True, kw_only=True)
 class RunSearch:
     uow: Callable[[], SearchUnitOfWork]
@@ -74,7 +84,13 @@ class RunSearch:
                 catalog_down = True
 
         try:
-            releases = await self.index.search(query)
+            found = await self.collect(
+                query,
+                match,
+                title=title,
+                year=year,
+                catalog_down=catalog_down,
+            )
         except IndexUnavailable:
             await self.messenger.edit(
                 sent,
@@ -82,6 +98,43 @@ class RunSearch:
             )
             return
 
+        record = SearchRecord(
+            id=UUID(str(payload["search_id"])),
+            query=query,
+            created_at=self.clock.now(),
+            message_id=message_id,
+            rows=found.rows,
+            rated=found.rated,
+            trailers=found.trailers,
+            notes=found.notes,
+            match=match,
+        )
+        async with self.uow() as tx:
+            await tx.searches.save(record)
+            await tx.commit()
+        text, buttons = replies.results(record, 1)
+        await self.messenger.edit(
+            sent,
+            MessageEdit(title=replies.results_title(query), text=text, buttons=buttons),
+        )
+        if best_picks(record.rows)[0] is not None:
+            await self.queue.enqueue(
+                AUTO_CHECK_JOB,
+                {"search_id": record.id.hex},
+                unique_key=f"{AUTO_CHECK_JOB}:{record.id.hex}",
+            )
+
+    async def collect(
+        self,
+        query: str,
+        match: TitleMatch | None,
+        *,
+        title: str,
+        year: int | None,
+        catalog_down: bool = False,
+    ) -> Found:
+        """Prowlarr двома мовами → порада; `IndexUnavailable` — головний запит не вдався."""
+        releases = await self.index.search(query)
         notes: list[str] = []
         other = _other_query(match, title, year)
         if other is not None:
@@ -111,31 +164,12 @@ class RunSearch:
             notes.append(CATALOG_DOWN)
 
         owned = await self.owned.snapshot()
-        record = SearchRecord(
-            id=UUID(str(payload["search_id"])),
-            query=query,
-            created_at=self.clock.now(),
-            message_id=message_id,
+        return Found(
             rows=tuple(self._row(r, match, runtime, episodes, owned) for r in ranked),
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
-            match=match,
         )
-        async with self.uow() as tx:
-            await tx.searches.save(record)
-            await tx.commit()
-        text, buttons = replies.results(record, 1)
-        await self.messenger.edit(
-            sent,
-            MessageEdit(title=replies.results_title(query), text=text, buttons=buttons),
-        )
-        if best_picks(record.rows)[0] is not None:
-            await self.queue.enqueue(
-                AUTO_CHECK_JOB,
-                {"search_id": record.id.hex},
-                unique_key=f"{AUTO_CHECK_JOB}:{record.id.hex}",
-            )
 
     async def _season_episodes(
         self, match: TitleMatch, ranked: Sequence[_Ranked]

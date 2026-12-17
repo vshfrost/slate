@@ -10,6 +10,7 @@ _COMMANDS = {
         Action.VERSION,
         Action.DOWNLOADS,
         Action.NOW,
+        Action.WAIT,
         Action.WATCHED,
         Action.LOG,
         Action.SERIES,

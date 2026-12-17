@@ -1,0 +1,194 @@
+"""Планова перевірка листа очікування: задача на кожен тайтл.
+
+Перевірка тайтла: пошук → файли ⭐, 📀 і 🟢 → повідомлення, лише коли якість строго краща за надіслану.
+"""
+
+from collections.abc import Callable, Mapping
+from dataclasses import dataclass, replace
+from datetime import timedelta, tzinfo
+from uuid import UUID
+
+from application.ports.clock import Clock
+from application.ports.ids import IdGenerator
+from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.media import TitleMatch
+from application.ports.messenger import Messenger, MessengerUnavailable
+from application.ports.searches import SearchRow
+from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
+from application.search.check import CheckFile
+from application.search.run import RunSearch
+from application.waitlist import replies
+from domain.jobs.cron import CronSchedule
+from domain.releases.chain_profile import ChainConfig
+from domain.releases.file_check import Verdict
+from domain.releases.release_parse import parse_release
+from domain.releases.stream_title import WorkNames
+from domain.waitlist.wait_picks import (
+    BETTER_RELEASE,
+    MAX_CHECKS,
+    REMUX,
+    STREAM_OK,
+    Decision,
+    FileVerdict,
+    WaitPick,
+    decide,
+    next_checks,
+    pick_line,
+)
+
+WAIT_SCAN_JOB = "wait_scan"
+WAIT_CHECK_JOB = "wait_check"
+WAIT_CRON = CronSchedule.parse("0 9,18 * * *")
+# Воркер виконує задачі по одній, а перевірка триває хвилини: між тайтлами лишаємо
+# місце, щоб пошук із чату не стояв за всім листом.
+SPACING = timedelta(minutes=5)
+
+_VERDICTS: Mapping[Verdict, FileVerdict] = {
+    Verdict.STREAM_OK: STREAM_OK,
+    Verdict.SLOW: REMUX,
+    Verdict.BETTER_RELEASE: BETTER_RELEASE,
+}
+
+
+@dataclass(frozen=True, kw_only=True)
+class ScanWaitlist:
+    uow: Callable[[], WaitlistUnitOfWork]
+    queue: JobQueue
+    clock: Clock
+    zone: tzinfo
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        now = self.clock.now()
+        # Ключ слота: повтор цієї задачі не ставить перевірки вдруге.
+        slot = WAIT_CRON.latest_slot(now, self.zone)
+        async with self.uow() as tx:
+            entries = await tx.waitlist.all()
+        for position, entry in enumerate(entries):
+            await self.queue.enqueue(
+                WAIT_CHECK_JOB,
+                {"wait_id": entry.id.hex},
+                unique_key=f"{WAIT_CHECK_JOB}:{entry.id.hex}:{slot.isoformat()}",
+                run_at=now + position * SPACING,
+            )
+
+
+@dataclass(frozen=True, kw_only=True)
+class CheckWaiting:
+    uow: Callable[[], WaitlistUnitOfWork]
+    search: RunSearch
+    check_file: CheckFile
+    messenger: Messenger
+    ids: IdGenerator
+    chain: ChainConfig
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — до наступного слота."""
+        entry_id = UUID(hex=str(payload["wait_id"]))
+        async with self.uow() as tx:
+            entry = await tx.waitlist.get(entry_id)
+        if entry is None:
+            return
+        rows = await self._search(entry)
+        decision = await self._decide(entry, rows)
+        if decision is None or not decision.notify or decision.key is None:
+            return
+        await self._notify(entry, rows, decision, decision.key)
+
+    async def _search(self, entry: WaitEntry) -> list[SearchRow]:
+        """Той самий пошук двома мовами, що й із чату; фільм — з роком."""
+        query = entry.en or entry.ua
+        year = entry.year if entry.kind == "movie" else None
+        match = TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name)
+        found = await self.search.collect(
+            query if year is None else f"{query} {year}",
+            match,
+            title=query,
+            year=year,
+        )
+        return list(found.rows)
+
+    async def _decide(self, entry: WaitEntry, rows: list[SearchRow]) -> Decision | None:
+        """Перевіряє файли й вирішує; `None` — файл не вдалося перевірити."""
+        checked: dict[str, FileVerdict] = {}
+        for _ in range(MAX_CHECKS):
+            picks = _picks(entry, rows)
+            todo = next_checks(picks, checked, entry.season)
+            if not todo:
+                break
+            index = int(todo[0])
+            check = await self.check_file.execute(rows[index])
+            if check.analysis.verdict is Verdict.UNKNOWN:
+                return None
+            rows[index] = self.check_file.apply(rows[index], check)
+            checked[todo[0]] = _VERDICTS[check.analysis.verdict]
+        return decide(
+            _picks(entry, rows),
+            self.chain,
+            None if entry.notified is None else list(entry.notified),
+            entry.season,
+            checked,
+        )
+
+    async def _notify(
+        self,
+        entry: WaitEntry,
+        rows: list[SearchRow],
+        decision: Decision,
+        key: list[int],
+    ) -> None:
+        offer = Offer(
+            id=self.ids.new(),
+            rows=tuple(rows[int(pick.id)] for _, pick in decision.offers),
+        )
+        # Пропозиція в записі до відправки: натиснути можуть одразу.
+        if not await self._update(entry.id, offer=offer):
+            return
+        names = WorkNames(entry.ua, entry.en)
+        message = replies.offer(
+            entry,
+            offer.id.hex,
+            [icon for icon, _ in decision.offers],
+            [pick_line(p, icon, names, self.chain) for icon, p in decision.offers],
+        )
+        try:
+            await self.messenger.send(message)
+        except MessengerUnavailable:
+            # Нового повідомлення нема: кнопки попереднього мають працювати далі.
+            await self._update(entry.id, offer=entry.offer)
+            raise
+        await self._update(entry.id, offer=offer, notified=tuple(key))
+
+    async def _update(
+        self,
+        entry_id: UUID,
+        *,
+        offer: Offer | None,
+        notified: tuple[int, ...] | None = None,
+    ) -> bool:
+        """`False` — тайтл прибрали, поки йшла перевірка."""
+        async with self.uow() as tx:
+            entry = await tx.waitlist.get(entry_id, for_update=True)
+            if entry is None:
+                return False
+            await tx.waitlist.save(
+                replace(entry, offer=offer, notified=notified or entry.notified)
+            )
+            await tx.commit()
+        return True
+
+
+def _picks(entry: WaitEntry, rows: list[SearchRow]) -> list[WaitPick]:
+    """Рядки видачі для правил листа; id — номер рядка."""
+    return [
+        WaitPick(
+            id=str(index),
+            title=row.title,
+            year="" if entry.year is None else str(entry.year),
+            release=parse_release(row.title, row.indexer),
+            advice=row.advice,
+            seeders=None if row.seeders < 0 else row.seeders,
+            lang="UA" if row.ua else "без UA",
+            size=row.size,
+        )
+        for index, row in enumerate(rows)
+    ]

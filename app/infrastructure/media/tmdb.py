@@ -68,6 +68,14 @@ class TmdbCatalog:
             None,
         )
 
+    async def newest_season(self, tmdb_id: int) -> int:
+        details = await self._get(f"/tv/{tmdb_id}", {})
+        numbers = [
+            entry.get("season_number") or 0 for entry in details.get("seasons") or []
+        ]
+        newest = max(numbers, default=0)
+        return newest or int(details.get("number_of_seasons") or 1)
+
     async def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
         if not self._api_key:
             raise CatalogUnavailable("Ключ TMDB не задано")

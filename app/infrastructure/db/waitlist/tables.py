@@ -1,0 +1,36 @@
+"""Таблиці листа очікування."""
+
+from datetime import datetime
+from typing import Any
+from uuid import UUID
+
+from sqlalchemy import DateTime, String, Text, UniqueConstraint
+from sqlalchemy.dialects.postgresql import JSONB
+from sqlalchemy.orm import Mapped, mapped_column
+
+from infrastructure.db.base import Base
+
+
+class WaitlistRow(Base):
+    __tablename__ = "waitlist"
+    __table_args__ = (
+        # NULL-сезон фільму теж унікальний.
+        UniqueConstraint(
+            "kind",
+            "tmdb_id",
+            "season",
+            name="uq_waitlist_work",
+            postgresql_nulls_not_distinct=True,
+        ),
+    )
+
+    id: Mapped[UUID] = mapped_column(primary_key=True)
+    kind: Mapped[str] = mapped_column(String(5))
+    tmdb_id: Mapped[int]
+    season: Mapped[int | None]
+    ua: Mapped[str] = mapped_column(Text)
+    en: Mapped[str] = mapped_column(Text)
+    year: Mapped[int | None]
+    added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    notified: Mapped[list[int] | None] = mapped_column(JSONB(none_as_null=True))
+    offer: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))

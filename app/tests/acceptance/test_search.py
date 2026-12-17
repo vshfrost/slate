@@ -60,6 +60,7 @@ from tests.support.torrents import (
     FakeStreamer,
     info_hash_of,
 )
+from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
 
 scenarios(
@@ -189,6 +190,7 @@ def chat(
             downloads=FakeDownloads(),
             messenger=messenger,
         ),
+        waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
         log_view=watched_parts(uow, messenger, clock, ids).log,
@@ -221,6 +223,7 @@ def clicks(
             owned=owned,
             streamer=streamer,
             ids=ids,
+            waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
             downloads=downloads, messenger=messenger, clock=clock, listing=listing
@@ -234,6 +237,7 @@ def clicks(
                 streamer=streamer, downloads=downloads, messenger=messenger
             ),
         ),
+        wait_clicks=wait_clicks(uow, messenger, queue, clock, ids),
         watched_clicks=watched_parts(
             uow, messenger, clock, SequentialIds(start=700)
         ).clicks,

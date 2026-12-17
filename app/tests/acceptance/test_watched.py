@@ -32,6 +32,7 @@ from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer
+from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import Watched, watched
 
 scenarios("features/watched_list.feature", "features/watched_notes.feature")
@@ -85,6 +86,7 @@ def chat(
         watched_list=parts.listing,
         watched_notes=parts.notes,
         log_view=parts.log,
+        waitlist=wait_list(uow, messenger),
         series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
@@ -112,6 +114,7 @@ def clicks(
             owned=OwnedLookup(streamer=streamer, downloads=downloads),
             streamer=streamer,
             ids=SequentialIds(start=900),
+            waiting=add_to_waitlist(uow, messenger, clock, SequentialIds(start=950)),
         ),
         download_clicks=DownloadClicks(
             downloads=downloads,
@@ -130,6 +133,7 @@ def clicks(
                 streamer=streamer, downloads=downloads, messenger=messenger
             ),
         ),
+        wait_clicks=wait_clicks(uow, messenger, queue, clock, SequentialIds(start=800)),
         watched_clicks=parts.clicks,
         series_list=series_list(uow, messenger),
         uow=uow,

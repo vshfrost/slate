@@ -22,6 +22,7 @@ from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
+from tests.support.waitlist import wait_list
 from tests.support.watched import watched as watched_parts
 
 scenarios("features/now_list.feature")
@@ -71,6 +72,7 @@ def chat(
             downloads=downloads, messenger=messenger, queue=queue, clock=clock
         ),
         now_list=NowList(streamer=streamer, downloads=downloads, messenger=messenger),
+        waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
         log_view=watched_parts(uow, messenger, clock, ids).log,

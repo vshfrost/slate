@@ -19,6 +19,8 @@ from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
 from application.series.show import SeriesList
+from application.waitlist.clicks import WaitClicks
+from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
 from application.watched.log import LogView
 from application.watched.notes import WatchedNotes
@@ -100,6 +102,7 @@ class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
     downloads_list: DownloadsList
     now_list: NowList
+    waitlist: WaitList
     watched_list: WatchedList
     watched_notes: WatchedNotes
     log_view: LogView
@@ -131,6 +134,8 @@ class HandleChatMessage(_ChatUseCase):
             await self.downloads_list.show()
         elif action is Action.NOW:
             await self.now_list.show()
+        elif action is Action.WAIT:
+            await self.waitlist.show()
         elif action is Action.WATCHED:
             await self.watched_list.show(admin=self._takes_notes(user))
         elif action is Action.SERIES:
@@ -148,6 +153,7 @@ class HandleChatClick(_ChatUseCase):
     search_clicks: SearchClicks
     download_clicks: DownloadClicks
     now_clicks: NowClicks
+    wait_clicks: WaitClicks
     watched_clicks: WatchedClicks
     series_list: SeriesList
 
@@ -174,6 +180,8 @@ class HandleChatClick(_ChatUseCase):
             return await self.download_clicks.execute(action, data)
         if action in _NOW_BUTTONS:
             return await self.now_clicks.execute(action, data)
+        if action in _WAIT_BUTTONS:
+            return await self.wait_clicks.execute(action, data, user.id)
         if action is Action.UNWATCH:
             return await self.series_list.unwatch(data)
         return await self.watched_clicks.execute(
@@ -199,12 +207,17 @@ _DOWNLOAD_BUTTONS = frozenset(
 
 _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
 
+_WAIT_BUTTONS = frozenset(
+    {Action.UNWAIT, Action.WAIT_STREAM, Action.WAIT_DOWNLOAD, Action.WAIT_KEEP}
+)
+
 _WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE})
 
 _BUTTONS = (
     _SEARCH_BUTTONS
     | _DOWNLOAD_BUTTONS
     | _NOW_BUTTONS
+    | _WAIT_BUTTONS
     | _WATCHED_BUTTONS
     | {Action.UNWATCH}
 )

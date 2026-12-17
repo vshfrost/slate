@@ -31,6 +31,7 @@ class FakeCatalog:
         self.runtime: int | None = None
         self.episodes: int | None = None
         self.work = WorkDetails()
+        self.season = 1  # найновіший сезон серіалу
         self.down = False
 
     async def find(
@@ -55,3 +56,8 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.episodes
+
+    async def newest_season(self, tmdb_id: int) -> int:
+        if self.down:
+            raise CatalogUnavailable("TMDB не відповідає")
+        return self.season
