@@ -24,13 +24,13 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: "0.12.23"
-      # Версію notificator задає ci/notificator.ref (лише SHA): його оновлення не потребує права workflow.
+      # Версію notificator задає infra/notificator.ref (лише SHA): його оновлення не потребує права workflow.
       - name: Версія notificator
         id: notificator
         run: |
-          sha=$(cat ci/notificator.ref 2>/dev/null || true)
+          sha=$(cat infra/notificator.ref 2>/dev/null || true)
           if [[ ! $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-            echo "::error file=ci/notificator.ref::Файл має містити лише SHA коміту notificator (40 або 64 малі hex-символи)"
+            echo "::error file=infra/notificator.ref::Файл має містити лише SHA коміту notificator (40 або 64 малі hex-символи)"
             exit 1
           fi
           echo "sha=$sha" >> "$GITHUB_OUTPUT"
