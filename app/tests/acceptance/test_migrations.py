@@ -285,3 +285,14 @@ def without_author(
         scratch_url,
         f"SELECT count(*), count(user_id) FROM {table}",
     ) == [(count, 0)]
+
+
+@given("в старій схемі є запис листа очікування")
+def old_wait(portal: BlockingPortal, scratch_url: str) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO waitlist (id, kind, tmdb_id, season, ua, en, year, added_at) "
+        "VALUES ('00000000-0000-0000-0000-0000000000c1', 'movie', 11, NULL, "
+        "'Дюна', 'Dune', 2021, now())",
+    )

@@ -7,6 +7,7 @@ from uuid import UUID
 
 from application.ports.searches import SearchRow
 from application.ports.unit_of_work import UnitOfWork
+from domain.identity.ids import UserId
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -29,6 +30,7 @@ class WaitEntry:
     added_at: datetime
     notified: tuple[int, ...] | None = None  # якість із попереднього повідомлення
     offer: Offer | None = None
+    user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
 
     @property
     def name(self) -> str:

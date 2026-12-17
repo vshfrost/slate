@@ -1,5 +1,6 @@
 """Кроки для features/wait_*.feature: лист очікування на справжньому Postgres."""
 
+import re
 from collections.abc import Callable
 from dataclasses import dataclass, field
 from datetime import UTC, datetime, time, timedelta
@@ -721,3 +722,51 @@ def history(
 @then(parsers.parse('роздачу "{link}" додано на скачування'))
 def downloading(world: World, link: str) -> None:
     assert [h for h, _, _ in world.downloads.added] == [info_hash_of(link)]
+
+
+# --- автор запису ---
+
+
+def _chats(portal: BlockingPortal, world: World) -> dict[str, str]:
+    """Id користувача → id у чаті."""
+
+    async def read() -> dict[str, str]:
+        async with world.uow() as tx:
+            found = {}
+            for chat in ("1001", "1002"):
+                user = await tx.users.find_by_chat_user_id(ChatUserId(chat))
+                assert user is not None
+                found[str(user.id)] = chat
+            return found
+
+    return portal.call(read)
+
+
+@then(parsers.re(r"автори листа: (?P<authors>.+)$"))
+def wait_authors(portal: BlockingPortal, world: World, authors: str) -> None:
+    chats = _chats(portal, world)
+    got = {
+        e.ua: chats.get(str(e.user_id), "ніхто") for e in _entries(portal, world)
+    }
+    assert got == dict(re.findall(r'"([^"]+)" — "([^"]+)"', authors))
+
+
+@then(parsers.parse('пошук із кнопки листа належить "{person}"'))
+def ordered_search_author(
+    portal: BlockingPortal, world: World, engine: AsyncEngine, person: str
+) -> None:
+    async def read() -> list[str]:
+        async with engine.connect() as conn:
+            ids = await conn.execute(
+                text(
+                    "SELECT id FROM searches "
+                    "WHERE jsonb_array_length(data -> 'rows') > 0"
+                )
+            )
+            found = [row.id for row in ids]
+        async with world.uow() as tx:
+            records = [await tx.searches.get(i) for i in found]
+        return [str(r.user_id) for r in records if r is not None]
+
+    chats = _chats(portal, world)
+    assert [chats.get(u, "ніхто") for u in portal.call(read)] == [person]
