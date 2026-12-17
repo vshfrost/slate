@@ -65,6 +65,10 @@ class Settings(BaseSettings):
     # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
     version: str = Field(default="dev", min_length=1, max_length=64)
 
+    chat_channel: str = ""
+    telegram_bot_token: str | None = None
+    telegram_chat_id: str | None = None
+
     # Чат через notificator.
     # Токен, яким notificator викликає /chat/inbound і /chat/action (його NOTIFICATOR_CALLBACK_TOKEN_SLATE).
     chat_token: SecretStr = Field(min_length=16)
