@@ -18,6 +18,7 @@ from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMe
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
+from application.download.watch import CHECK_EVERY, READY_JOB, WatchDownload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
@@ -1311,3 +1312,75 @@ def job_author(
             return [chat for (chat,) in found]
 
     assert portal.call(read) == [person]
+
+
+# --- тег автора ---
+
+
+@when("скачування докачалось і воркер перевіряє готовність")
+def download_finishes(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+) -> None:
+    ((info_hash, name, category),) = downloads.added
+    downloads.put(info_hash, name=name, category=category, progress=1.0)
+    clock.advance(CHECK_EVERY)
+    watch = WatchDownload(
+        downloads=downloads,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        media_server=FakeMediaServer(),
+    )
+    job = portal.call(_claim, queue, READY_JOB)
+    portal.call(watch.execute, job.payload)
+
+
+def _tagged(
+    portal: BlockingPortal, engine: AsyncEngine, messages: list[OutgoingMessage]
+) -> list[str]:
+    """Кого тегає кожне повідомлення: id у чаті або «ніхто»."""
+    chats = {
+        str(user_id): str(chat)
+        for chat, user_id in _rows(
+            portal, engine, "SELECT chat_user_id, user_id FROM telegram_users"
+        )
+    }
+    return [chats.get(str(m.mention), "ніхто") for m in messages]
+
+
+def _is_result(message: OutgoingMessage) -> bool:
+    return message.title.startswith("🔎 ") and message.title != ACK_TITLE
+
+
+@then(parsers.re(r"результати пошуку тегають: (?P<people>.+)$"))
+def results_tag(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    people: str,
+) -> None:
+    results = [m for m in messenger.sent if _is_result(m)]
+    assert _tagged(portal, engine, results) == _quoted(people)
+
+
+@then("решта повідомлень без тегу")
+def others_untagged(messenger: FakeMessenger) -> None:
+    others = [m for m in messenger.sent if not _is_result(m)]
+    assert others, "інших повідомлень нема"
+    assert [m.mention for m in others] == [None] * len(others)
+
+
+@then(parsers.parse('повідомлення "{title}" тегає "{person}"'))
+def message_tags(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    title: str,
+    person: str,
+) -> None:
+    found = [m for m in messenger.sent if m.title == title]
+    assert _tagged(portal, engine, found) == [person]

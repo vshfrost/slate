@@ -362,6 +362,11 @@ def told(messenger: FakeMessenger, title: str, body: str) -> None:
     assert [(m.title, m.text) for m in messenger.sent] == expected
 
 
+@then("повідомлення без тегу")
+def untagged(messenger: FakeMessenger) -> None:
+    assert [m.mention for m in messenger.sent] == [None]
+
+
 @then(parsers.parse("Jellyfin перечитав бібліотеки {count:d} раз"))
 def refreshed(media_server: FakeMediaServer, count: int) -> None:
     assert media_server.refreshes == count
