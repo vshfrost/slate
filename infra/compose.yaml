@@ -47,6 +47,10 @@ services:
       SLATE_QBIT_PASSWORD: ${SLATE_QBIT_PASSWORD:-}
       SLATE_BOOTSTRAP_USERS: ${SLATE_BOOTSTRAP_USERS:-}
       SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}
+      # Ліміт скачувань і профіль ТВ (docs/download.md, docs/search.md).
+      SLATE_DOWNLOAD_LIMIT_GB: ${SLATE_DOWNLOAD_LIMIT_GB:-}
+      SLATE_TV_DOLBY_VISION: ${SLATE_TV_DOLBY_VISION:-}
+      SLATE_TV_MAX_MBPS: ${SLATE_TV_MAX_MBPS:-}
     depends_on:
       postgres: { condition: service_healthy }
     ports: ["127.0.0.1:8000:8000"]
@@ -90,6 +94,10 @@ services:
       SLATE_DOWNLOADS_DIR: ${SLATE_DOWNLOADS_HOST_DIR:+/downloads}
       SLATE_QBIT_SAVE_PATH: ${SLATE_QBIT_SAVE_PATH:-}
       SLATE_REMUX_DV_CONVERT: ${SLATE_REMUX_DV_CONVERT:-}
+      # Ліміт скачувань і профіль ТВ (docs/download.md, docs/search.md).
+      SLATE_DOWNLOAD_LIMIT_GB: ${SLATE_DOWNLOAD_LIMIT_GB:-}
+      SLATE_TV_DOLBY_VISION: ${SLATE_TV_DOLBY_VISION:-}
+      SLATE_TV_MAX_MBPS: ${SLATE_TV_MAX_MBPS:-}
       # Неповні серіали (docs/series.md): час перевірки й зона, за якою він.
       SLATE_SERIES_CHECK_TIMES: ${SLATE_SERIES_CHECK_TIMES:-}
       SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}

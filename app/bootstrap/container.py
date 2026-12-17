@@ -4,7 +4,7 @@
 сесій БД: unit of work створюється заново на кожну операцію.
 """
 
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -59,10 +59,6 @@ from infrastructure.remux.ffmpeg import FfmpegFiles
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
 
-# Стеля всіх скачувань slate разом і ваги одного для поради «не влізе». Вільне місце на диску
-# перевіряє саме скачування (application/download/add.py).
-DOWNLOAD_LIMIT_BYTES = 70 * 1024**3
-
 
 @dataclass(frozen=True, slots=True)
 class Container:
@@ -105,6 +101,14 @@ def build_container(settings: Settings) -> Container:
         bot=settings.chat_bot,
     )
     access_log = LoggingAccessLog()
+    # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
+    download_limit_bytes = settings.download_limit_gb * 1024**3
+    chain = replace(
+        load_chain_config({}),
+        dv=settings.tv_dolby_vision,
+        link_mbps=settings.tv_max_mbps,
+    )
+    advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
     catalog = TmdbCatalog(
         base_url=str(settings.tmdb_url),
@@ -154,7 +158,7 @@ def build_container(settings: Settings) -> Container:
         probe=Ffprobe(),
         owned=owned,
         clock=clock,
-        chain=load_chain_config({}),
+        chain=chain,
     )
     now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
@@ -169,9 +173,9 @@ def build_container(settings: Settings) -> Container:
         catalog=catalog,
         messenger=messenger,
         clock=clock,
-        chain=load_chain_config({}),
-        advisor=load_advisor_config({}),
-        space_bytes=DOWNLOAD_LIMIT_BYTES,
+        chain=chain,
+        advisor=advisor,
+        space_bytes=download_limit_bytes,
         queue=queue,
         owned=owned,
     )
@@ -306,7 +310,7 @@ def build_container(settings: Settings) -> Container:
             catalog=catalog,
             streamer=torrserver,
             downloads=qbittorrent,
-            limit_bytes=DOWNLOAD_LIMIT_BYTES,
+            limit_bytes=download_limit_bytes,
             remux=auto_remux,
             fulfilled=fulfil_wait,
         ),
@@ -338,7 +342,7 @@ def build_container(settings: Settings) -> Container:
             check_file=check_file,
             messenger=messenger,
             ids=UuidGenerator(),
-            chain=load_chain_config({}),
+            chain=chain,
         ),
         scan_series=ScanSeries(
             uow=unit_of_work,
