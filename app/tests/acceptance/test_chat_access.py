@@ -4,9 +4,11 @@ import json
 import logging
 from dataclasses import dataclass, field
 
+import anyio
 import pytest
 from anyio.from_thread import BlockingPortal
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
@@ -30,6 +32,7 @@ from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.series import series_list
+from tests.support.telegram import telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
@@ -192,7 +195,7 @@ def channel_down(messenger: FakeMessenger) -> None:
     messenger.unavailable = True
 
 
-@when(parsers.parse('людина "{chat_user_id}" пише "{text}"'))
+@when(parsers.re(r'людина "(?P<chat_user_id>[^"]*)" пише "(?P<text>[^"]*)"$'))
 def person_writes(
     portal: BlockingPortal,
     message_use_case: HandleChatMessage,
@@ -206,7 +209,11 @@ def person_writes(
         failure.append(error)
 
 
-@when(parsers.parse('людина "{chat_user_id}" натискає кнопку з даними {data}'))
+@when(
+    parsers.re(
+        r'людина "(?P<chat_user_id>[^"]*)" натискає кнопку з даними (?P<data>.+)'
+    )
+)
 def person_clicks(
     portal: BlockingPortal,
     click_use_case: HandleChatClick,
@@ -214,6 +221,126 @@ def person_clicks(
     data: str,
 ) -> None:
     portal.call(click_use_case.execute, ChatPerson(chat_user_id), json.loads(data))
+
+
+@when(parsers.parse('людина "{chat_user_id}" з імʼям "{name}" пише "{text}"'))
+def named_person_writes(
+    portal: BlockingPortal,
+    message_use_case: HandleChatMessage,
+    chat_user_id: str,
+    name: str,
+    text: str,
+) -> None:
+    portal.call(message_use_case.execute, ChatPerson(chat_user_id, name), text)
+
+
+@when(
+    parsers.parse(
+        'людина "{chat_user_id}" з імʼям "{name}" натискає кнопку з даними {data}'
+    )
+)
+def named_person_clicks(
+    portal: BlockingPortal,
+    click_use_case: HandleChatClick,
+    chat_user_id: str,
+    name: str,
+    data: str,
+) -> None:
+    person = ChatPerson(chat_user_id, name)
+    portal.call(click_use_case.execute, person, json.loads(data))
+
+
+@when(
+    parsers.parse(
+        'людина "{chat_user_id}" з імʼям "{name}" одночасно пише "{message}" двічі'
+    )
+)
+def writes_twice_at_once(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    message_use_case: HandleChatMessage,
+    chat_user_id: str,
+    name: str,
+    message: str,
+) -> None:
+    """Замок на telegram_users тримає обидва запити, доки кожен не дійде до запису.
+
+    Так обидва гарантовано встигають побачити, що людини ще нема.
+    """
+
+    async def blocked() -> int:
+        query = text(
+            "SELECT count(*) FROM pg_stat_activity "
+            "WHERE datname = current_database() AND wait_event_type = 'Lock'"
+        )
+        async with engine.connect() as conn:
+            return await conn.scalar(query) or 0
+
+    async def run() -> None:
+        person = ChatPerson(chat_user_id, name)
+        async with engine.connect() as guard:
+            exists = await guard.scalar(text("SELECT to_regclass('telegram_users')"))
+            assert exists, "таблиці telegram_users нема"
+            await guard.execute(text("LOCK TABLE telegram_users IN EXCLUSIVE MODE"))
+            async with anyio.create_task_group() as tasks:
+                for _ in range(2):
+                    tasks.start_soon(message_use_case.execute, person, message)
+                with anyio.fail_after(10):
+                    # Чекаємо стану бази: події, яку можна було б чекати, нема.
+                    while await blocked() < 2:  # noqa: ASYNC110
+                        await anyio.sleep(0.01)
+                await guard.commit()
+
+    portal.call(run)
+
+
+@then(parsers.parse('надіслано повідомлення з заголовками "{titles}"'))
+def messages_titled(messenger: FakeMessenger, titles: str) -> None:
+    # Заголовок вітання сам містить кому, тому порівнюємо склеєний рядок.
+    assert ", ".join(m.title for m in messenger.sent) == titles
+
+
+@then("нічого не надіслано")
+def nothing_sent(messenger: FakeMessenger) -> None:
+    assert messenger.sent == []
+
+
+@then(parsers.parse('серед надісланих "{first}" {once:d}, а "{second}" {twice:d}'))
+def sent_counts(
+    messenger: FakeMessenger, first: str, once: int, second: str, twice: int
+) -> None:
+    titles = [m.title for m in messenger.sent]
+    assert (titles.count(first), titles.count(second)) == (once, twice)
+
+
+@then(
+    parsers.parse(
+        'в telegram_users людина "{chat_user_id}" має імʼя "{name}" і роль "{role}"'
+    )
+)
+def stored_person(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    chat_user_id: str,
+    name: str,
+    role: str,
+) -> None:
+    people = telegram_people(portal, engine)
+    assert [(p[2], p[3]) for p in people if p[0] == chat_user_id] == [(name, role)]
+
+
+@then(parsers.re(r"в telegram_users (?P<count>\d+) (?:людина|людини|людей)"))
+def stored_count(portal: BlockingPortal, engine: AsyncEngine, count: str) -> None:
+    assert len(telegram_people(portal, engine)) == int(count)
+
+
+@then(parsers.re(r"в базі (?P<count>\d+) користувачі"))
+def accounts_count(portal: BlockingPortal, engine: AsyncEngine, count: str) -> None:
+    async def fetch() -> int:
+        async with engine.connect() as conn:
+            return await conn.scalar(text("SELECT count(*) FROM users")) or 0
+
+    assert portal.call(fetch) == int(count)
 
 
 @then(

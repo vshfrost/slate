@@ -1,5 +1,5 @@
 import { execFileSync } from "node:child_process";
-import { randomUUID } from "node:crypto";
+import { randomInt, randomUUID } from "node:crypto";
 
 // Адреси E2E-стека з infra/compose.e2e.yaml: порти опубліковані лише на 127.0.0.1 у діапазоні 18000-18999.
 export const API_URL = process.env["SLATE_E2E_API_URL"] ?? "http://127.0.0.1:18000";
@@ -23,10 +23,11 @@ export const NOTIFICATOR_CLIENT_TOKEN = process.env["NOTIFICATOR_CLIENT_TOKEN"] 
 export const BUILD_VERSION = process.env["SLATE_VERSION"] ?? "e2e-build-7";
 export const CHAT_ID = Number(process.env["FAKE_TELEGRAM_CHAT_ID"] ?? "-100777");
 
-// Користувачі з SLATE_BOOTSTRAP_USERS в infra/e2e.env; STRANGER у базі нема.
+// Користувачі з SLATE_BOOTSTRAP_USERS в infra/e2e.env.
 export const ADMIN_ID = 1001;
 export const USER_ID = 1002;
-export const STRANGER_ID = 9999;
+/** Id людини, якої в базі ще нема: стек живе між прогонами, тож щоразу новий. */
+export const newUserId = () => randomInt(1_000_000, 1_000_000_000);
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -40,10 +41,10 @@ export const telegram = {
   async reset(): Promise<void> {
     await fetch(`${FAKE_TELEGRAM_URL}/__requests`, { method: "DELETE" });
   },
-  async say(userId: number, text: string): Promise<void> {
+  async say(userId: number, text: string, name?: string): Promise<void> {
     const response = await fetch(`${FAKE_TELEGRAM_URL}/__say`, {
       method: "POST",
-      body: JSON.stringify({ user_id: userId, text }),
+      body: JSON.stringify({ user_id: userId, name, text }),
     });
     if (!response.ok) throw new Error(`fake telegram: ${response.status}`);
   },
