@@ -52,7 +52,7 @@ class SearchClicks:
         if record is None:
             await self.messenger.send(replies.search_expired())
         elif action is Action.WAIT:
-            await self.waiting.execute(record)
+            await self.waiting.execute(record, user_id)
         elif action is Action.PAGE and _positive(number):
             await self._show(record, min(number, replies.page_count(record)))
         elif _positive(number) and number <= len(record.rows):
@@ -72,7 +72,12 @@ class SearchClicks:
             sent = await self.messenger.send(replies.checking(number))
             await self.queue.enqueue(
                 CHECK_JOB,
-                {"search_id": record.id.hex, "number": number, "message_id": sent.id},
+                {
+                    "search_id": record.id.hex,
+                    "number": number,
+                    "message_id": sent.id,
+                    "user_id": str(user_id),
+                },
             )
         else:
             stream = action is Action.STREAM

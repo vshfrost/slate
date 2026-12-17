@@ -19,6 +19,7 @@ from application.search import replies
 from application.search.check import AUTO_CHECK_JOB
 from application.search.owned import Owned, OwnedLookup
 from application.search.payload import match_from_json
+from domain.identity.ids import UserId
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.ownership import magnet_hash
 from domain.releases.quality_sort import RankedRow, best_picks, sort_by_quality
@@ -74,6 +75,8 @@ class RunSearch:
         query = str(payload["query"])
         message_id = str(payload["message_id"])
         sent = SentMessage(message_id)
+        # Задача, поставлена до появи авторів, його не має.
+        author = payload.get("user_id")
         match = match_from_json(payload["match"])
         catalog_down = False
         title, year = split_year(query, self.clock.now().year)
@@ -108,6 +111,7 @@ class RunSearch:
             trailers=found.trailers,
             notes=found.notes,
             match=match,
+            user_id=None if author is None else UserId.parse(str(author)),
         )
         async with self.uow() as tx:
             await tx.searches.save(record)
@@ -120,7 +124,7 @@ class RunSearch:
         if best_picks(record.rows)[0] is not None:
             await self.queue.enqueue(
                 AUTO_CHECK_JOB,
-                {"search_id": record.id.hex},
+                {"search_id": record.id.hex, "user_id": author},
                 unique_key=f"{AUTO_CHECK_JOB}:{record.id.hex}",
             )
 

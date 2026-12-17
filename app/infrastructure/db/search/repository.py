@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.media import TitleMatch
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
+from domain.identity.ids import UserId
 from infrastructure.db.search.tables import SearchResultRow
 
 
@@ -27,6 +28,7 @@ class SqlAlchemySearchRepository:
                 created_at=record.created_at,
                 query=record.query,
                 message_id=record.message_id,
+                user_id=None if record.user_id is None else record.user_id.value,
                 data={
                     "rows": [asdict(row) for row in record.rows],
                     "rated": record.rated,
@@ -52,6 +54,7 @@ class SqlAlchemySearchRepository:
             query=row.query,
             created_at=row.created_at,
             message_id=row.message_id,
+            user_id=None if row.user_id is None else UserId(row.user_id),
             rows=tuple(SearchRow(**item) for item in row.data["rows"]),
             rated=row.data["rated"],
             trailers=row.data["trailers"],

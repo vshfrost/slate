@@ -75,7 +75,9 @@ class DownloadRelease:
                     return
                 # До додавання: після збою повтор побачить торент, а очікування вже є.
                 await self.queue.enqueue(
-                    *ready_payload(source.info_hash, view_id.hex, title),
+                    *ready_payload(
+                        source.info_hash, view_id.hex, title, str(payload["user_id"])
+                    ),
                     unique_key=f"ready:{view_id.hex}:0",
                     run_at=self.clock.now() + CHECK_EVERY,
                 )

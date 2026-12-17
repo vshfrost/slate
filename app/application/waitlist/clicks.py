@@ -78,6 +78,7 @@ class WaitClicks:
             message_id=sent.id,
             rows=(row,),
             match=TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name),
+            user_id=user_id,
         )
         async with self.searches() as tx:
             await tx.searches.save(record)

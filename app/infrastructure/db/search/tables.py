@@ -20,3 +20,5 @@ class SearchResultRow(Base):
     # Id повідомлення з результатом: кнопки гортають саме його.
     message_id: Mapped[str] = mapped_column(String(128))
     data: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # NULL — записано до появи авторів.
+    user_id: Mapped[UUID | None]

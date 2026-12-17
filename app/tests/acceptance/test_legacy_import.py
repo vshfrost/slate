@@ -25,6 +25,8 @@ from tests.support.telegram import register_person
 
 scenarios("features/legacy_import.feature", "features/legacy_import_errors.feature")
 
+# Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
+OWNER = ["--waitlist-owner", "ivan"]
 SAMPLES = Path(__file__).resolve().parents[1] / "support" / "legacy"
 
 
@@ -70,7 +72,10 @@ def run(
     arguments: Sequence[str],
 ) -> Outcome:
     capsys.readouterr()
-    code = main(arguments, catalog=catalog)
+    try:
+        code = main(arguments, catalog=catalog)
+    except SystemExit as exit_:  # argparse: невідомий параметр
+        code = int(str(exit_.code))
     captured = capsys.readouterr()
     return Outcome(code, captured.out, captured.err)
 
@@ -145,7 +150,7 @@ def removed(folder: Path, name: str) -> None:
 def imported_before(
     capsys: pytest.CaptureFixture[str], catalog: LegacyCatalog, folder: Path
 ) -> None:
-    first = run(capsys, catalog, [str(folder)])
+    first = run(capsys, catalog, [str(folder), *OWNER])
     assert first.code == 0, first.err
 
 
@@ -164,7 +169,27 @@ def series_swapped(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
 def imported(
     capsys: pytest.CaptureFixture[str], catalog: LegacyCatalog, folder: Path
 ) -> Outcome:
+    return run(capsys, catalog, [str(folder), *OWNER])
+
+
+@when("запускаємо перенесення без власника листа", target_fixture="outcome")
+def imported_without_owner(
+    capsys: pytest.CaptureFixture[str], catalog: LegacyCatalog, folder: Path
+) -> Outcome:
     return run(capsys, catalog, [str(folder)])
+
+
+@when(
+    parsers.parse('запускаємо перенесення з власником листа "{owner}"'),
+    target_fixture="outcome",
+)
+def imported_for(
+    capsys: pytest.CaptureFixture[str],
+    catalog: LegacyCatalog,
+    folder: Path,
+    owner: str,
+) -> Outcome:
+    return run(capsys, catalog, [str(folder), "--waitlist-owner", owner])
 
 
 @when(
@@ -178,7 +203,7 @@ def imported_with(
     flag: str,
     value: str,
 ) -> Outcome:
-    return run(capsys, catalog, [str(folder), flag, value])
+    return run(capsys, catalog, [str(folder), *OWNER, flag, value])
 
 
 @then("перенесення успішне")
@@ -335,3 +360,34 @@ def catalog_down(catalog: LegacyCatalog) -> None:
 def failed(outcome: Outcome, message: str) -> None:
     assert outcome.code == 1
     assert message in outcome.err
+
+
+@then(parsers.parse('усі {count:d} очікування в листі додані людиною "{chat_id}"'))
+def waiting_owner(
+    portal: BlockingPortal, engine: AsyncEngine, count: int, chat_id: str
+) -> None:
+    found = rows(
+        portal,
+        engine,
+        "SELECT u.chat_user_id FROM waitlist w LEFT JOIN telegram_users u "
+        "ON u.user_id::text = to_jsonb(w) ->> 'user_id'",
+    )
+    assert [row.chat_user_id for row in found] == [chat_id] * count
+
+
+@when(
+    parsers.parse(
+        'запускаємо перенесення з власником листа "{owner}" і параметром "{flag}" "{value}"'
+    ),
+    target_fixture="outcome",
+)
+def imported_for_mapped(
+    capsys: pytest.CaptureFixture[str],
+    catalog: LegacyCatalog,
+    folder: Path,
+    owner: str,
+    flag: str,
+    value: str,
+) -> Outcome:
+    arguments = [str(folder), "--waitlist-owner", owner, flag, value]
+    return run(capsys, catalog, arguments)

@@ -36,10 +36,16 @@ def main(
         metavar="ІМʼЯ=ID",
         help="хто це в чаті, коли імʼя старого агента не збігається з імʼям у slate",
     )
+    parser.add_argument(
+        "--waitlist-owner",
+        metavar="ІМʼЯ",
+        help="хто додав старий лист очікування (обовʼязково, якщо лист не порожній)",
+    )
     options = parser.parse_args(arguments)
     try:
         data = read_folder(options.folder)
-        report = asyncio.run(_import(data, _users(options.user), catalog))
+        users = _users(options.user)
+        report = asyncio.run(_import(data, users, options.waitlist_owner, catalog))
     except (LegacyDataError, CatalogUnavailable) as error:
         return _fail(str(error))
     except InvalidValue as error:
@@ -54,6 +60,7 @@ def main(
 async def _import(
     data: LegacyData,
     users: Mapping[str, ChatUserId],
+    waitlist_owner: str | None,
     catalog: TitleCatalog | None,
 ) -> ImportReport:
     settings = Settings()
@@ -69,7 +76,7 @@ async def _import(
             ),
             zone=ZoneInfo(settings.timezone),
         )
-        return await use_case.execute(data, users)
+        return await use_case.execute(data, users, waitlist_owner)
     finally:
         await engine.dispose()
 

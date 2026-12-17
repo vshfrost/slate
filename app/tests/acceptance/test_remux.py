@@ -9,6 +9,7 @@ from pathlib import Path
 import pytest
 from anyio.from_thread import BlockingPortal
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.download.progress import REFRESH_JOB, DownloadsList
@@ -607,3 +608,27 @@ def requested_again(
     clock: FakeClock,
 ) -> None:
     _request(portal, world, uow, queue, clock, "Dune")
+
+
+AUTHOR = "00000000-0000-0000-0000-000000000042"
+
+
+@given(parsers.parse('за скачуванням "{name}" з автором стежать з авторемуксом'))
+def watched_with_author(
+    portal: BlockingPortal, queue: PostgresJobQueue, name: str
+) -> None:
+    kind, payload = ready_payload(name, "v1", name)
+    portal.call(queue.enqueue, kind, {**payload, "user_id": AUTHOR})
+
+
+@then(parsers.parse("задачі ремуксу несуть цього автора, їх {count:d}"))
+def remux_authors(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    async def read() -> list[str | None]:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                text("SELECT payload ->> 'user_id' FROM jobs WHERE kind = :kind"),
+                {"kind": REMUX_JOB},
+            )
+            return [author for (author,) in rows]
+
+    assert portal.call(read) == [AUTHOR] * count

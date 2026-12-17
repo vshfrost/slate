@@ -10,6 +10,7 @@ from application.ports.messenger import Messenger
 from application.ports.searches import SearchRecord
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
 from application.waitlist import replies
+from domain.identity.ids import UserId
 from domain.search.releases import other_language, split_year
 
 
@@ -21,13 +22,13 @@ class AddToWaitlist:
     clock: Clock
     ids: IdGenerator
 
-    async def execute(self, record: SearchRecord) -> None:
+    async def execute(self, record: SearchRecord, user_id: UserId) -> None:
         try:
             match = record.match or await self._find(record.query)
             if match is None:
                 await self.messenger.send(replies.message(replies.UNKNOWN_WORK))
                 return
-            entry = await self._entry(match)
+            entry = await self._entry(match, user_id)
         except CatalogUnavailable:
             await self.messenger.send(replies.message(replies.CATALOG_DOWN))
             return
@@ -43,7 +44,7 @@ class AddToWaitlist:
         title, year = split_year(query, self.clock.now().year)
         return await self.catalog.find(title, year, other_language(title))
 
-    async def _entry(self, match: TitleMatch) -> WaitEntry:
+    async def _entry(self, match: TitleMatch, user_id: UserId) -> WaitEntry:
         work = await self.catalog.details(match)
         season = (
             await self.catalog.newest_season(match.tmdb_id)
@@ -59,4 +60,5 @@ class AddToWaitlist:
             year=work.year,
             season=season,
             added_at=self.clock.now(),
+            user_id=user_id,
         )

@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import time, timedelta
 from pathlib import Path
 from typing import cast
+from uuid import UUID
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -75,6 +76,7 @@ scenarios(
     "features/stream_history.feature",
     "features/download_add.feature",
     "features/series_register.feature",
+    "features/search_author.feature",
 )
 
 GB = 1024**3
@@ -1126,3 +1128,52 @@ def opens_series(portal: BlockingPortal, chat: HandleChatMessage) -> None:
 @then(parsers.parse('у списку серіалів {count:d} раз "{fragment}"'))
 def series_rows(messenger: FakeMessenger, count: int, fragment: str) -> None:
     assert messenger.sent[-1].text.count(fragment) == count
+
+
+# --- автор пошуку ---
+
+
+@when("воркер виконує пошук")
+def runs_search(
+    portal: BlockingPortal, run_search: RunSearch, queue: PostgresJobQueue
+) -> None:
+    job = portal.call(_claim, queue, SEARCH_JOB)
+    portal.call(run_search.execute, job.payload)
+
+
+@then(parsers.re(r"автори збережених пошуків: (?P<people>.+)$"))
+def search_authors(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, engine: AsyncEngine, people: str
+) -> None:
+    chats = {
+        str(user_id): str(chat)
+        for chat, user_id in _rows(
+            portal, engine, "SELECT chat_user_id, user_id FROM telegram_users"
+        )
+    }
+    ids = _rows(portal, engine, "SELECT id FROM searches")
+
+    async def read() -> list[str]:
+        async with uow() as tx:
+            records = [await tx.searches.get(cast(UUID, i)) for (i,) in ids]
+        return [chats.get(str(r.user_id), "ніхто") for r in records if r is not None]
+
+    assert sorted(portal.call(read)) == sorted(_quoted(people))
+
+
+@then(parsers.parse('задача "{kind}" несе автора "{person}"'))
+def job_author(
+    portal: BlockingPortal, engine: AsyncEngine, kind: str, person: str
+) -> None:
+    async def read() -> list[str | None]:
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text(
+                    "SELECT u.chat_user_id FROM jobs j LEFT JOIN telegram_users u "
+                    "ON u.user_id::text = j.payload ->> 'user_id' WHERE j.kind = :kind"
+                ),
+                {"kind": kind},
+            )
+            return [chat for (chat,) in found]
+
+    assert portal.call(read) == [person]

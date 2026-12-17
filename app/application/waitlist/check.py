@@ -66,7 +66,10 @@ class ScanWaitlist:
         for position, entry in enumerate(entries):
             await self.queue.enqueue(
                 WAIT_CHECK_JOB,
-                {"wait_id": entry.id.hex},
+                {
+                    "wait_id": entry.id.hex,
+                    "user_id": None if entry.user_id is None else str(entry.user_id),
+                },
                 unique_key=f"{WAIT_CHECK_JOB}:{entry.id.hex}:{slot.isoformat()}",
                 run_at=now + position * SPACING,
             )

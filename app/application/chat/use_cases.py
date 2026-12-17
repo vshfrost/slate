@@ -143,7 +143,7 @@ class HandleChatMessage(_ChatUseCase):
             if await self._permitted(user, Action.NOTE):
                 await self.watched_notes.write(view_id, text)
         elif await self._permitted(user, Action.SEARCH):
-            await self.start_search.execute(text)
+            await self.start_search.execute(text, user.id)
 
     async def _command(self, user: User, text: str) -> None:
         action = parse_command(text)

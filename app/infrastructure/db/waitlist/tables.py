@@ -34,3 +34,5 @@ class WaitlistRow(Base):
     added_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
     notified: Mapped[list[int] | None] = mapped_column(JSONB(none_as_null=True))
     offer: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # NULL — записано до появи авторів.
+    user_id: Mapped[UUID | None]

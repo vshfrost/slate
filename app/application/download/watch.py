@@ -18,7 +18,7 @@ CHECK_EVERY = timedelta(seconds=30)
 
 
 def ready_payload(
-    info_hash: str, view_id: str, title: str
+    info_hash: str, view_id: str, title: str, user_id: str | None = None
 ) -> tuple[str, dict[str, JsonValue]]:
     """Вид і дані першої задачі очікування."""
     return READY_JOB, {
@@ -26,6 +26,7 @@ def ready_payload(
         "view_id": view_id,
         "title": title,
         "step": 0,
+        "user_id": user_id,
     }
 
 
@@ -61,7 +62,10 @@ class WatchDownload:
             return
         if self.remux is not None:
             await self.remux.request(
-                torrent.info_hash, str(payload["view_id"]), str(payload["title"])
+                torrent.info_hash,
+                str(payload["view_id"]),
+                str(payload["title"]),
+                payload.get("user_id"),
             )
         try:
             await self.media_server.refresh()
