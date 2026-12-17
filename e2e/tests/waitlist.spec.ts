@@ -51,7 +51,7 @@ test("«Чекати» → перевірка за розкладом → «ст
   ]);
 
   await telegram.say(USER_ID, id);
-  const empty = await message(/^editMessage/, "Нема якісної роздачі");
+  const empty = await message(/^send/, "Нема якісної роздачі");
   await telegram.press(USER_ID, empty, "⏳ Чекати");
   await message(/^send/, `Додано в лист очікування: Серіал ${id} (2024), сезон 2`);
 

@@ -31,7 +31,7 @@ test("/now показує стрім, а «🗑» після «Так» приб
   }]);
   const file = `movies/${id} (2021)/${id} (2021).strm`;
   await telegram.say(USER_ID, id);
-  await telegram.press(USER_ID, await shown(/^editMessage/, "Сторінка 1"), "1");
+  await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1"), "1");
   await telegram.press(USER_ID, await shown(/^send/, release), "▶️ Стрім");
   await shown(/^editMessage/, "▶️ додано");
   expect(Object.keys(strmFiles())).toContain(file);

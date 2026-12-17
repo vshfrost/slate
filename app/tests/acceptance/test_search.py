@@ -23,7 +23,11 @@ from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
-from application.ports.messenger import Button
+from application.ports.messenger import (
+    Button,
+    MessengerUnavailable,
+    OutgoingMessage,
+)
 from application.search.check import (
     AUTO_CHECK_JOB,
     CHECK_JOB,
@@ -283,9 +287,35 @@ def _result_text(messenger: FakeMessenger) -> str:
     return texts[-1]
 
 
+ACK_TITLE = "🔎 Пошук"
+
+
+def _result_message(messenger: FakeMessenger) -> tuple[str, OutgoingMessage]:
+    """Останнє повідомлення з результатом пошуку (не підтвердження) та його id."""
+    found = [
+        (f"m{number}", message)
+        for number, message in enumerate(messenger.sent, 1)
+        if message.title.startswith("🔎 ") and message.title != ACK_TITLE
+    ]
+    assert found, "повідомлення з результатом нема"
+    return found[-1]
+
+
+def _result_now(messenger: FakeMessenger) -> str:
+    """Текст повідомлення з результатом з урахуванням його правок."""
+    message_id, message = _result_message(messenger)
+    texts = [c.text for sent, c in messenger.edits if sent.id == message_id and c.text]
+    return texts[-1] if texts else message.text
+
+
 def _buttons(messenger: FakeMessenger) -> list[Button]:
-    keyboards = [c.buttons for _, c in messenger.edits if c.buttons is not None]
-    assert keyboards, "кнопок нема"
+    message_id, message = _result_message(messenger)
+    keyboards = [message.buttons] + [
+        c.buttons
+        for sent, c in messenger.edits
+        if sent.id == message_id and c.buttons is not None
+    ]
+    assert keyboards[-1], "кнопок нема"
     return [button for row in keyboards[-1] for button in row]
 
 
@@ -420,12 +450,12 @@ def stored(portal: BlockingPortal, engine: AsyncEngine, links: str) -> None:
 
 @then(parsers.parse('результат містить "{fragment}"'))
 def result_has(messenger: FakeMessenger, fragment: str) -> None:
-    assert fragment in _result_text(messenger)
+    assert fragment in _result_now(messenger)
 
 
 @then(parsers.parse('результат не містить "{fragment}"'))
 def result_has_not(messenger: FakeMessenger, fragment: str) -> None:
-    assert fragment not in _result_text(messenger)
+    assert fragment not in _result_now(messenger)
 
 
 @then(parsers.re(r"кнопки результату: (?P<labels>.+)$"))
@@ -456,16 +486,84 @@ def queued(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
     assert portal.call(read) == count
 
 
-@then("нових повідомлень після «шукаю» нема")
-def replaced(messenger: FakeMessenger) -> None:
-    assert len(messenger.sent) == 1
-    assert [sent.id for sent, _ in messenger.edits] == ["m1"]
+@then(
+    parsers.parse(
+        'надіслано одне повідомлення з заголовком "{title}" і текстом "{body}"'
+    )
+)
+def only_sent(messenger: FakeMessenger, title: str, body: str) -> None:
+    assert [(m.title, m.text) for m in messenger.sent] == [(title, body)]
+    assert messenger.edits == []
+
+
+@then("TMDB ще не питали")
+def tmdb_not_asked(catalog: FakeCatalog) -> None:
+    assert catalog.finds == []
+
+
+@then(
+    parsers.parse(
+        'результат прийшов новим повідомленням "{title}" з картинкою "{image}"'
+    )
+)
+def result_is_new(messenger: FakeMessenger, title: str, image: str) -> None:
+    assert len(messenger.sent) == 2
+    message = messenger.sent[1]
+    assert (message.title, message.image) == (title, image)
+    assert messenger.edits == []
+
+
+@then("підтвердження не правили")
+def ack_untouched(messenger: FakeMessenger) -> None:
+    assert [m.title for m in messenger.sent].count(ACK_TITLE) == 1
+    assert "m1" not in [sent.id for sent, _ in messenger.edits]
+
+
+@then("правили лише повідомлення з результатом")
+def only_result_edited(messenger: FakeMessenger) -> None:
+    assert len(messenger.sent) == 2
+    assert {sent.id for sent, _ in messenger.edits} == {"m2"}
+
+
+@then(parsers.parse("повідомлень у чаті {count:d}"))
+def sent_count(messenger: FakeMessenger, count: int) -> None:
+    assert len(messenger.sent) == count
+    assert messenger.edits == []
+
+
+@given("пошук падає з несподіваною помилкою")
+def search_crashes(index: FakeIndex) -> None:
+    index.crash = True
+
+
+@when("воркер виконує ту саму задачу пошуку двічі")
+def runs_search_twice(
+    portal: BlockingPortal, run_search: RunSearch, queue: PostgresJobQueue
+) -> None:
+    job = portal.call(_claim, queue, SEARCH_JOB)
+    portal.call(run_search.execute, job.payload)
+    portal.call(run_search.execute, job.payload)
+
+
+@when("канал не приймає результат, а повтор задачі вдається")
+def runs_search_after_outage(
+    portal: BlockingPortal,
+    run_search: RunSearch,
+    queue: PostgresJobQueue,
+    messenger: FakeMessenger,
+) -> None:
+    job = portal.call(_claim, queue, SEARCH_JOB)
+    messenger.unavailable = True
+    with pytest.raises(MessengerUnavailable):
+        portal.call(run_search.execute, job.payload)
+    messenger.unavailable = False
+    portal.call(run_search.execute, job.payload)
 
 
 @then(parsers.parse("результат разом із заголовком не довший за {limit:d} символів"))
 def fits_caption(messenger: FakeMessenger, limit: int) -> None:
-    title = [c.title for _, c in messenger.edits if c.title][-1]
-    assert len(title) + len(_result_text(messenger)) <= limit
+    title = _result_message(messenger)[1].title
+    assert len(title) + len(_result_now(messenger)) <= limit
 
 
 @then(parsers.parse('надіслано повідомлення з заголовком "{title}"'))

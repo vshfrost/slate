@@ -19,12 +19,9 @@ const release = (title: string, guid: string, extra: Record<string, unknown> = {
   ...extra,
 });
 
-/** Підписи й тексти, якими notificator змінив повідомлення. */
-async function edits(): Promise<string[]> {
-  return (await telegram.calls())
-    .filter((call) => call.method === "editMessageCaption" || call.method === "editMessageText")
-    .map((call) => String(call.body["caption"] ?? call.body["text"]));
-}
+/** Тексти й підписи нових повідомлень. */
+const sent = () => telegram.texts();
+const edits = async () => (await telegram.calls()).filter((call) => call.method.startsWith("editMessage"));
 
 const allSent = async () => JSON.stringify(await telegram.calls());
 const logs = () => serviceLog("app") + serviceLog("worker");
@@ -36,7 +33,7 @@ function expectNoSecrets(text: string): void {
   expect(text).not.toContain("api_key=");
 }
 
-test("назва в чаті → «шукаю» з постером → той самий підпис стає результатом, шукали двома мовами", async () => {
+test("назва в чаті → підтвердження → результат новим повідомленням з постером, шукали двома мовами", async () => {
   const query = uniqueMarker("дюна");
   const other = uniqueMarker("dune");
   await tmdb.title({ query, id: 693134, title: other, poster_path: "/dune.jpg", runtime: 166 });
@@ -45,18 +42,17 @@ test("назва в чаті → «шукаю» з постером → той �
 
   await telegram.say(USER_ID, query);
 
-  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto")).toBeTruthy();
+  await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
+  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
   const photo = (await telegram.calls()).find((c) => c.method === "sendPhoto")!;
   expect(photo.body["photo"]).toBe("https://image.tmdb.org/t/p/w500/dune.jpg");
-  expect(String(photo.body["caption"])).toContain("🔎 шукаю …");
-
-  await expect.poll(async () => (await edits()).join(), { timeout: 20_000 }).toContain("трейлери: 1");
-  const [result] = await edits();
+  const result = String(photo.body["caption"]);
+  expect(result).toContain("трейлери: 1");
   expect(result).toContain("🟢 стрім");
   expect(result).toContain("20 ГБ");
-  const edit = (await telegram.calls()).find((c) => c.method === "editMessageCaption")!;
-  const labels = edit.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
+  const labels = photo.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
   expect(labels).toEqual(["1", "2"]);
+  expect(await edits()).toEqual([]);
 
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
   expect(asked.map((r) => r.query)).toEqual([query, other]);
@@ -72,7 +68,8 @@ test("Prowlarr відповідає 500 → зрозуміле повідомл�
   const query = uniqueMarker("збій");
   await prowlarr.fail(query, 500);
   await telegram.say(USER_ID, query);
-  await expect.poll(async () => (await edits()).join(), { timeout: 20_000 }).toContain("Prowlarr не відповідає");
+  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Prowlarr не відповідає");
+  expect(await edits()).toEqual([]);
   expectNoSecrets(await allSent());
   expectNoSecrets(logs());
 });
@@ -82,7 +79,7 @@ test("TMDB відповідає 500 → пошук триває, у чаті п�
   await tmdb.title({ query, status: 500 });
   await prowlarr.releases(query, [release("Film 2024 1080p WEB-DL", "d")]);
   await telegram.say(USER_ID, query);
-  await expect.poll(async () => (await edits()).join(), { timeout: 20_000 }).toContain("TMDB не відповідає");
-  expect((await edits()).join()).toContain("20 ГБ");
+  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("TMDB не відповідає");
+  expect((await sent()).join()).toContain("20 ГБ");
   expectNoSecrets(logs());
 });

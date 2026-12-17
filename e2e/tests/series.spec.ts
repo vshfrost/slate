@@ -51,7 +51,7 @@ test("неповний серіал оновлюється: нова розда�
   }]);
 
   await telegram.say(USER_ID, id);
-  const result = async () => (await calls(/^editMessage/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
+  const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
   await expect.poll(async () => (await calls(/^send/, "S01 2021")).length, wait).toBe(1);
