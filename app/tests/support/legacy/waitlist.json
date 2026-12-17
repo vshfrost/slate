@@ -1,0 +1,6 @@
+[
+  {"id": "a1b2c3", "title": "Project Hail Mary", "year": 2026, "kind": "movie", "season": null,
+   "who": "ivan", "added": "2026-02-10", "notified": [1, 2, 3]},
+  {"id": "d4e5f6", "title": "Severance", "year": 2022, "kind": "series", "season": 3,
+   "who": "maria", "added": "2026-02-11", "notified": null}
+]
