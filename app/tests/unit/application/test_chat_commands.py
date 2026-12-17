@@ -28,6 +28,7 @@ def test_anything_else_is_not_a_command(text: str) -> None:
         ("/WATCHED", Action.WATCHED),
         ("/log Dune", Action.LOG),
         ("/log", Action.LOG),
+        ("/series", Action.SERIES),
     ],
 )
 def test_history_commands_are_recognized(text: str, action: Action) -> None:

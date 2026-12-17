@@ -25,13 +25,16 @@ class Action(StrEnum):
     WATCHED = "watched"  # `/watched` і гортання
     NOTE = "note"  # «📝 нотатка»
     LOG = "log"  # `/log <назва>`
+    SERIES = "series"  # `/series`
+    UNWATCH = "unwatch"  # «перестати стежити»
 
 
 ACTION_ROLES: Mapping[Action, Role] = {
     **dict.fromkeys(Action, Role.USER),
-    # user — усе, крім нотаток і правки переглянутого.
+    # user — усе, крім нотаток, правки переглянутого й «перестати стежити».
     Action.NOTE: Role.ADMIN,
     Action.LOG: Role.ADMIN,
+    Action.UNWATCH: Role.ADMIN,
 }
 
 

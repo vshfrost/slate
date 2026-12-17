@@ -66,6 +66,16 @@ class TorrentStreamer(Protocol):
 
     def stream_url(self, info_hash: str, file_id: int) -> str: ...
 
+    async def viewed(self, info_hash: str) -> set[int]:
+        """id переглянутих файлів."""
+        ...
+
+    async def mark_viewed(self, info_hash: str, file_id: int) -> None: ...
+
+    async def rename(self, info_hash: str, title: str) -> None:
+        """Нова назва торента; постер лишається."""
+        ...
+
     async def preload(self, info_hash: str, file_id: int) -> None:
         """Просить TorrServer наповнити буфер файлу; не чекає і не скаржиться на збій."""
         ...

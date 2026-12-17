@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
+from infrastructure.db.series.repository import SqlAlchemySeriesRepository
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 
 
@@ -37,6 +38,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def viewing(self) -> SqlAlchemyViewingRepository:
         return SqlAlchemyViewingRepository(self.session)
+
+    @property
+    def series(self) -> SqlAlchemySeriesRepository:
+        return SqlAlchemySeriesRepository(self.session)
 
     async def __aenter__(self) -> Self:
         self._session = self._sessions()

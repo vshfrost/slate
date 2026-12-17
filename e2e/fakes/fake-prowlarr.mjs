@@ -1,6 +1,7 @@
 // Фейковий Prowlarr для E2E: GET /api/v1/search з ключем у заголовку X-Api-Key (інакше 401).
 //   POST /__releases  → {query, releases}: що віддати на запит; {query, status}: відповісти помилкою
 //   GET  /<n>/download?apikey=…&link=<id> → .torrent роздачі <id> (без ключа 401)
+//   POST /__torrents  → {link, name}: топік оновився — .torrent <link> тепер з іншим вмістом
 //   GET  /__requests  → прийняті пошуки [{query, categories, type, key}]; DELETE — очистити журнал
 import { createServer } from "node:http";
 
@@ -10,6 +11,8 @@ const port = Number(process.env.PORT ?? "9696");
 /** @type {Map<string, {releases?: unknown[], status?: number}>} */
 const answers = new Map();
 let requests = [];
+/** @type {Map<string, string>} */
+const torrents = new Map();
 
 function send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -30,9 +33,15 @@ createServer((req, res) => {
       answers.set(query, answer);
       return send(res, 200, { ok: true });
     }
+    if (url.pathname === "/__torrents" && req.method === "POST") {
+      const { link, name } = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      torrents.set(link, name);
+      return send(res, 200, { ok: true });
+    }
     if (url.pathname.endsWith("/download")) {
       if (url.searchParams.get("apikey") !== apiKey) return send(res, 401, {});
-      const name = `${url.searchParams.get("link")}.mkv`;
+      const link = url.searchParams.get("link");
+      const name = torrents.get(link) ?? `${link}.mkv`;
       res.writeHead(200, { "content-type": "application/x-bittorrent" });
       return res.end(`d8:announce3:url4:infod6:lengthi1e4:name${Buffer.byteLength(name)}:${name}ee`);
     }

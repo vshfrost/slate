@@ -75,6 +75,7 @@ async function control(url: string, body?: unknown): Promise<any> {
 /** Фейкові Prowlarr і TMDB (e2e/fakes/): тест задає, що вони віддають, і читає запити застосунку. */
 export const prowlarr = {
   releases: (query: string, releases: unknown[]) => control(`${FAKE_PROWLARR_URL}/__releases`, { query, releases }),
+  torrent: (link: string, name: string) => control(`${FAKE_PROWLARR_URL}/__torrents`, { link, name }),
   fail: (query: string, status: number) => control(`${FAKE_PROWLARR_URL}/__releases`, { query, status }),
   requests: async (): Promise<{ query: string; categories: string[]; type: string; key: boolean }[]> =>
     (await control(`${FAKE_PROWLARR_URL}/__requests`)).requests,
@@ -91,6 +92,15 @@ export const torrserver = {
     (await control(`${FAKE_TORRSERVER_URL}/__requests`)).requests,
   files: (hash: string, files: { id: number; path: string; length: number }[]) =>
     control(`${FAKE_TORRSERVER_URL}/__files`, { hash, files }),
+  view: async (hash: string, fileIndex: number): Promise<void> => {
+    await fetch(`${FAKE_TORRSERVER_URL}/viewed`, { method: "POST", body: JSON.stringify({ action: "set", hash, file_index: fileIndex }) });
+  },
+  viewed: async (hash: string): Promise<number[]> =>
+    (await control(`${FAKE_TORRSERVER_URL}/viewed`, { action: "list", hash })).map((m: { file_index: number }) => m.file_index),
+  titles: async (): Promise<Record<string, string>> =>
+    Object.fromEntries(
+      (await control(`${FAKE_TORRSERVER_URL}/torrents`, { action: "list" })).map((t: { hash: string; title: string }) => [t.hash, t.title]),
+    ),
 };
 export const jellyfin = {
   refreshes: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).refreshes,

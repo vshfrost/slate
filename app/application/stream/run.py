@@ -21,9 +21,14 @@ from application.ports.searches import (
     SearchRow,
     SearchUnitOfWork,
 )
-from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
+from application.ports.torrents import (
+    TorrentFile,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
 from application.ports.viewing import View, ViewingUnitOfWork
 from application.search import replies as search_replies
+from application.series.register import RegisterSeries, StreamedSeries
 from application.stream import replies
 from application.stream.measure import measure_payload
 from application.stream.naming import (
@@ -37,6 +42,7 @@ from domain.releases.library import (
     StrmEntry,
     library_name,
     movie_entries,
+    safe_segment,
     series_entries,
     stream_line,
 )
@@ -57,6 +63,7 @@ class _Failed(Exception):
 class _Added:
     info_hash: str
     title: str
+    series: StreamedSeries | None  # None — фільм
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -71,6 +78,7 @@ class StreamRelease:
     library: StrmLibrary | None  # None — теку `.strm` не задано
     stream_base: str  # порожньо — адресу потоку не задано
     media_server: MediaServer
+    series: RegisterSeries
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""
@@ -89,7 +97,7 @@ class StreamRelease:
             return
 
         row = record.rows[int(str(payload["number"])) - 1]
-        added = await self._add(sent, record, row, self.library)
+        added = await self._add(sent, record, row, self.library, view_id)
         if added is None:
             return
 
@@ -111,12 +119,15 @@ class StreamRelease:
             *measure_payload(view_id, added.info_hash, row, now),
             unique_key=f"measure:{view_id.hex}:0",
         )
+        note = ""
+        if added.series is not None:
+            note = "\n" + await self.series.execute(added.series, record, row)
         try:
             await self.media_server.refresh()
         except MediaServerUnavailable:
-            await self._say(sent, replies.added_without_refresh(added.title))
+            await self._say(sent, replies.added_without_refresh(added.title) + note)
             return
-        await self._say(sent, replies.added(added.title))
+        await self._say(sent, replies.added(added.title) + note)
 
     async def _say(self, sent: SentMessage, text: str) -> None:
         await self.messenger.edit(sent, MessageEdit(text=text))
@@ -127,6 +138,7 @@ class StreamRelease:
         record: SearchRecord,
         row: SearchRow,
         library: StrmLibrary,
+        view_id: UUID,
     ) -> _Added | None:
         """Торент і `.strm` разом: без файлів торент, доданий цим викликом, прибирається."""
         ours = ""  # hash, який прибираємо, якщо `.strm` не записано
@@ -147,7 +159,9 @@ class StreamRelease:
             if existing is None or existing == CHECK_TITLE:
                 ours = info_hash
             await self.streamer.add(source, title, ADD_SECONDS, keep=True)
-            entries = await self._entries(info_hash, record, row, names, year)
+            files, entries, series = await self._entries(
+                info_hash, record, row, names, year
+            )
             await self.streamer.preload(info_hash, entries[0].file_id)
             await library.write(
                 [
@@ -156,7 +170,18 @@ class StreamRelease:
                 ]
             )
             written = True
-            result = _Added(info_hash=info_hash, title=title)
+            streamed = StreamedSeries(
+                watch_id=view_id,
+                info_hash=info_hash,
+                files=files,
+                name=safe_segment(library_name(names, row.title)),
+                year=year,
+            )
+            result = _Added(
+                info_hash=info_hash,
+                title=title,
+                series=streamed if series else None,
+            )
         except (TorrentsUnavailable, LibraryUnavailable, _Failed) as error:
             reason = str(error)
         finally:
@@ -178,7 +203,8 @@ class StreamRelease:
         row: SearchRow,
         names: WorkNames,
         year: int | None,
-    ) -> tuple[StrmEntry, ...]:
+    ) -> tuple[list[TorrentFile], tuple[StrmEntry, ...], bool]:
+        """Файли торента, `.strm` з них і чи це серіал."""
         files = await self.streamer.files(info_hash, FILES_LIMIT.total_seconds())
         if not files:
             raise _Failed(replies.NO_FILES)
@@ -192,4 +218,4 @@ class StreamRelease:
             entries = movie_entries(name, year, files)
         if not entries:
             raise _Failed(replies.NO_EPISODES if series else replies.NO_VIDEO)
-        return entries
+        return files, entries, series

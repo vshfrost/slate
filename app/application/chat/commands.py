@@ -12,6 +12,7 @@ _COMMANDS = {
         Action.NOW,
         Action.WATCHED,
         Action.LOG,
+        Action.SERIES,
     )
 }
 

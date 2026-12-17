@@ -30,6 +30,7 @@ class SearchRow:
     check: str = ""  # короткий висновок перевірки файлу
     dv_note: str = ""  # профіль Dolby Vision у файлі інший, ніж у назві
     leechers: int = 0
+    torrent_url: str = ""  # для оновлення серіалу; у чат не йде
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
