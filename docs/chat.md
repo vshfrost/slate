@@ -1,4 +1,17 @@
-# Чат через notificator
+# Чат
+
+Канал обирає `SLATE_CHAT_CHANNEL`:
+
+| Канал | Обов'язкові змінні | Стан |
+|---|---|---|
+| `notificator` (типово, також порожнє значення) | `SLATE_CHAT_TOKEN`, `SLATE_NOTIFICATOR_URL`, `SLATE_NOTIFICATOR_TOKEN`, `SLATE_CHAT_CALLBACK_URL` | працює |
+| `telegram` (свій бот slate) | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID` | лише налаштування: app і worker відмовляються стартувати з «канал ще не підтримано» |
+
+Поля іншого каналу не потрібні. Без поля свого каналу slate не стартує й називає поле; невідоме значення каналу — помилка
+з переліком допустимих. Токен бота задає лише людина в `infra/.env`; у `repr` налаштувань і в логах його нема.
+Канал перевіряється в `bootstrap/settings.py`: `Settings.notificator()` віддає поля notificator для запуску.
+
+## Канал notificator
 
 slate не знає Telegram: людина пише боту, notificator викликає slate, а відповідь іде назад через порт `Messenger`.
 
@@ -35,6 +48,9 @@ notificator `mention {id, name}`. Нема прив'язки чи імені —
 
 | Змінна | Призначення |
 |---|---|
+| `SLATE_CHAT_CHANNEL` | канал чату: `notificator` (типово) або `telegram` |
+| `SLATE_TELEGRAM_BOT_TOKEN` | канал `telegram`: токен бота від @BotFather |
+| `SLATE_TELEGRAM_CHAT_ID` | канал `telegram`: id чату |
 | `SLATE_CHAT_TOKEN` | сервісний токен, яким notificator викликає slate (його `NOTIFICATOR_CALLBACK_TOKEN_SLATE`), від 16 символів |
 | `SLATE_NOTIFICATOR_URL` | адреса notificator, напр. `http://notificator:8781` |
 | `SLATE_NOTIFICATOR_TOKEN` | токен slate як клієнта notificator (`NOTIFICATOR_CLIENTS=slate:<токен>`), від 16 символів |

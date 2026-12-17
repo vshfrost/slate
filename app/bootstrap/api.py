@@ -35,7 +35,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.include_router(health_router())
     install_chat(
         app,
-        service_token=container.settings.chat_token.get_secret_value(),
+        service_token=container.settings.notificator().service_token.get_secret_value(),
         handle_message=container.handle_chat_message,
         handle_click=container.handle_chat_click,
     )
