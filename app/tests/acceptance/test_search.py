@@ -934,7 +934,7 @@ def history_row(
         portal,
         engine,
         "SELECT u.chat_user_id, v.title, v.quality, v.tracker, v.watched_at "
-        "FROM views v JOIN users u ON u.id = v.user_id",
+        "FROM views v JOIN telegram_users u ON u.user_id = v.user_id",
     )
     assert rows == [(person, title, quality, tracker, clock.now())]
 
@@ -1081,7 +1081,7 @@ def download_history(
         portal,
         engine,
         "SELECT u.chat_user_id, v.title, v.quality, v.tracker "
-        "FROM views v JOIN users u ON u.id = v.user_id WHERE v.downloaded",
+        "FROM views v JOIN telegram_users u ON u.user_id = v.user_id WHERE v.downloaded",
     )
     assert rows == [(person, title, quality, tracker)]
 

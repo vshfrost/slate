@@ -708,7 +708,7 @@ def history(
             rows = await conn.execute(
                 text(
                     "SELECT u.chat_user_id, v.title FROM views v "
-                    "JOIN users u ON u.id = v.user_id"
+                    "JOIN telegram_users u ON u.user_id = v.user_id"
                 )
             )
             return [(row.chat_user_id, row.title) for row in rows]
