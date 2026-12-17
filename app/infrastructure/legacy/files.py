@@ -1,0 +1,210 @@
+"""Читання файлів стану torrserver-agent: `watched.md` і три JSON-списки.
+
+Будь-яке відхилення від формату — `LegacyDataError` з файлом і місцем: мовчки нічого не пропускаємо.
+"""
+
+import json
+import math
+from collections.abc import Callable
+from datetime import date, datetime
+from pathlib import Path
+from typing import Any
+
+from application.ports.legacy import (
+    LegacyData,
+    LegacyDataError,
+    LegacySample,
+    LegacySeries,
+    LegacyView,
+    LegacyWait,
+)
+from domain.viewing.speed_calibration import SpeedSample
+from infrastructure.media.prowlarr import without_apikey
+
+WATCHED = "watched.md"
+SERIES = "series_watch.json"
+WAITLIST = "waitlist.json"
+SPEED = "speed_log.json"
+
+_COLUMNS = 10
+_EMPTY = "—"
+_DOWNLOADED = "⬇️ скачано"
+_HASH_MAX = 64
+
+
+def read_folder(folder: Path) -> LegacyData:
+    if not folder.is_dir():
+        raise LegacyDataError(f"{folder}: такої теки нема")
+    names = (WATCHED, SERIES, WAITLIST, SPEED)
+    try:
+        texts = {
+            name: (folder / name).read_text(encoding="utf-8")
+            for name in names
+            if (folder / name).exists()
+        }
+    except (OSError, UnicodeDecodeError) as error:
+        raise LegacyDataError(f"не вдалося прочитати файл: {error}") from None
+    if not texts:
+        raise LegacyDataError(
+            f"{folder}: нема жодного файла старого агента ({', '.join(names)})"
+        )
+    return LegacyData(
+        views=_watched(texts[WATCHED]) if WATCHED in texts else (),
+        series=_records(SERIES, texts, _series),
+        waiting=_records(WAITLIST, texts, _wait),
+        samples=_records(SPEED, texts, _sample),
+        missing=tuple(name for name in names if name not in texts),
+    )
+
+
+def _watched(content: str) -> tuple[LegacyView, ...]:
+    views: list[LegacyView] = []
+    header = False
+    for number, raw in enumerate(content.splitlines(), 1):
+        line = raw.strip()
+        if not header:
+            if line.startswith("| Дата |"):
+                header = True
+            elif line and not line.startswith(("#", ">")):
+                raise _broken_line(number)
+            continue
+        if not line or line.startswith("|--"):
+            continue
+        cells = [cell.strip() for cell in line.split("|")]
+        if len(cells) != _COLUMNS + 2 or cells[0] or cells[-1]:
+            raise _broken_line(number)
+        day, who, title, year, tracker, quality, _, _, _, note = (
+            "" if cell == _EMPTY else cell for cell in cells[1:-1]
+        )
+        try:
+            parsed = date.fromisoformat(day)
+        except ValueError:
+            raise _broken_line(number) from None
+        if not title:
+            raise _broken_line(number)
+        downloaded = note.startswith(_DOWNLOADED)
+        views.append(
+            LegacyView(
+                day=parsed,
+                who=who,
+                title=title,
+                year=year,
+                quality=quality,
+                tracker=tracker,
+                note=note.removeprefix(_DOWNLOADED).strip(),
+                downloaded=downloaded,
+                identity="|".join(cells[1:-2]),
+            )
+        )
+    if not header:
+        raise LegacyDataError(f"{WATCHED}: нема таблиці переглянутого")
+    return tuple(views)
+
+
+def _broken_line(number: int) -> LegacyDataError:
+    return LegacyDataError(f"{WATCHED}: рядок {number} не схожий на запис таблиці")
+
+
+def _records[T](
+    name: str, texts: dict[str, str], parse: Callable[[dict[str, Any]], T]
+) -> tuple[T, ...]:
+    if name not in texts:
+        return ()
+    try:
+        data = json.loads(texts[name])
+    except ValueError as error:
+        raise LegacyDataError(f"{name}: файл пошкоджений ({error})") from None
+    if not isinstance(data, list) or not all(isinstance(e, dict) for e in data):
+        raise LegacyDataError(f"{name}: файл пошкоджений (очікувався список записів)")
+    found = []
+    for number, entry in enumerate(data, 1):
+        try:
+            found.append(parse(entry))
+        except (KeyError, TypeError, ValueError) as error:
+            raise LegacyDataError(
+                f"{name}: запис {number} неповний або пошкоджений "
+                f"({type(error).__name__}: {error})"
+            ) from None
+    return tuple(found)
+
+
+def _text(value: object) -> str:
+    if not isinstance(value, str):
+        raise TypeError("очікувався рядок")
+    return value
+
+
+def _int(value: object) -> int:
+    if not isinstance(value, int) or isinstance(value, bool):
+        raise TypeError("очікувалося ціле число")
+    return value
+
+
+def _optional_int(value: object) -> int | None:
+    return None if value is None else _int(value)
+
+
+def _day(value: object) -> date:
+    return date.fromisoformat(_text(value))
+
+
+def _optional_day(value: object) -> date | None:
+    return None if value is None else _day(value)
+
+
+def _series(entry: dict[str, Any]) -> LegacySeries:
+    info_hash = _text(entry["hash"]).lower()
+    if not 0 < len(info_hash) <= _HASH_MAX:
+        raise ValueError("hash")
+    url = _text(entry.get("download_url") or "")
+    link = _text(entry.get("link") or "")
+    if not url and link.startswith(("http://", "https://")):
+        url = link
+    added = _day(entry["added"])
+    return LegacySeries(
+        info_hash=info_hash,
+        title=_text(entry["title"]),
+        torrent_url=without_apikey(url) if url else "",
+        have=_int(entry["have"]),
+        total=_int(entry["total"]),
+        added=added,
+        changed=_optional_day(entry.get("changed_at")) or added,
+        checked=_optional_day(entry.get("last_check")),
+        dead=_optional_day(entry.get("dead_at")),
+    )
+
+
+def _wait(entry: dict[str, Any]) -> LegacyWait:
+    kind = _text(entry["kind"])
+    if kind not in ("movie", "series"):
+        raise ValueError(f"kind: {kind}")
+    notified = entry.get("notified")
+    if notified is not None and not isinstance(notified, list):
+        raise TypeError("notified")
+    return LegacyWait(
+        id=_text(entry["id"]),
+        title=_text(entry["title"]),
+        year=_optional_int(entry.get("year")),
+        series=kind == "series",
+        season=_int(entry["season"]) if kind == "series" else None,
+        added=_day(entry["added"]),
+        notified=None if notified is None else tuple(_int(n) for n in notified),
+    )
+
+
+def _sample(entry: dict[str, Any]) -> LegacySample:
+    mbps = entry["mbps"]
+    if not isinstance(mbps, int | float) or not math.isfinite(mbps):
+        raise TypeError("mbps")
+    measured_at = datetime.fromisoformat(_text(entry["date"]))
+    if measured_at.tzinfo is None:
+        raise ValueError("date без часової зони")
+    return LegacySample(
+        sample=SpeedSample(
+            tracker=_text(entry.get("tracker") or ""),
+            seeders=_optional_int(entry.get("seeders")),
+            leechers=_optional_int(entry.get("leechers")),
+            mbps=float(mbps),
+        ),
+        measured_at=measured_at,
+    )

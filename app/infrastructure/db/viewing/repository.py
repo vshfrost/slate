@@ -19,8 +19,8 @@ class SqlAlchemyViewingRepository:
     def __init__(self, session: AsyncSession) -> None:
         self._session = session
 
-    async def add_view(self, view: View) -> None:
-        await self._session.execute(
+    async def add_view(self, view: View) -> bool:
+        added = await self._session.execute(
             insert(ViewRow)
             .values(
                 id=view.id,
@@ -35,7 +35,9 @@ class SqlAlchemyViewingRepository:
                 note=view.note,
             )
             .on_conflict_do_nothing()
+            .returning(ViewRow.id)
         )
+        return added.first() is not None
 
     async def recent(self, *, limit: int, offset: int) -> list[HistoryEntry]:
         rows = await self._session.execute(
@@ -97,8 +99,8 @@ class SqlAlchemyViewingRepository:
 
     async def add_sample(
         self, sample_id: UUID, sample: SpeedSample, measured_at: datetime
-    ) -> None:
-        await self._session.execute(
+    ) -> bool:
+        added = await self._session.execute(
             insert(SpeedSampleRow)
             .values(
                 id=sample_id,
@@ -109,4 +111,6 @@ class SqlAlchemyViewingRepository:
                 measured_at=measured_at,
             )
             .on_conflict_do_nothing()
+            .returning(SpeedSampleRow.id)
         )
+        return added.first() is not None

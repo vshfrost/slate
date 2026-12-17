@@ -1,0 +1,17 @@
+[
+  {
+    "hash": "1111111111111111111111111111111111111111",
+    "title": "🆕 +2 · Severance / Розрив (Сезон 2, серії 1-5 з 10) [2025]",
+    "poster": "https://image.example/p.jpg",
+    "link": "https://tracker.example/topic/1",
+    "tracker": "Toloka",
+    "guid": "https://tracker.example/topic/1",
+    "download_url": "http://prowlarr.example/1/download?link=abc",
+    "have": 5,
+    "total": 10,
+    "added": "2026-03-01",
+    "changed_at": "2026-03-04",
+    "last_check": "2026-03-06",
+    "new": false
+  }
+]

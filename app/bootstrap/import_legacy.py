@@ -1,0 +1,110 @@
+"""Перенесення даних старого агента: `python -m bootstrap.import_legacy <тека>` (docs/import.md)."""
+
+import argparse
+import asyncio
+import sys
+from collections.abc import Mapping, Sequence
+from pathlib import Path
+from zoneinfo import ZoneInfo
+
+from sqlalchemy.exc import SQLAlchemyError
+
+from application.legacy.import_legacy import ImportLegacy, ImportReport
+from application.ports.legacy import LegacyData, LegacyDataError
+from application.ports.media import CatalogUnavailable, TitleCatalog
+from bootstrap.settings import Settings
+from domain.identity.user import ChatUserId
+from domain.shared.errors import InvalidValue
+from infrastructure.db.engine import create_engine
+from infrastructure.db.unit_of_work import unit_of_work_factory
+from infrastructure.legacy.files import read_folder
+from infrastructure.media.tmdb import TmdbCatalog
+
+
+def main(
+    arguments: Sequence[str] | None = None, *, catalog: TitleCatalog | None = None
+) -> int:
+    parser = argparse.ArgumentParser(
+        prog="python -m bootstrap.import_legacy",
+        description="Переносить дані torrserver-agent у базу slate.",
+    )
+    parser.add_argument("folder", type=Path, help="тека з файлами старого агента")
+    parser.add_argument(
+        "--user",
+        action="append",
+        default=[],
+        metavar="ІМʼЯ=ID",
+        help="хто це в чаті, коли імʼя старого агента не збігається з імʼям у slate",
+    )
+    options = parser.parse_args(arguments)
+    try:
+        data = read_folder(options.folder)
+        report = asyncio.run(_import(data, _users(options.user), catalog))
+    except (LegacyDataError, CatalogUnavailable) as error:
+        return _fail(str(error))
+    except InvalidValue as error:
+        return _fail(error.message)
+    except SQLAlchemyError as error:
+        # Текст помилки містить дані запиту: показуємо лише її тип.
+        return _fail(f"база відхилила запит ({type(error).__name__})")
+    sys.stdout.write(_render(report, data.missing))
+    return 0
+
+
+async def _import(
+    data: LegacyData,
+    users: Mapping[str, ChatUserId],
+    catalog: TitleCatalog | None,
+) -> ImportReport:
+    settings = Settings()
+    engine = create_engine(settings.database_url.get_secret_value())
+    try:
+        use_case = ImportLegacy(
+            uow=unit_of_work_factory(engine),
+            catalog=catalog
+            or TmdbCatalog(
+                base_url=str(settings.tmdb_url),
+                api_key=settings.tmdb_api_key.get_secret_value(),
+                timeout=settings.tmdb_timeout_seconds,
+            ),
+            zone=ZoneInfo(settings.timezone),
+        )
+        return await use_case.execute(data, users)
+    finally:
+        await engine.dispose()
+
+
+def _users(values: Sequence[str]) -> dict[str, ChatUserId]:
+    users = {}
+    for value in values:
+        name, separator, chat_user_id = value.partition("=")
+        if not name or not separator:
+            raise LegacyDataError(f"--user задається як `імʼя=id`, а не `{value}`")
+        users[name] = ChatUserId(chat_user_id)
+    return users
+
+
+def _render(report: ImportReport, missing: Sequence[str]) -> str:
+    lines = [
+        f"- {label}: перенесено {tally.added}, вже було {tally.present}"
+        for label, tally in (
+            ("історія переглянутого", report.views),
+            ("серіали", report.series),
+            ("лист очікування", report.waiting),
+            ("журнал замірів швидкості", report.samples),
+        )
+    ]
+    lines += [f"- {name}: файла нема" for name in missing]
+    if report.skipped:
+        lines.append("Не перенесено (додай вручну):")
+        lines += [f"- {line}" for line in report.skipped]
+    return "\n".join(lines) + "\n"
+
+
+def _fail(reason: str) -> int:
+    sys.stderr.write(f"Помилка, в базі нічого не змінено: {reason}\n")
+    return 1
+
+
+if __name__ == "__main__":
+    sys.exit(main())
