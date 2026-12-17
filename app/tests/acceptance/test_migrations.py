@@ -280,11 +280,9 @@ def without_author(
         t=table,
     )
     assert columns == [("user_id",)], f"у {table} нема колонки user_id"
-    assert _rows(
-        portal,
-        scratch_url,
-        f"SELECT count(*), count(user_id) FROM {table}",
-    ) == [(count, 0)]
+    # Назва таблиці — лише зі сценарію.
+    sql = f"SELECT count(*), count(user_id) FROM {table}"  # noqa: S608
+    assert _rows(portal, scratch_url, sql) == [(count, 0)]
 
 
 @given("в старій схемі є запис листа очікування")

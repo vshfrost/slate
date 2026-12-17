@@ -1146,7 +1146,7 @@ def search_authors(
     portal: BlockingPortal, uow: UnitOfWorkFactory, engine: AsyncEngine, people: str
 ) -> None:
     chats = {
-        str(user_id): chat
+        str(user_id): str(chat)
         for chat, user_id in _rows(
             portal, engine, "SELECT chat_user_id, user_id FROM telegram_users"
         )
@@ -1165,10 +1165,15 @@ def search_authors(
 def job_author(
     portal: BlockingPortal, engine: AsyncEngine, kind: str, person: str
 ) -> None:
-    rows = _rows(
-        portal,
-        engine,
-        "SELECT u.chat_user_id FROM jobs j LEFT JOIN telegram_users u "
-        f"ON u.user_id::text = j.payload ->> 'user_id' WHERE j.kind = '{kind}'",
-    )
-    assert rows == [(person,)]
+    async def read() -> list[str | None]:
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text(
+                    "SELECT u.chat_user_id FROM jobs j LEFT JOIN telegram_users u "
+                    "ON u.user_id::text = j.payload ->> 'user_id' WHERE j.kind = :kind"
+                ),
+                {"kind": kind},
+            )
+            return [chat for (chat,) in found]
+
+    assert portal.call(read) == [person]

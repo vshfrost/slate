@@ -745,9 +745,7 @@ def _chats(portal: BlockingPortal, world: World) -> dict[str, str]:
 @then(parsers.re(r"автори листа: (?P<authors>.+)$"))
 def wait_authors(portal: BlockingPortal, world: World, authors: str) -> None:
     chats = _chats(portal, world)
-    got = {
-        e.ua: chats.get(str(e.user_id), "ніхто") for e in _entries(portal, world)
-    }
+    got = {e.ua: chats.get(str(e.user_id), "ніхто") for e in _entries(portal, world)}
     assert got == dict(re.findall(r'"([^"]+)" — "([^"]+)"', authors))
 
 
