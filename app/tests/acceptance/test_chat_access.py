@@ -112,6 +112,7 @@ def message_use_case(
         access_log=LoggingAccessLog(),
         version=build.version,
         policy=build.policy,
+        ids=SequentialIds(start=500),
     )
 
 
@@ -160,6 +161,7 @@ def click_use_case(
         access_log=LoggingAccessLog(),
         version=build.version,
         policy=build.policy,
+        ids=SequentialIds(start=600),
     )
 
 

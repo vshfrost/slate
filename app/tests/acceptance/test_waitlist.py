@@ -123,6 +123,7 @@ class World:
             messenger=self.messenger,
             access_log=LoggingAccessLog(),
             version="test",
+            ids=SequentialIds(start=500),
         )
 
     def clicks(self) -> HandleChatClick:
@@ -161,6 +162,7 @@ class World:
             messenger=self.messenger,
             access_log=LoggingAccessLog(),
             version="test",
+            ids=SequentialIds(start=600),
         )
 
     def check_waiting(self) -> CheckWaiting:

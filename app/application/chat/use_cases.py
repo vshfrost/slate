@@ -14,6 +14,7 @@ from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.access_log import AccessLog
+from application.ports.ids import IdGenerator
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
@@ -47,6 +48,7 @@ class _ChatUseCase:
     uow: Callable[[], IdentityUnitOfWork]
     messenger: Messenger
     access_log: AccessLog
+    ids: IdGenerator
     version: str
     policy: Mapping[Action, Role] = field(default_factory=lambda: ACTION_ROLES)
 
