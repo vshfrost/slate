@@ -15,6 +15,7 @@ from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from tests.support.ids import SequentialIds
+from tests.support.telegram import register_person, telegram_people
 
 scenarios("features/identity.feature", "features/bootstrap_users.feature")
 
@@ -153,3 +154,35 @@ def tokens_hidden(settings_result: Settings | ValidationError) -> None:
 @when("виконується команда bootstrap користувачів")
 def run_bootstrap(portal: BlockingPortal) -> None:
     portal.call(provision_users, Settings())
+
+
+REGISTERED_ID = "00000000-0000-0000-0000-0000000000aa"
+
+
+@given(parsers.parse('людина "{chat_id}" з імʼям "{name}" уже зареєстрована з чату'))
+def registered(
+    portal: BlockingPortal, engine: AsyncEngine, chat_id: str, name: str
+) -> None:
+    register_person(portal, engine, chat_id, REGISTERED_ID, name)
+
+
+@then(
+    parsers.parse(
+        'в telegram_users людина "{chat_id}" прив\'язана до користувача з роллю "{role}"'
+    )
+)
+def bound(portal: BlockingPortal, engine: AsyncEngine, chat_id: str, role: str) -> None:
+    people = telegram_people(portal, engine)
+    assert [(p[0], p[3]) for p in people] == [(chat_id, role)]
+
+
+@then(
+    parsers.parse(
+        'в telegram_users людина "{chat_id}" лишилась тим самим користувачем '
+        '"{name}" з роллю "{role}"'
+    )
+)
+def same_person(
+    portal: BlockingPortal, engine: AsyncEngine, chat_id: str, name: str, role: str
+) -> None:
+    assert telegram_people(portal, engine) == [(chat_id, REGISTERED_ID, name, role)]

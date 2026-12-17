@@ -21,6 +21,7 @@ from domain.identity.user import ChatUserId
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from tests.support.ids import SequentialIds
 from tests.support.legacy_catalog import LegacyCatalog
+from tests.support.telegram import register_person
 
 scenarios("features/legacy_import.feature", "features/legacy_import_errors.feature")
 
@@ -111,6 +112,15 @@ def _rename(
 @given(parsers.parse('у чаті людину "{old}" звуть "{new}"'))
 def renamed(portal: BlockingPortal, uow: UnitOfWorkFactory, old: str, new: str) -> None:
     _rename(portal, uow, {"ivan": "1001", "maria": "1002"}[old], new)
+
+
+@given(parsers.parse('людина "{chat_id}" з імʼям "{name}" уже зареєстрована з чату'))
+def registered(
+    portal: BlockingPortal, engine: AsyncEngine, chat_id: str, name: str
+) -> None:
+    register_person(
+        portal, engine, chat_id, "00000000-0000-0000-0000-0000000000aa", name
+    )
 
 
 @given("тека старого агента з прикладовими файлами")
