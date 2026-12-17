@@ -1159,3 +1159,16 @@ def search_authors(
         return [chats.get(str(r.user_id), "ніхто") for r in records if r is not None]
 
     assert sorted(portal.call(read)) == sorted(_quoted(people))
+
+
+@then(parsers.parse('задача "{kind}" несе автора "{person}"'))
+def job_author(
+    portal: BlockingPortal, engine: AsyncEngine, kind: str, person: str
+) -> None:
+    rows = _rows(
+        portal,
+        engine,
+        "SELECT u.chat_user_id FROM jobs j LEFT JOIN telegram_users u "
+        f"ON u.user_id::text = j.payload ->> 'user_id' WHERE j.kind = '{kind}'",
+    )
+    assert rows == [(person,)]

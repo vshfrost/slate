@@ -770,3 +770,43 @@ def ordered_search_author(
 
     chats = _chats(portal, world)
     assert [chats.get(u, "ніхто") for u in portal.call(read)] == [person]
+
+
+@given("в листі є тайтл, доданий до появи авторів")
+def legacy_entry(portal: BlockingPortal, world: World) -> None:
+    async def save() -> None:
+        async with world.uow() as tx:
+            await tx.waitlist.add(
+                WaitEntry(
+                    id=world.ids.new(),
+                    kind="movie",
+                    tmdb_id=11,
+                    ua="Дюна",
+                    en="Dune",
+                    year=2021,
+                    season=None,
+                    added_at=world.clock.now(),
+                )
+            )
+            await tx.commit()
+
+    portal.call(save)
+
+
+@when("ставляться задачі перевірки листа", target_fixture="check_jobs")
+def scans(portal: BlockingPortal, world: World) -> list[Job]:
+    portal.call(world.scan().execute, {})
+    return _jobs(portal, world, WAIT_CHECK_JOB)
+
+
+@then(parsers.re(r"задачі перевірки листа несуть авторів: (?P<people>.+)$"))
+def check_authors(
+    portal: BlockingPortal, world: World, check_jobs: list[Job], people: str
+) -> None:
+    chats = _chats(portal, world)
+    got = []
+    for job in check_jobs:
+        assert "user_id" in job.payload, "у задачі перевірки нема user_id"
+        author = job.payload["user_id"]
+        got.append("ніхто" if author is None else chats[str(author)])
+    assert got == _quoted(people)
