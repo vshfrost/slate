@@ -1,11 +1,11 @@
-"""Задача пошуку: Prowlarr двома мовами → порада → «шукаю…» стає результатом."""
+"""Задача пошуку: Prowlarr двома мовами → порада → нове повідомлення з результатом."""
 
 from collections.abc import Callable, Mapping, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from application.ports.clock import Clock
-from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.job_queue import JobAbandoned, JobQueue, JsonValue
 from application.ports.media import (
     CatalogUnavailable,
     IndexUnavailable,
@@ -13,12 +13,11 @@ from application.ports.media import (
     TitleCatalog,
     TitleMatch,
 )
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
 from application.search.check import AUTO_CHECK_JOB
 from application.search.owned import Owned, OwnedLookup
-from application.search.payload import match_from_json
 from domain.identity.ids import UserId
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.ownership import magnet_hash
@@ -37,6 +36,7 @@ from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
 MAX_SEASONS = 5  # скільки різних сезонів питаємо в TMDB за один пошук
 
+SEARCH_FAILED = "Пошук не вдався. Спробуй пізніше."
 INDEX_DOWN = "Пошук не вдався: Prowlarr не відповідає. Спробуй пізніше."
 NO_SECOND_LANGUAGE = "другою мовою не перевірено"
 CATALOG_DOWN = "TMDB не відповідає: шукав лише твоєю назвою, поради неточні"
@@ -71,62 +71,86 @@ class RunSearch:
     owned: OwnedLookup
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        """Повторне виконання (після збою) переписує той самий результат і те саме повідомлення."""
+        """Повторне виконання (після збою) не надсилає вже доставлений результат удруге."""
         query = str(payload["query"])
-        message_id = str(payload["message_id"])
-        sent = SentMessage(message_id)
+        search_id = UUID(str(payload["search_id"]))
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
-        match = match_from_json(payload["match"])
-        catalog_down = False
-        title, year = split_year(query, self.clock.now().year)
-        if payload["lookup_failed"]:
-            try:
-                match = await self.catalog.find(title, year, other_language(title))
-            except CatalogUnavailable:
-                catalog_down = True
-
-        try:
-            found = await self.collect(
-                query,
-                match,
-                title=title,
-                year=year,
-                catalog_down=catalog_down,
-            )
-        except IndexUnavailable:
-            await self.messenger.edit(
-                sent,
-                MessageEdit(title=replies.results_title(query), text=INDEX_DOWN),
-            )
-            return
-
-        record = SearchRecord(
-            id=UUID(str(payload["search_id"])),
-            query=query,
-            created_at=self.clock.now(),
-            message_id=message_id,
-            rows=found.rows,
-            rated=found.rated,
-            trailers=found.trailers,
-            notes=found.notes,
-            match=match,
-            user_id=None if author is None else UserId.parse(str(author)),
-        )
         async with self.uow() as tx:
-            await tx.searches.save(record)
-            await tx.commit()
-        text, buttons = replies.results(record, 1)
-        await self.messenger.edit(
-            sent,
-            MessageEdit(title=replies.results_title(query), text=text, buttons=buttons),
-        )
+            record = await tx.searches.get(search_id)
+        if record is None or not record.message_id:
+            try:
+                record = await self._prepare(
+                    search_id,
+                    query,
+                    None if author is None else UserId.parse(str(author)),
+                )
+            except IndexUnavailable:
+                await self._fail(query, INDEX_DOWN)
+                return
+            except Exception as error:
+                await self._fail(query, SEARCH_FAILED)
+                # Людині вже відповіли: повтор надіслав би помилку ще раз.
+                raise JobAbandoned(f"{type(error).__name__}: {error}") from error
+            record = await self._deliver(record)
         if best_picks(record.rows)[0] is not None:
             await self.queue.enqueue(
                 AUTO_CHECK_JOB,
                 {"search_id": record.id.hex, "user_id": author},
                 unique_key=f"{AUTO_CHECK_JOB}:{record.id.hex}",
             )
+
+    async def _prepare(
+        self, search_id: UUID, query: str, user_id: UserId | None
+    ) -> SearchRecord:
+        """Шукає й зберігає результат ще без повідомлення."""
+        match: TitleMatch | None = None
+        catalog_down = False
+        title, year = split_year(query, self.clock.now().year)
+        try:
+            match = await self.catalog.find(title, year, other_language(title))
+        except CatalogUnavailable:
+            catalog_down = True
+        found = await self.collect(
+            query, match, title=title, year=year, catalog_down=catalog_down
+        )
+        record = SearchRecord(
+            id=search_id,
+            query=query,
+            created_at=self.clock.now(),
+            message_id="",
+            rows=found.rows,
+            rated=found.rated,
+            trailers=found.trailers,
+            notes=found.notes,
+            match=match,
+            user_id=user_id,
+        )
+        # Запис є ще до відправки: кнопки можуть натиснути одразу.
+        await self._save(record)
+        return record
+
+    async def _deliver(self, record: SearchRecord) -> SearchRecord:
+        text, buttons = replies.results(record, 1)
+        sent = await self.messenger.send(
+            OutgoingMessage(
+                title=replies.results_title(record.query),
+                text=text,
+                buttons=buttons,
+                image=None if record.match is None else record.match.poster,
+            )
+        )
+        record = replace(record, message_id=sent.id)
+        await self._save(record)
+        return record
+
+    async def _fail(self, query: str, reason: str) -> None:
+        await self.messenger.send(replies.search_failed(query, reason))
+
+    async def _save(self, record: SearchRecord) -> None:
+        async with self.uow() as tx:
+            await tx.searches.save(record)
+            await tx.commit()
 
     async def collect(
         self,

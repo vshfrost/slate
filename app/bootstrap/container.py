@@ -191,7 +191,6 @@ def build_container(settings: Settings) -> Container:
         messenger=messenger,
         handle_chat_message=HandleChatMessage(
             start_search=StartSearch(
-                catalog=catalog,
                 messenger=messenger,
                 queue=queue,
                 ids=UuidGenerator(),
