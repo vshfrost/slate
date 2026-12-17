@@ -375,7 +375,7 @@ def note_is(portal: BlockingPortal, engine: AsyncEngine, title: str, note: str) 
 @then(parsers.parse('шукали "{query}"'))
 def searched(messenger: FakeMessenger, query: str) -> None:
     assert messenger.sent[-1].title.startswith("🔎")
-    assert messenger.sent[-1].text == query
+    assert messenger.sent[-1].text == f"Зрозумів, шукаю {query}"
 
 
 @then("пошуку не було")

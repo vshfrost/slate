@@ -19,6 +19,7 @@ from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import Job
@@ -45,6 +46,7 @@ from application.stream.measure import MEASURE_JOB, MeasureSpeed
 from application.stream.run import STREAM_JOB, StreamRelease
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.jobs.retry import RetryPolicy
 from domain.releases.chain_profile import load_chain_config
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
@@ -534,6 +536,40 @@ def sent_count(messenger: FakeMessenger, count: int) -> None:
 @given("пошук падає з несподіваною помилкою")
 def search_crashes(index: FakeIndex) -> None:
     index.crash = True
+
+
+@when("воркер черги виконує задачу пошуку")
+def worker_runs_search(
+    portal: BlockingPortal,
+    run_search: RunSearch,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
+    processor = JobProcessor(
+        queue=queue,
+        handlers={SEARCH_JOB: run_search.execute},
+        retry=RetryPolicy(
+            max_attempts=3,
+            base_delay=timedelta(seconds=1),
+            max_delay=timedelta(seconds=1),
+        ),
+        clock=clock,
+        worker_id="test",
+    )
+    assert portal.call(processor.run_next)
+
+
+@then(parsers.parse('задача пошуку провалена без повтору з помилкою "{fragment}"'))
+def search_failed_for_good(
+    portal: BlockingPortal, engine: AsyncEngine, fragment: str
+) -> None:
+    ((state, attempts, error),) = _rows(
+        portal,
+        engine,
+        "SELECT state, attempts, last_error FROM jobs WHERE kind = 'search'",
+    )
+    assert (state, attempts) == ("failed", 1)
+    assert fragment in str(error)
 
 
 @when("воркер виконує ту саму задачу пошуку двічі")
