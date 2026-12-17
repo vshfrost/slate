@@ -1,6 +1,6 @@
 """Задача «⬇️ Скачати»: перевірка місця → qBittorrent → історія."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
@@ -40,6 +40,8 @@ class DownloadRelease:
     downloads: Downloads
     limit_bytes: int
     remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
+    # Прибирає запис листа очікування, коли роздачу додано.
+    fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не додає вдруге й не дублює історію."""
@@ -99,6 +101,8 @@ class DownloadRelease:
                 )
             )
             await tx.commit()
+        if self.fulfilled is not None:
+            await self.fulfilled(payload)
         reply = replies.added if present is None else replies.already
         await self._say(sent, reply(title))
 

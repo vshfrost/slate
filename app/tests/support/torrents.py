@@ -34,6 +34,10 @@ class FakeStreamer:
         self.preloaded: list[tuple[str, int]] = []
         self.file_list: list[TorrentFile] | None = None
         self.speeds: list[float] = []  # Мбіт/с: по одному на замір, далі нулі
+        self.topics: dict[str, str] = {}  # .torrent-лінк → hash, який віддає зараз
+        self.dead_links: set[str] = set()
+        self.files_by_hash: dict[str, list[TorrentFile]] = {}
+        self.marks: dict[str, set[int]] = {}  # hash → переглянуті файли
 
     async def listed(self) -> dict[str, str]:
         self._check()
@@ -41,6 +45,12 @@ class FakeStreamer:
 
     async def load(self, link: str, within: float) -> TorrentSource:
         self._check()
+        if link in self.dead_links:
+            raise TorrentsUnavailable(".torrent не віддано: HTTP 404")
+        if link in self.topics:
+            return TorrentSource(
+                info_hash=self.topics[link], link=link, content=b"d4:infodee"
+            )
         return TorrentSource(info_hash=info_hash_of(link), link=link)
 
     async def add(
@@ -59,6 +69,8 @@ class FakeStreamer:
         if self.no_files:
             self._clock.advance(timedelta(seconds=within))
             return []
+        if info_hash in self.files_by_hash:
+            return list(self.files_by_hash[info_hash])
         if self.file_list is not None:
             return list(self.file_list)
         return [
@@ -66,6 +78,18 @@ class FakeStreamer:
             TorrentFile(2, 20 * GB, "Film/film.mkv"),
             TorrentFile(3, 100, "Film/subs.srt"),
         ]
+
+    async def viewed(self, info_hash: str) -> set[int]:
+        self._check()
+        return set(self.marks.get(info_hash, set()))
+
+    async def mark_viewed(self, info_hash: str, file_id: int) -> None:
+        self._check()
+        self.marks.setdefault(info_hash, set()).add(file_id)
+
+    async def rename(self, info_hash: str, title: str) -> None:
+        self._check()
+        self.torrents[info_hash] = title
 
     async def preload(self, info_hash: str, file_id: int) -> None:
         self.preloaded.append((info_hash, file_id))
@@ -178,6 +202,7 @@ class FakeProbe:
         self.moov_at_end = False
         self.interleave_gap: int | None = None
         self.failing = False
+        self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
 
     async def probe(self, url: str, within: float) -> ProbeData:
         self.calls.append((url, within))
@@ -194,7 +219,12 @@ class FakeProbe:
             ]
         )
         streams = [
-            stream("video", 0, self.video_codec, side_data_list=side),
+            stream(
+                "video",
+                0,
+                "av1" if any(h in url for h in self.av1) else self.video_codec,
+                side_data_list=side,
+            ),
             stream("audio", 1, "eac3", tags={"language": "ukr", "title": "Дубляж"}),
             stream("subtitle", 2, "subrip", tags={"language": "eng"}),
         ]

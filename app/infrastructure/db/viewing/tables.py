@@ -21,6 +21,17 @@ class ViewRow(Base):
     watched_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     downloaded: Mapped[bool] = mapped_column(server_default=false())
     size: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
+    note: Mapped[str] = mapped_column(Text, server_default=text("''"))
+
+
+class NotePromptRow(Base):
+    """Хто зараз пише нотатку й до якого запису."""
+
+    __tablename__ = "note_prompts"
+
+    user_id: Mapped[UUID] = mapped_column(primary_key=True)
+    view_id: Mapped[UUID]
+    asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
 
 
 class SpeedSampleRow(Base):

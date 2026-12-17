@@ -1,0 +1,60 @@
+"""Порт листа очікування: тайтли, на які чекаємо кращу роздачу."""
+
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Literal, Protocol
+from uuid import UUID
+
+from application.ports.searches import SearchRow
+from application.ports.unit_of_work import UnitOfWork
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Offer:
+    """Роздачі з останнього повідомлення: за ними працюють його кнопки."""
+
+    id: UUID
+    rows: tuple[SearchRow, ...]  # у порядку кнопок
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WaitEntry:
+    id: UUID
+    kind: Literal["movie", "tv"]
+    tmdb_id: int
+    ua: str  # назва з TMDB; порожньо — нема
+    en: str
+    year: int | None
+    season: int | None  # лише серіал
+    added_at: datetime
+    notified: tuple[int, ...] | None = None  # якість із попереднього повідомлення
+    offer: Offer | None = None
+
+    @property
+    def name(self) -> str:
+        return self.ua or self.en
+
+
+class WaitlistRepository(Protocol):
+    async def add(self, entry: WaitEntry) -> bool:
+        """`False` — той самий тип, твір TMDB і сезон уже чекаємо."""
+        ...
+
+    async def get(
+        self, entry_id: UUID, *, for_update: bool = False
+    ) -> WaitEntry | None: ...
+
+    async def all(self) -> list[WaitEntry]:
+        """Найдавніші першими."""
+        ...
+
+    async def save(self, entry: WaitEntry) -> None:
+        """Міняє `notified` і `offer`; прибраний запис не відновлює."""
+        ...
+
+    async def remove(self, entry_id: UUID) -> None: ...
+
+
+class WaitlistUnitOfWork(UnitOfWork, Protocol):
+    @property
+    def waitlist(self) -> WaitlistRepository: ...

@@ -5,6 +5,7 @@
 """
 
 from dataclasses import dataclass
+from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -24,9 +25,22 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
+from application.series.check import CheckSeries, ScanSeries
+from application.series.register import RegisterSeries
+from application.series.show import SeriesList
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
+from application.waitlist.add import AddToWaitlist
+from application.waitlist.check import CheckWaiting, ScanWaitlist
+from application.waitlist.clicks import WaitClicks
+from application.waitlist.fulfil import FulfilWait
+from application.waitlist.show import WaitList
+from application.watched.clicks import WatchedClicks
+from application.watched.log import LogView
+from application.watched.notes import WatchedNotes
+from application.watched.show import WatchedList
 from bootstrap.settings import Settings
+from domain.jobs.cron import CronSchedule
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
@@ -72,6 +86,10 @@ class Container:
     downloads_list: DownloadsList
     remove_stream: RemoveStream
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
+    scan_waitlist: ScanWaitlist
+    check_waiting: CheckWaiting
+    scan_series: ScanSeries
+    check_series: CheckSeries
 
 
 def build_container(settings: Settings) -> Container:
@@ -138,7 +156,32 @@ def build_container(settings: Settings) -> Container:
         chain=load_chain_config({}),
     )
     now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
+    waitlist = WaitList(uow=unit_of_work, messenger=messenger)
+    fulfil_wait = FulfilWait(uow=unit_of_work)
+    run_search = RunSearch(
+        uow=unit_of_work,
+        index=ProwlarrIndex(
+            base_url=str(settings.prowlarr_url),
+            api_key=settings.prowlarr_api_key.get_secret_value(),
+            timeout=settings.prowlarr_timeout_seconds,
+        ),
+        catalog=catalog,
+        messenger=messenger,
+        clock=clock,
+        chain=load_chain_config({}),
+        advisor=load_advisor_config({}),
+        space_bytes=DOWNLOAD_LIMIT_BYTES,
+        queue=queue,
+        owned=owned,
+    )
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
+    watched_list = WatchedList(
+        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+    )
+    watched_notes = WatchedNotes(uow=unit_of_work, messenger=messenger, clock=clock)
+    zone = ZoneInfo(settings.timezone)
+    series_list = SeriesList(uow=unit_of_work, messenger=messenger, zone=zone)
+    stream_base = str(settings.stream_base_url or "").rstrip("/")
     return Container(
         settings=settings,
         engine=engine,
@@ -156,6 +199,16 @@ def build_container(settings: Settings) -> Container:
             ),
             downloads_list=downloads_list,
             now_list=now_list,
+            waitlist=waitlist,
+            watched_list=watched_list,
+            series_list=series_list,
+            watched_notes=watched_notes,
+            log_view=LogView(
+                uow=unit_of_work,
+                messenger=messenger,
+                clock=clock,
+                ids=UuidGenerator(),
+            ),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -170,6 +223,22 @@ def build_container(settings: Settings) -> Container:
                 owned=owned,
                 streamer=torrserver,
                 ids=UuidGenerator(),
+                waiting=AddToWaitlist(
+                    uow=unit_of_work,
+                    catalog=catalog,
+                    messenger=messenger,
+                    clock=clock,
+                    ids=UuidGenerator(),
+                ),
+            ),
+            wait_clicks=WaitClicks(
+                uow=unit_of_work,
+                searches=unit_of_work,
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
+                ids=UuidGenerator(),
+                listing=waitlist,
             ),
             download_clicks=DownloadClicks(
                 downloads=qbittorrent,
@@ -184,27 +253,14 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
                 listing=now_list,
             ),
+            watched_clicks=WatchedClicks(listing=watched_list, notes=watched_notes),
+            series_list=series_list,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
             version=settings.version,
         ),
-        run_search=RunSearch(
-            uow=unit_of_work,
-            index=ProwlarrIndex(
-                base_url=str(settings.prowlarr_url),
-                api_key=settings.prowlarr_api_key.get_secret_value(),
-                timeout=settings.prowlarr_timeout_seconds,
-            ),
-            catalog=catalog,
-            messenger=messenger,
-            clock=clock,
-            chain=load_chain_config({}),
-            advisor=load_advisor_config({}),
-            space_bytes=DOWNLOAD_LIMIT_BYTES,
-            queue=queue,
-            owned=owned,
-        ),
+        run_search=run_search,
         run_check=RunCheck(
             uow=unit_of_work,
             messenger=messenger,
@@ -226,8 +282,15 @@ def build_container(settings: Settings) -> Container:
             catalog=catalog,
             streamer=torrserver,
             library=library,
-            stream_base=str(settings.stream_base_url or "").rstrip("/"),
+            stream_base=stream_base,
             media_server=jellyfin,
+            series=RegisterSeries(
+                uow=unit_of_work,
+                catalog=catalog,
+                clock=clock,
+                times=settings.series_check_times,
+            ),
+            fulfilled=fulfil_wait,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -243,6 +306,7 @@ def build_container(settings: Settings) -> Container:
             downloads=qbittorrent,
             limit_bytes=DOWNLOAD_LIMIT_BYTES,
             remux=auto_remux,
+            fulfilled=fulfil_wait,
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,
@@ -260,4 +324,43 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
         ),
         auto_remux=auto_remux,
+        scan_waitlist=ScanWaitlist(
+            uow=unit_of_work,
+            queue=queue,
+            clock=clock,
+            zone=ZoneInfo(settings.timezone),
+        ),
+        check_waiting=CheckWaiting(
+            uow=unit_of_work,
+            search=run_search,
+            check_file=check_file,
+            messenger=messenger,
+            ids=UuidGenerator(),
+            chain=load_chain_config({}),
+        ),
+        scan_series=ScanSeries(
+            uow=unit_of_work,
+            queue=queue,
+            clock=clock,
+            crons=series_crons(settings),
+            zone=zone,
+        ),
+        check_series=CheckSeries(
+            uow=unit_of_work,
+            queue=queue,
+            clock=clock,
+            streamer=torrserver,
+            library=library,
+            stream_base=stream_base,
+            media_server=jellyfin,
+            messenger=messenger,
+        ),
+    )
+
+
+def series_crons(settings: Settings) -> tuple[CronSchedule, ...]:
+    """Cron на кожен час перевірки серіалів."""
+    return tuple(
+        CronSchedule.parse(f"{at.minute} {at.hour} * * *")
+        for at in settings.series_check_times
     )

@@ -11,7 +11,7 @@ class Action(StrEnum):
     SEARCH = "search"  # будь-який текст, що не команда
     PAGE = "page"  # «◀️ ▶️» під результатом пошуку
     PICK = "pick"  # номер роздачі
-    WAIT = "wait"  # «⏳ Чекати»
+    WAIT = "wait"  # «⏳ Чекати» і `/wait`
     CHECK = "check"  # «🔎 Перевірити» на картці
     STREAM = "stream"  # «▶️ Стрім»
     DOWNLOAD = "download"  # «⬇️ Скачати»
@@ -22,9 +22,24 @@ class Action(StrEnum):
     NOW = "now"  # `/now` і «Ні» під питанням про стрім
     DROP = "drop"  # «🗑» біля стріму
     DROP_YES = "drop_yes"  # «Так» під питанням про стрім
+    UNWAIT = "unwait"  # «🗑» у `/wait`
+    WAIT_STREAM = "wait_stream"  # «стрімити» під повідомленням листа
+    WAIT_DOWNLOAD = "wait_download"  # «скачати» там само
+    WAIT_KEEP = "wait_keep"  # «Ще чекаємо»
+    WATCHED = "watched"  # `/watched` і гортання
+    NOTE = "note"  # «📝 нотатка»
+    LOG = "log"  # `/log <назва>`
+    SERIES = "series"  # `/series`
+    UNWATCH = "unwatch"  # «перестати стежити»
 
 
-ACTION_ROLES: Mapping[Action, Role] = dict.fromkeys(Action, Role.USER)
+ACTION_ROLES: Mapping[Action, Role] = {
+    **dict.fromkeys(Action, Role.USER),
+    # user — усе, крім нотаток, правки переглянутого й «перестати стежити».
+    Action.NOTE: Role.ADMIN,
+    Action.LOG: Role.ADMIN,
+    Action.UNWATCH: Role.ADMIN,
+}
 
 
 def allowed(

@@ -8,7 +8,9 @@ from infrastructure.db.identity import tables as _identity_tables  # noqa: F401
 from infrastructure.db.jobs.tables import JobRow
 from infrastructure.db.remux import tables as _remux_tables  # noqa: F401
 from infrastructure.db.search import tables as _search_tables  # noqa: F401
+from infrastructure.db.series import tables as _series_tables  # noqa: F401
 from infrastructure.db.viewing import tables as _viewing_tables  # noqa: F401
+from infrastructure.db.waitlist import tables as _waitlist_tables  # noqa: F401
 
 metadata = Base.metadata
 

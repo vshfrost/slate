@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, String
+from sqlalchemy import CheckConstraint, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.db.base import Base
@@ -16,3 +16,5 @@ class UserRow(Base):
     # Id людини в каналі чату; один id — один користувач.
     chat_user_id: Mapped[str] = mapped_column(String(64), unique=True)
     role: Mapped[str] = mapped_column(String(16))
+    # Імʼя з чату: лише щоб показати, хто дивився.
+    name: Mapped[str] = mapped_column(String(64), server_default=text("''"))

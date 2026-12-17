@@ -6,7 +6,15 @@ from domain.identity.access import Action
 # Решта дій — кнопки чи звичайний текст, команд для них нема.
 _COMMANDS = {
     f"/{action.value}": action
-    for action in (Action.VERSION, Action.DOWNLOADS, Action.NOW)
+    for action in (
+        Action.VERSION,
+        Action.DOWNLOADS,
+        Action.NOW,
+        Action.WAIT,
+        Action.WATCHED,
+        Action.LOG,
+        Action.SERIES,
+    )
 }
 
 

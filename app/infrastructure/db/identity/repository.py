@@ -44,6 +44,13 @@ class SqlAlchemyUserRepository:
             .values(role=user.role.value)
         )
 
+    async def set_name(self, user_id: UserId, name: str) -> None:
+        await self._session.execute(
+            update(UserRow)
+            .where(UserRow.id == user_id.value, UserRow.name != name)
+            .values(name=name)
+        )
+
     async def count(self) -> int:
         return (
             await self._session.scalar(select(func.count()).select_from(UserRow)) or 0

@@ -38,3 +38,13 @@ def test_action_missing_from_policy_is_denied_even_to_admin() -> None:
 def test_roles_have_stable_values() -> None:
     assert (Role.ADMIN.value, Role.USER.value) == ("admin", "user")
     assert Role("admin") is Role.ADMIN
+
+
+def test_history_is_open_to_user() -> None:
+    assert allowed(Role.USER, Action.WATCHED)
+
+
+@pytest.mark.parametrize("action", [Action.NOTE, Action.LOG])
+def test_notes_and_manual_records_are_for_admin_only(action: Action) -> None:
+    assert not allowed(Role.USER, action)
+    assert allowed(Role.ADMIN, action)

@@ -1,0 +1,721 @@
+"""Кроки для features/wait_*.feature: лист очікування на справжньому Postgres."""
+
+from collections.abc import Callable
+from dataclasses import dataclass, field
+from datetime import UTC, datetime, time, timedelta
+from pathlib import Path
+from typing import Literal
+from zoneinfo import ZoneInfo
+
+import pytest
+from anyio.from_thread import BlockingPortal
+from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
+from application.download.add import DOWNLOAD_JOB, DownloadRelease
+from application.download.progress import DownloadsList
+from application.download.remove import DownloadClicks
+from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.jobs.scheduler import Scheduler
+from application.now.remove import NowClicks
+from application.now.show import NowList
+from application.ports.job_queue import Job
+from application.ports.media import TitleMatch, WorkDetails
+from application.ports.messenger import OutgoingMessage
+from application.ports.searches import SearchRecord
+from application.ports.waitlist import WaitEntry
+from application.search.check import CheckFile
+from application.search.clicks import SearchClicks
+from application.search.owned import OwnedLookup
+from application.search.run import RunSearch
+from application.search.start import StartSearch
+from application.series.register import RegisterSeries
+from application.stream.run import STREAM_JOB, StreamRelease
+from application.waitlist.check import (
+    WAIT_CHECK_JOB,
+    WAIT_SCAN_JOB,
+    CheckWaiting,
+    ScanWaitlist,
+)
+from application.waitlist.fulfil import FulfilWait
+from bootstrap.worker import SCHEDULE
+from domain.identity.role import Role
+from domain.identity.user import ChatUserId
+from domain.releases.chain_profile import load_chain_config
+from domain.search.releases import FoundRelease
+from domain.viewing.advisor import load_advisor_config
+from infrastructure.audit.access_log import LoggingAccessLog
+from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.strm import FilesystemStrmLibrary
+from tests.support.clock import FakeClock
+from tests.support.ids import SequentialIds
+from tests.support.library import FakeMediaServer
+from tests.support.messenger import FakeMessenger
+from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.series import series_list
+from tests.support.torrents import (
+    FakeDownloads,
+    FakeProbe,
+    FakeStreamer,
+    info_hash_of,
+)
+from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
+from tests.support.watched import Watched
+from tests.support.watched import watched as watched_parts
+
+scenarios(
+    "features/wait_list.feature",
+    "features/wait_check.feature",
+    "features/wait_buttons.feature",
+)
+
+GB = 1024**3
+KYIV = ZoneInfo("Europe/Kyiv")
+OFFER_END = ": зʼявилась роздача"
+
+
+@dataclass(frozen=True)
+class Work:
+    kind: Literal["movie", "tv"]
+    details: WorkDetails
+
+
+@dataclass
+class World:
+    """Усе, що сценарій задає й перевіряє."""
+
+    uow: UnitOfWorkFactory
+    queue: PostgresJobQueue
+    clock: FakeClock
+    ids: SequentialIds
+    root: Path
+    messenger: FakeMessenger = field(default_factory=FakeMessenger)
+    catalog: FakeCatalog = field(default_factory=FakeCatalog)
+    index: FakeIndex = field(default_factory=FakeIndex)
+    probe: FakeProbe = field(default_factory=FakeProbe)
+    downloads: FakeDownloads = field(default_factory=FakeDownloads)
+    works: dict[int, Work] = field(default_factory=dict)
+
+    def __post_init__(self) -> None:
+        self.streamer = FakeStreamer(self.clock)
+        self.owned = OwnedLookup(streamer=self.streamer, downloads=self.downloads)
+
+    def chat(self) -> HandleChatMessage:
+        return HandleChatMessage(
+            start_search=StartSearch(
+                catalog=self.catalog,
+                messenger=self.messenger,
+                queue=self.queue,
+                ids=self.ids,
+                clock=self.clock,
+            ),
+            downloads_list=self._downloads_list(),
+            now_list=self._now_list(),
+            waitlist=wait_list(self.uow, self.messenger),
+            watched_list=self._watched().listing,
+            watched_notes=self._watched().notes,
+            log_view=self._watched().log,
+            series_list=series_list(self.uow, self.messenger),
+            uow=self.uow,
+            messenger=self.messenger,
+            access_log=LoggingAccessLog(),
+            version="test",
+        )
+
+    def clicks(self) -> HandleChatClick:
+        return HandleChatClick(
+            search_clicks=SearchClicks(
+                uow=self.uow,
+                messenger=self.messenger,
+                clock=self.clock,
+                queue=self.queue,
+                owned=self.owned,
+                streamer=self.streamer,
+                ids=self.ids,
+                waiting=add_to_waitlist(
+                    self.uow, self.messenger, self.clock, self.ids, self.catalog
+                ),
+            ),
+            download_clicks=DownloadClicks(
+                downloads=self.downloads,
+                messenger=self.messenger,
+                clock=self.clock,
+                listing=self._downloads_list(),
+            ),
+            now_clicks=NowClicks(
+                streamer=self.streamer,
+                messenger=self.messenger,
+                queue=self.queue,
+                clock=self.clock,
+                listing=self._now_list(),
+            ),
+            wait_clicks=wait_clicks(
+                self.uow, self.messenger, self.queue, self.clock, self.ids
+            ),
+            watched_clicks=self._watched().clicks,
+            series_list=series_list(self.uow, self.messenger),
+            uow=self.uow,
+            messenger=self.messenger,
+            access_log=LoggingAccessLog(),
+            version="test",
+        )
+
+    def check_waiting(self) -> CheckWaiting:
+        chain = load_chain_config({})
+        return CheckWaiting(
+            uow=self.uow,
+            search=RunSearch(
+                uow=self.uow,
+                index=self.index,
+                catalog=self.catalog,
+                messenger=self.messenger,
+                clock=self.clock,
+                chain=chain,
+                advisor=load_advisor_config({}),
+                space_bytes=70 * GB,
+                queue=self.queue,
+                owned=self.owned,
+            ),
+            check_file=CheckFile(
+                streamer=self.streamer,
+                probe=self.probe,
+                owned=self.owned,
+                clock=self.clock,
+                chain=chain,
+            ),
+            messenger=self.messenger,
+            ids=self.ids,
+            chain=chain,
+        )
+
+    def scan(self) -> ScanWaitlist:
+        return ScanWaitlist(uow=self.uow, queue=self.queue, clock=self.clock, zone=KYIV)
+
+    def _downloads_list(self) -> DownloadsList:
+        return DownloadsList(
+            downloads=self.downloads,
+            messenger=self.messenger,
+            queue=self.queue,
+            clock=self.clock,
+        )
+
+    def _watched(self) -> Watched:
+        return watched_parts(
+            self.uow, self.messenger, self.clock, SequentialIds(start=700)
+        )
+
+    def _now_list(self) -> NowList:
+        return NowList(
+            streamer=self.streamer,
+            downloads=self.downloads,
+            messenger=self.messenger,
+        )
+
+
+@pytest.fixture
+def world(
+    engine: AsyncEngine,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    ids: SequentialIds,
+    tmp_path: Path,
+) -> World:
+    return World(
+        uow=unit_of_work_factory(engine),
+        queue=queue,
+        clock=clock,
+        ids=ids,
+        root=tmp_path,
+    )
+
+
+def _entries(portal: BlockingPortal, world: World) -> list[WaitEntry]:
+    async def read() -> list[WaitEntry]:
+        async with world.uow() as tx:
+            return await tx.waitlist.all()
+
+    return portal.call(read)
+
+
+def _jobs(portal: BlockingPortal, world: World, *kinds: str) -> list[Job]:
+    """Забирає з черги готові задачі, повертає потрібні."""
+    found: list[Job] = []
+
+    async def drain() -> None:
+        while (job := await world.queue.claim("test")) is not None:
+            await world.queue.complete(job.id, attempt=job.attempts)
+            if job.kind in kinds:
+                found.append(job)
+
+    portal.call(drain)
+    return found
+
+
+def _offers(world: World) -> list[OutgoingMessage]:
+    return [m for m in world.messenger.sent if m.title.endswith(OFFER_END)]
+
+
+def _labels(message: OutgoingMessage) -> list[str]:
+    return [button.text for row in message.buttons for button in row]
+
+
+def _quoted(values: str) -> list[str]:
+    return [value.strip().strip('"') for value in values.split(",")]
+
+
+def _press(
+    portal: BlockingPortal,
+    world: World,
+    person: str,
+    message: OutgoingMessage,
+    label: str,
+) -> None:
+    button = next(b for row in message.buttons for b in row if b.text == label)
+    data = {"action": button.action.value, **button.args}
+    portal.call(world.clicks().execute, ChatPerson(person), data)
+
+
+@given(parsers.parse('в базі є admin "{admin}" і user "{user}"'))
+def people(portal: BlockingPortal, world: World, admin: str, user: str) -> None:
+    entries = [
+        ProvisionEntry(ChatUserId(admin), Role.ADMIN),
+        ProvisionEntry(ChatUserId(user), Role.USER),
+    ]
+    portal.call(ProvisionUsers(uow=world.uow, ids=world.ids).execute, entries)
+
+
+@given(parsers.parse('TMDB: фільм {number:d} "{ua}" / "{en}" року {year:d}'))
+def movie(world: World, number: int, ua: str, en: str, year: int) -> None:
+    world.works[number] = Work("movie", WorkDetails(ua=ua, en=en, year=year))
+
+
+@given(
+    parsers.parse(
+        'TMDB: серіал {number:d} "{ua}" / "{en}" року {year:d}, найновіший сезон {season:d}'
+    )
+)
+def series(world: World, number: int, ua: str, en: str, year: int, season: int) -> None:
+    world.works[number] = Work("tv", WorkDetails(ua=ua, en=en, year=year))
+    world.catalog.season = season
+
+
+@given(parsers.parse("тривалість за TMDB {minutes:d} хвилин"))
+def runtime(world: World, minutes: int) -> None:
+    world.catalog.runtime = minutes
+    world.catalog.episodes = 8
+
+
+@given(parsers.parse("найновішим сезоном став {season:d}"))
+@when(parsers.parse("найновішим сезоном став {season:d}"))
+def new_season(world: World, season: int) -> None:
+    world.catalog.season = season
+
+
+@given("TMDB недоступний для листа")
+def tmdb_down(world: World) -> None:
+    world.catalog.down = True
+
+
+def _wait_on(
+    portal: BlockingPortal,
+    world: World,
+    person: str,
+    query: str,
+    match: TitleMatch | None,
+    later: timedelta = timedelta(0),
+) -> None:
+    """Збережений результат пошуку й натиснута під ним «⏳ Чекати»."""
+    record = SearchRecord(
+        id=world.ids.new(),
+        query=query,
+        created_at=world.clock.now(),
+        message_id="m0",
+        rows=(),
+        match=match,
+    )
+
+    async def save() -> None:
+        async with world.uow() as tx:
+            await tx.searches.save(record)
+            await tx.commit()
+
+    portal.call(save)
+    world.clock.advance(later)
+    data = {"action": "wait", "search": record.id.hex}
+    portal.call(world.clicks().execute, ChatPerson(person), data)
+
+
+def _wait_work(
+    portal: BlockingPortal,
+    world: World,
+    person: str,
+    number: int,
+    later: timedelta = timedelta(0),
+) -> None:
+    work = world.works[number]
+    world.catalog.work = work.details
+    match = TitleMatch(tmdb_id=number, kind=work.kind, title=work.details.en)
+    _wait_on(portal, world, person, work.details.ua, match, later)
+
+
+@given(parsers.parse('людина "{person}" тисне «Чекати» на творі {number:d}'))
+@when(parsers.parse('людина "{person}" тисне «Чекати» на творі {number:d}'))
+def waits(portal: BlockingPortal, world: World, person: str, number: int) -> None:
+    _wait_work(portal, world, person, number)
+
+
+@when(
+    parsers.parse(
+        'людина "{person}" тисне «Чекати» на творі {number:d} через {hours:d} годин після пошуку'
+    )
+)
+def waits_late(
+    portal: BlockingPortal, world: World, person: str, number: int, hours: int
+) -> None:
+    _wait_work(portal, world, person, number, timedelta(hours=hours))
+
+
+@when(
+    parsers.parse(
+        'людина "{person}" тисне «Чекати» на пошуку "{query}", якого TMDB не знає'
+    )
+)
+def waits_unknown(
+    portal: BlockingPortal, world: World, person: str, query: str
+) -> None:
+    _wait_on(portal, world, person, query, None)
+
+
+@given(parsers.parse("в листі чекають {count:d} фільмів"))
+def many(portal: BlockingPortal, world: World, count: int) -> None:
+    for number in range(100, 100 + count):
+        details = WorkDetails(ua=f"Фільм {number}", year=2020)
+        world.works[number] = Work("movie", details)
+        _wait_work(portal, world, "1002", number)
+    assert len(_entries(portal, world)) == count
+
+
+@given(parsers.parse('людина "{person}" пише в лист "{message}"'))
+@when(parsers.parse('людина "{person}" пише в лист "{message}"'))
+def writes(portal: BlockingPortal, world: World, person: str, message: str) -> None:
+    portal.call(world.chat().execute, ChatPerson(person), message)
+
+
+@given(parsers.parse('людина "{person}" тисне в листі "{label}"'))
+@when(parsers.parse('людина "{person}" тисне в листі "{label}"'))
+def presses(portal: BlockingPortal, world: World, person: str, label: str) -> None:
+    message = next(
+        (m for m in reversed(world.messenger.sent) if label in _labels(m)), None
+    )
+    assert message is not None, f"кнопки {label} нема"
+    _press(portal, world, person, message, label)
+
+
+@when(parsers.parse('людина "{person}" тисне кнопку "{label}" попереднього списку'))
+def presses_old(portal: BlockingPortal, world: World, person: str, label: str) -> None:
+    message = next((m for m in world.messenger.sent if label in _labels(m)), None)
+    assert message is not None, f"кнопки {label} нема"
+    _press(portal, world, person, message, label)
+
+
+@when(parsers.parse('людина "{person}" тисне в листі "{label}" того ж повідомлення'))
+def presses_same(portal: BlockingPortal, world: World, person: str, label: str) -> None:
+    _press(portal, world, person, _offers(world)[-1], label)
+
+
+@when(
+    parsers.parse('людина "{person}" тисне "{label}" першого повідомлення про роздачу')
+)
+def presses_first(
+    portal: BlockingPortal, world: World, person: str, label: str
+) -> None:
+    _press(portal, world, person, _offers(world)[0], label)
+
+
+@then("у листі:")
+def listed(portal: BlockingPortal, world: World, datatable: list[list[str]]) -> None:
+    got = [
+        [
+            e.kind,
+            e.ua,
+            e.en,
+            str(e.year),
+            "-" if e.season is None else str(e.season),
+        ]
+        for e in _entries(portal, world)
+    ]
+    assert got == datatable[1:]
+
+
+@then(parsers.parse("в листі {count:d} тайтл"))
+def size(portal: BlockingPortal, world: World, count: int) -> None:
+    assert len(_entries(portal, world)) == count
+
+
+@then(parsers.parse('надіслано повідомлення "{title}" з текстом "{body}"'))
+def sent(world: World, title: str, body: str) -> None:
+    assert world.messenger.sent, "повідомлень нема"
+    last = world.messenger.sent[-1]
+    assert (last.title, last.text) == (title, body.replace("\\n", "\n"))
+
+
+@then(parsers.re(r"кнопки повідомлення: (?P<labels>.+)$"))
+def buttons(world: World, labels: str) -> None:
+    assert world.messenger.sent, "повідомлень нема"
+    assert _labels(world.messenger.sent[-1]) == _quoted(labels)
+
+
+@then(parsers.parse('кнопок {count:d}, а текст закінчується "{tail}"'))
+def capped(world: World, count: int, tail: str) -> None:
+    last = world.messenger.sent[-1]
+    assert len(_labels(last)) == count
+    assert last.text.endswith(tail)
+
+
+# --- перевірка за розкладом ---
+
+
+@given(parsers.parse('для "{query}" є роздачі:'))
+def releases(world: World, query: str, datatable: list[list[str]]) -> None:
+    world.index.releases[query] = [
+        FoundRelease(
+            title=name,
+            indexer="Toloka",
+            link=link,
+            info_hash=info_hash_of(link),
+            seeders=100,
+            size=10 * GB,
+            # Prowlarr завжди називає категорію: без неї серіал не впізнати.
+            category=5000 if " S0" in name else 2000,
+        )
+        for name, link in datatable[1:]
+    ]
+
+
+@given(parsers.re(r"файли роздач (?P<links>.+) перекодовуватиме$"))
+def transcodes(world: World, links: str) -> None:
+    world.probe.av1 = {info_hash_of(link) for link in _quoted(links)}
+
+
+@given("ffprobe не читає файли")
+def probe_fails(world: World) -> None:
+    world.probe.failing = True
+
+
+@given("ffprobe знову читає файли")
+def probe_works(world: World) -> None:
+    world.probe.failing = False
+
+
+@given("Prowlarr для листа недоступний")
+def index_down(world: World) -> None:
+    world.index.down = True
+
+
+@given("чат недоступний")
+def chat_down(world: World) -> None:
+    world.messenger.unavailable = True
+
+
+@given("чат знову доступний")
+def chat_up(world: World) -> None:
+    world.messenger.unavailable = False
+
+
+def _scan(portal: BlockingPortal, world: World) -> list[Job]:
+    """Наступного дня: планова задача й усі перевірки, які вона поставила."""
+    world.clock.advance(timedelta(days=1))
+    portal.call(world.scan().execute, {})
+    world.clock.advance(timedelta(hours=2))
+    return _jobs(portal, world, WAIT_CHECK_JOB)
+
+
+@given("настає час перевірки")
+@when("настає час перевірки")
+def check_time(portal: BlockingPortal, world: World) -> None:
+    jobs = _scan(portal, world)
+    assert jobs, "перевірок тайтлів нема в черзі"
+    for job in jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+
+
+@then("перевірка тайтла завершується помилкою")
+def check_fails(portal: BlockingPortal, world: World) -> None:
+    jobs = _scan(portal, world)
+    assert jobs, "перевірок тайтлів нема в черзі"
+    with pytest.raises(Exception, match=r"Prowlarr|канал"):
+        portal.call(world.check_waiting().execute, jobs[0].payload)
+
+
+@given("планова задача листа виконується")
+def scan_once(portal: BlockingPortal, world: World) -> None:
+    portal.call(world.scan().execute, {})
+
+
+@when("планова задача листа виконується двічі")
+def scan_twice(portal: BlockingPortal, world: World) -> None:
+    portal.call(world.scan().execute, {})
+    portal.call(world.scan().execute, {})
+
+
+@when("виконуються перевірки тайтлів")
+def run_checks(portal: BlockingPortal, world: World) -> None:
+    world.clock.advance(timedelta(hours=2))
+    jobs = _jobs(portal, world, WAIT_CHECK_JOB)
+    assert jobs, "перевірок тайтлів нема в черзі"
+    for job in jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+
+
+@then(
+    parsers.parse(
+        "тайтли перевіряються окремими задачами з проміжком {minutes:d} хвилин: {count:d}"
+    )
+)
+def spaced(portal: BlockingPortal, world: World, minutes: int, count: int) -> None:
+    for number in range(count):
+        jobs = _jobs(portal, world, WAIT_CHECK_JOB)
+        assert len(jobs) == 1, f"перевірка {number + 1}"
+        world.clock.advance(timedelta(minutes=minutes))
+    assert _jobs(portal, world, WAIT_CHECK_JOB) == []
+
+
+@when(parsers.parse("воркер звіряє розклад о {times} за UTC"))
+def ticks(portal: BlockingPortal, world: World, times: str) -> None:
+    scheduler = Scheduler(
+        queue=world.queue,
+        clock=world.clock,
+        zone=KYIV,
+        entries=SCHEDULE,
+        grace=timedelta(minutes=10),
+    )
+    for stamp in times.split(", "):
+        hour, minute = map(int, stamp.split(":"))
+        moment = datetime(2026, 1, 2, hour, minute, tzinfo=UTC)
+        world.clock.advance(moment - world.clock.now())
+        portal.call(scheduler.tick)
+
+
+@then(parsers.parse("в черзі {count:d} задачі перевірки листа"))
+def scheduled(portal: BlockingPortal, world: World, count: int) -> None:
+    assert len(_jobs(portal, world, WAIT_SCAN_JOB)) == count
+
+
+@then(parsers.parse("повідомлень про роздачу {count:d}"))
+def offers_count(world: World, count: int) -> None:
+    assert len(_offers(world)) == count
+
+
+@then(parsers.re(r"Prowlarr для листа спитано про (?P<queries>.+)$"))
+def asked(world: World, queries: str) -> None:
+    assert world.index.queries == _quoted(queries)
+
+
+@then("Prowlarr для листа не питали")
+def not_asked(world: World) -> None:
+    assert world.index.queries == []
+
+
+@then(parsers.re(r"перевірено файли: (?P<links>.+)$"))
+def probed(world: World, links: str) -> None:
+    hashes = [info_hash_of(link) for link in _quoted(links)]
+    read = [url for url, _ in world.probe.calls]
+    assert len(read) == len(hashes)
+    assert all(h in url for h, url in zip(hashes, read, strict=True))
+
+
+# --- кнопки ---
+
+
+@given("TorrServer для листа недоступний")
+def streamer_down(world: World) -> None:
+    world.streamer.down = True
+
+
+@given("TorrServer для листа знову доступний")
+def streamer_up(world: World) -> None:
+    world.streamer.down = False
+
+
+@given(parsers.parse("на диску листа вільно {size:d} ГБ"))
+def free_space(world: World, size: int) -> None:
+    world.downloads.free = size * GB
+
+
+@when("воркер виконує замовлене з листа")
+def run_ordered(portal: BlockingPortal, world: World) -> None:
+    jobs = _jobs(portal, world, STREAM_JOB, DOWNLOAD_JOB)
+    assert len(jobs) == 1, "замовлення нема в черзі"
+    root = world.root / "strm"
+    root.mkdir(exist_ok=True)
+    fulfilled = FulfilWait(uow=world.uow)
+    run: Callable[..., object]
+    if jobs[0].kind == STREAM_JOB:
+        run = StreamRelease(
+            searches=world.uow,
+            viewing=world.uow,
+            messenger=world.messenger,
+            queue=world.queue,
+            clock=world.clock,
+            catalog=world.catalog,
+            streamer=world.streamer,
+            library=FilesystemStrmLibrary(str(root)),
+            stream_base="http://tv.lan:8090",
+            media_server=FakeMediaServer(),
+            series=RegisterSeries(
+                uow=world.uow,
+                catalog=world.catalog,
+                clock=world.clock,
+                times=(time(9), time(18)),
+            ),
+            fulfilled=fulfilled,
+        ).execute
+    else:
+        run = DownloadRelease(
+            searches=world.uow,
+            viewing=world.uow,
+            messenger=world.messenger,
+            queue=world.queue,
+            clock=world.clock,
+            catalog=world.catalog,
+            streamer=world.streamer,
+            downloads=world.downloads,
+            limit_bytes=70 * GB,
+            fulfilled=fulfilled,
+        ).execute
+    portal.call(run, jobs[0].payload)
+
+
+@then("з листа нічого не замовлено")
+def nothing_ordered(portal: BlockingPortal, world: World) -> None:
+    assert _jobs(portal, world, STREAM_JOB, DOWNLOAD_JOB) == []
+
+
+@then(parsers.parse('у теці .strm листа є "{path}"'))
+def strm_written(world: World, path: str) -> None:
+    assert (world.root / "strm" / path).is_file()
+
+
+@then(parsers.parse('в історії людини "{person}" є "{title}"'))
+def history(
+    portal: BlockingPortal, engine: AsyncEngine, person: str, title: str
+) -> None:
+    async def read() -> list[tuple[str, str]]:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT u.chat_user_id, v.title FROM views v "
+                    "JOIN users u ON u.id = v.user_id"
+                )
+            )
+            return [(row.chat_user_id, row.title) for row in rows]
+
+    assert portal.call(read) == [(person, title)]
+
+
+@then(parsers.parse('роздачу "{link}" додано на скачування'))
+def downloading(world: World, link: str) -> None:
+    assert [h for h, _, _ in world.downloads.added] == [info_hash_of(link)]

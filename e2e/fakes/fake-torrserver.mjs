@@ -1,5 +1,6 @@
 // Фейковий TorrServer для E2E: POST /torrents (list, add, get, rem), POST /torrent/upload, GET /stream (&stat — файли, &preload).
 // Будь-який торент має один файл — sample.mkv (2 с відео H.264 і українська доріжка AAC), потік віддається з Range.
+//   POST /viewed (list, set) — позначки переглянутого
 //   GET /__requests → виклики [{action, hash, title, save}]; DELETE — очистити журнал і торенти
 //   POST /__files   → {hash, files: [{id, path, length}]}: файли цього торента замість sample.mkv
 import { createHash } from "node:crypto";
@@ -14,6 +15,8 @@ const torrents = new Map();
 let requests = [];
 /** @type {Map<string, unknown[]>} */
 const files = new Map();
+/** @type {Map<string, Set<number>>} */
+const viewed = new Map();
 
 function send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -57,6 +60,7 @@ createServer((req, res) => {
       if (req.method === "DELETE") {
         requests = [];
         torrents.clear();
+        viewed.clear();
       }
       return send(res, 200, { requests });
     }
@@ -83,6 +87,13 @@ createServer((req, res) => {
       requests.push({ action: "upload", hash, title, save: body.includes('name="save"') });
       return send(res, 200, { hash, title });
     }
+    if (url.pathname === "/viewed") {
+      const { action, hash, file_index } = JSON.parse(body.toString("utf8"));
+      const marks = viewed.get(hash) ?? new Set();
+      if (action === "set") viewed.set(hash, marks.add(file_index));
+      if (action === "list") return send(res, 200, [...marks].map((index) => ({ hash, file_index: index })));
+      return send(res, 200);
+    }
     if (url.pathname !== "/torrents") return send(res, 404, {});
     const { action, hash, link, title = "", save_to_db } = JSON.parse(body.toString("utf8"));
     if (action === "list") return send(res, 200, [...torrents.values()]);
@@ -91,6 +102,11 @@ createServer((req, res) => {
       requests.push({ action, hash, title: "", save: false });
       // байт за секунду: 48 Мбіт/с
       return send(res, 200, { ...torrents.get(hash), download_speed: 6_000_000 });
+    }
+    if (action === "set") {
+      if (!torrents.has(hash)) return send(res, 404, {});
+      torrents.set(hash, { hash, title });
+      return send(res, 200);
     }
     const id = hash ?? /urn:btih:([0-9a-f]{40})/i.exec(link)?.[1].toLowerCase();
     requests.push({ action, hash: id, title, save: Boolean(save_to_db) });
