@@ -15,7 +15,7 @@
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [setup.md](setup.md) — `slate setup`: майстер налаштування (мережа, теки, ufw), `slate.env`, відповіді з файлу, як додати крок.
 - [install.md](install.md) — `slate install`: що ставиться, звідки, порти, закріплені суми, помилки й повтор, пароль бази.
-- [release.md](release.md) — як випустити реліз за тегом `v*` і як поставити slate з архіву.
+- [release.md](release.md) — як випустити реліз за тегом `v*`, поставити slate з архіву й оновити його (`slate update`).
 - [chat.md](chat.md) — канали чату (`SLATE_CHAT_CHANNEL`); свій бот Telegram; чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
 - [adapters.md](adapters.md) — як додати зовнішній сервіс: порт, адаптер, фейки, тести.
 - `agent-training/` — приклади змерджених PR цього репо (тека може ще не існувати).

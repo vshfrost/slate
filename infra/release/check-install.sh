@@ -28,5 +28,9 @@ before=$(stat -c '%i %Y' "/opt/slate/releases/$2/.installed")
 ./install.sh
 check "$@"
 [ "$before" = "$(stat -c '%i %Y' "/opt/slate/releases/$2/.installed")" ] || { echo "повторний запуск перебудував версію" >&2; exit 1; }
+# --no-switch ставить версію поруч і не створює посилань.
+SLATE_ROOT=/root/beside ./install.sh --no-switch
+[ -f "/root/beside/releases/$2/.installed" ] || { echo "--no-switch не поставив версію" >&2; exit 1; }
+[ ! -e /root/beside/current ] || { echo "--no-switch створив current" >&2; exit 1; }
 SCRIPT
 echo "архів $name: встановлення без мережі гаразд"

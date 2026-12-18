@@ -8,8 +8,11 @@
 | `network` | LAN IP сервера (з `ip -j addr`), порти Jellyfin (8096) і TorrServer (8090) | `SLATE_LAN_IP`, `SLATE_LAN_CIDR`, `SLATE_JELLYFIN_PORT`, `SLATE_TORRSERVER_PORT` |
 | `folders` | теки медіа, скачувань і `.strm`; власник `slate`, група qBittorrent, права `2775` | `SLATE_MEDIA_DIR`, `SLATE_DOWNLOADS_DIR`, `SLATE_STRM_DIR`, `SLATE_QBIT_GROUP` |
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
+| `qbittorrent` | логін, пароль і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
+| `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `tmdb` | ключ TMDB API v3; перевіряється запитом `/authentication`, хибний — повтор, Enter — пропустити (пошук без постерів і другої мови) | `SLATE_TMDB_API_KEY` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
+| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
 
@@ -23,6 +26,42 @@ slate setup folders     # лише один крок; невідомий кро�
 - Решта рядків і коментарі `slate.env` лишаються; пишуться тільки ключі кроку. Значення з пробілом чи `#` беруться в лапки.
 - `firewall` не вмикає ufw (`ufw enable` — вручну) і не дублює правила: наявне правило пропускається. Спершу пройди `network`.
 - Секрети в майстер вводяться без відлуння (`getpass`) і ніколи не виводяться назад.
+
+## Кроки `qbittorrent` і `torrserver`
+
+Спершу `slate install` (сервіси мають стояти), краще й `folders` (типова тека збереження — `SLATE_DOWNLOADS_DIR`), `network` (порт TorrServer).
+
+1. `qbittorrent`: логін (типово `admin`), пароль (вводиш сам, без відлуння, від 6 символів) і тека збереження. Конфіг
+   `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
+   (PBKDF2-SHA512, відкритого пароля в конфігу нема), `Downloads\SavePath`, `Session\DefaultSavePath`. Решта рядків лишається.
+   Працюючий qBittorrent спершу зупиняється (він перезаписує конфіг при виході), потім запис і старт. Конфіг не змінився —
+   перезапуску нема. Порт веб-інтерфейсу — 8080, той самий, що в юніті (`--webui-port`); `SLATE_QBIT_URL=http://127.0.0.1:8080`.
+2. `torrserver`: адреса (типово `http://127.0.0.1:<SLATE_TORRSERVER_PORT>`) і кеш у МБ (типово 256). Налаштування читаються
+   `POST /settings {"action":"get"}`, змінюється лише `CacheSize`, усе записується назад `{"action":"set","sets":…}` (TorrServer
+   замінює налаштування цілком) і перечитується.
+3. Обидва кроки наприкінці роблять запит, як slate: вхід і список торентів у qBittorrent, список торентів у TorrServer. Сервіс не
+   відповів (до 10 спроб із паузою 1 с) → повідомлення з порадою `systemctl status …` і питання «Спробувати ще раз?»; відмова →
+   помилка, у `slate.env` нічого не пишеться. Неправильний логін чи пароль, відмова запису в TorrServer — так само.
+4. Повторний запуск не чіпає торенти (профіль qBittorrent і торенти TorrServer не змінюються) і чужі налаштування TorrServer.
+   Той самий пароль лишає наявний хеш.
+
+Ключ питання повтору — `retry:qbittorrent` / `retry:torrserver` (для `--answers`).
+
+## Крок `prowlarr`
+
+Спершу `slate install` і хоч один запуск Prowlarr (`systemctl start prowlarr`): він створює `/var/lib/prowlarr/config.xml`.
+
+1. Ключ береться з `<ApiKey>` у `config.xml` (людина його не вводить) і пишеться в `SLATE_PROWLARR_API_KEY`; адреса — `SLATE_PROWLARR_URL`
+   (типово `http://127.0.0.1:9696`). Ключ нікуди не виводиться. Нема `config.xml` → помилка з порадою запустити Prowlarr.
+2. FlareSolverr (`http://127.0.0.1:8191`) додається проксі `POST /api/v1/indexerProxy` з тегом `flaresolverr`
+   (тег і проксі створюються один раз; наявні не дублюються).
+3. Майстер показує публічні індексатори зі схем Prowlarr (`GET /api/v1/indexer/schema`); питання `prowlarr:indexers` — назви
+   чи номери через кому, Enter — жодного. Обрані додаються `POST /api/v1/indexer`: схема як є, плюс `enable`, профіль
+   застосунків і тег `flaresolverr`. Невідома назва — питання повторюється.
+4. Prowlarr сам перевіряє індексатор при додаванні. Не пройшов → рядок «<назва>: не додано — <причина Prowlarr>», решта
+   додається далі. Уже доданий індексатор пропускається («вже додано»), тож повтор кроку нічого не дублює.
+5. Приватні трекери з логіном не пропонуються: додай їх у Prowlarr вручну.
+6. Prowlarr не відповідає або не прийняв ключ → помилка, у `slate.env` нічого не пишеться.
 
 ## Крок `telegram`
 

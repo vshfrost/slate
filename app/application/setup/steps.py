@@ -1,20 +1,28 @@
-"""Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, параметри."""
+"""Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, Prowlarr, параметри."""
 
 import ipaddress
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from application.install.service_units import QBITTORRENT_PORT
 from application.ports.setup import (
     BotInfo,
     Firewall,
     FirewallRule,
     Folders,
+    IndexerOffer,
     JellyfinServers,
     LibrarySpec,
     Network,
+    ProwlarrAccess,
+    QBittorrentApi,
+    QBittorrentProfile,
+    ServiceUnavailable,
     TelegramBots,
     TmdbKeys,
+    TorrServerApi,
 )
+from application.setup import qbittorrent_conf
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -151,6 +159,12 @@ def _firewall_step(firewall: Firewall) -> Step:
     return Step("firewall", "Фаєрвол ufw для локальної мережі", (), run)
 
 
+QBIT_URL = "SLATE_QBIT_URL"
+QBIT_USER = "SLATE_QBIT_USER"
+QBIT_PASSWORD = "SLATE_QBIT_PASSWORD"  # noqa: S105 — назва змінної, не секрет
+QBIT_SAVE_PATH = "SLATE_QBIT_SAVE_PATH"
+TORRSERVER_URL = "SLATE_TORRSERVER_URL"
+TORRSERVER_CACHE_MB = "SLATE_TORRSERVER_CACHE_MB"
 TMDB_API_KEY = "SLATE_TMDB_API_KEY"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
@@ -161,6 +175,13 @@ DOWNLOAD_LIMIT_GB = "SLATE_DOWNLOAD_LIMIT_GB"
 TV_DOLBY_VISION = "SLATE_TV_DOLBY_VISION"
 TV_MAX_MBPS = "SLATE_TV_MAX_MBPS"
 REMUX_DV_CONVERT = "SLATE_REMUX_DV_CONVERT"
+PROWLARR_URL = "SLATE_PROWLARR_URL"
+PROWLARR_API_KEY = "SLATE_PROWLARR_API_KEY"
+PROWLARR_INDEXERS = (
+    "prowlarr:indexers"  # питання без ключа налаштування: індексатори живуть у Prowlarr
+)
+_DEFAULT_PROWLARR_URL = "http://127.0.0.1:9696"
+_FLARESOLVERR_URL = "http://127.0.0.1:8191"
 
 
 _GROUP_ATTEMPTS = 3
@@ -209,6 +230,127 @@ def _with_admin(users: str, author: str) -> str:
     else:
         entries.append(admin)
     return ",".join(entries)
+
+
+_MIN_QBIT_PASSWORD = 6  # менше qBittorrent не приймає
+_MIB = 1024 * 1024
+_DEFAULT_CACHE_MB = "256"
+
+
+def _until_up[T](ctx: StepContext, step: str, action: Callable[[], T]) -> T:
+    """Виконує `action`, доки сервіс не відповість; після кожної невдачі питає, чи повторити."""
+    while True:
+        try:
+            return action()
+        except ServiceUnavailable as error:
+            ctx.say(f"⚠️ {error}")
+            if not ctx.confirm(f"retry:{step}", "Спробувати ще раз?", default=True):
+                raise SetupError(
+                    f"{error}. Усуни причину й повтори: slate setup {step}"
+                ) from error
+
+
+def _qbit_password_problem(value: str) -> str | None:
+    if len(value) >= _MIN_QBIT_PASSWORD:
+        return None
+    return f"Пароль — щонайменше {_MIN_QBIT_PASSWORD} символів"
+
+
+def _url_problem(value: str) -> str | None:
+    if value.startswith(("http://", "https://")):
+        return None
+    return "Адреса починається з http:// або https://"
+
+
+def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
+    def run(ctx: StepContext) -> None:
+        user = ctx.ask(QBIT_USER, "Логін веб-інтерфейсу qBittorrent", "admin")
+        password = ctx.secret(
+            QBIT_PASSWORD,
+            "Пароль веб-інтерфейсу qBittorrent",
+            _qbit_password_problem,
+        )
+        save_path = ctx.ask(
+            QBIT_SAVE_PATH,
+            "Тека збереження qBittorrent",
+            ctx.current.get(DOWNLOADS_DIR),
+            _path_problem,
+        )
+        # Порт той самий, що в юніті qBittorrent (--webui-port), щоб конфіг і запуск не розходилися.
+        url = f"http://127.0.0.1:{QBITTORRENT_PORT}"
+        existing = profile.read_conf()
+        conf = qbittorrent_conf.merge(
+            existing,
+            port=QBITTORRENT_PORT,
+            user=user,
+            password=password,
+            save_path=save_path,
+            salt=profile.new_salt(),
+        )
+        if conf != existing:
+            # Працюючий qBittorrent перезаписує конфіг при виході: спершу зупинка, потім запис і старт.
+            if profile.is_running():
+                profile.stop()
+            profile.write_conf(conf)
+            profile.start()
+        elif not profile.is_running():
+            profile.start()
+        count = _until_up(ctx, "qbittorrent", lambda: api.torrents(url, user, password))
+        ctx.say(f"qBittorrent відповідає на {url}: торентів {count}")
+        ctx.save(
+            {
+                QBIT_URL: url,
+                QBIT_USER: user,
+                QBIT_PASSWORD: password,
+                QBIT_SAVE_PATH: save_path,
+            }
+        )
+
+    return Step(
+        "qbittorrent",
+        "qBittorrent: логін, пароль, тека збереження",
+        (QBIT_URL, QBIT_USER, QBIT_PASSWORD, QBIT_SAVE_PATH),
+        run,
+        secret_keys=(QBIT_PASSWORD,),
+    )
+
+
+def _torrserver_step(api: TorrServerApi) -> Step:
+    def run(ctx: StepContext) -> None:
+        port = ctx.current.get(TORRSERVER_PORT) or _DEFAULT_TORRSERVER_PORT
+        url = ctx.ask(
+            TORRSERVER_URL,
+            "Адреса TorrServer",
+            f"http://127.0.0.1:{port}",
+            _url_problem,
+        ).rstrip("/")
+        cache_mb = int(
+            ctx.ask(
+                TORRSERVER_CACHE_MB,
+                "Кеш TorrServer, МБ",
+                _DEFAULT_CACHE_MB,
+                _positive_int("Розмір кешу — ціле число мегабайт більше нуля"),
+            )
+        )
+
+        def configure() -> int:
+            # TorrServer замінює налаштування цілком: беремо наявні й міняємо лише кеш.
+            wanted = cache_mb * _MIB
+            api.apply(url, {**api.settings(url), "CacheSize": wanted})
+            if api.settings(url).get("CacheSize") != wanted:
+                raise ServiceUnavailable("TorrServer не зберіг налаштування кешу")
+            return api.torrents(url)
+
+        count = _until_up(ctx, "torrserver", configure)
+        ctx.say(f"TorrServer відповідає на {url}: торентів {count}")
+        ctx.save({TORRSERVER_URL: url, TORRSERVER_CACHE_MB: str(cache_mb)})
+
+    return Step(
+        "torrserver",
+        "TorrServer: адреса й кеш",
+        (TORRSERVER_URL, TORRSERVER_CACHE_MB),
+        run,
+    )
 
 
 def _tmdb_step(tmdb: TmdbKeys) -> Step:
@@ -274,6 +416,69 @@ def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
         (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID),
         run,
         secret_keys=(TELEGRAM_BOT_TOKEN,),
+    )
+
+
+def _indexer_names(value: str, offers: Sequence[IndexerOffer]) -> list[str] | str:
+    """Назви або номери зі списку через кому → назви індексаторів; невідоме → текст проблеми."""
+    by_name = {offer.name.lower(): offer.name for offer in offers}
+    chosen: list[str] = []
+    for item in (part.strip() for part in value.split(",")):
+        if not item:
+            continue
+        if item.isdecimal() and 1 <= int(item) <= len(offers):
+            name = offers[int(item) - 1].name
+        elif item.lower() in by_name:
+            name = by_name[item.lower()]
+        else:
+            return f"Немає індексатора «{item}». Обери назви або номери зі списку, через кому"
+        if name not in chosen:
+            chosen.append(name)
+    return chosen
+
+
+def _prowlarr_step(prowlarr: ProwlarrAccess) -> Step:
+    def run(ctx: StepContext) -> None:
+        url = ctx.current.get(PROWLARR_URL) or _DEFAULT_PROWLARR_URL
+        api_key = prowlarr.read_api_key()
+        server = prowlarr.connect(url, api_key)
+        tag = server.ensure_flaresolverr(_FLARESOLVERR_URL)
+        ctx.save({PROWLARR_URL: url, PROWLARR_API_KEY: api_key})
+        ctx.say(
+            f"Ключ Prowlarr взято з config.xml. FlareSolverr ({_FLARESOLVERR_URL}) підключено як проксі з тегом flaresolverr."
+        )
+        offers = server.public_indexers()
+        ctx.say("Публічні індексатори:")
+        for number, offer in enumerate(offers, 1):
+            ctx.say(
+                f"  {number}. {offer.name}" + (" (вже додано)" if offer.added else "")
+            )
+        ctx.say("Приватні трекери з логіном додай у Prowlarr вручну.")
+        chosen = ctx.ask(
+            PROWLARR_INDEXERS,
+            "Які додати? Назви чи номери через кому, Enter — жодного",
+            "",
+            lambda value: (
+                found
+                if isinstance(found := _indexer_names(value, offers), str)
+                else None
+            ),
+        )
+        added = {offer.name for offer in offers if offer.added}
+        for name in _indexer_names(chosen, offers):
+            if name in added:
+                ctx.say(f"{name}: вже додано")
+            elif (reason := server.add_indexer(name, tag)) is None:
+                ctx.say(f"{name}: додано")
+            else:
+                ctx.say(f"{name}: не додано — {reason}")
+
+    return Step(
+        "prowlarr",
+        "Prowlarr, FlareSolverr, індексатори",
+        (PROWLARR_URL, PROWLARR_API_KEY),
+        run,
+        secret_keys=(PROWLARR_API_KEY,),
     )
 
 
@@ -436,8 +641,11 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     folders: Folders,
     firewall: Firewall,
     *,
+    qbittorrent: tuple[QBittorrentApi, QBittorrentProfile] | None = None,
+    torrserver: TorrServerApi | None = None,
     tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
+    prowlarr: ProwlarrAccess | None = None,
     jellyfin: JellyfinServers | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
@@ -447,10 +655,16 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         _folders_step(folders, service_user),
         _firewall_step(firewall),
     ]
+    if qbittorrent is not None:
+        steps.append(_qbittorrent_step(*qbittorrent))
+    if torrserver is not None:
+        steps.append(_torrserver_step(torrserver))
     if tmdb is not None:
         steps.append(_tmdb_step(tmdb))
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds))
+    if prowlarr is not None:
+        steps.append(_prowlarr_step(prowlarr))
     if jellyfin is not None:
         steps.append(_jellyfin_step(jellyfin, folders, service_user))
     steps.append(_params_step())

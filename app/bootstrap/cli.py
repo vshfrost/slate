@@ -5,6 +5,7 @@ import getpass
 import json
 import secrets
 import sys
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
@@ -17,17 +18,26 @@ from application.install.services import (
 )
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError, UnknownStep
+from application.update.run import UpdateSlate
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.jellyfin import JellyfinApi
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
+from infrastructure.setup.prowlarr import ProwlarrSetup
+from infrastructure.setup.qbittorrent import LocalQBittorrentProfile, QBittorrentWebApi
 from infrastructure.setup.telegram import BotApi
 from infrastructure.setup.tmdb import TmdbKeyCheck
+from infrastructure.setup.torrserver import TorrServerWebApi
 from infrastructure.system.host import LinuxHost
+from infrastructure.update.github import GitHubReleases, open_url
+from infrastructure.update.local import LocalReleases
+from infrastructure.update.systemd import SystemdServices
 
 DEFAULT_ENV_FILE = "/etc/slate/slate.env"
+SLATE_ROOT = "/opt/slate"
+RELEASES_REPOSITORY = "vshfrost/slate"
 _PASSWORD_BYTES = 24
 
 
@@ -60,6 +70,16 @@ def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
     return 0
 
 
+def _update(requested: str | None) -> int:
+    store = LocalReleases(Path(SLATE_ROOT))
+    with tempfile.TemporaryDirectory(prefix="slate-update-") as workdir:
+        feed = GitHubReleases(RELEASES_REPOSITORY, open_url, workdir)
+        result = UpdateSlate(feed, store, SystemdServices()).execute(requested)
+    ok = result.status in ("updated", "up_to_date")
+    print(result.text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
+
+
 def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
     prompter: ConsolePrompter | ScriptedPrompter
     if answers_file:
@@ -74,8 +94,11 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             IpNetwork(),
             LocalFolders(),
             UfwFirewall(),
+            qbittorrent=(QBittorrentWebApi(), LocalQBittorrentProfile()),
+            torrserver=TorrServerWebApi(),
             tmdb=TmdbKeyCheck(),
             telegram=BotApi(),
+            prowlarr=ProwlarrSetup(),
             jellyfin=JellyfinApi(),
         ),
         prompter,
@@ -113,9 +136,19 @@ def main(argv: list[str] | None = None) -> None:
         choices=("notificator", "telegram"),
         help="канал чату; без нього — з наявного slate.env, інакше notificator",
     )
+    update = commands.add_parser(
+        "update",
+        help="оновити slate до останнього релізу або вказаної версії (потрібен root)",
+    )
+    update.add_argument(
+        "--version",
+        dest="target",
+        metavar="ВЕРСІЯ",
+        help="поставити цю версію, наприклад 0.2.0 чи 0.3.0rc1 (типово — остання)",
+    )
     setup = commands.add_parser(
         "setup",
-        help="майстер налаштування: мережа, теки, фаєрвол, TMDB, Telegram, Jellyfin, параметри",
+        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, Prowlarr, Jellyfin, параметри",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(
@@ -127,6 +160,8 @@ def main(argv: list[str] | None = None) -> None:
     args = parser.parse_args(argv)
     if args.command == "install":
         sys.exit(_install(args.channel, slate_only=args.slate_only))
+    if args.command == "update":
+        raise SystemExit(_update(args.target))
     if args.command == "setup":
         raise SystemExit(_setup(args.step, args.answers, args.env_file))
     parser.print_help()
