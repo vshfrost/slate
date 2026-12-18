@@ -7,6 +7,7 @@ import sys
 from importlib.metadata import version
 from pathlib import Path
 
+from application.install.services import ChatChannel, InstallServices
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError, UnknownStep
 from infrastructure.setup.env_file import EnvFile
@@ -14,12 +15,22 @@ from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
+from infrastructure.system.host import LinuxHost
 
 DEFAULT_ENV_FILE = "/etc/slate/slate.env"
 
 
 def _print(text: str) -> None:
     print(text)  # noqa: T201 — вивід команди
+
+
+def _install(channel: ChatChannel | None) -> None:
+    installed = InstallServices(LinuxHost()).execute(channel)
+    print(  # noqa: T201 — вивід команди
+        f"Сервіси slate поставлено для каналу {installed}. "
+        "Заповни /etc/slate/slate.env і запусти: systemctl start slate-api slate-worker"
+        + (" slate-telegram" if installed == "telegram" else "")
+    )
 
 
 def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
@@ -53,6 +64,15 @@ def main(argv: list[str] | None = None) -> None:
         "--version", action="version", version=f"%(prog)s {version('slate')}"
     )
     commands = parser.add_subparsers(dest="command")
+    install = commands.add_parser(
+        "install",
+        help="створити користувача slate, /etc/slate/slate.env і systemd-сервіси (потрібен root)",
+    )
+    install.add_argument(
+        "--channel",
+        choices=("notificator", "telegram"),
+        help="канал чату; без нього — з наявного slate.env, інакше notificator",
+    )
     setup = commands.add_parser(
         "setup", help="майстер налаштування: мережа, теки, фаєрвол"
     )
@@ -64,6 +84,9 @@ def main(argv: list[str] | None = None) -> None:
     )
     setup.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
+    if args.command == "install":
+        _install(args.channel)
+        return
     if args.command == "setup":
         raise SystemExit(_setup(args.step, args.answers, args.env_file))
     parser.print_help()

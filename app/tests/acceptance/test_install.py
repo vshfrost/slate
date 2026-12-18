@@ -1,0 +1,126 @@
+"""Кроки для features/install_units.feature і features/install_env.feature."""
+
+import pytest
+from pytest_bdd import given, parsers, scenarios, then, when
+
+from application.install.services import ChatChannel, InstallServices
+from tests.support.host import FakeHost
+
+scenarios("features/install_units.feature")
+scenarios("features/install_env.feature")
+
+
+@pytest.fixture
+def host() -> FakeHost:
+    return FakeHost()
+
+
+@given(parsers.parse('системний користувач "{name}" уже є'))
+def user_exists(host: FakeHost, name: str) -> None:
+    host.users.add(name)
+
+
+@when("виконують установлення сервісів")
+def install(host: FakeHost) -> None:
+    InstallServices(host).execute()
+
+
+@when(parsers.parse('виконують установлення сервісів для каналу "{channel}"'))
+def install_for_channel(host: FakeHost, channel: ChatChannel) -> None:
+    InstallServices(host).execute(channel)
+
+
+@then(parsers.parse('є системний користувач "{name}"'))
+def user_created(host: FakeHost, name: str) -> None:
+    assert name in host.users
+
+
+@then(parsers.parse('є файли "{names}"'))
+def files_exist(host: FakeHost, names: str) -> None:
+    for name in names.split(", "):
+        assert name in host.files, name
+
+
+@then(parsers.parse('увімкнено сервіси "{names}"'))
+def enabled(host: FakeHost, names: str) -> None:
+    assert host.enabled == set(names.split(", "))
+
+
+@then(parsers.parse('вимкнено сервіси "{names}"'))
+def disabled(host: FakeHost, names: str) -> None:
+    assert host.disabled == set(names.split(", "))
+
+
+@then("юніти записано, потім перечитано, потім увімкнено")
+def units_loaded_before_enabling(host: FakeHost) -> None:
+    last_write = max(
+        i for i, call in enumerate(host.calls) if call.startswith("write:/etc/systemd")
+    )
+    reload_at = host.calls.index("reload")
+    first_enable = min(
+        i for i, call in enumerate(host.calls) if call.startswith("enable:")
+    )
+    assert last_write < reload_at < first_enable
+
+
+ENV_FILE = "/etc/slate/slate.env"
+
+
+def state(host: FakeHost) -> tuple[object, ...]:
+    return (
+        frozenset(host.users),
+        dict(host.files),
+        dict(host.modes),
+        frozenset(host.enabled),
+        frozenset(host.disabled),
+    )
+
+
+@pytest.fixture
+def after_first_run() -> list[tuple[object, ...]]:
+    return []
+
+
+@given(parsers.parse('є файл налаштувань з вмістом "{content}"'))
+def settings_file_exists(host: FakeHost, content: str) -> None:
+    host.files[ENV_FILE] = content
+    host.modes[ENV_FILE] = 0o640
+
+
+@when("виконують установлення сервісів двічі")
+def install_twice(host: FakeHost, after_first_run: list[tuple[object, ...]]) -> None:
+    InstallServices(host).execute("telegram")
+    after_first_run.append(state(host))
+    InstallServices(host).execute("telegram")
+
+
+@then(parsers.parse('файл налаштувань має права "{mode}"'))
+def settings_file_mode(host: FakeHost, mode: str) -> None:
+    assert host.modes[ENV_FILE] == int(mode, 8)
+
+
+@then(parsers.parse('у файлі налаштувань є рядок "{line}"'))
+def settings_file_has_line(host: FakeHost, line: str) -> None:
+    assert line in host.files[ENV_FILE].splitlines()
+
+
+@then(parsers.parse('у файлі налаштувань немає рядка "{line}"'))
+def settings_file_lacks_line(host: FakeHost, line: str) -> None:
+    assert line not in host.files[ENV_FILE].splitlines()
+
+
+@then(
+    parsers.parse('файл налаштувань лишився з вмістом "{content}" і правами "{mode}"')
+)
+def settings_file_untouched(host: FakeHost, content: str, mode: str) -> None:
+    assert host.files[ENV_FILE] == content
+    assert host.modes[ENV_FILE] == int(mode, 8)
+
+
+@then("після другого запуску все так само, як після першого")
+def nothing_duplicated(
+    host: FakeHost, after_first_run: list[tuple[object, ...]]
+) -> None:
+    assert state(host) == after_first_run[0]
+    assert host.calls.count("user:slate") == 1
+    assert sum(call == f"write:{ENV_FILE}" for call in host.calls) == 1

@@ -1,0 +1,32 @@
+# language: uk
+Функціонал: Установлення сервісів slate
+
+  Сценарій: Установлення створює системного користувача slate
+    Коли виконують установлення сервісів
+    Тоді є системний користувач "slate"
+
+  Сценарій: Установлення пише юніти api, worker, telegram і міграцій
+    Коли виконують установлення сервісів
+    Тоді є файли "/etc/systemd/system/slate-api.service, /etc/systemd/system/slate-worker.service, /etc/systemd/system/slate-telegram.service, /etc/systemd/system/slate-migrate.service"
+
+  Сценарій: Канал telegram вмикає процес Telegram
+    Коли виконують установлення сервісів для каналу "telegram"
+    Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-telegram.service"
+
+  Сценарій: Канал notificator не вмикає процес Telegram
+    Коли виконують установлення сервісів для каналу "notificator"
+    Тоді увімкнено сервіси "slate-api.service, slate-worker.service"
+    І вимкнено сервіси "slate-telegram.service"
+
+  Сценарій: Без вказаного каналу ставиться канал notificator
+    Коли виконують установлення сервісів
+    Тоді увімкнено сервіси "slate-api.service, slate-worker.service"
+
+  Сценарій: Користувач slate, що вже є, не створюється вдруге
+    Дано системний користувач "slate" уже є
+    Коли виконують установлення сервісів
+    Тоді є системний користувач "slate"
+
+  Сценарій: Системі кажуть перечитати юніти до того, як їх вмикають
+    Коли виконують установлення сервісів для каналу "telegram"
+    Тоді юніти записано, потім перечитано, потім увімкнено

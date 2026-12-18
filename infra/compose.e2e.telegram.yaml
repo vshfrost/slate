@@ -1,0 +1,33 @@
+# Накладка E2E для каналу telegram поверх compose.e2e.yaml: свій бот slate проти фейкового Telegram, без notificator.
+# Адресу Bot API (вона зашита в адаптері) на фейк підміняє e2e/telegram/run.py.
+x-telegram: &telegram
+  SLATE_CHAT_CHANNEL: telegram
+  SLATE_TELEGRAM_BOT_TOKEN: ${FAKE_TELEGRAM_TOKEN:?задай FAKE_TELEGRAM_TOKEN}
+  SLATE_TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
+  # Поля notificator порожні: канал telegram мусить працювати без них.
+  SLATE_CHAT_TOKEN: ""
+  SLATE_NOTIFICATOR_URL: ""
+  SLATE_NOTIFICATOR_TOKEN: ""
+  SLATE_CHAT_CALLBACK_URL: ""
+  E2E_TELEGRAM_API: http://fake-telegram:8081
+
+services:
+  app:
+    environment: *telegram
+  # Результати пошуку й решту повідомлень з черги шле worker.
+  worker:
+    command: ["python", "/run_telegram.py", "bootstrap.worker"]
+    environment: *telegram
+    volumes:
+      - ../e2e/telegram/run.py:/run_telegram.py:ro
+    depends_on:
+      fake-telegram: { condition: service_healthy }
+  # Читач чату (docs/chat.md): ті самі образ і налаштування, що й у worker.
+  telegram:
+    extends: { file: compose.yaml, service: worker }
+    command: ["python", "/run_telegram.py", "bootstrap.telegram"]
+    environment:
+      <<: *telegram
+      SLATE_ENVIRONMENT: test
+    volumes:
+      - ../e2e/telegram/run.py:/run_telegram.py:ro

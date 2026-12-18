@@ -1,0 +1,65 @@
+import { createHash } from "node:crypto";
+
+import { expect, test } from "@playwright/test";
+
+import {
+  newUserId, prowlarr, strmFiles, telegram, tmdb, torrserver, uniqueMarker, USER_ID,
+} from "../../support/stack";
+
+test.beforeEach(async () => {
+  await telegram.reset();
+});
+
+const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
+const calls = async (method: RegExp, fragment: string) =>
+  (await telegram.calls()).filter((call) => method.test(call.method) && text(call.body).includes(fragment));
+const wait = { timeout: 30_000 };
+const shown = async (method: RegExp, fragment: string) => {
+  await expect.poll(async () => (await calls(method, fragment)).length, wait).toBeGreaterThan(0);
+  return (await calls(method, fragment)).at(-1)!;
+};
+
+/** Одна роздача в Prowlarr і назва в TMDB; повертає назву, за якою її шукати. */
+async function work(hash: string) {
+  const query = uniqueMarker("film").replaceAll("-", "");
+  const release = `${query} 2021 1080p WEB-DL Ukr`;
+  await tmdb.title({
+    query, id: Number.parseInt(hash.slice(0, 7), 16), title: query, runtime: 100,
+    names: { "uk-UA": `Фільм ${query}`, "en-US": query }, release_date: "2021-09-15",
+  });
+  await prowlarr.releases(query, [{
+    title: release, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3, categories: [{ id: 2000 }],
+    magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
+  }]);
+  return { query, release };
+}
+
+const newHash = () => createHash("sha1").update(uniqueMarker("telegram")).digest("hex");
+
+test("натискання кнопок доходить до сценарію: картка роздачі, далі «▶️ Стрім»", async () => {
+  const hash = newHash();
+  const { query, release } = await work(hash);
+
+  await telegram.say(USER_ID, query);
+  await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1"), "1");
+  await telegram.press(USER_ID, await shown(/^send/, release), "▶️ Стрім");
+
+  await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin");
+  expect(Object.keys(strmFiles())).toContain(`movies/${query} (2021)/${query} (2021).strm`);
+  expect((await torrserver.requests()).find((r) => r.hash === hash && r.action === "add" && r.save)).toBeTruthy();
+  // Обидва натискання підтверджені Telegram без «Кнопка застаріла».
+  const answers = (await telegram.calls()).filter((c) => c.method === "answerCallbackQuery");
+  expect(answers).toHaveLength(2);
+  expect(answers.map((c) => c.body["text"])).toEqual([undefined, undefined]);
+});
+
+test("перше повідомлення нової людини реєструє її, результат тегає автора", async () => {
+  const userId = newUserId();
+  const { query } = await work(newHash());
+
+  await telegram.say(userId, query, "Олена");
+
+  await shown(/^send/, "Вітаю, Олена!");
+  const result = await shown(/^send/, "Сторінка 1");
+  expect(text(result.body).startsWith(`<a href="tg://user?id=${userId}">Олена</a>\n`)).toBe(true);
+});
