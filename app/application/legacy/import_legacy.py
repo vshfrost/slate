@@ -71,7 +71,7 @@ class ImportLegacy:
                 "додай --waitlist-owner <ім'я>"
             )
         skipped: list[str] = []
-        # TMDB — до транзакції: мережа не тримає її відкритою.
+        # Каталог назв — до транзакції: мережа не тримає її відкритою.
         waiting = await self._waiting(data.waiting, skipped)
         async with self.uow() as tx:
             if waiting and waitlist_owner:
@@ -168,7 +168,7 @@ class ImportLegacy:
     async def _waiting(
         self, waiting: Sequence[LegacyWait], skipped: list[str]
     ) -> list[WaitEntry]:
-        """Старий агент не зберігав id твору: знаходимо його в TMDB за назвою, типом і роком."""
+        """Старий агент не зберігав id твору: знаходимо його в каталозі назв за назвою, типом і роком."""
         entries = []
         for old in waiting:
             kind = "tv" if old.series else "movie"
@@ -185,7 +185,7 @@ class ImportLegacy:
             ):
                 year = f" ({old.year})" if old.year else ""
                 skipped.append(
-                    f"лист очікування: {old.title}{year} — TMDB не знайшов цей твір"
+                    f"лист очікування: {old.title}{year} — Каталог не знайшов цей твір"
                 )
                 continue
             entries.append(

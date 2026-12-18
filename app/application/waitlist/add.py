@@ -1,4 +1,4 @@
-"""«⏳ Чекати» під результатом пошуку: тайтл із TMDB лягає в лист."""
+"""«⏳ Чекати» під результатом пошуку: тайтл із каталогу лягає в лист."""
 
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -40,7 +40,7 @@ class AddToWaitlist:
         )
 
     async def _find(self, query: str) -> TitleMatch | None:
-        """Пошук не дізнався твір (TMDB тоді мовчав) — питаємо ще раз."""
+        """Пошук не дізнався твір (каталог тоді мовчав) — питаємо ще раз."""
         title, year = split_year(query, self.clock.now().year)
         return await self.catalog.find(title, year, other_language(title))
 

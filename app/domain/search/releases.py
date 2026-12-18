@@ -55,5 +55,5 @@ def split_year(text: str, current_year: int) -> tuple[str, int | None]:
 
 
 def other_language(title: str) -> str:
-    """Мова TMDB для другої назви: кирилична назва → англійська, інша → українська."""
+    """Мова каталогу для другої назви: кирилична назва → англійська, інша → українська."""
     return "en-US" if _CYRILLIC.search(title) else "uk-UA"

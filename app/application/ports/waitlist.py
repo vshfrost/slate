@@ -23,7 +23,7 @@ class WaitEntry:
     id: UUID
     kind: Literal["movie", "tv"]
     tmdb_id: int
-    ua: str  # назва з TMDB; порожньо — нема
+    ua: str  # назва з каталогу; порожньо — нема
     en: str
     year: int | None
     season: int | None  # лише серіал
@@ -39,7 +39,7 @@ class WaitEntry:
 
 class WaitlistRepository(Protocol):
     async def add(self, entry: WaitEntry) -> bool:
-        """`False` — той самий тип, твір TMDB і сезон уже чекаємо."""
+        """`False` — той самий тип, твір каталогу і сезон уже чекаємо."""
         ...
 
     async def get(

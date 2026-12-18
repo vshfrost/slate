@@ -9,7 +9,6 @@ from unittest import mock
 
 from sqlalchemy import text
 
-from application.ports.media import TitleCatalog
 from application.ports.setup import ChatPerson, LegacyFolder
 from application.setup.wizard import SetupError
 from bootstrap.import_legacy import main
@@ -19,16 +18,10 @@ from infrastructure.setup.legacy import inspect_folder
 
 
 class LegacyImporter:
-    """`env` читає `slate.env` при кожному виклику (база, TMDB); без нього — середовище процесу."""
+    """`env` читає `slate.env` при кожному виклику (база, Jellyfin); без нього — середовище процесу."""
 
-    def __init__(
-        self,
-        env: Callable[[], Mapping[str, str]] | None = None,
-        *,
-        catalog: TitleCatalog | None = None,
-    ) -> None:
+    def __init__(self, env: Callable[[], Mapping[str, str]] | None = None) -> None:
         self._env = env
-        self._catalog = catalog
 
     def inspect(self, folder: str) -> LegacyFolder:
         return inspect_folder(folder)
@@ -51,7 +44,7 @@ class LegacyImporter:
             contextlib.redirect_stdout(out),
             contextlib.redirect_stderr(err),
         ):
-            code = main(arguments, catalog=self._catalog)
+            code = main(arguments)
         if code != 0:
             raise SetupError(err.getvalue().strip())
         return out.getvalue().rstrip()

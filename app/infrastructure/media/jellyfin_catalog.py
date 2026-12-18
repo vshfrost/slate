@@ -1,4 +1,4 @@
-"""Каталог назв на Jellyfin: RemoteSearch бере назву, рік, постер і id TMDB з бібліотеки Jellyfin.
+"""Каталог назв на Jellyfin: RemoteSearch бере назву, рік, постер і id твору (TMDB, через Jellyfin) з бібліотеки Jellyfin.
 
 Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість фільму — з Wikidata (`wikidata`) за IMDb-id; тривалість серії, серії сезонів і найновіший сезон
 серіалу — з TVmaze (`tvmaze`) за IMDb- чи TVDB-id із `ProviderIds` Jellyfin.
@@ -10,7 +10,6 @@ from typing import Any, Literal
 from application.ports.media import (
     CatalogUnavailable,
     MovieRuntimes,
-    TitleCatalog,
     TitleMatch,
     WorkDetails,
 )
@@ -29,20 +28,18 @@ NO_ITEM = "00000000-0000-0000-0000-000000000000"
 
 
 class JellyfinCatalog:
-    def __init__(  # noqa: PLR0913 — адреса, ключ, таймаут і три джерела: TMDB, Wikidata, TVmaze
+    def __init__(
         self,
         *,
         base_url: str,
         api_key: str,
         timeout: float,
-        tmdb: TitleCatalog | None = None,
         wikidata: MovieRuntimes,
         tvmaze: TvmazeShows,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._timeout = timeout
-        self._tmdb = tmdb
         self._wikidata = wikidata
         self._tvmaze = tvmaze
         # Id IMDb і TVDB серіалів, які вже бачили у відповідях Jellyfin: tmdb_id → (imdb, tvdb).

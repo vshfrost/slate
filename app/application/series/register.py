@@ -95,7 +95,7 @@ class RegisterSeries:
         return line
 
     async def _season_total(self, record: SearchRecord, season: int) -> int | None:
-        """Скільки серій має сезон за TMDB; `None` — невідомо."""
+        """Скільки серій має сезон за каталогом; `None` — невідомо."""
         match = record.match
         if match is None or match.kind != "tv":
             return None

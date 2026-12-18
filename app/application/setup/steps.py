@@ -1,4 +1,4 @@
-"""Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, Prowlarr, параметри."""
+"""Кроки майстра: мережа, теки, фаєрвол, Telegram, Prowlarr, параметри."""
 
 import ipaddress
 from collections.abc import Callable, Mapping, Sequence
@@ -22,7 +22,6 @@ from application.ports.setup import (
     QBittorrentProfile,
     ServiceUnavailable,
     TelegramBots,
-    TmdbKeys,
     TorrServerApi,
 )
 from application.setup import qbittorrent_conf, webhook
@@ -168,7 +167,6 @@ QBIT_PASSWORD = "SLATE_QBIT_PASSWORD"  # noqa: S105 — назва змінно�
 QBIT_SAVE_PATH = "SLATE_QBIT_SAVE_PATH"
 TORRSERVER_URL = "SLATE_TORRSERVER_URL"
 TORRSERVER_CACHE_MB = "SLATE_TORRSERVER_CACHE_MB"
-TMDB_API_KEY = "SLATE_TMDB_API_KEY"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
 CHAT_CHANNEL = "SLATE_CHAT_CHANNEL"
@@ -188,10 +186,6 @@ _FLARESOLVERR_URL = "http://127.0.0.1:8191"
 
 
 _GROUP_ATTEMPTS = 3
-_TMDB_SKIPPED = (
-    "Ключ TMDB пропущено: пошук працюватиме без постерів і без другої мови назви. "
-    "Додати ключ потім: slate setup tmdb"
-)
 _PRIVACY_REMINDER = (
     "⚠️ У бота ввімкнений privacy mode: він не бачить звичайних повідомлень групи. "
     "Вимкни його: @BotFather → /mybots → твій бот → Bot Settings → Group Privacy → Turn off "
@@ -354,21 +348,6 @@ def _torrserver_step(api: TorrServerApi) -> Step:
         (TORRSERVER_URL, TORRSERVER_CACHE_MB),
         run,
     )
-
-
-def _tmdb_step(tmdb: TmdbKeys) -> Step:
-    def check(key: str) -> str | None:
-        if not key or tmdb.is_valid(key):
-            return None
-        return "Ключ не підійшов: TMDB його відхилив. Це ключ API v3 зі сторінки themoviedb.org/settings/api. Спробуй ще раз або Enter, щоб пропустити"
-
-    def run(ctx: StepContext) -> None:
-        key = ctx.secret(TMDB_API_KEY, "Ключ TMDB (API v3), Enter — пропустити", check)
-        if not key:
-            ctx.say(_TMDB_SKIPPED)
-        ctx.save({TMDB_API_KEY: key})
-
-    return Step("tmdb", "Ключ TMDB", (TMDB_API_KEY,), run, secret_keys=(TMDB_API_KEY,))
 
 
 def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
@@ -797,7 +776,6 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     *,
     qbittorrent: tuple[QBittorrentApi, QBittorrentProfile] | None = None,
     torrserver: TorrServerApi | None = None,
-    tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
     prowlarr: ProwlarrAccess | None = None,
     jellyfin: JellyfinServers | None = None,
@@ -816,8 +794,6 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(_qbittorrent_step(*qbittorrent))
     if torrserver is not None:
         steps.append(_torrserver_step(torrserver))
-    if tmdb is not None:
-        steps.append(_tmdb_step(tmdb))
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds))
     if prowlarr is not None:

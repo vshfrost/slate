@@ -196,7 +196,7 @@ def _line(row: SearchRow, *, advice: bool = True) -> str:
 
 def _has_quality(record: SearchRecord, star: SearchRow | None) -> bool:
     """Якісна роздача — це ⭐ не нижче порога. Коли порада не має з чого рахувати (нема тривалості),
-    судимо лише за роздільністю й джерелом, щоб не казати «нема» через брак даних TMDB."""
+    судимо лише за роздільністю й джерелом, щоб не казати «нема» через брак даних каталогу."""
     if record.rated:
         return is_quality(star)
     return any(is_quality(r) and not r.advice.startswith("🔴") for r in record.rows)
