@@ -22,6 +22,8 @@ class Work:
     year: int | None = None
     premiere: str = ""
     poster: str = ""
+    # Id інших баз у ProviderIds; None — типово лише Imdb «tt<id TMDB>».
+    ids: dict[str, str] | None = None
 
 
 @dataclass
@@ -68,7 +70,10 @@ class FakeJellyfinSearch:
             "ProductionYear": work.year,
             "PremiereDate": work.premiere or None,
             "ImageUrl": f"https://image.tmdb.org/t/p/original{work.poster}",
-            "ProviderIds": {"Tmdb": str(work.tmdb_id), "Imdb": f"tt{work.tmdb_id}"},
+            "ProviderIds": {
+                "Tmdb": str(work.tmdb_id),
+                **(work.ids if work.ids is not None else {"Imdb": f"tt{work.tmdb_id}"}),
+            },
             "SearchProviderName": "TheMovieDb",
         }
 
