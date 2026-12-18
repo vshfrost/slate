@@ -2,7 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass
-from typing import Protocol
+from typing import Any, Protocol
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,4 +91,48 @@ class TelegramBots(Protocol):
 
         Повідомлення, що були до першого виклику, пропускаються.
         """
+        ...
+
+
+class ServiceUnavailable(Exception):
+    """Сервіс не відповів або відхилив запит; текст — для людини, без секретів."""
+
+
+class QBittorrentProfile(Protocol):
+    """Профіль qBittorrent на сервері: конфіг і systemd-юніт."""
+
+    def read_conf(self) -> str | None:
+        """Текст `qBittorrent.conf`; файла ще нема → `None`."""
+        ...
+
+    def new_salt(self) -> bytes:
+        """Нова випадкова сіль для хешу пароля."""
+        ...
+
+    def is_running(self) -> bool: ...
+
+    def stop(self) -> None: ...
+
+    def write_conf(self, text: str) -> None: ...
+
+    def start(self) -> None: ...
+
+
+class QBittorrentApi(Protocol):
+    def torrents(self, url: str, user: str, password: str) -> int:
+        """Входить і рахує торенти — так само, як це робить slate. Не відповів чи відхилив вхід → `ServiceUnavailable`."""
+        ...
+
+
+class TorrServerApi(Protocol):
+    def settings(self, url: str) -> dict[str, Any]:
+        """Поточні налаштування TorrServer. Не відповів → `ServiceUnavailable`."""
+        ...
+
+    def apply(self, url: str, settings: dict[str, Any]) -> None:
+        """Записує налаштування повністю (TorrServer замінює їх цілком). Відхилив → `ServiceUnavailable`."""
+        ...
+
+    def torrents(self, url: str) -> int:
+        """Кількість торентів у TorrServer — так slate бачить сервіс."""
         ...
