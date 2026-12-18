@@ -11,11 +11,14 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from bootstrap.telegram import main
 from domain.identity.access import Action
 from tests.support.bot_api import FakeBotApi, refusal
 from tests.support.telegram import register_person, telegram_people
 from tests.support.updates import (
+    CHAT,
     OTHER_CHAT,
+    OTHER_TOKEN,
     TOKEN,
     VERSION,
     Bot,
@@ -26,6 +29,7 @@ from tests.support.updates import (
 scenarios(
     "features/telegram_inbound.feature",
     "features/telegram_buttons.feature",
+    "features/telegram_offset.feature",
 )
 
 
@@ -216,3 +220,114 @@ def not_answered(bot: Bot) -> None:
 def titled(bot: Bot, title: str) -> None:
     (body,) = bot.sent()
     assert body.startswith(f"<b>{title}</b>"), body
+
+
+# --- позиція й помилки
+
+
+@given('у черзі три команди "/version"')
+def three_commands(bot: Bot) -> None:
+    bot.api.updates.extend(message(n, "/version") for n in (10, 11, 12))
+
+
+@when("процес зупиняють під час першої відповіді")
+def stopped_midway(bot: Bot) -> None:
+    bot.run(stop_on="sendMessage")
+
+
+@then(parsers.parse("наступний getUpdates просить з позиції {offset:d}"))
+def asked_from(bot: Bot, offset: int) -> None:
+    assert bot.api.bodies("getUpdates")[-1]["offset"] == offset
+
+
+@given("минув тиждень і день")
+def week_passed(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    execute(
+        portal,
+        engine,
+        "UPDATE telegram_offsets SET saved_at = saved_at - interval '8 days'",
+    )
+
+
+@given(parsers.parse("Telegram почав нумерацію заново з {update_id:d}"))
+def renumbered(bot: Bot, update_id: int) -> None:
+    bot.api.updates[:] = [message(update_id, "/version")]
+
+
+@when("процес з іншим токеном забирає оновлення")
+def other_bot_runs(bot: Bot) -> None:
+    bot.run(token=OTHER_TOKEN)
+
+
+def network_error() -> Exception:
+    return urllib.error.URLError(f"no route to /bot{TOKEN}/")
+
+
+@given(parsers.re(r"getUpdates двічі (?P<failure>.+)"))
+def get_updates_fails_twice(bot: Bot, failure: str) -> None:
+    answer = {
+        "падає по мережі": network_error(),
+        "відповідає 500": refusal(500, f"Internal Server Error bot{TOKEN}"),
+        "відповідає не тим": (200, {"ok": True, "result": TOKEN}),
+    }[failure.strip()]
+    bot.api.answer("getUpdates", answer, answer)
+
+
+@given(parsers.parse("getUpdates {count:d} разів падає по мережі"))
+def get_updates_fails(bot: Bot, count: int) -> None:
+    bot.api.answer("getUpdates", *[network_error() for _ in range(count)])
+
+
+@given("getUpdates відповідає 409")
+def get_updates_conflict(bot: Bot) -> None:
+    bot.api.answer(
+        "getUpdates", refusal(409, "Conflict: terminated by other getUpdates request")
+    )
+
+
+@given(parsers.re(r"обробка падає (?P<count>\d+) раз(и|ів)?"))
+def handling_fails(bot: Bot, count: str) -> None:
+    # Виняток, якого адаптер Messenger не чекає: як збій коду чи бази під час сценарію.
+    bot.api.answer(
+        "sendMessage", *[RuntimeError(f"boom {TOKEN}") for _ in range(int(count))]
+    )
+
+
+@then(parsers.re(r'паузи процесу були "(?P<pauses>[^"]*)"'))
+def paused(bot: Bot, pauses: str) -> None:
+    assert bot.pauses == [float(p) for p in pauses.split(", ") if p]
+
+
+@then(parsers.parse("надсилань було {count:d}"))
+def sends(bot: Bot, count: int) -> None:
+    assert len(bot.sent()) == count, bot.sent()
+
+
+@then(parsers.parse('в лозі є "{fragment}" і нема токена'))
+def logged(caplog: pytest.LogCaptureFixture, fragment: str) -> None:
+    assert fragment in caplog.text
+    assert TOKEN not in caplog.text
+
+
+@when("запускаємо процес з каналом notificator", target_fixture="exit_error")
+def start_with_notificator(
+    monkeypatch: pytest.MonkeyPatch, database_url: str
+) -> SystemExit:
+    for name, value in {
+        "DATABASE_URL": database_url,
+        "CHAT_CHANNEL": "notificator",
+        "CHAT_TOKEN": "chat-token-for-bdd-0001",
+        "NOTIFICATOR_URL": "http://notificator:8781",
+        "NOTIFICATOR_TOKEN": "client-token-for-bdd-0002",
+        "CHAT_CALLBACK_URL": "http://app:8000/chat/action",
+    }.items():
+        monkeypatch.setenv(f"SLATE_{name}", value)
+    with pytest.raises(SystemExit) as error:
+        main()
+    return error.value
+
+
+@then(parsers.parse('процес виходить з помилкою про "{name}"'))
+def exit_names(exit_error: SystemExit, name: str) -> None:
+    assert name in str(exit_error.code)
+    assert str(CHAT) not in str(exit_error.code)
