@@ -15,7 +15,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.add import DOWNLOAD_JOB, DownloadRelease
+from application.download.add import DOWNLOAD_JOB
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import CHECK_EVERY, READY_JOB, WatchDownload
@@ -45,13 +45,13 @@ from application.search.start import SEARCH_JOB, StartSearch
 from application.series.register import RegisterSeries
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
 from application.stream.run import STREAM_JOB, StreamRelease
+from bootstrap.container import Container, build_container
+from bootstrap.settings import Settings
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
-from domain.releases.chain_profile import load_chain_config
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -84,6 +84,7 @@ scenarios(
     "features/download_add.feature",
     "features/series_register.feature",
     "features/search_author.feature",
+    "features/server_profile.feature",
 )
 
 GB = 1024**3
@@ -130,15 +131,42 @@ def owned(streamer: FakeStreamer, downloads: FakeDownloads) -> OwnedLookup:
 
 
 @pytest.fixture
+def server(monkeypatch: pytest.MonkeyPatch) -> Container:
+    """Контейнер із налаштувань сервера: ліміт і профіль ТВ use case-и беруть звідси.
+
+    Збирається при першому зверненні, тож крок із налаштуванням має йти раніше.
+    """
+    # Обовʼязкові налаштування: ці сценарії за ними нікуди не ходять.
+    for name, value in (
+        ("DATABASE_URL", "postgresql+psycopg://app:app@localhost:5432/app"),
+        ("CHAT_TOKEN", "chat-token-for-bdd-0001"),
+        ("NOTIFICATOR_URL", "http://notificator:8781"),
+        ("NOTIFICATOR_TOKEN", "client-token-for-bdd-0002"),
+        ("CHAT_CALLBACK_URL", "http://app:8000/chat/action"),
+    ):
+        monkeypatch.setenv(f"SLATE_{name}", value)
+    return build_container(Settings())
+
+
+@given(parsers.parse('в налаштуваннях сервера SLATE_{name}="{value}"'))
+def server_setting(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(f"SLATE_{name}", value)
+
+
+@pytest.fixture
 def check_file(
-    streamer: FakeStreamer, probe: FakeProbe, owned: OwnedLookup, clock: FakeClock
+    server: Container,
+    streamer: FakeStreamer,
+    probe: FakeProbe,
+    owned: OwnedLookup,
+    clock: FakeClock,
 ) -> CheckFile:
-    return CheckFile(
+    return replace(
+        server.run_check.check_file,
         streamer=streamer,
         probe=probe,
         owned=owned,
         clock=clock,
-        chain=load_chain_config({}),
     )
 
 
@@ -262,6 +290,7 @@ def clicks(
 
 @pytest.fixture
 def run_search(
+    server: Container,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     index: FakeIndex,
@@ -270,15 +299,13 @@ def run_search(
     queue: PostgresJobQueue,
     owned: OwnedLookup,
 ) -> RunSearch:
-    return RunSearch(
+    return replace(
+        server.run_search,
         uow=uow,
         index=index,
         catalog=catalog,
         messenger=messenger,
         clock=clock,
-        chain=load_chain_config({}),
-        advisor=load_advisor_config({}),
-        space_bytes=70 * GB,
         queue=queue,
         owned=owned,
     )
@@ -1103,6 +1130,7 @@ def journal_rows(portal: BlockingPortal, engine: AsyncEngine, journal: str) -> N
 
 @pytest.fixture
 def run_download(
+    server: Container,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     queue: PostgresJobQueue,
@@ -1114,7 +1142,8 @@ def run_download(
 ) -> Callable[[], None]:
     def run() -> None:
         job = portal.call(_claim, queue, DOWNLOAD_JOB)
-        use_case = DownloadRelease(
+        use_case = replace(
+            server.download_release,
             searches=uow,
             viewing=uow,
             messenger=messenger,
@@ -1123,7 +1152,7 @@ def run_download(
             catalog=catalog,
             streamer=streamer,
             downloads=downloads,
-            limit_bytes=70 * GB,
+            fulfilled=None,
         )
         portal.call(use_case.execute, job.payload)
 

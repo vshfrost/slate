@@ -87,6 +87,12 @@ class Settings(BaseSettings):
     # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
     version: str = Field(default="dev", min_length=1, max_length=64)
 
+    # Стеля всіх скачувань slate разом і ваги одного для поради «не влізе» (docs/download.md).
+    download_limit_gb: int = Field(default=70, gt=0)
+    # Профіль ТВ (docs/search.md): чи показує Dolby Vision і найбільший бітрейт, який тягне.
+    tv_dolby_vision: bool = True
+    tv_max_mbps: int = Field(default=150, gt=0)
+
     # Канал чату. Обов'язкові лише поля вибраного, тож оголошений він перед ними.
     chat_channel: Literal["notificator", "telegram"] = "notificator"
     # Свій бот slate (канал telegram).
@@ -195,7 +201,14 @@ class Settings(BaseSettings):
     qbit_save_path: str = "/downloads"  # та сама тека, як її бачить qBittorrent
     remux_dv_convert: bool = False  # Dolby Vision P7 → P8.1 через dovi_tool
 
-    @field_validator("qbit_save_path", "remux_dv_convert", mode="before")
+    @field_validator(
+        "qbit_save_path",
+        "remux_dv_convert",
+        "download_limit_gb",
+        "tv_dolby_vision",
+        "tv_max_mbps",
+        mode="before",
+    )
     @classmethod
     def _empty_is_default(cls, raw: object, info: ValidationInfo) -> object:
         if raw != "" or info.field_name is None:
