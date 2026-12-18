@@ -46,19 +46,33 @@ SLATE_DB_PASSWORD=ci-config-check SLATE_CHAT_TOKEN=ci-config-check SLATE_NOTIFIC
 step "infra: образ app збирається"
 docker build -q -f infra/docker/app.Dockerfile -t slate-app:ci .
 
-# E2E піднімає справжній notificator: його код — у репо vshfrost/notificator (приватне), каталог із ним задає NOTIFICATOR_SRC.
-export NOTIFICATOR_SRC="${NOTIFICATOR_SRC:-$repo/../notificator}"
-[ -d "$NOTIFICATOR_SRC/notificator" ] || { echo "нема коду notificator у $NOTIFICATOR_SRC: задай NOTIFICATOR_SRC" >&2; exit 1; }
+# E2E проходить двічі, по разу на кожен канал чату. Спершу telegram: йому не потрібні ні notificator, ні його код.
+e2e() { # <канал> <команда compose…>
+  local channel=$1
+  shift
+  docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f "infra/compose.e2e.$channel.yaml" \
+    --env-file infra/e2e.env "$@"
+}
+trap 'e2e "${channel:-telegram}" down -v >/dev/null 2>&1 || true' EXIT
 
-e2e="docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env"
-trap '$e2e down -v >/dev/null 2>&1 || true' EXIT
+e2e_run() { # <канал>
+  channel=$1
+  step "E2E ($channel): стек піднято й тести Playwright"
+  e2e "$channel" up -d --build --wait
+  (cd e2e && SLATE_E2E_CHANNEL="$channel" npx playwright test)
+  e2e "$channel" down -v
+}
 
 step "E2E: залежності й типи"
 npm --prefix e2e ci --no-audit --no-fund
 npm --prefix e2e run typecheck
 
-step "E2E: стек піднято й тести Playwright"
-$e2e up -d --build --wait
-(cd e2e && npx playwright test)
+(unset NOTIFICATOR_SRC && e2e_run telegram)
+
+# Канал notificator піднімає справжній notificator: його код — у репо vshfrost/notificator (приватне),
+# каталог із ним задає NOTIFICATOR_SRC.
+export NOTIFICATOR_SRC="${NOTIFICATOR_SRC:-$repo/../notificator}"
+[ -d "$NOTIFICATOR_SRC/notificator" ] || { echo "нема коду notificator у $NOTIFICATOR_SRC: задай NOTIFICATOR_SRC" >&2; exit 1; }
+e2e_run notificator
 
 printf '\n\033[1;32m✔ CI пройдено\033[0m\n'

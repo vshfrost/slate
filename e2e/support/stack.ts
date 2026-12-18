@@ -115,15 +115,23 @@ export const qbittorrent = {
     control(`${FAKE_QBIT_URL}/__requests`),
 };
 
+/** Канал чату стека, проти якого йдуть тести: `notificator` (типово) або `telegram`. */
+export const CHANNEL = process.env["SLATE_E2E_CHANNEL"] ?? "notificator";
+
 const composeArgs = [
   "compose", "-p", "slate-e2e",
-  "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml",
+  "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml", "-f", `../infra/compose.e2e.${CHANNEL}.yaml`,
   "--env-file", "../infra/e2e.env",
 ];
 
 /** Лог сервісу стека (запускається з каталогу e2e/). */
-export function serviceLog(service: "app" | "worker" | "notificator"): string {
+export function serviceLog(service: "app" | "worker" | "notificator" | "telegram"): string {
   return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8" });
+}
+
+/** Назви запущених сервісів стека. */
+export function runningServices(): string[] {
+  return execFileSync("docker", [...composeArgs, "ps", "--services"], { encoding: "utf8" }).split("\n").filter(Boolean);
 }
 
 /** Виконує Python у контейнері app з його оточенням і налаштуваннями; код іде в stdin. */

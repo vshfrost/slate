@@ -1,8 +1,10 @@
-# Накладка для E2E: docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
-# API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres, notificator і фейковий Telegram назовні
-# не публікуються, окрім фейків: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
+# Спільна частина стека E2E (фейки й порти). Канал чату додає друга накладка — compose.e2e.notificator.yaml
+# або compose.e2e.telegram.yaml (docs/testing.md):
+#   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.<канал>.yaml \
+#     --env-file infra/e2e.env up -d --build --wait
+# API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres назовні
+# не публікується; порти мають лише app і фейки: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
 # TMDB на 18083, TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086 (тест задає, що вони віддають, і читає запити).
-# Notificator — справжній, з репо vshfrost/notificator: каталог з його кодом задає NOTIFICATOR_SRC (infra/ci/ci.sh).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
 services:
   postgres:
@@ -17,37 +19,12 @@ services:
       - "127.0.0.1:18000:8000"
     depends_on:
       postgres: { condition: service_healthy }
-      notificator: { condition: service_healthy }
+      fake-telegram: { condition: service_healthy }
       fake-prowlarr: { condition: service_healthy }
       fake-tmdb: { condition: service_healthy }
       fake-torrserver: { condition: service_healthy }
       fake-qbittorrent: { condition: service_healthy }
       fake-jellyfin: { condition: service_healthy }
-  notificator:
-    image: python:3.14.8-slim-trixie
-    command: ["python", "/run.py"]
-    environment:
-      NOTIFICATOR_CLIENTS: slate:${NOTIFICATOR_CLIENT_TOKEN:?задай NOTIFICATOR_CLIENT_TOKEN}
-      NOTIFICATOR_CALLBACK_TOKEN_SLATE: ${SLATE_CHAT_TOKEN:?задай SLATE_CHAT_TOKEN}
-      NOTIFICATOR_STATE: /var/lib/notificator/queue
-      TELEGRAM_BOT_TOKEN: ${FAKE_TELEGRAM_TOKEN:?задай FAKE_TELEGRAM_TOKEN}
-      TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
-      E2E_TELEGRAM_API: http://fake-telegram:8081
-      PYTHONUNBUFFERED: "1"
-    volumes:
-      - ${NOTIFICATOR_SRC:?задай NOTIFICATOR_SRC — каталог з кодом notificator}/notificator:/opt/notificator/notificator:ro
-      - ../e2e/notificator/run.py:/run.py:ro
-      - ../e2e/notificator/config.json:/etc/notificator/config.json:ro
-    tmpfs:
-      - /var/lib/notificator
-    depends_on:
-      fake-telegram: { condition: service_healthy }
-    healthcheck:
-      # CMD-SHELL, не CMD: rootless Podman розбиває аргументи CMD по пробілах і ламає `python -c "…"`.
-      test: ["CMD-SHELL", "python -c \"import socket, urllib.request; urllib.request.urlopen('http://%s:8781/healthz' % socket.gethostbyname(socket.gethostname()))\""]
-      interval: 3s
-      timeout: 3s
-      retries: 20
   fake-telegram:
     image: node:24.21.0-alpine
     user: node
