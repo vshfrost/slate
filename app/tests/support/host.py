@@ -2,6 +2,8 @@
 
 from collections.abc import Sequence
 
+from application.ports.host import ArchiveKind, HostError, ListeningProcess
+
 
 class FakeHost:
     def __init__(self) -> None:
@@ -10,17 +12,31 @@ class FakeHost:
         self.modes: dict[str, int] = {}
         self.enabled: set[str] = set()
         self.disabled: set[str] = set()
-        # Порядок системних викликів: user, write:<шлях>, reload, enable:<ім'я>.
+        # Порядок системних викликів: user, write:<шлях>, reload, enable:<ім'я>, install:<пакет> тощо.
         self.calls: list[str] = []
+        self.packages: set[str] = set()
+        self.homes: dict[str, str | None] = {}
+        self.started: set[str] = set()
+        self.listening: dict[int, ListeningProcess] = {}
+        self.downloads: dict[str, bytes] = {}
+        self.unpacked: dict[str, bytes] = {}
+        self.commands: list[tuple[str, ...]] = []
+        self.stdins: list[str] = []
+        self.database_exists = False
+        # Пакет → текст помилки, з якою його встановлення падає.
+        self.broken_packages: dict[str, str] = {}
+        # Текст помилки для команд, яким передали stdin (SQL із паролем).
+        self.broken_sql: str | None = None
 
     def user_exists(self, name: str) -> bool:
         return name in self.users
 
-    def create_system_user(self, name: str) -> None:
+    def create_system_user(self, name: str, *, home: str | None = None) -> None:
         if name in self.users:  # useradd так і відповідає: код 9
             raise ValueError(f"користувач {name} уже є")
         self.calls.append(f"user:{name}")
         self.users.add(name)
+        self.homes[name] = home
 
     def read_file(self, path: str) -> str | None:
         return self.files.get(path)
@@ -50,3 +66,49 @@ class FakeHost:
             self.calls.append(f"disable:{name}")
             self.disabled.add(name)
             self.enabled.discard(name)
+
+    def start_units(self, names: Sequence[str]) -> None:
+        for name in names:
+            self.calls.append(f"start:{name}")
+            self.started.add(name)
+
+    def file_exists(self, path: str) -> bool:
+        return path in self.files
+
+    def package_installed(self, name: str) -> bool:
+        return name in self.packages
+
+    def install_packages(self, names: Sequence[str]) -> None:
+        for name in names:
+            if name in self.broken_packages:
+                raise HostError(self.broken_packages[name])
+            self.calls.append(f"install:{name}")
+            self.packages.add(name)
+
+    def run(self, command: Sequence[str], *, stdin: str | None = None) -> str:
+        self.commands.append(tuple(command))
+        self.calls.append(f"run:{command[0]}")
+        if stdin is not None:
+            self.stdins.append(stdin)
+            if self.broken_sql is not None:
+                raise HostError(self.broken_sql)
+        joined = " ".join(command)
+        if "SELECT 1 FROM pg_database" in joined:
+            return "1\n" if self.database_exists else ""
+        if "CREATE DATABASE" in joined:
+            self.database_exists = True
+        return ""
+
+    def fetch(self, url: str) -> bytes:
+        self.calls.append(f"fetch:{url}")
+        if url not in self.downloads:
+            raise HostError(f"не вдалося завантажити {url}")
+        return self.downloads[url]
+
+    def unpack(self, data: bytes, dest: str, *, archive: ArchiveKind) -> None:
+        self.calls.append(f"unpack:{dest}")
+        self.unpacked[dest] = data
+        self.files[dest] = f"<{archive}>"
+
+    def port_owner(self, port: int) -> ListeningProcess | None:
+        return self.listening.get(port)

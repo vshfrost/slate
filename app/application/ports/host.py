@@ -1,14 +1,27 @@
 """Порт системи сервера: користувачі, файли й systemd. Реалізує infrastructure; тести — фейк без root і systemd."""
 
 from collections.abc import Sequence
-from typing import Protocol
+from dataclasses import dataclass
+from typing import Literal, Protocol
+
+ArchiveKind = Literal["file", "tar.gz"]
+
+
+class HostError(Exception):
+    """Системна дія не вдалася. Текст іде людині: у ньому немає ні паролів, ні виводу команд."""
+
+
+@dataclass(frozen=True)
+class ListeningProcess:
+    name: str
+    pid: int
 
 
 class Host(Protocol):
     def user_exists(self, name: str) -> bool: ...
 
-    def create_system_user(self, name: str) -> None:
-        """Системний користувач без входу й домашньої теки. Наявний користувач — помилка."""
+    def create_system_user(self, name: str, *, home: str | None = None) -> None:
+        """Системний користувач без входу; з `home` — ще й домашня тека. Наявний користувач — помилка."""
         ...
 
     def read_file(self, path: str) -> str | None:
@@ -28,3 +41,25 @@ class Host(Protocol):
     def enable_units(self, names: Sequence[str]) -> None: ...
 
     def disable_units(self, names: Sequence[str]) -> None: ...
+
+    def start_units(self, names: Sequence[str]) -> None: ...
+
+    def file_exists(self, path: str) -> bool: ...
+
+    def package_installed(self, name: str) -> bool: ...
+
+    def install_packages(self, names: Sequence[str]) -> None: ...
+
+    def run(self, command: Sequence[str], *, stdin: str | None = None) -> str:
+        """Запускає команду й повертає її вивід. Збій — `HostError` без виводу й без `stdin` (там можуть бути паролі)."""
+        ...
+
+    def fetch(self, url: str) -> bytes: ...
+
+    def unpack(self, data: bytes, dest: str, *, archive: ArchiveKind) -> None:
+        """`file` — виконуваний файл `dest`; `tar.gz` — розпаковує в теку `dest`."""
+        ...
+
+    def port_owner(self, port: int) -> ListeningProcess | None:
+        """Процес, що слухає TCP-порт; `None`, якщо порт вільний."""
+        ...

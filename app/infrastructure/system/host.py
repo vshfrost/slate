@@ -8,6 +8,8 @@ import tempfile
 from collections.abc import Sequence
 from pathlib import Path
 
+from application.ports.host import ArchiveKind, ListeningProcess
+
 _USERADD = "/usr/sbin/useradd"
 _NOLOGIN = "/usr/sbin/nologin"
 _SYSTEMCTL = "systemctl"
@@ -25,7 +27,7 @@ class LinuxHost:
             return False
         return True
 
-    def create_system_user(self, name: str) -> None:
+    def create_system_user(self, name: str, *, home: str | None = None) -> None:
         _run(
             _USERADD,
             "--system",
@@ -77,3 +79,27 @@ class LinuxHost:
 
     def disable_units(self, names: Sequence[str]) -> None:
         _run(_SYSTEMCTL, "disable", *names)
+
+    def start_units(self, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def file_exists(self, path: str) -> bool:
+        raise NotImplementedError
+
+    def package_installed(self, name: str) -> bool:
+        raise NotImplementedError
+
+    def install_packages(self, names: Sequence[str]) -> None:
+        raise NotImplementedError
+
+    def run(self, command: Sequence[str], *, stdin: str | None = None) -> str:
+        raise NotImplementedError
+
+    def fetch(self, url: str) -> bytes:
+        raise NotImplementedError
+
+    def unpack(self, data: bytes, dest: str, *, archive: ArchiveKind) -> None:
+        raise NotImplementedError
+
+    def port_owner(self, port: int) -> ListeningProcess | None:
+        raise NotImplementedError
