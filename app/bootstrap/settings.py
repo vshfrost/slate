@@ -196,6 +196,9 @@ class Settings(BaseSettings):
     jellyfin_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8096")
     jellyfin_api_key: SecretStr = SecretStr("")
 
+    # Секрет, яким плагін Webhook Jellyfin підписує події (docs/played.md). Без нього вхід вебхука не підіймається.
+    jellyfin_webhook_secret: SecretStr | None = Field(default=None, min_length=16)
+
     # Авторемукс (docs/remux.md). Без теки скачувань його нема.
     downloads_dir: str = ""  # тека скачувань, як її бачить worker
     qbit_save_path: str = "/downloads"  # та сама тека, як її бачить qBittorrent
@@ -230,7 +233,7 @@ class Settings(BaseSettings):
             return raw
         return cls.model_fields[info.field_name].default
 
-    @field_validator("stream_base_url", mode="before")
+    @field_validator("stream_base_url", "jellyfin_webhook_secret", mode="before")
     @classmethod
     def _empty_stream_base_is_unset(cls, raw: object) -> object:
         return None if raw == "" else raw

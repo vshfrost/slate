@@ -11,6 +11,7 @@
 - [now.md](now.md) — `/now`: стріми й скачування одним списком, прибирання стріму.
 - [waitlist.md](waitlist.md) — лист очікування: «⏳ Чекати», `/wait`, перевірка за розкладом, кнопки повідомлення.
 - [watched.md](watched.md) — `/watched`, нотатки й `/log`: історія переглянутого.
+- [played.md](played.md) — вебхук Jellyfin: що пишеться в історію переглянутого, секрет, тіло запиту.
 - [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [setup.md](setup.md) — `slate setup`: майстер налаштування (мережа, теки, ufw), `slate.env`, відповіді з файлу, як додати крок.

@@ -14,6 +14,7 @@ from infrastructure.http.chat import install_chat
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
+from infrastructure.http.jellyfin import install_jellyfin_webhook
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -41,6 +42,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             service_token=chat.service_token.get_secret_value(),
             handle_message=container.handle_chat_message,
             handle_click=container.handle_chat_click,
+        )
+    # Вхід від плагіна Webhook Jellyfin; без секрету його нема.
+    if (secret := container.settings.jellyfin_webhook_secret) is not None:
+        install_jellyfin_webhook(
+            app,
+            secret=secret.get_secret_value(),
+            record=container.record_playback,
         )
     return app
 
