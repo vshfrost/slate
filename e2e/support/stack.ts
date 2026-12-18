@@ -81,8 +81,12 @@ export const prowlarr = {
   requests: async (): Promise<{ query: string; categories: string[]; type: string; key: boolean }[]> =>
     (await control(`${FAKE_PROWLARR_URL}/__requests`)).requests,
 };
+/** Твір для пошуку: назву, постер і id віддає фейковий Jellyfin, тривалість і сезони — фейковий TMDB. */
 export const tmdb = {
-  title: (title: Record<string, unknown>) => control(`${FAKE_TMDB_URL}/__titles`, title),
+  title: async (title: Record<string, unknown>) => {
+    await control(`${FAKE_JELLYFIN_URL}/__titles`, title);
+    return control(`${FAKE_TMDB_URL}/__titles`, title);
+  },
   requests: async (): Promise<{ query: string; language: string; year: string | null }[]> =>
     (await control(`${FAKE_TMDB_URL}/__requests`)).requests,
 };
@@ -106,6 +110,9 @@ export const torrserver = {
 export const jellyfin = {
   refreshes: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).refreshes,
   sessions: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).sessions,
+  title: (title: Record<string, unknown>) => control(`${FAKE_JELLYFIN_URL}/__titles`, title),
+  searches: async (): Promise<{ kind: string; name: string | null; language: string; tmdb: string | null }[]> =>
+    (await control(`${FAKE_JELLYFIN_URL}/__requests`)).searches,
 };
 export const qbittorrent = {
   torrent: (hash: string, progress: number, more: Record<string, unknown> = {}) =>

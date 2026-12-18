@@ -3,6 +3,7 @@
 from application.ports.media import (
     CatalogUnavailable,
     IndexUnavailable,
+    TitleCatalog,
     TitleMatch,
     WorkDetails,
 )
@@ -36,31 +37,43 @@ class FakeCatalog:
         self.work = WorkDetails()
         self.season = 1  # найновіший сезон серіалу
         self.down = False
+        # Справжній каталог (адаптер проти фейкового сервісу) на місці фейка; доти все задає тест.
+        self.real: TitleCatalog | None = None
 
     async def find(
         self, title: str, year: int | None, language: str
     ) -> TitleMatch | None:
         self.finds.append((title, year, language))
+        if self.real is not None:
+            return await self.real.find(title, year, language)
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.matches.get((title, language))
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
+        if self.real is not None:
+            return await self.real.runtime_min(match)
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.runtime
 
     async def details(self, match: TitleMatch) -> WorkDetails:
+        if self.real is not None:
+            return await self.real.details(match)
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.work
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
+        if self.real is not None:
+            return await self.real.season_episodes(tmdb_id, season)
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.episodes
 
     async def newest_season(self, tmdb_id: int) -> int:
+        if self.real is not None:
+            return await self.real.newest_season(tmdb_id)
         if self.down:
             raise CatalogUnavailable("TMDB не відповідає")
         return self.season
