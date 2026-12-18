@@ -173,15 +173,16 @@ class Settings(BaseSettings):
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
     bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
 
-    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, без ключа TMDB — без тривалості й серій.
+    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, без ключа TMDB — без тривалості фільму; серіали (серії, сезон, тривалість серії) дає TVmaze без ключа.
     prowlarr_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:9696")
     prowlarr_api_key: SecretStr = SecretStr("")
     # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
     prowlarr_timeout_seconds: float = Field(default=120, gt=0)
     tmdb_url: AnyHttpUrl = AnyHttpUrl("https://api.themoviedb.org/3")
     tmdb_api_key: SecretStr = SecretStr("")
-    # Короткий: без відповіді TMDB пошук іде далі лише назвою з чату.
+    # Короткий: без відповіді TMDB чи TVmaze пошук іде далі без тривалості й серій.
     tmdb_timeout_seconds: float = Field(default=4, gt=0)
+    tvmaze_url: AnyHttpUrl = AnyHttpUrl("https://api.tvmaze.com")
 
     # Перевірка файлів і «вже є» (docs/search.md). Без пароля qBittorrent його позначок нема.
     torrserver_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8090")
@@ -218,6 +219,7 @@ class Settings(BaseSettings):
     @field_validator(
         "prowlarr_url",
         "tmdb_url",
+        "tvmaze_url",
         "torrserver_url",
         "qbit_url",
         "jellyfin_url",

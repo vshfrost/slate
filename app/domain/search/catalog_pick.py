@@ -17,6 +17,8 @@ class RemoteTitle:
     production_year: int | None = None
     premiere_date: str = ""
     image_url: str | None = None
+    imdb_id: str | None = None
+    tvdb_id: str | None = None
 
 
 def pick_title(

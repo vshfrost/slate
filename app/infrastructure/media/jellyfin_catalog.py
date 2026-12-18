@@ -1,6 +1,7 @@
 """Каталог назв на Jellyfin: RemoteSearch бере назву, рік, постер і id TMDB з бібліотеки Jellyfin.
 
-Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість і серії лишаються за TMDB (`tmdb`).
+Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість фільму лишається за TMDB (`tmdb`); тривалість серії, серії сезонів і найновіший сезон
+серіалу беремо з TVmaze за IMDb- чи TVDB-id із `ProviderIds` Jellyfin.
 """
 
 import asyncio
@@ -19,7 +20,7 @@ from domain.search.catalog_pick import (
     release_year,
 )
 from infrastructure.media.http import RequestFailed, post_json
-from infrastructure.media.tvmaze import TvmazeShows
+from infrastructure.media.tvmaze import TvmazeShow, TvmazeShows
 
 Kind = Literal["movie", "tv"]
 PATHS: dict[Kind, str] = {"movie": "Movie", "tv": "Series"}
@@ -34,13 +35,15 @@ class JellyfinCatalog:
         api_key: str,
         timeout: float,
         tmdb: TitleCatalog,
-        tvmaze: TvmazeShows | None = None,
+        tvmaze: TvmazeShows,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._timeout = timeout
         self._tmdb = tmdb
         self._tvmaze = tvmaze
+        # Id IMDb і TVDB серіалів, які вже бачили у відповідях Jellyfin: tmdb_id → (imdb, tvdb).
+        self._ids: dict[int, tuple[str | None, str | None]] = {}
 
     async def find(
         self, title: str, year: int | None, language: str
@@ -55,6 +58,8 @@ class JellyfinCatalog:
         picked = pick_title(title, movies, series)
         if picked is None or picked.tmdb_id is None:
             return None
+        if picked.kind == "tv":
+            self._ids[picked.tmdb_id] = (picked.imdb_id, picked.tvdb_id)
         named = await self._by_id(picked.kind, picked.tmdb_id, second)
         shown = named or picked
         return TitleMatch(
@@ -77,13 +82,41 @@ class JellyfinCatalog:
         )
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
-        return await self._tmdb.runtime_min(match)
+        if match.kind == "movie":
+            return await self._tmdb.runtime_min(match)
+        try:
+            show = await self._show(match.tmdb_id)
+        except CatalogUnavailable:
+            return None
+        return None if show is None else show.runtime_min
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
-        return await self._tmdb.season_episodes(tmdb_id, season)
+        """Серій у сезоні; `None` — невідомо (нема id, TVmaze мовчить чи серій ще не оголошено)."""
+        try:
+            seasons = await self._seasons(tmdb_id)
+        except CatalogUnavailable:
+            return None
+        return seasons.get(season)
 
     async def newest_season(self, tmdb_id: int) -> int:
-        return await self._tmdb.newest_season(tmdb_id)
+        """Найновіший сезон, зокрема анонсований; TVmaze серіалу не знає — перший.
+
+        Raises: CatalogUnavailable: TVmaze не відповів, а вгадувати сезон не можна.
+        """
+        return max(await self._seasons(tmdb_id), default=1)
+
+    async def _show(self, tmdb_id: int) -> TvmazeShow | None:
+        if tmdb_id not in self._ids:
+            title = await self._by_id("tv", tmdb_id, "en")
+            if title is None:
+                return None
+            self._ids[tmdb_id] = (title.imdb_id, title.tvdb_id)
+        imdb, tvdb = self._ids[tmdb_id]
+        return await self._tvmaze.find(imdb=imdb, tvdb=tvdb)
+
+    async def _seasons(self, tmdb_id: int) -> dict[int, int | None]:
+        show = await self._show(tmdb_id)
+        return {} if show is None else await self._tvmaze.seasons(show.id)
 
     async def _by_id(
         self, kind: Kind, tmdb_id: int, language: str
@@ -124,7 +157,8 @@ def _title(kind: Kind, item: Any) -> RemoteTitle | None:
         return None
     name = str(item.get("Name") or "").strip()
     ids = item.get("ProviderIds")
-    tmdb = str(ids.get("Tmdb") or "") if isinstance(ids, dict) else ""
+    ids = ids if isinstance(ids, dict) else {}
+    tmdb = str(ids.get("Tmdb") or "")
     year = item.get("ProductionYear")
     if not name:
         return None
@@ -135,4 +169,6 @@ def _title(kind: Kind, item: Any) -> RemoteTitle | None:
         production_year=year if isinstance(year, int) else None,
         premiere_date=str(item.get("PremiereDate") or ""),
         image_url=str(item["ImageUrl"]) if item.get("ImageUrl") else None,
+        imdb_id=str(ids.get("Imdb") or "") or None,
+        tvdb_id=str(ids.get("Tvdb") or "") or None,
     )
