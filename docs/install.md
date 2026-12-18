@@ -1,0 +1,55 @@
+# `slate install`
+
+Ставить на Debian 13 (amd64) усе, що потрібно slate, по одному кроку, з прогресом `[3/11] FFmpeg: встановлюю`. Від root, після `install.sh` (див. [release.md](release.md)):
+
+```bash
+sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env
+```
+
+Готове пропускається («уже встановлено, пропускаю»), тож команду можна запускати щоразу, коли щось пішло не так.
+
+## Що ставиться
+
+| № | Крок | Звідки | Порт | Як перевіряється, що готово |
+|---|---|---|---|---|
+| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
+| 2 | PostgreSQL, роль і база `slate` | пакет `postgresql` | 5432 | пакет є й у `slate.env` є `SLATE_DATABASE_URL` |
+| 3 | FFmpeg | пакет `ffmpeg` | — | пакет є |
+| 4 | MKVToolNix | пакет `mkvtoolnix` | — | пакет є |
+| 5 | qbittorrent-nox + `qbittorrent-nox.service` | пакет `qbittorrent-nox` | 8080 | пакет і юніт є |
+| 6 | ufw (лише пакет, правила — `slate setup`) | пакет `ufw` | — | пакет є |
+| 7 | TorrServer + `torrserver.service` | GitHub releases YouROK/TorrServer | 8090 | `/opt/slate/services/torrserver/VERSION` = закріплена версія |
+| 8 | Prowlarr + `prowlarr.service` | GitHub releases Prowlarr/Prowlarr | 9696 | так само |
+| 9 | FlareSolverr + `flaresolverr.service` | GitHub releases FlareSolverr/FlareSolverr | 8191 | так само |
+| 10 | dovi_tool в `/usr/local/bin` | GitHub releases quietvoid/dovi_tool | — | так само |
+| 11 | Jellyfin | apt-репозиторій `repo.jellyfin.org` (Suites `trixie`) | 8096 | пакет `jellyfin` |
+
+Крок 11 додає ключ `/etc/apt/keyrings/jellyfin.asc` і `/etc/apt/sources.list.d/jellyfin.sources`.
+
+Налаштування самих сервісів (адреси, ключі, теки) — окремі задачі; `slate install` лише ставить і запускає.
+
+## Закріплені версії й суми
+
+Версії, адреси й SHA-256 лежать у `app/application/install/artifacts.py`. Файл завантажується в пам'ять, сума звіряється **до** будь-якої зміни на диску: не збіглася — крок падає, користувач, файли й юніт цього сервісу не створюються. Ключ репозиторію Jellyfin закріплено так само. Нова версія: скачай реліз, `sha256sum`, зміни версію, адресу й суму разом.
+
+Бінарники лежать у `/opt/slate/services/<ім'я>/`, дані — у `/var/lib/<ім'я>`; кожен сервіс працює від свого системного користувача (`torrserver`, `prowlarr`, `flaresolverr`, `qbittorrent`). Файл `VERSION` пишеться **останнім**, тому перерваний крок не вважається готовим і повториться.
+
+## Порти
+
+Перед першою зміною перевіряються порти кроків, що ще не готові (`ss -ltnp`). Порт слухає чужий процес — установлення зупиняється, нічого не змінивши, і називає порт, сервіс і процес (`nginx`, pid 412). Процес самого сервісу (наприклад, `TorrServer` на 8090 після перерваного кроку) не заважає. Порт кроку, який уже готовий, не перевіряється.
+
+## Помилка кроку й повтор
+
+Крок упав — установлення зупиняється з повідомленням «Крок 6 з 11 «ufw» не вдався: …». Уже готові кроки лишаються. Усуни причину й повтори `sudo slate install`: готове пропуститься, робота продовжиться з кроку, що впав. У повідомленні немає виводу команд і паролів.
+
+## Пароль бази
+
+Крок 2 створює роль і базу `slate`. Пароль генерується на сервері (`secrets.token_urlsafe`), передається в `psql` через stdin, а потім записується лише в `/etc/slate/slate.env` (права 0600) як `SLATE_DATABASE_URL`. Ні в прогрес, ні в аргументи команд, ні в повідомлення про помилку він не потрапляє. Якщо `SLATE_DATABASE_URL` у файлі вже є, роль і пароль не чіпаються. Роль `slate`, що існувала без цього рядка, отримує новий пароль.
+
+## `--slate-only`
+
+`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (див. release.md).
+
+## Перевірка
+
+Тести: `app/tests/unit/application/test_install_plan.py`, `test_service_unit_templates.py`, `test_envfile.py` і BDD `app/tests/acceptance/features/install_all_*.feature` (фейковий `Host`). Справжній `LinuxHost` (apt, systemd, `ss`, завантаження) на чистому Debian 13 у CI не ганяється: перший запуск на сервері перевіряє людина.

@@ -1,25 +1,60 @@
 """Host для справжнього Linux-сервера: потрібні root і systemd."""
 
 import contextlib
+import io
 import os
 import pwd
+import re
 import subprocess
+import tarfile
 import tempfile
+import urllib.error
+import urllib.request
 from collections.abc import Sequence
 from pathlib import Path
 
-from application.ports.host import ArchiveKind, ListeningProcess
+from application.ports.host import ArchiveKind, HostError, ListeningProcess
 
 _USERADD = "/usr/sbin/useradd"
 _NOLOGIN = "/usr/sbin/nologin"
 _SYSTEMCTL = "systemctl"
 
 
+_APT = "apt-get"
+_SS = "ss"
+_DPKG_QUERY = "dpkg-query"
+_LISTENER = re.compile(r'users:\(\("(?P<name>[^"]+)",pid=(?P<pid>\d+)')
+_FETCH_TIMEOUT = 300
+
+
 def _run(*command: str) -> None:
-    subprocess.run(command, check=True)  # noqa: S603 — команди складені тут, без введення користувача
+    run(command)
+
+
+def run(command: Sequence[str], *, stdin: str | None = None) -> str:
+    """Вивід команди. Збій — `HostError` лише з назвою команди й кодом: вивід і stdin можуть містити паролі."""
+    try:
+        result = subprocess.run(  # noqa: S603 — команди складені в коді, без введення користувача
+            list(command),
+            input=stdin,
+            capture_output=True,
+            text=True,
+            check=False,
+            env={**os.environ, "DEBIAN_FRONTEND": "noninteractive"},
+        )
+    except OSError as error:
+        raise HostError(f"не вдалося запустити {Path(command[0]).name}") from error
+    if result.returncode != 0:
+        raise HostError(
+            f"{Path(command[0]).name} завершилась із кодом {result.returncode}"
+        )
+    return result.stdout
 
 
 class LinuxHost:
+    def __init__(self) -> None:
+        self._apt_updated = False
+
     def user_exists(self, name: str) -> bool:
         try:
             pwd.getpwnam(name)
@@ -32,7 +67,7 @@ class LinuxHost:
             _USERADD,
             "--system",
             "--user-group",
-            "--no-create-home",
+            *(("--home-dir", home, "--create-home") if home else ("--no-create-home",)),
             "--shell",
             _NOLOGIN,
             name,
@@ -46,12 +81,15 @@ class LinuxHost:
 
     def write_file(self, path: str, content: str, *, mode: int) -> None:
         """Замінює файл атомарно: сервіс не побачить напівзаписаного юніта."""
+        self._write_atomically(path, content.encode("utf-8"), mode)
+
+    def _write_atomically(self, path: str, data: bytes, mode: int) -> None:
         target = Path(path)
         target.parent.mkdir(parents=True, exist_ok=True)
         descriptor, temporary = tempfile.mkstemp(dir=target.parent, prefix=".slate-")
         try:
-            with os.fdopen(descriptor, "w", encoding="utf-8") as file:
-                file.write(content)
+            with os.fdopen(descriptor, "wb") as file:
+                file.write(data)
             Path(temporary).chmod(mode)
             Path(temporary).replace(target)
         except BaseException:
@@ -81,25 +119,51 @@ class LinuxHost:
         _run(_SYSTEMCTL, "disable", *names)
 
     def start_units(self, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        _run(_SYSTEMCTL, "start", *names)
 
     def file_exists(self, path: str) -> bool:
-        raise NotImplementedError
+        return Path(path).exists()
 
     def package_installed(self, name: str) -> bool:
-        raise NotImplementedError
+        try:
+            status = run((_DPKG_QUERY, "-W", "-f=${Status}", name))
+        except HostError:
+            return False
+        return status == "install ok installed"
 
     def install_packages(self, names: Sequence[str]) -> None:
-        raise NotImplementedError
+        if not self._apt_updated:
+            run((_APT, "update", "-qq"))
+            self._apt_updated = True
+        run((_APT, "install", "-y", "-qq", *names))
 
     def run(self, command: Sequence[str], *, stdin: str | None = None) -> str:
-        raise NotImplementedError
+        return run(command, stdin=stdin)
 
     def fetch(self, url: str) -> bytes:
-        raise NotImplementedError
+        request = urllib.request.Request(url, headers={"User-Agent": "slate-install"})  # noqa: S310 — адреси закріплені в коді
+        try:
+            with urllib.request.urlopen(request, timeout=_FETCH_TIMEOUT) as response:  # noqa: S310
+                data: bytes = response.read()
+        except (urllib.error.URLError, TimeoutError, OSError) as error:
+            raise HostError(f"не вдалося завантажити {url} ({error})") from error
+        return data
 
     def unpack(self, data: bytes, dest: str, *, archive: ArchiveKind) -> None:
-        raise NotImplementedError
+        if archive == "file":
+            self._write_atomically(dest, data, 0o755)
+            return
+        Path(dest).mkdir(parents=True, exist_ok=True)
+        with tarfile.open(fileobj=io.BytesIO(data), mode="r:gz") as tar:
+            # filter="data": без абсолютних шляхів, виходу з теки, setuid і пристроїв.
+            tar.extractall(dest, filter="data")
 
     def port_owner(self, port: int) -> ListeningProcess | None:
-        raise NotImplementedError
+        output = run((_SS, "-ltnpH", f"sport = :{port}"))
+        lines = [line for line in output.splitlines() if line.strip()]
+        if not lines:
+            return None
+        found = _LISTENER.search(lines[0])
+        if found is None:
+            return ListeningProcess("невідомий процес", 0)
+        return ListeningProcess(found["name"], int(found["pid"]))

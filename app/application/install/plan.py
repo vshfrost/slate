@@ -17,4 +17,13 @@ class PlanItem:
 
 
 def make_plan(steps: Sequence[Step], done: Collection[str]) -> list[PlanItem]:
-    raise NotImplementedError
+    return [
+        PlanItem(
+            number,
+            len(steps),
+            step.key,
+            step.title,
+            "skip" if step.key in done else "install",
+        )
+        for number, step in enumerate(steps, start=1)
+    ]
