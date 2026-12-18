@@ -11,8 +11,6 @@ from typing import Any
 
 from tests.support.bot_api import FakeBotApi
 
-GOOD_TMDB_KEY = "tmdb-good-key"
-
 
 class FakeTmdbApi:
     """`GET /authentication?api_key=…`: свій ключ — 200, чужий — 401, `down` — мережі нема."""
