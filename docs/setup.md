@@ -13,6 +13,7 @@
 | `tmdb` | ключ TMDB API v3; перевіряється запитом `/authentication`, хибний — повтор, Enter — пропустити (пошук без постерів і другої мови) | `SLATE_TMDB_API_KEY` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
+| `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
 
 ```bash
@@ -75,11 +76,25 @@ slate setup folders     # лише один крок; невідомий кро�
 5. Три спроби без повідомлення → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
    майстер просить зняти webhook (`deleteWebhook`). Канал notificator майстер не налаштовує.
 
+## Крок `jellyfin`
+
+Потребує кроку `folders` (теки) і запущеного Jellyfin; адреса — `http://127.0.0.1:<SLATE_JELLYFIN_PORT>`.
+
+1. Jellyfin ще не налаштований → майстер питає логін і пароль нового адміна (пароль приховано, ніде не зберігається), мову й країну
+   метаданих (типово `uk` / `UA`) і проходить стартовий майстер через API; віддалений доступ вимкнено.
+2. Jellyfin уже налаштований → майстер питає логін і пароль адміна, хибні — повтор. Стартовий майстер не запускається.
+3. Бібліотеки (теки створюються, якщо нема): «Фільми» — `<медіа>/movies`, «Серіали» — `<медіа>/shows`,
+   «Фільми (.strm)» — `<.strm>/movies`, «Серіали (.strm)» — `<.strm>/shows`. Бібліотека з такою назвою вже є → пропускається.
+4. Ключ API: наявний ключ застосунку `slate` береться як є, нема — створюється. Пишеться в `SLATE_JELLYFIN_API_KEY`, у вивід не потрапляє.
+5. Наприкінці — підказка, як додати сервер у клієнті Jellyfin на ТВ.
+
+Імпорту переглядів зі старого Jellyfin нема: історія починається з нуля.
+
 ## Без розмови (тести)
 
 `slate setup [крок] --answers відповіді.json` бере відповіді з JSON за ключем питання: `{"SLATE_LAN_IP": "192.168.1.20",
 "keep:network": false, "firewall:apply": true}`. Ключ питання — ключ налаштування; `keep:<крок>` — «лишити крок», `keep:<КЛЮЧ>` —
-«лишити секрет», `firewall:apply` — «додати правила». Список замість рядка дає відповіді на повторні спроби того самого питання: `{"SLATE_TMDB_API_KEY": ["хибний", "дійсний"]}`.
+«лишити секрет», `firewall:apply` — «додати правила». Для `jellyfin` питання `JELLYFIN_ADMIN_USER`, `JELLYFIN_ADMIN_PASSWORD`, `JELLYFIN_LANGUAGE`, `JELLYFIN_COUNTRY`. Список замість рядка дає відповіді на повторні спроби того самого питання: `{"SLATE_TMDB_API_KEY": ["хибний", "дійсний"]}`.
 Питання без відповіді бере типове значення, без типового — помилка з назвою
 питання. Те саме питання вдруге (відповідь не пройшла перевірку) — помилка, цикл не крутиться.
 

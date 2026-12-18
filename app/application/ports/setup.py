@@ -166,3 +166,38 @@ class ProwlarrAccess(Protocol):
         ...
 
     def connect(self, base_url: str, api_key: str) -> ProwlarrServer: ...
+
+
+@dataclass(frozen=True, slots=True)
+class LibrarySpec:
+    """Бібліотека Jellyfin: назва, тип (`movies` / `tvshows`) і одна тека."""
+
+    name: str
+    kind: str
+    path: str
+
+
+class JellyfinServers(Protocol):
+    """Jellyfin за API. Адреса — `url` сервера; недоступний → `SetupError`."""
+
+    def startup_completed(self, url: str) -> bool:
+        """Стартовий майстер Jellyfin уже пройдено."""
+        ...
+
+    def complete_startup(
+        self, url: str, *, language: str, country: str, admin: str, password: str
+    ) -> None:
+        """Проходить стартовий майстер: мова, адмін, віддалений доступ вимкнено."""
+        ...
+
+    def sign_in(self, url: str, admin: str, password: str) -> str | None:
+        """Токен сесії адміна; логін чи пароль хибні → `None`."""
+        ...
+
+    def library_names(self, url: str, token: str) -> set[str]: ...
+
+    def add_library(self, url: str, token: str, library: LibrarySpec) -> None: ...
+
+    def api_key(self, url: str, token: str, app: str) -> str:
+        """Ключ API застосунку `app`: наявний, а якщо нема — новий."""
+        ...

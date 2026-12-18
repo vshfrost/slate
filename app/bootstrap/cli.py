@@ -22,6 +22,7 @@ from application.update.run import UpdateSlate
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
+from infrastructure.setup.jellyfin import JellyfinApi
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.setup.prowlarr import ProwlarrSetup
@@ -98,6 +99,7 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             tmdb=TmdbKeyCheck(),
             telegram=BotApi(),
             prowlarr=ProwlarrSetup(),
+            jellyfin=JellyfinApi(),
         ),
         prompter,
         EnvFile(Path(env_file)),
@@ -146,7 +148,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     setup = commands.add_parser(
         "setup",
-        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, Prowlarr, параметри",
+        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, Prowlarr, Jellyfin, параметри",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(
