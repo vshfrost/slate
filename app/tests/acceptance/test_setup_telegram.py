@@ -1,0 +1,189 @@
+"""Кроки для features/setup_telegram.feature."""
+
+import pytest
+from pytest_bdd import given, parsers, scenarios, then, when
+
+from application.setup.steps import build_steps
+from application.setup.wizard import Setup, SetupError
+from infrastructure.setup.firewall import UfwFirewall
+from infrastructure.setup.folders import LocalFolders
+from infrastructure.setup.telegram import BotApi
+from tests.support.setup import FakeNetwork, FakeUfw, Session
+from tests.support.setup_services import Arrival, FakeTelegram, group_message
+
+scenarios("features/setup_telegram.feature")
+
+DEFAULT_WAIT_SECONDS = 600.0
+
+
+@pytest.fixture
+def telegram() -> FakeTelegram:
+    return FakeTelegram("")
+
+
+@pytest.fixture
+def updates() -> list[int]:
+    """Лічильник update_id."""
+    return [0]
+
+
+def _next_id(updates: list[int]) -> int:
+    updates[0] += 1
+    return updates[0]
+
+
+@given(parsers.parse('бот з токеном "{token}"'))
+def bot(telegram: FakeTelegram, token: str) -> None:
+    telegram.token = token
+    telegram.__post_init__()
+
+
+@given(parsers.parse('бот з токеном "{token}" і ввімкненим privacy mode'))
+def bot_private(telegram: FakeTelegram, token: str) -> None:
+    bot(telegram, token)
+    telegram.sees_group_messages = False
+
+
+@given(parsers.parse('бот з токеном "{token}" і webhook'))
+def bot_webhook(telegram: FakeTelegram, token: str) -> None:
+    bot(telegram, token)
+    telegram.webhook = True
+
+
+@given(parsers.parse("в групі {chat:d} пише Іван з id {author:d}"))
+def ivan_writes(
+    telegram: FakeTelegram, updates: list[int], chat: int, author: int
+) -> None:
+    telegram.arrivals.append(
+        Arrival(
+            1.0,
+            [
+                group_message(
+                    _next_id(updates),
+                    chat_id=chat,
+                    author_id=author,
+                    first_name="Іван",
+                )
+            ],
+        )
+    )
+
+
+@given(
+    parsers.parse("в групі {chat:d} Іван з id {author:d} напише через {at:d} секунд")
+)
+def ivan_writes_later(
+    telegram: FakeTelegram, updates: list[int], chat: int, author: int, at: int
+) -> None:
+    telegram.arrivals.append(
+        Arrival(
+            float(at),
+            [
+                group_message(
+                    _next_id(updates),
+                    chat_id=chat,
+                    author_id=author,
+                    first_name="Іван",
+                )
+            ],
+        )
+    )
+
+
+@given(parsers.parse("в групі {chat:d} пише бот з id {author:d}"))
+def bot_writes(
+    telegram: FakeTelegram, updates: list[int], chat: int, author: int
+) -> None:
+    telegram.arrivals.append(
+        Arrival(
+            0.5,
+            [
+                group_message(
+                    _next_id(updates),
+                    chat_id=chat,
+                    author_id=author,
+                    first_name="Бот",
+                    is_bot=True,
+                )
+            ],
+        )
+    )
+
+
+@given(parsers.parse("в особистому чаті пише Петро з id {author:d}"))
+def private_writes(telegram: FakeTelegram, updates: list[int], author: int) -> None:
+    telegram.arrivals.append(
+        Arrival(
+            0.4,
+            [
+                group_message(
+                    _next_id(updates),
+                    chat_id=author,
+                    author_id=author,
+                    first_name="Петро",
+                    chat_type="private",
+                )
+            ],
+        )
+    )
+
+
+@given(parsers.parse("в групі {chat:d} раніше писав Олег з id {author:d}"))
+def oleh_wrote(
+    telegram: FakeTelegram, updates: list[int], chat: int, author: int
+) -> None:
+    # Уже в черзі Telegram, коли крок починає слухати.
+    telegram.api.updates.append(
+        group_message(
+            _next_id(updates), chat_id=chat, author_id=author, first_name="Олег"
+        )
+    )
+
+
+def _run(session: Session, telegram: FakeTelegram, wait: float) -> None:
+    steps = build_steps(
+        FakeNetwork([]),
+        LocalFolders(),
+        UfwFirewall(FakeUfw()),
+        telegram=BotApi(urlopen=telegram.urlopen, monotonic=telegram.monotonic),
+        group_wait_seconds=wait,
+    )
+    try:
+        Setup(steps, session.prompter(), session.settings).run("telegram")
+    except SetupError as error:
+        session.error = error
+
+
+@when('запускають крок "telegram"')
+def run_telegram(session: Session, telegram: FakeTelegram) -> None:
+    _run(session, telegram, DEFAULT_WAIT_SECONDS)
+
+
+@when(
+    parsers.parse('запускають крок "telegram" з очікуванням {wait:d} секунд на спробу')
+)
+def run_telegram_waiting(session: Session, telegram: FakeTelegram, wait: int) -> None:
+    _run(session, telegram, float(wait))
+
+
+@then(parsers.parse('бот отримав getMe з токенами "{tokens}"'))
+def get_me_tokens(session: Session, telegram: FakeTelegram, tokens: str) -> None:
+    assert session.error is None, session.error
+    assert telegram.asked_tokens[: len(tokens.split(", "))] == tokens.split(", ")
+
+
+@then(parsers.parse('після зупинки у файлі налаштувань "{key}" дорівнює "{value}"'))
+def env_equals_after_stop(session: Session, key: str, value: str) -> None:
+    assert session.settings.read()[key] == value
+
+
+@then(parsers.parse('майстер зупинився з порадою пройти крок "{name}"'))
+def advise_step(session: Session, name: str) -> None:
+    assert isinstance(session.error, SetupError)
+    assert f"slate setup {name}" in str(session.error)
+
+
+@then("майстер зупинився з поясненням про webhook")
+def stopped_webhook(session: Session) -> None:
+    assert isinstance(session.error, SetupError)
+    assert "webhook" in str(session.error)
