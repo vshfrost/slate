@@ -5,12 +5,11 @@ from dataclasses import dataclass
 from datetime import tzinfo
 
 from application.ports.messenger import Button, OutgoingMessage
-from application.ports.viewing import HistoryEntry
+from application.ports.played import Played
 from domain.identity.access import Action
 
 TITLE = "📜 Переглянуте"
 EMPTY = "Ще нічого не переглянуто."
-MANUAL = "вручну"
 GONE = "Цього запису вже нема."
 LOG_USAGE = "Напиши так: /log Назва"
 PAGE_SIZE = 20
@@ -19,7 +18,7 @@ _GROUP = 10
 _DIRECT = 12
 _PER_ROW = 3
 # Сторінка з 20 записів мусить уміститися в 4096 знаків Telegram.
-_TITLE, _WHO, _QUALITY, _NOTE = 55, 16, 30, 55
+_TITLE, _NOTE = 55, 55
 
 type Keyboard = tuple[tuple[Button, ...], ...]
 
@@ -27,7 +26,7 @@ type Keyboard = tuple[tuple[Button, ...], ...]
 @dataclass(frozen=True, slots=True)
 class Page:
     number: int
-    entries: Sequence[HistoryEntry]
+    entries: Sequence[Played]
     more: bool  # є старіші
 
     @property
@@ -40,14 +39,19 @@ def _short(value: str, limit: int) -> str:
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
 
+def name(entry: Played) -> str:
+    """Фільм — «Назва (рік)», серіал — «Назва — S2 (до E5)»."""
+    if entry.kind == "season":
+        return f"{entry.title} — S{entry.season} (до E{entry.last_episode})"
+    return f"{entry.title} ({entry.year})" if entry.year else entry.title
+
+
 def listing(page: Page, zone: tzinfo) -> str:
     lines: list[str] = []
     for number, entry in enumerate(page.entries, page.first):
-        when = entry.watched_at.astimezone(zone).strftime("%d.%m.%Y %H:%M")
-        who = _short(entry.who or entry.role, _WHO)
-        quality = _short(entry.quality, _QUALITY) or MANUAL
-        lines.append(f"{number}. {_short(entry.title, _TITLE)}")
-        lines.append(f"   {when} · {who} · {quality}")
+        when = entry.played_at.astimezone(zone).strftime("%d.%m.%Y %H:%M")
+        lines.append(f"{number}. {_short(name(entry), _TITLE)}")
+        lines.append(f"   {when}")
         if entry.note:
             lines.append(f"   📝 {_short(entry.note, _NOTE)}")
     return "\n".join(lines) or EMPTY

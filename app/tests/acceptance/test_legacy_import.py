@@ -247,18 +247,23 @@ def counts(
 )
 def in_history(
     portal: BlockingPortal,
-    uow: UnitOfWorkFactory,
+    engine: AsyncEngine,
     title: str,
     who: str,
     day: str,
     quality: str,
     note: str,
 ) -> None:
-    async def recent() -> list[Any]:
-        async with uow() as tx:
-            return list(await tx.viewing.recent(limit=50, offset=0))
-
-    found = {entry.title: entry for entry in portal.call(recent)}
+    found = {
+        row.title: row
+        for row in rows(
+            portal,
+            engine,
+            "SELECT v.title, coalesce(t.name, '') AS who, v.quality, v.note, "
+            "v.watched_at FROM views v "
+            "LEFT JOIN telegram_users t ON t.user_id = v.user_id",
+        )
+    }
     assert title in found, sorted(found)
     entry = found[title]
     assert (entry.who, entry.quality, entry.note) == (who, quality, note)

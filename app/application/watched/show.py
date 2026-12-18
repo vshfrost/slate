@@ -5,13 +5,13 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
-from application.ports.viewing import ViewingUnitOfWork
+from application.ports.played import WatchedUnitOfWork
 from application.watched import replies
 
 
 @dataclass(frozen=True, kw_only=True)
 class WatchedList:
-    uow: Callable[[], ViewingUnitOfWork]
+    uow: Callable[[], WatchedUnitOfWork]
     messenger: Messenger
     zone: ZoneInfo
 
@@ -39,5 +39,5 @@ class WatchedList:
     async def _page(self, number: int) -> replies.Page:
         size = replies.PAGE_SIZE
         async with self.uow() as tx:
-            found = await tx.viewing.recent(limit=size + 1, offset=(number - 1) * size)
+            found = await tx.played.recent(limit=size + 1, offset=(number - 1) * size)
         return replies.Page(number, found[:size], len(found) > size)

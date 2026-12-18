@@ -4,14 +4,13 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.viewing import HistoryEntry, View
+from application.ports.viewing import View
 from domain.identity.ids import UserId
 from domain.viewing.speed_calibration import SpeedSample
-from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
 
 
@@ -38,38 +37,6 @@ class SqlAlchemyViewingRepository:
             .returning(ViewRow.id)
         )
         return added.first() is not None
-
-    async def recent(self, *, limit: int, offset: int) -> list[HistoryEntry]:
-        rows = await self._session.execute(
-            select(ViewRow, TelegramUserRow.name, UserRow.role)
-            .outerjoin(UserRow, UserRow.id == ViewRow.user_id)
-            .outerjoin(TelegramUserRow, TelegramUserRow.user_id == ViewRow.user_id)
-            .order_by(ViewRow.watched_at.desc(), ViewRow.id.desc())
-            .limit(limit)
-            .offset(offset)
-        )
-        return [
-            HistoryEntry(
-                id=view.id,
-                title=view.title,
-                quality=view.quality,
-                watched_at=view.watched_at,
-                who=name or "",
-                role=role or "",
-                note=view.note,
-            )
-            for view, name, role in rows
-        ]
-
-    async def title_of(self, view_id: UUID) -> str | None:
-        return await self._session.scalar(
-            select(ViewRow.title).where(ViewRow.id == view_id)
-        )
-
-    async def set_note(self, view_id: UUID, note: str) -> None:
-        await self._session.execute(
-            update(ViewRow).where(ViewRow.id == view_id).values(note=note)
-        )
 
     async def await_note(
         self, user_id: UserId, view_id: UUID, asked_at: datetime

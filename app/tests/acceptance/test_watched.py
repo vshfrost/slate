@@ -1,7 +1,7 @@
 """Кроки для features/watched_list.feature і watched_notes.feature."""
 
 import json
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 import pytest
@@ -16,7 +16,9 @@ from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
 from application.now.show import NowList
+from application.played.record import PlaybackEvent, RecordPlayback
 from application.ports.messenger import Button
+from application.ports.played import Played
 from application.ports.viewing import View
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -155,18 +157,46 @@ def current(messenger: FakeMessenger) -> tuple[str, tuple[tuple[Button, ...], ..
     return body, buttons
 
 
-def _add_view(
+def _at(stamp: str) -> datetime:
+    return datetime.strptime(stamp, "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+
+
+@pytest.fixture
+def record(uow: UnitOfWorkFactory, ids: SequentialIds) -> RecordPlayback:
+    return RecordPlayback(uow=uow, ids=ids)
+
+
+def _movie(
+    portal: BlockingPortal,
+    record: RecordPlayback,
+    title: str,
+    year: int | None,
+    at: datetime,
+) -> None:
+    portal.call(
+        record.execute,
+        PlaybackEvent(
+            notification_type="PlaybackStop",
+            item_type="Movie",
+            played_to_completion=True,
+            name=title,
+            year=year,
+            at=at,
+        ),
+    )
+
+
+def _view(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
     clock: FakeClock,
-    chat_user_id: str,
     title: str,
-    quality: str,
-    note: str = "",
+    *,
+    downloaded: bool,
 ) -> None:
     async def add() -> None:
         async with uow() as tx:
-            user = await tx.users.find_by_chat_user_id(ChatUserId(chat_user_id))
+            user = await tx.users.find_by_chat_user_id(ChatUserId("1002"))
             assert user is not None
             count = await tx.session.scalar(text("SELECT count(*) FROM views"))
             await tx.viewing.add_view(
@@ -174,11 +204,11 @@ def _add_view(
                     id=UUID(int=10_000 + int(count or 0)),
                     user_id=user.id,
                     title=title,
-                    quality=quality,
+                    quality="1080p",
                     tracker="Toloka",
                     info_hash="0" * 40,
                     watched_at=clock.now(),
-                    note=note,
+                    downloaded=downloaded,
                 )
             )
             await tx.commit()
@@ -198,25 +228,84 @@ def person(
     portal.call(ProvisionUsers(uow=uow, ids=ids).execute, [entry])
 
 
-@given(parsers.parse('людина "{who}" переглянула "{title}" в якості "{quality}"'))
-def viewed(
+@given(parsers.parse('людина "{who}" поставила на стрім "{title}"'))
+def streamed(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
     clock: FakeClock,
     who: str,
     title: str,
-    quality: str,
 ) -> None:
-    _add_view(portal, uow, clock, who, title, quality)
+    assert who == "1002"
+    _view(portal, uow, clock, title, downloaded=False)
+
+
+@given(parsers.parse('людина "{who}" поставила на скачування "{title}"'))
+def downloading(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+) -> None:
+    assert who == "1002"
+    _view(portal, uow, clock, title, downloaded=True)
+
+
+@given(parsers.parse('фільм "{title}" {year:d} додивились до кінця "{at}"'))
+def movie_finished(
+    portal: BlockingPortal, record: RecordPlayback, title: str, year: int, at: str
+) -> None:
+    _movie(portal, record, title, year, _at(at))
+
+
+@given(parsers.parse('фільм "{title}" додивились до кінця'))
+def movie_finished_now(
+    portal: BlockingPortal, record: RecordPlayback, clock: FakeClock, title: str
+) -> None:
+    _movie(portal, record, title, None, clock.now())
+
+
+@given(
+    parsers.parse(
+        'серію {episode:d} сезону {season:d} серіалу "{series}" додивились до кінця "{at}"'
+    )
+)
+@when(
+    parsers.parse(
+        'серію {episode:d} сезону {season:d} серіалу "{series}" додивились до кінця "{at}"'
+    )
+)
+def episode_finished(
+    portal: BlockingPortal,
+    record: RecordPlayback,
+    episode: int,
+    season: int,
+    series: str,
+    at: str,
+) -> None:
+    portal.call(
+        record.execute,
+        PlaybackEvent(
+            notification_type="PlaybackStop",
+            item_type="Episode",
+            played_to_completion=True,
+            name=f"Серія {episode}",
+            series_name=series,
+            season=season,
+            episode=episode,
+            at=_at(at),
+        ),
+    )
 
 
 @given(parsers.parse("переглянуто {count:d} фільмів"))
 def many_views(
-    portal: BlockingPortal, uow: UnitOfWorkFactory, clock: FakeClock, count: int
+    portal: BlockingPortal, record: RecordPlayback, clock: FakeClock, count: int
 ) -> None:
     for number in range(1, count + 1):
         clock.advance(timedelta(minutes=1))
-        _add_view(portal, uow, clock, "1002", f"Фільм {number:02d}", "1080p")
+        _movie(portal, record, f"Фільм {number:02d}", None, clock.now())
 
 
 @given(
@@ -231,11 +320,26 @@ def long_views(
     count: int,
     size: int,
 ) -> None:
-    for _ in range(count):
-        clock.advance(timedelta(minutes=1))
-        _add_view(
-            portal, uow, clock, "1002", "Н" * size, "4K Dolby Vision", note="т" * size
-        )
+    async def add() -> None:
+        async with uow() as tx:
+            for number in range(count):
+                clock.advance(timedelta(minutes=1))
+                await tx.played.add(
+                    Played(
+                        id=UUID(int=20_000 + number),
+                        key=f"movie|long|{number}",
+                        kind="movie",
+                        title="Н" * size,
+                        year=2021,
+                        season=None,
+                        last_episode=None,
+                        played_at=clock.now(),
+                        note="т" * size,
+                    )
+                )
+            await tx.commit()
+
+    portal.call(add)
 
 
 def _write(
@@ -300,7 +404,7 @@ def calls_note(
     who: str,
     title: str,
 ) -> None:
-    view_id = _scalar(portal, engine, "SELECT id FROM views WHERE title = :t", t=title)
+    view_id = _scalar(portal, engine, "SELECT id FROM played WHERE title = :t", t=title)
     assert isinstance(view_id, UUID)
     _click(portal, clicks, who, {"action": "note", "v": view_id.hex})
 
@@ -319,6 +423,12 @@ def _scalar(
 def says(messenger: FakeMessenger, fragment: str) -> None:
     body, _ = current(messenger)
     assert fragment in body
+
+
+@then(parsers.parse('останнє повідомлення не каже "{fragment}"'))
+def does_not_say(messenger: FakeMessenger, fragment: str) -> None:
+    body, _ = current(messenger)
+    assert fragment not in body
 
 
 @then("під повідомленням нема кнопок")
@@ -366,7 +476,7 @@ def history_size(portal: BlockingPortal, engine: AsyncEngine, count: int) -> Non
 
 @then(parsers.re(r'нотатка "(?P<title>[^"]+)" — "(?P<note>[^"]*)"$'))
 def note_is(portal: BlockingPortal, engine: AsyncEngine, title: str, note: str) -> None:
-    query = "SELECT coalesce(to_jsonb(v)->>'note', '—') FROM views v WHERE title = :t"
+    query = "SELECT coalesce(to_jsonb(p)->>'note', '—') FROM played p WHERE title = :t"
     assert _scalar(portal, engine, query, t=title) == note
 
 

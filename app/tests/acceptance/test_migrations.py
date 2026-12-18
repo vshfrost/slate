@@ -93,6 +93,7 @@ def only_version_table(portal: BlockingPortal, scratch_url: str, table: str) -> 
     assert portal.call(run) == ([table], None)
 
 
+@given("міграції накочено до head")
 @when("міграції накочено до head")
 def migrate_up(portal: BlockingPortal, scratch_url: str) -> None:
     async def run() -> None:
@@ -294,3 +295,61 @@ def old_wait(portal: BlockingPortal, scratch_url: str) -> None:
         "VALUES ('00000000-0000-0000-0000-0000000000c1', 'movie', 11, NULL, "
         "'Дюна', 'Dune', 2021, now())",
     )
+
+
+@given(
+    parsers.re(
+        r'в старій схемі є перегляд "(?P<title>[^"]*)" з нотаткою "(?P<note>[^"]*)" '
+        r'на "(?P<at>[^"]*)"'
+    )
+)
+def old_view(
+    portal: BlockingPortal, scratch_url: str, title: str, note: str, at: str
+) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO views (id, user_id, title, quality, tracker, "
+                    "info_hash, watched_at, note) VALUES (gen_random_uuid(), "
+                    "gen_random_uuid(), :title, '1080p', 'Toloka', :hash, "
+                    "CAST(:at AS timestamptz), :note)"
+                ),
+                {
+                    "title": title,
+                    "hash": "0" * 40,
+                    "at": f"{at}+00",
+                    "note": note,
+                },
+            )
+
+    _on_scratch(portal, scratch_url, work)
+
+
+@then(parsers.parse("в новій історії записів: {count:d}"))
+def played_count(portal: BlockingPortal, scratch_url: str, count: int) -> None:
+    assert _rows(portal, scratch_url, "SELECT count(*) FROM played") == [(count,)]
+
+
+@then(
+    parsers.re(
+        r'в новій історії є запис "(?P<title>[^"]*)" з нотаткою "(?P<note>[^"]*)" '
+        r'на "(?P<at>[^"]*)"'
+    )
+)
+def played_has(
+    portal: BlockingPortal, scratch_url: str, title: str, note: str, at: str
+) -> None:
+    rows = _rows(
+        portal,
+        scratch_url,
+        "SELECT note, to_char(played_at AT TIME ZONE 'UTC', 'YYYY-MM-DD HH24:MI') "
+        "FROM played WHERE title = :t",
+        t=title,
+    )
+    assert rows == [(note, at)]
+
+
+@then(parsers.parse("в таблиці views лишилось {count:d} записи"))
+def views_left(portal: BlockingPortal, scratch_url: str, count: int) -> None:
+    assert _rows(portal, scratch_url, "SELECT count(*) FROM views") == [(count,)]
