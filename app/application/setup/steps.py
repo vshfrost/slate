@@ -9,6 +9,7 @@ from application.ports.setup import (
     Firewall,
     FirewallRule,
     Folders,
+    LegacyImport,
     Network,
     TelegramBots,
     TmdbKeys,
@@ -321,6 +322,14 @@ def _params_step() -> Step:
     )
 
 
+def _import_step(legacy: LegacyImport) -> Step:
+    def run(ctx: StepContext) -> None:
+        raise NotImplementedError
+
+    # Без ключів: нічого не пишемо у файл, тож крок можна запускати знову (імпорт не дублює записи).
+    return Step("import", "Імпорт зі старого агента (необов'язково)", (), run)
+
+
 def build_steps(  # noqa: PLR0913 — порти кроків і два параметри
     network: Network,
     folders: Folders,
@@ -328,6 +337,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     *,
     tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
+    legacy: LegacyImport | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:
@@ -341,4 +351,6 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds))
     steps.append(_params_step())
+    if legacy is not None:
+        steps.append(_import_step(legacy))
     return tuple(steps)
