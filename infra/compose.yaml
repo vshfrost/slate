@@ -29,11 +29,14 @@ services:
     environment:
       SLATE_ENVIRONMENT: dev
       SLATE_DATABASE_URL: postgresql+psycopg://slate:${SLATE_DB_PASSWORD}@postgres:5432/slate
-      # Чат через notificator (див. README): токени — з infra/.env.
-      SLATE_CHAT_TOKEN: ${SLATE_CHAT_TOKEN:?задай SLATE_CHAT_TOKEN в infra/.env}
-      SLATE_NOTIFICATOR_URL: ${SLATE_NOTIFICATOR_URL:?задай SLATE_NOTIFICATOR_URL в infra/.env}
-      SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:?задай SLATE_NOTIFICATOR_TOKEN в infra/.env}
-      SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:?задай SLATE_CHAT_CALLBACK_URL в infra/.env}
+      # Чат (docs/chat.md): канал і токени — з infra/.env; обов'язкові поля каналу перевіряє slate.
+      SLATE_CHAT_CHANNEL: ${SLATE_CHAT_CHANNEL:-}
+      SLATE_TELEGRAM_BOT_TOKEN: ${SLATE_TELEGRAM_BOT_TOKEN:-}
+      SLATE_TELEGRAM_CHAT_ID: ${SLATE_TELEGRAM_CHAT_ID:-}
+      SLATE_CHAT_TOKEN: ${SLATE_CHAT_TOKEN:-}
+      SLATE_NOTIFICATOR_URL: ${SLATE_NOTIFICATOR_URL:-}
+      SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:-}
+      SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:-}
       SLATE_CHAT_BOT: ${SLATE_CHAT_BOT:-}
       # Пошук (docs/search.md): ключі — з infra/.env.
       SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}
@@ -70,10 +73,13 @@ services:
       SLATE_ENVIRONMENT: dev
       SLATE_DATABASE_URL: postgresql+psycopg://slate:${SLATE_DB_PASSWORD}@postgres:5432/slate
       # Ті самі налаштування чату, що й app: контейнер збирає Messenger для обох процесів.
-      SLATE_CHAT_TOKEN: ${SLATE_CHAT_TOKEN:?задай SLATE_CHAT_TOKEN в infra/.env}
-      SLATE_NOTIFICATOR_URL: ${SLATE_NOTIFICATOR_URL:?задай SLATE_NOTIFICATOR_URL в infra/.env}
-      SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:?задай SLATE_NOTIFICATOR_TOKEN в infra/.env}
-      SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:?задай SLATE_CHAT_CALLBACK_URL в infra/.env}
+      SLATE_CHAT_CHANNEL: ${SLATE_CHAT_CHANNEL:-}
+      SLATE_TELEGRAM_BOT_TOKEN: ${SLATE_TELEGRAM_BOT_TOKEN:-}
+      SLATE_TELEGRAM_CHAT_ID: ${SLATE_TELEGRAM_CHAT_ID:-}
+      SLATE_CHAT_TOKEN: ${SLATE_CHAT_TOKEN:-}
+      SLATE_NOTIFICATOR_URL: ${SLATE_NOTIFICATOR_URL:-}
+      SLATE_NOTIFICATOR_TOKEN: ${SLATE_NOTIFICATOR_TOKEN:-}
+      SLATE_CHAT_CALLBACK_URL: ${SLATE_CHAT_CALLBACK_URL:-}
       SLATE_CHAT_BOT: ${SLATE_CHAT_BOT:-}
       # Пошук (docs/search.md): ключі — з infra/.env.
       SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}

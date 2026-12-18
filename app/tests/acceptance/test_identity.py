@@ -144,6 +144,8 @@ def settings_rejected_about(
 @then("токени чату не видно в repr налаштувань")
 def tokens_hidden(settings_result: Settings | ValidationError) -> None:
     assert isinstance(settings_result, Settings)
+    assert settings_result.chat_token is not None
+    assert settings_result.notificator_token is not None
     assert settings_result.chat_token.get_secret_value() == CHAT_TOKEN
     assert settings_result.notificator_token.get_secret_value() == NOTIFICATOR_TOKEN
     shown = repr(settings_result)

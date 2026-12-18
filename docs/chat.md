@@ -1,4 +1,39 @@
-# Чат через notificator
+# Чат
+
+Канал обирає `SLATE_CHAT_CHANNEL`:
+
+| Канал | Обов'язкові змінні | Стан |
+|---|---|---|
+| `notificator` (типово, також порожнє значення) | `SLATE_CHAT_TOKEN`, `SLATE_NOTIFICATOR_URL`, `SLATE_NOTIFICATOR_TOKEN`, `SLATE_CHAT_CALLBACK_URL` | працює |
+| `telegram` (свій бот slate) | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID` | лише надсилає й редагує ([нижче](#канал-telegram)); із чату нічого не приймає |
+
+Поля іншого каналу не потрібні. Без поля свого каналу slate не стартує й називає поле; невідоме значення каналу — помилка
+з переліком допустимих. Токен бота задає лише людина в `infra/.env`; у `repr` налаштувань і в логах його нема.
+Канал перевіряється в `bootstrap/settings.py` (`Settings.chat()`), адаптер обирає `build_messenger` у `bootstrap/container.py`.
+
+## Канал telegram
+
+Адаптер `infrastructure/telegram/messenger.py` пише в групу `SLATE_TELEGRAM_CHAT_ID` напряму. Повідомлень і натискань
+кнопок slate з цим каналом ще не приймає: маршрутів `/chat/*` нема, кнопки нічого не роблять.
+
+| Випадок | Що робить адаптер |
+|---|---|
+| вигляд | як у notificator: HTML, `<b>заголовок</b>`, рядок `slate · info`, текст; тег — `tg://user?id=…` першим рядком |
+| заголовок довший за 300, повідомлення довше за 4096 | обрізає з позначкою `…` |
+| картинка | фото з підписом; підпис довший за 1024 — фото і окреме повідомлення з текстом і кнопками |
+| Telegram не взяв картинку (400 на `sendPhoto` під час надсилання) | надсилає без неї |
+| правка | `None` лишає як було; `message is not modified` — не помилка |
+| нова картинка в текстовому повідомленні | іде окремим фото слідом |
+| текст у фото з підписом виріс за 1024 | переносить текст окремим повідомленням, підпис прибирає |
+| 429 | чекає `retry_after` і повторює, разом 5 спроб |
+| інша відмова чи нема мережі | `MessengerUnavailable` |
+
+Кнопки: у `callback_data` (ліміт 64 байти) іде ключ, а дані (`{"action": …, …args}`) лежать у таблиці `chat_messages`
+і читаються через `ChatMessageRepository.button_data`. Там же поточний вигляд повідомлення (Bot API не вміє часткових
+правок); `SentMessage.id` — ключ запису. Запис живе 30 днів: пізніше правка дає `MessengerUnavailable`. Так само з
+повідомленнями, надісланими ще через notificator, після зміни каналу.
+
+## Канал notificator
 
 slate не знає Telegram: людина пише боту, notificator викликає slate, а відповідь іде назад через порт `Messenger`.
 
@@ -35,6 +70,9 @@ notificator `mention {id, name}`. Нема прив'язки чи імені —
 
 | Змінна | Призначення |
 |---|---|
+| `SLATE_CHAT_CHANNEL` | канал чату: `notificator` (типово) або `telegram` |
+| `SLATE_TELEGRAM_BOT_TOKEN` | канал `telegram`: токен бота від @BotFather |
+| `SLATE_TELEGRAM_CHAT_ID` | канал `telegram`: id чату |
 | `SLATE_CHAT_TOKEN` | сервісний токен, яким notificator викликає slate (його `NOTIFICATOR_CALLBACK_TOKEN_SLATE`), від 16 символів |
 | `SLATE_NOTIFICATOR_URL` | адреса notificator, напр. `http://notificator:8781` |
 | `SLATE_NOTIFICATOR_TOKEN` | токен slate як клієнта notificator (`NOTIFICATOR_CLIENTS=slate:<токен>`), від 16 символів |

@@ -29,6 +29,10 @@
 Окремих тестів адаптера (integration, contract) не пиши: див. [testing.md](testing.md). Тести пиши раніше за код
 (test-first, див. там же).
 
+Виняток — `TelegramMessenger`: у стеку E2E до нього ще нема шляху (вхідних повідомлень канал `telegram` не приймає),
+тож його перевіряє BDD (`features/telegram_*.feature`) з фейковим Bot API `tests/support/bot_api.py`, що стає на місце
+`urllib.request.urlopen`.
+
 ## Код з репо
 
 Порт, `app/application/ports/media.py`:

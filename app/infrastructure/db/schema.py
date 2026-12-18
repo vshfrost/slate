@@ -4,6 +4,7 @@
 """
 
 from infrastructure.db.base import Base
+from infrastructure.db.chat_messages import tables as _chat_tables  # noqa: F401
 from infrastructure.db.identity import tables as _identity_tables  # noqa: F401
 from infrastructure.db.jobs.tables import JobRow
 from infrastructure.db.remux import tables as _remux_tables  # noqa: F401

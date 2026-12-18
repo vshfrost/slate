@@ -4,6 +4,7 @@
 екземпляра: кожен `create_app()` будує власні Settings.
 """
 
+from dataclasses import dataclass
 from datetime import time
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
@@ -14,6 +15,27 @@ from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
+
+
+@dataclass(frozen=True, slots=True)
+class NotificatorChat:
+    service_token: SecretStr
+    url: AnyHttpUrl
+    token: SecretStr
+    callback_url: AnyHttpUrl
+
+
+@dataclass(frozen=True, slots=True)
+class TelegramChat:
+    bot_token: SecretStr
+    chat_id: str
+
+
+def _required_for(channel: str, value: object, info: ValidationInfo) -> object:
+    # Невідомий канал у data не потрапляє: тоді помилка лише про нього.
+    if value is None and info.data.get("chat_channel") == channel:
+        raise ValueError(f"обов'язкове для каналу {channel}")
+    return value
 
 
 class Settings(BaseSettings):
@@ -71,14 +93,81 @@ class Settings(BaseSettings):
     tv_dolby_vision: bool = True
     tv_max_mbps: int = Field(default=150, gt=0)
 
+    # Канал чату. Обов'язкові лише поля вибраного, тож оголошений він перед ними.
+    chat_channel: Literal["notificator", "telegram"] = "notificator"
+    # Свій бот slate (канал telegram).
+    telegram_bot_token: SecretStr | None = Field(default=None, validate_default=True)
+    telegram_chat_id: str | None = Field(default=None, validate_default=True)
+
     # Чат через notificator.
     # Токен, яким notificator викликає /chat/inbound і /chat/action (його NOTIFICATOR_CALLBACK_TOKEN_SLATE).
-    chat_token: SecretStr = Field(min_length=16)
+    chat_token: SecretStr | None = Field(
+        default=None, min_length=16, validate_default=True
+    )
     # Адреса notificator і токен slate як його клієнта (NOTIFICATOR_CLIENTS=slate:<токен>).
-    notificator_url: AnyHttpUrl
-    notificator_token: SecretStr = Field(min_length=16)
+    notificator_url: AnyHttpUrl | None = Field(default=None, validate_default=True)
+    notificator_token: SecretStr | None = Field(
+        default=None, min_length=16, validate_default=True
+    )
     # Куди notificator віддає натискання кнопок (адреса /chat/action, доступна йому з його мережі).
-    chat_callback_url: AnyHttpUrl
+    chat_callback_url: AnyHttpUrl | None = Field(default=None, validate_default=True)
+
+    @field_validator("chat_channel", mode="before")
+    @classmethod
+    def _empty_channel_is_default(cls, raw: object) -> object:
+        # compose передає незадану змінну порожнім рядком.
+        return "notificator" if raw == "" else raw
+
+    @field_validator(
+        "telegram_bot_token",
+        "telegram_chat_id",
+        "chat_token",
+        "notificator_url",
+        "notificator_token",
+        "chat_callback_url",
+        mode="before",
+    )
+    @classmethod
+    def _empty_chat_field_is_unset(cls, raw: object) -> object:
+        return None if raw == "" else raw
+
+    @field_validator("telegram_bot_token", "telegram_chat_id")
+    @classmethod
+    def _required_for_telegram(cls, value: object, info: ValidationInfo) -> object:
+        return _required_for("telegram", value, info)
+
+    @field_validator(
+        "chat_token", "notificator_url", "notificator_token", "chat_callback_url"
+    )
+    @classmethod
+    def _required_for_notificator(cls, value: object, info: ValidationInfo) -> object:
+        return _required_for("notificator", value, info)
+
+    def chat(self) -> NotificatorChat | TelegramChat:
+        """Налаштування вибраного каналу; що його поля задані, вже перевірили валідатори."""
+        if (
+            self.chat_channel == "telegram"
+            and self.telegram_bot_token is not None
+            and self.telegram_chat_id is not None
+        ):
+            return TelegramChat(
+                bot_token=self.telegram_bot_token, chat_id=self.telegram_chat_id
+            )
+        if (
+            self.chat_channel == "notificator"
+            and self.chat_token is not None
+            and self.notificator_url is not None
+            and self.notificator_token is not None
+            and self.chat_callback_url is not None
+        ):
+            return NotificatorChat(
+                service_token=self.chat_token,
+                url=self.notificator_url,
+                token=self.notificator_token,
+                callback_url=self.chat_callback_url,
+            )
+        raise ValueError(f"канал «{self.chat_channel}» налаштовано не повністю")
+
     # Ім'я бота notificator; без нього — типовий бот.
     chat_bot: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,32}$")
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.

@@ -1,0 +1,62 @@
+"""Фейковий Telegram Bot API для BDD: замість `urllib.request.urlopen`, мережі нема."""
+
+import io
+import json
+import urllib.error
+import urllib.request
+from collections import defaultdict
+from email.message import Message
+from typing import Any
+
+Answer = tuple[int, dict[str, Any]] | Exception
+
+
+class FakeBotApi:
+    def __init__(self, token: str) -> None:
+        self.token = token
+        self.calls: list[tuple[str, dict[str, Any]]] = []
+        self._queued: defaultdict[str, list[Answer]] = defaultdict(list)
+        self._message_id = 0
+
+    def answer(self, method: str, *answers: Answer) -> None:
+        """Наступні відповіді методу; `*` — будь-якого. Далі знову успіх."""
+        self._queued[method].extend(answers)
+
+    def bodies(self, method: str) -> list[dict[str, Any]]:
+        return [body for name, body in self.calls if name == method]
+
+    def urlopen(
+        self, request: urllib.request.Request, timeout: float | None = None
+    ) -> io.BytesIO:
+        prefix = f"https://api.telegram.org/bot{self.token}/"
+        assert request.full_url.startswith(prefix), "не та адреса Bot API"
+        method = request.full_url.removeprefix(prefix)
+        assert isinstance(request.data, bytes)
+        self.calls.append((method, json.loads(request.data)))
+        queued = self._queued[method] or self._queued["*"]
+        if queued:
+            answer = queued.pop(0)
+            if isinstance(answer, Exception):
+                raise answer
+            status, payload = answer
+        else:
+            self._message_id += 1
+            status, payload = (
+                200,
+                {"ok": True, "result": {"message_id": self._message_id}},
+            )
+        stream = io.BytesIO(json.dumps(payload).encode("utf-8"))
+        if status >= 400:
+            raise urllib.error.HTTPError(
+                request.full_url, status, "error", Message(), stream
+            )
+        return stream
+
+
+def refusal(status: int, description: str, **extra: Any) -> Answer:
+    return status, {
+        "ok": False,
+        "error_code": status,
+        "description": description,
+        **extra,
+    }
