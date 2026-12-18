@@ -16,7 +16,7 @@
 | Правило домену (інваріант, обчислення, перехід стану) | Unit |
 | Use case, ролі й доступи, збереження в базі, черга, розклад | BDD |
 | Міграції, налаштування з оточення, збирання застосунку (`bootstrap`) | BDD |
-| Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin) | E2E |
+| Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, Jellyfin) | E2E |
 | Адаптер свого бота Telegram, зокрема `bootstrap.telegram` (доки його нема в стеку E2E) | BDD з фейковим Bot API |
 | HTTP-ендпоінти | E2E |
 | Шлях «повідомлення в чаті → відповідь» через notificator | E2E |
@@ -36,13 +36,13 @@ app/tests/
 e2e/
   tests/        *.spec.ts
   support/      адреса стека, помічники
-  fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin — з'являються з адаптерами
+  fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin — з'являються з адаптерами
   notificator/  запуск справжнього notificator у стеку E2E (run.py) і його конфіг
   telegram/     запуск процесів slate з каналом telegram проти фейка (run.py)
 ```
 
-Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml` + накладка каналу чату: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TMDB, TorrServer, qBittorrent, Jellyfin, TVmaze і Wikidata на
-`127.0.0.1:18081`–`18088`,
+Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml` + накладка каналу чату: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin, TVmaze і Wikidata на
+`127.0.0.1:18081`, `18082` і `18084`–`18088`,
 Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
 `infra/e2e.env` (тестові, не секрети).
 

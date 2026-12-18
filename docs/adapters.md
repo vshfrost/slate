@@ -1,6 +1,6 @@
 # Адаптер зовнішнього сервісу
 
-Рецепт на прикладі TMDB (каталог назв). Новий сервіс (Prowlarr, qBittorrent, Jellyfin…) додавай так само, по кроках.
+Рецепт на прикладі Jellyfin (каталог назв). Новий сервіс (Prowlarr, qBittorrent, Jellyfin…) додавай так само, по кроках.
 Приклад змерджених PR — у `docs/agent-training/`, якщо тека вже є.
 
 ## Кроки
@@ -45,25 +45,26 @@ class TitleCatalog(Protocol):
     async def find(self, title: str, year: int | None, language: str) -> TitleMatch | None: ...
 ```
 
-Адаптер, `app/infrastructure/media/tmdb.py`: порожній ключ і збій HTTP стають винятком порту.
+Адаптер, `app/infrastructure/media/jellyfin_catalog.py`: порожній ключ і збій HTTP стають винятком порту.
 
 ```python
-async def _get(self, path: str, params: dict[str, str]) -> dict[str, Any]:
+async def _search(self, kind: Kind, info: dict[str, Any], language: str) -> list[RemoteTitle]:
     if not self._api_key:
-        raise CatalogUnavailable("Ключ TMDB не задано")
+        raise CatalogUnavailable("Ключ Jellyfin не задано")
 ```
 
-Збирання, `app/bootstrap/container.py`:
+Збирання, `app/bootstrap/catalog.py` (його викликають контейнер і `bootstrap.import_legacy`):
 
 ```python
-catalog = TmdbCatalog(
-    base_url=str(settings.tmdb_url),
-    api_key=settings.tmdb_api_key.get_secret_value(),
-    timeout=settings.tmdb_timeout_seconds,
+return JellyfinCatalog(
+    base_url=str(settings.jellyfin_url),
+    api_key=settings.jellyfin_api_key.get_secret_value(),
+    timeout=settings.catalog_timeout_seconds,
+    ...
 )
 ```
 
-Фейк у E2E, `e2e/fakes/fake-tmdb.mjs`: запам'ятовує запити й віддає їх тесту.
+Фейк у E2E, `e2e/fakes/fake-jellyfin.mjs`: запам'ятовує запити й віддає їх тесту.
 
 ```js
 if (url.pathname === "/__requests") {

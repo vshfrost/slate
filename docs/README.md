@@ -4,7 +4,7 @@
 
 - [testing.md](testing.md) — види тестів (Unit, BDD, E2E), що де перевіряти, фейки, команди, test-first і що йде в `test:` коміт, а що в коміти з кодом.
 - [architecture.md](architecture.md) — рішення: черга задач і воркер, розклад.
-- [search.md](search.md) — пошук із чату: потік, правила видачі, налаштування Prowlarr і TMDB.
+- [search.md](search.md) — пошук із чату: потік, правила видачі, каталог назв (Jellyfin), налаштування Prowlarr.
 - [stream.md](stream.md) — «▶️ Стрім»: файли `.strm`, Jellyfin, замір швидкості, налаштування.
 - [download.md](download.md) — «⬇️ Скачати» й `/downloads`: ліміт місця, категорія qBittorrent, видалення.
 - [remux.md](remux.md) — авторемукс скачаного: умови, смуга worker, налаштування, Dolby Vision.
