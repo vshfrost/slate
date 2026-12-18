@@ -1,13 +1,24 @@
 """Prowlarr для майстра: ключ із config.xml і API v1 (проксі FlareSolverr, індексатори)."""
 
+import copy
+import http.client
+import json
+import re
+import urllib.error
 import urllib.request
 from collections.abc import Callable
+from http import HTTPStatus
 from pathlib import Path
 from typing import Any
 
 from application.ports.setup import IndexerOffer, ProwlarrServer
+from application.setup.wizard import SetupError
 
 DEFAULT_CONFIG = Path("/var/lib/prowlarr/config.xml")
+TAG_LABEL = "flaresolverr"
+# Стандартний профіль застосунків Prowlarr.
+_APP_PROFILE = 1
+_API_KEY = re.compile(r"<ApiKey>\s*([^<\s]+)\s*</ApiKey>")
 
 
 class ProwlarrSetup:
@@ -23,18 +34,132 @@ class ProwlarrSetup:
         self._timeout = timeout
 
     def read_api_key(self) -> str:
-        raise NotImplementedError
+        try:
+            text = self._config_path.read_text()
+        except FileNotFoundError:
+            raise SetupError(
+                f"Нема {self._config_path}: Prowlarr ще не запускався. "
+                "Запусти його (systemctl start prowlarr), зачекай кілька секунд і повтори: slate setup prowlarr"
+            ) from None
+        except OSError as error:
+            raise SetupError(
+                f"Не вдалося прочитати {self._config_path} ({type(error).__name__}). "
+                "Запускай майстер від root: slate setup prowlarr"
+            ) from None
+        found = _API_KEY.search(text)
+        if found is None:
+            raise SetupError(
+                f"У {self._config_path} нема ApiKey. Перезапусти Prowlarr (systemctl restart prowlarr) і повтори: slate setup prowlarr"
+            )
+        return found.group(1)
 
     def connect(self, base_url: str, api_key: str) -> ProwlarrServer:
-        raise NotImplementedError
+        return _ProwlarrApi(base_url.rstrip("/"), api_key, self._urlopen, self._timeout)
 
 
-class _Unused:
+class _Refused(Exception):
+    """Prowlarr відповів 400: причини з тіла відповіді."""
+
+
+class _ProwlarrApi:
+    def __init__(
+        self,
+        base_url: str,
+        api_key: str,
+        urlopen: Callable[..., Any],
+        timeout: float,
+    ) -> None:
+        self._base_url = base_url
+        self._api_key = api_key
+        self._urlopen = urlopen
+        self._timeout = timeout
+        self._schemas: list[dict[str, Any]] | None = None
+
+    def _call(self, method: str, path: str, body: Any = None) -> Any:
+        """Ключ іде лише в заголовку; жодна помилка його не містить."""
+        data = None if body is None else json.dumps(body).encode()
+        request = urllib.request.Request(  # noqa: S310 — адреса локального Prowlarr
+            f"{self._base_url}/api/v1/{path}",
+            data=data,
+            method=method,
+            headers={"X-Api-Key": self._api_key, "Content-Type": "application/json"},
+        )
+        try:
+            with self._urlopen(request, timeout=self._timeout) as answer:
+                return json.load(answer)
+        except urllib.error.HTTPError as error:
+            with error:
+                if error.code == HTTPStatus.UNAUTHORIZED:
+                    raise SetupError(
+                        "Prowlarr не прийняв ключ із config.xml. Перезапусти Prowlarr і повтори: slate setup prowlarr"
+                    ) from None
+                if error.code == HTTPStatus.BAD_REQUEST:
+                    raise _Refused(_reason(error)) from None
+                reason = f"HTTP {error.code}"
+        except (OSError, http.client.HTTPException, ValueError) as error:
+            reason = type(error).__name__
+        raise SetupError(
+            f"Prowlarr недоступний ({reason}). Перевір службу (systemctl status prowlarr) і повтори: slate setup prowlarr"
+        )
+
     def ensure_flaresolverr(self, url: str) -> int:
-        raise NotImplementedError
+        tags = self._call("GET", "tag")
+        tag = next((t for t in tags if t["label"] == TAG_LABEL), None)
+        if tag is None:
+            tag = self._call("POST", "tag", {"label": TAG_LABEL})
+        proxies = self._call("GET", "indexerProxy")
+        if not any(p.get("implementation") == "FlareSolverr" for p in proxies):
+            self._call(
+                "POST",
+                "indexerProxy",
+                {
+                    "name": "FlareSolverr",
+                    "implementation": "FlareSolverr",
+                    "configContract": "FlareSolverrSettings",
+                    "fields": [
+                        {"name": "host", "value": url},
+                        {"name": "requestTimeout", "value": 60},
+                    ],
+                    "tags": [tag["id"]],
+                },
+            )
+        return int(tag["id"])
+
+    def _indexer_schemas(self) -> list[dict[str, Any]]:
+        if self._schemas is None:
+            self._schemas = self._call("GET", "indexer/schema")
+        return self._schemas
 
     def public_indexers(self) -> list[IndexerOffer]:
-        raise NotImplementedError
+        existing = {i["definitionName"] for i in self._call("GET", "indexer")}
+        offers = [
+            IndexerOffer(s["name"], s["definitionName"] in existing)
+            for s in self._indexer_schemas()
+            if s.get("privacy") == "public"
+        ]
+        return sorted(offers, key=lambda offer: offer.name.lower())
 
     def add_indexer(self, name: str, tag: int) -> str | None:
-        raise NotImplementedError
+        template = next(s for s in self._indexer_schemas() if s["name"] == name)
+        body = copy.deepcopy(template)
+        body.update(enable=True, appProfileId=_APP_PROFILE, tags=[tag])
+        try:
+            self._call("POST", "indexer", body)
+        except _Refused as error:
+            return str(error)
+        return None
+
+
+def _reason(error: urllib.error.HTTPError) -> str:
+    """`[{"errorMessage": …}]` або `{"message": …}` з тіла 400; без розбору — загальна фраза."""
+    try:
+        answer = json.load(error)
+    except OSError, ValueError:
+        return "Prowlarr відхилив індексатор"
+    items = answer if isinstance(answer, list) else [answer]
+    messages = [
+        str(item.get("errorMessage") or item.get("message") or "")
+        for item in items
+        if isinstance(item, dict)
+    ]
+    return "; ".join(m for m in messages if m) or "Prowlarr відхилив індексатор"

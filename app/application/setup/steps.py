@@ -1,4 +1,4 @@
-"""Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, параметри."""
+"""Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, Prowlarr, параметри."""
 
 import ipaddress
 from collections.abc import Sequence
@@ -9,6 +9,7 @@ from application.ports.setup import (
     Firewall,
     FirewallRule,
     Folders,
+    IndexerOffer,
     Network,
     ProwlarrAccess,
     TelegramBots,
@@ -160,6 +161,13 @@ DOWNLOAD_LIMIT_GB = "SLATE_DOWNLOAD_LIMIT_GB"
 TV_DOLBY_VISION = "SLATE_TV_DOLBY_VISION"
 TV_MAX_MBPS = "SLATE_TV_MAX_MBPS"
 REMUX_DV_CONVERT = "SLATE_REMUX_DV_CONVERT"
+PROWLARR_URL = "SLATE_PROWLARR_URL"
+PROWLARR_API_KEY = "SLATE_PROWLARR_API_KEY"
+PROWLARR_INDEXERS = (
+    "prowlarr:indexers"  # питання без ключа налаштування: індексатори живуть у Prowlarr
+)
+_DEFAULT_PROWLARR_URL = "http://127.0.0.1:9696"
+_FLARESOLVERR_URL = "http://127.0.0.1:8191"
 
 
 _GROUP_ATTEMPTS = 3
@@ -276,11 +284,67 @@ def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
     )
 
 
+def _indexer_names(value: str, offers: Sequence[IndexerOffer]) -> list[str] | str:
+    """Назви або номери зі списку через кому → назви індексаторів; невідоме → текст проблеми."""
+    by_name = {offer.name.lower(): offer.name for offer in offers}
+    chosen: list[str] = []
+    for item in (part.strip() for part in value.split(",")):
+        if not item:
+            continue
+        if item.isdecimal() and 1 <= int(item) <= len(offers):
+            name = offers[int(item) - 1].name
+        elif item.lower() in by_name:
+            name = by_name[item.lower()]
+        else:
+            return f"Немає індексатора «{item}». Обери назви або номери зі списку, через кому"
+        if name not in chosen:
+            chosen.append(name)
+    return chosen
+
+
 def _prowlarr_step(prowlarr: ProwlarrAccess) -> Step:
     def run(ctx: StepContext) -> None:
-        raise NotImplementedError
+        url = ctx.current.get(PROWLARR_URL) or _DEFAULT_PROWLARR_URL
+        api_key = prowlarr.read_api_key()
+        server = prowlarr.connect(url, api_key)
+        tag = server.ensure_flaresolverr(_FLARESOLVERR_URL)
+        ctx.save({PROWLARR_URL: url, PROWLARR_API_KEY: api_key})
+        ctx.say(
+            f"Ключ Prowlarr взято з config.xml. FlareSolverr ({_FLARESOLVERR_URL}) підключено як проксі з тегом flaresolverr."
+        )
+        offers = server.public_indexers()
+        ctx.say("Публічні індексатори:")
+        for number, offer in enumerate(offers, 1):
+            ctx.say(
+                f"  {number}. {offer.name}" + (" (вже додано)" if offer.added else "")
+            )
+        ctx.say("Приватні трекери з логіном додай у Prowlarr вручну.")
+        chosen = ctx.ask(
+            PROWLARR_INDEXERS,
+            "Які додати? Назви чи номери через кому, Enter — жодного",
+            "",
+            lambda value: (
+                found
+                if isinstance(found := _indexer_names(value, offers), str)
+                else None
+            ),
+        )
+        added = {offer.name for offer in offers if offer.added}
+        for name in _indexer_names(chosen, offers):
+            if name in added:
+                ctx.say(f"{name}: вже додано")
+            elif (reason := server.add_indexer(name, tag)) is None:
+                ctx.say(f"{name}: додано")
+            else:
+                ctx.say(f"{name}: не додано — {reason}")
 
-    return Step("prowlarr", "Prowlarr, FlareSolverr, індексатори", (), run)
+    return Step(
+        "prowlarr",
+        "Prowlarr, FlareSolverr, індексатори",
+        (PROWLARR_URL, PROWLARR_API_KEY),
+        run,
+        secret_keys=(PROWLARR_API_KEY,),
+    )
 
 
 def _params_step() -> Step:
