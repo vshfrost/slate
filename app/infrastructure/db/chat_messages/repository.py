@@ -53,10 +53,13 @@ class SqlAlchemyChatMessageRepository:
             select(ChatMessageRow.state).where(ChatMessageRow.key == key)
         )
 
-    async def button_data(self, callback_data: str) -> Mapping[str, str | int] | None:
-        buttons = await self._session.scalar(
-            select(ChatMessageRow.buttons).where(
-                ChatMessageRow.key == callback_data.partition(".")[0]
-            )
+    async def button_data(
+        self, callback_data: str, *, now: datetime | None = None
+    ) -> Mapping[str, str | int] | None:
+        query = select(ChatMessageRow.buttons).where(
+            ChatMessageRow.key == callback_data.partition(".")[0]
         )
+        if now is not None:
+            query = query.where(ChatMessageRow.created_at > now - CHAT_MESSAGE_TTL)
+        buttons = await self._session.scalar(query)
         return None if buttons is None else buttons.get(callback_data)

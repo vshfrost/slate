@@ -15,6 +15,9 @@ from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
 from infrastructure.db.series.repository import SqlAlchemySeriesRepository
+from infrastructure.db.telegram_updates.repository import (
+    SqlAlchemyUpdateOffsetRepository,
+)
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.db.waitlist.repository import SqlAlchemyWaitlistRepository
 
@@ -37,6 +40,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def chat_messages(self) -> SqlAlchemyChatMessageRepository:
         return SqlAlchemyChatMessageRepository(self.session)
+
+    @property
+    def update_offsets(self) -> SqlAlchemyUpdateOffsetRepository:
+        return SqlAlchemyUpdateOffsetRepository(self.session)
 
     @property
     def searches(self) -> SqlAlchemySearchRepository:
