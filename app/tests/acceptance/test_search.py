@@ -58,7 +58,6 @@ from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_facto
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
-from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
 from tests.support.clock import FakeClock
@@ -541,20 +540,6 @@ def catalog_is_jellyfin_keyless(
     tvmaze: FakeTvmaze,
 ) -> None:
     _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, tvmaze, key="")
-
-
-@given("каталог назв — Jellyfin без ключа TMDB")
-def catalog_is_jellyfin_without_tmdb(
-    monkeypatch: pytest.MonkeyPatch,
-    catalog: FakeCatalog,
-    jellyfin: FakeJellyfinSearch,
-    wikidata: FakeWikidata,
-    tvmaze: FakeTvmaze,
-) -> None:
-    tmdb = TmdbCatalog(base_url="http://tmdb.test/3", api_key="", timeout=1)
-    _jellyfin_catalog(
-        monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY, tmdb=tmdb
-    )
 
 
 @given(parsers.parse('у Jellyfin серіал {tmdb_id:d} має лише TVDB-id "{tvdb}"'))
