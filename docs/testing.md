@@ -38,16 +38,28 @@ e2e/
   support/      адреса стека, помічники
   fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, TMDB, Jellyfin — з'являються з адаптерами
   notificator/  запуск справжнього notificator у стеку E2E (run.py) і його конфіг
+  telegram/     запуск процесів slate з каналом telegram проти фейка (run.py)
 ```
 
-Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml`: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TMDB, TorrServer, qBittorrent і Jellyfin на
+Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml` + накладка каналу чату: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TMDB, TorrServer, qBittorrent і Jellyfin на
 `127.0.0.1:18081`–`18086`,
 Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
 `infra/e2e.env` (тестові, не секрети).
 
+E2E мають два варіанти, `scripts/ci.sh` ганяє обидва:
+
+| Канал | Накладка | Що читає чат | Які тести |
+|---|---|---|---|
+| `notificator` (типово) | `infra/compose.e2e.notificator.yaml` | справжній notificator | `e2e/tests/*.spec.ts` |
+| `telegram` | `infra/compose.e2e.telegram.yaml` | сервіс `telegram` (`bootstrap.telegram`) | `e2e/tests/telegram/*.spec.ts` |
+
+Тести й `serviceLog` бачать варіант зі змінної `SLATE_E2E_CHANNEL`; вона має відповідати накладці піднятого стека. Канал
+`telegram` не потребує ні `NOTIFICATOR_SRC`, ні deploy key: `e2e/telegram/run.py` лише підміняє в `worker` і `telegram`
+адресу Bot API на фейк.
+
 Notificator у стеку справжній: його код (репо `vshfrost/notificator`, приватне) монтується з каталогу `NOTIFICATOR_SRC`;
 `e2e/notificator/run.py` підміняє лише адресу Telegram Bot API (у notificator вона зашита) і `listen`. Змінну
-`NOTIFICATOR_SRC` треба задати для кожної команди `docker compose` зі стеком E2E, зокрема `logs` (його читає `serviceLog`).
+`NOTIFICATOR_SRC` треба задати для кожної команди `docker compose` з накладкою notificator, зокрема `logs` (його читає `serviceLog`).
 У CI workflow клонує notificator (зафіксований коміт) у `.notificator` секретом `NOTIFICATOR_DEPLOY_KEY` (приватна частина
 read-only deploy key репо `vshfrost/notificator`); новий коміт notificator — записати його SHA (один рядок) у `infra/notificator.ref`.
 Тести чату ділять один чат фейкового Telegram, тому Playwright працює в одному потоці (`workers: 1`), а кожен тест
@@ -61,7 +73,7 @@ read-only deploy key репо `vshfrost/notificator`); новий коміт not
 - BDD: база справжня (Postgres у testcontainers), не SQLite і не in-memory адаптер. Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`. Де випадкові порти контейнерів недосяжні (rootless-сервер), задай `TEST_POSTGRES_PORT=18432` — фіксований порт.
 - Фейк зовнішнього сервісу — один на сервіс, у `app/tests/support/` (BDD) і `e2e/fakes/` (E2E). Він запам'ятовує виклики й
   віддає їх тесту (`GET /__requests`, `DELETE /__requests`), як `e2e/automation/fake-telegram.mjs` у joboffer.
-- E2E: notificator справжній, підмінений лише Telegram Bot API (фейк віддає чергу для `getUpdates` і приймає `sendMessage`).
+- E2E: читач чату справжній (notificator або slate), підмінений лише Telegram Bot API (фейк віддає чергу для `getUpdates` і приймає `sendMessage`).
   Браузер — лише для екрана згоди OAuth; усе інше йде HTTP-запитами й повідомленнями в чат.
 - Тест створює власні дані з неповторним ідентифікатором: стек E2E живе між прогонами. Тести не залежать від порядку.
 - Очікування в E2E — `expect.poll` / `expect(...).toPass()`, не `sleep`.
@@ -77,14 +89,23 @@ uv --directory app run pytest tests/acceptance/test_migrations.py -k "одну_�
 scripts/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
 uv --directory app run lint-imports
 
-# E2E; NOTIFICATOR_SRC — каталог з клоном vshfrost/notificator; два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
+# E2E. Два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
 npm --prefix e2e ci
 (cd e2e && npx playwright install chromium)
+
+# Канал telegram
+e2e="docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.telegram.yaml --env-file infra/e2e.env"
+$e2e up -d --build --wait
+(cd e2e && SLATE_E2E_CHANNEL=telegram npx playwright test)
+$e2e down -v
+
+# Канал notificator; NOTIFICATOR_SRC — каталог з клоном vshfrost/notificator
 export NOTIFICATOR_SRC=/шлях/до/notificator
-docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
+e2e="docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.notificator.yaml --env-file infra/e2e.env"
+$e2e up -d --build --wait
 (cd e2e && npx playwright test)
 (cd e2e && npx playwright test tests/health.spec.ts)
-docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env down -v
+$e2e down -v
 ```
 
 Локально під час роботи запускай лише тести, яких торкається зміна (`scripts/check.sh`); повний набір — для CI на GitHub.
