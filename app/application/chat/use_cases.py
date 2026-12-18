@@ -23,7 +23,7 @@ from application.series.show import SeriesList
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
-from application.watched.log import LogView
+from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from domain.identity.access import ACTION_ROLES, Action, allowed
@@ -126,7 +126,7 @@ class HandleChatMessage(_ChatUseCase):
     waitlist: WaitList
     watched_list: WatchedList
     watched_notes: WatchedNotes
-    log_view: LogView
+    log_view: LogList
     series_list: SeriesList
 
     async def execute(self, person: ChatPerson, text: str) -> None:

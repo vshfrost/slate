@@ -36,7 +36,11 @@ from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import Watched, watched
 
-scenarios("features/watched_list.feature", "features/watched_notes.feature")
+scenarios(
+    "features/watched_list.feature",
+    "features/watched_notes.feature",
+    "features/log_journal.feature",
+)
 
 
 @pytest.fixture
@@ -193,10 +197,12 @@ def _view(
     title: str,
     *,
     downloaded: bool,
+    who: str = "1002",
+    quality: str = "1080p",
 ) -> None:
     async def add() -> None:
         async with uow() as tx:
-            user = await tx.users.find_by_chat_user_id(ChatUserId("1002"))
+            user = await tx.users.find_by_chat_user_id(ChatUserId(who))
             assert user is not None
             count = await tx.session.scalar(text("SELECT count(*) FROM views"))
             await tx.viewing.add_view(
@@ -204,7 +210,7 @@ def _view(
                     id=UUID(int=10_000 + int(count or 0)),
                     user_id=user.id,
                     title=title,
-                    quality="1080p",
+                    quality=quality,
                     tracker="Toloka",
                     info_hash="0" * 40,
                     watched_at=clock.now(),
@@ -250,6 +256,61 @@ def downloading(
 ) -> None:
     assert who == "1002"
     _view(portal, uow, clock, title, downloaded=True)
+
+
+@given(parsers.parse('людина "{who}" додала стрім "{title}" в якості "{quality}"'))
+def added_stream(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+    quality: str,
+) -> None:
+    _view(portal, uow, clock, title, downloaded=False, who=who, quality=quality)
+
+
+@given(parsers.parse('людина "{who}" додала скачування "{title}" в якості "{quality}"'))
+def added_download(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+    quality: str,
+) -> None:
+    _view(portal, uow, clock, title, downloaded=True, who=who, quality=quality)
+
+
+@given(parsers.parse("додано {count:d} стрімів"))
+def many_streams(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, clock: FakeClock, count: int
+) -> None:
+    for number in range(1, count + 1):
+        clock.advance(timedelta(minutes=1))
+        _view(portal, uow, clock, f"Фільм {number:02d}", downloaded=False)
+
+
+@given(
+    parsers.parse("додано {count:d} стрімів із назвою й якістю по {size:d} символів")
+)
+def long_streams(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    count: int,
+    size: int,
+) -> None:
+    for _ in range(count):
+        clock.advance(timedelta(minutes=1))
+        _view(
+            portal,
+            uow,
+            clock,
+            "Н" * size,
+            downloaded=False,
+            quality="я" * size,
+        )
 
 
 @given(parsers.parse('фільм "{title}" {year:d} додивились до кінця "{at}"'))
