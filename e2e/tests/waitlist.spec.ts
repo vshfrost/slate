@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  prowlarr, runInApp, strmFiles, telegram, tmdb, torrserver, uniqueMarker, USER_ID, type TelegramCall,
+  prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -40,7 +40,7 @@ asyncio.run(main())
 test("«Чекати» → перевірка за розкладом → «стрімити» з повідомлення кладе .strm і прибирає тайтл", async () => {
   const id = uniqueMarker("wait").replaceAll("-", "");
   const hash = createHash("sha1").update(id).digest("hex");
-  await tmdb.title({
+  await catalog.title({
     query: id, id: Number.parseInt(hash.slice(0, 7), 16), title: id, runtime: 50,
     names: { "uk-UA": `Серіал ${id}`, "en-US": id }, release_date: "2024-04-10",
     seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 2, episode_count: 2 }],

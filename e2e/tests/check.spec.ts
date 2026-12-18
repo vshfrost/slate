@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  PROWLARR_API_KEY, prowlarr, qbittorrent, serviceLog, telegram, tmdb, torrserver, uniqueMarker, USER_ID,
+  PROWLARR_API_KEY, prowlarr, qbittorrent, serviceLog, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -17,7 +17,7 @@ const wait = { timeout: 30_000 };
 
 async function search(releases: unknown[]) {
   const query = uniqueMarker("перевірка");
-  await tmdb.title({ query, id: 1, title: query, runtime: 100 });
+  await catalog.title({ query, id: 1, title: query, runtime: 100 });
   await prowlarr.releases(query, releases);
   await telegram.say(USER_ID, query);
   // Правки результату саме цього пошуку: notificator може донести правку попереднього тесту вже після reset.

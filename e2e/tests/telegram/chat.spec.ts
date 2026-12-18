@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  newUserId, prowlarr, strmFiles, telegram, tmdb, torrserver, uniqueMarker, USER_ID,
+  newUserId, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../../support/stack";
 
 test.beforeEach(async () => {
@@ -19,11 +19,11 @@ const shown = async (method: RegExp, fragment: string) => {
   return (await calls(method, fragment)).at(-1)!;
 };
 
-/** Одна роздача в Prowlarr і назва в TMDB; повертає назву, за якою її шукати. */
+/** Одна роздача в Prowlarr і назва в каталозі; повертає назву, за якою її шукати. */
 async function work(hash: string) {
   const query = uniqueMarker("film").replaceAll("-", "");
   const release = `${query} 2021 1080p WEB-DL Ukr`;
-  await tmdb.title({
+  await catalog.title({
     query, id: Number.parseInt(hash.slice(0, 7), 16), title: query, runtime: 100,
     names: { "uk-UA": `Фільм ${query}`, "en-US": query }, release_date: "2021-09-15",
   });

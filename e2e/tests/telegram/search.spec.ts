@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  API_URL, bearer, CHAT_TOKEN, prowlarr, runningServices, telegram, tmdb, uniqueMarker, USER_ID,
+  API_URL, bearer, CHAT_TOKEN, prowlarr, runningServices, telegram, catalog, uniqueMarker, USER_ID,
 } from "../../support/stack";
 
 test.beforeEach(async () => {
@@ -19,7 +19,7 @@ test("стек із каналом telegram: чат читає процес slat
 
 test("пошук текстом → «шукаю» → результат новим повідомленням з кнопками", async () => {
   const query = uniqueMarker("дюна");
-  await tmdb.title({ query, id: 693134, title: query, poster_path: "/dune.jpg", runtime: 166 });
+  await catalog.title({ query, id: 693134, title: query, poster_path: "/dune.jpg", runtime: 166 });
   await prowlarr.releases(query, [{
     title: "Дюна 2024 2160p WEB-DL HDR Ukr", indexer: "Toloka", size: 20 * 1024 ** 3, seeders: 120, leechers: 3,
     categories: [{ id: 2000 }], magnetUrl: `magnet:?xt=urn:btih:${"a".repeat(40)}`,
