@@ -1,9 +1,10 @@
 """Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, параметри."""
 
 import ipaddress
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from application.install.service_units import QBITTORRENT_PORT
 from application.ports.setup import (
     BotInfo,
     Firewall,
@@ -12,10 +13,12 @@ from application.ports.setup import (
     Network,
     QBittorrentApi,
     QBittorrentProfile,
+    ServiceUnavailable,
     TelegramBots,
     TmdbKeys,
     TorrServerApi,
 )
+from application.setup import qbittorrent_conf
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -218,9 +221,79 @@ def _with_admin(users: str, author: str) -> str:
     return ",".join(entries)
 
 
+_MIN_QBIT_PASSWORD = 6  # менше qBittorrent не приймає
+_MIB = 1024 * 1024
+_DEFAULT_CACHE_MB = "256"
+
+
+def _until_up[T](ctx: StepContext, step: str, action: Callable[[], T]) -> T:
+    """Виконує `action`, доки сервіс не відповість; після кожної невдачі питає, чи повторити."""
+    while True:
+        try:
+            return action()
+        except ServiceUnavailable as error:
+            ctx.say(f"⚠️ {error}")
+            if not ctx.confirm(f"retry:{step}", "Спробувати ще раз?", default=True):
+                raise SetupError(
+                    f"{error}. Усуни причину й повтори: slate setup {step}"
+                ) from error
+
+
+def _qbit_password_problem(value: str) -> str | None:
+    if len(value) >= _MIN_QBIT_PASSWORD:
+        return None
+    return f"Пароль — щонайменше {_MIN_QBIT_PASSWORD} символів"
+
+
+def _url_problem(value: str) -> str | None:
+    if value.startswith(("http://", "https://")):
+        return None
+    return "Адреса починається з http:// або https://"
+
+
 def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
     def run(ctx: StepContext) -> None:
-        raise NotImplementedError
+        user = ctx.ask(QBIT_USER, "Логін веб-інтерфейсу qBittorrent", "admin")
+        password = ctx.secret(
+            QBIT_PASSWORD,
+            "Пароль веб-інтерфейсу qBittorrent",
+            _qbit_password_problem,
+        )
+        save_path = ctx.ask(
+            QBIT_SAVE_PATH,
+            "Тека збереження qBittorrent",
+            ctx.current.get(DOWNLOADS_DIR),
+            _path_problem,
+        )
+        # Порт той самий, що в юніті qBittorrent (--webui-port), щоб конфіг і запуск не розходилися.
+        url = f"http://127.0.0.1:{QBITTORRENT_PORT}"
+        existing = profile.read_conf()
+        conf = qbittorrent_conf.merge(
+            existing,
+            port=QBITTORRENT_PORT,
+            user=user,
+            password=password,
+            save_path=save_path,
+            salt=profile.new_salt(),
+        )
+        if conf != existing:
+            # Працюючий qBittorrent перезаписує конфіг при виході: спершу зупинка, потім запис і старт.
+            if profile.is_running():
+                profile.stop()
+            profile.write_conf(conf)
+            profile.start()
+        elif not profile.is_running():
+            profile.start()
+        count = _until_up(ctx, "qbittorrent", lambda: api.torrents(url, user, password))
+        ctx.say(f"qBittorrent відповідає на {url}: торентів {count}")
+        ctx.save(
+            {
+                QBIT_URL: url,
+                QBIT_USER: user,
+                QBIT_PASSWORD: password,
+                QBIT_SAVE_PATH: save_path,
+            }
+        )
 
     return Step(
         "qbittorrent",
@@ -233,7 +306,33 @@ def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
 
 def _torrserver_step(api: TorrServerApi) -> Step:
     def run(ctx: StepContext) -> None:
-        raise NotImplementedError
+        port = ctx.current.get(TORRSERVER_PORT) or _DEFAULT_TORRSERVER_PORT
+        url = ctx.ask(
+            TORRSERVER_URL,
+            "Адреса TorrServer",
+            f"http://127.0.0.1:{port}",
+            _url_problem,
+        ).rstrip("/")
+        cache_mb = int(
+            ctx.ask(
+                TORRSERVER_CACHE_MB,
+                "Кеш TorrServer, МБ",
+                _DEFAULT_CACHE_MB,
+                _positive_int("Розмір кешу — ціле число мегабайт більше нуля"),
+            )
+        )
+
+        def configure() -> int:
+            # TorrServer замінює налаштування цілком: беремо наявні й міняємо лише кеш.
+            wanted = cache_mb * _MIB
+            api.apply(url, {**api.settings(url), "CacheSize": wanted})
+            if api.settings(url).get("CacheSize") != wanted:
+                raise ServiceUnavailable("TorrServer не зберіг налаштування кешу")
+            return api.torrents(url)
+
+        count = _until_up(ctx, "torrserver", configure)
+        ctx.say(f"TorrServer відповідає на {url}: торентів {count}")
+        ctx.save({TORRSERVER_URL: url, TORRSERVER_CACHE_MB: str(cache_mb)})
 
     return Step(
         "torrserver",

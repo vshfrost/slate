@@ -22,8 +22,10 @@ from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
+from infrastructure.setup.qbittorrent import LocalQBittorrentProfile, QBittorrentWebApi
 from infrastructure.setup.telegram import BotApi
 from infrastructure.setup.tmdb import TmdbKeyCheck
+from infrastructure.setup.torrserver import TorrServerWebApi
 from infrastructure.system.host import LinuxHost
 
 DEFAULT_ENV_FILE = "/etc/slate/slate.env"
@@ -73,6 +75,8 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             IpNetwork(),
             LocalFolders(),
             UfwFirewall(),
+            qbittorrent=(QBittorrentWebApi(), LocalQBittorrentProfile()),
+            torrserver=TorrServerWebApi(),
             tmdb=TmdbKeyCheck(),
             telegram=BotApi(),
         ),
@@ -113,7 +117,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     setup = commands.add_parser(
         "setup",
-        help="майстер налаштування: мережа, теки, фаєрвол, TMDB, Telegram, параметри",
+        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, параметри",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(
