@@ -10,6 +10,7 @@ from application.ports.setup import (
     FirewallRule,
     Folders,
     JellyfinServers,
+    LibrarySpec,
     Network,
     TelegramBots,
     TmdbKeys,
@@ -324,13 +325,102 @@ def _params_step() -> Step:
 
 JELLYFIN_URL = "SLATE_JELLYFIN_URL"
 JELLYFIN_API_KEY = "SLATE_JELLYFIN_API_KEY"
+# Питання, не ключі файлу: логін і пароль адміна не зберігаються.
+JELLYFIN_ADMIN_USER = "JELLYFIN_ADMIN_USER"
+JELLYFIN_ADMIN_PASSWORD = "JELLYFIN_ADMIN_PASSWORD"  # noqa: S105 — назва питання, не секрет
+JELLYFIN_LANGUAGE = "JELLYFIN_LANGUAGE"
+JELLYFIN_COUNTRY = "JELLYFIN_COUNTRY"
+
+
+_JELLYFIN_APP = "slate"
+_LOGIN_PROBLEM = (
+    "Логін або пароль не підійшли. Спробуй пароль ще раз; помилився в логіні — перерви (Ctrl+C) "
+    "і повтори: slate setup jellyfin"
+)
+# (назва, тип, корінь, підтека): .strm лежать у `movies/` і `shows/` теки .strm (docs/stream.md).
+_LIBRARIES = (
+    ("Фільми", "movies", MEDIA_DIR, "movies"),
+    ("Серіали", "tvshows", MEDIA_DIR, "shows"),
+    ("Фільми (.strm)", "movies", STRM_DIR, "movies"),
+    ("Серіали (.strm)", "tvshows", STRM_DIR, "shows"),
+)
+
+
+def _non_empty(message: str) -> Validator:
+    def check(value: str) -> str | None:
+        return None if value else message
+
+    return check
 
 
 def _jellyfin_step(
     jellyfin: JellyfinServers, folders: Folders, service_user: str
 ) -> Step:
+    def admin_token(ctx: StepContext, url: str) -> str:
+        if not jellyfin.startup_completed(url):
+            ctx.say("Jellyfin ще не налаштований: проходжу його стартовий майстер.")
+            user = ctx.ask(JELLYFIN_ADMIN_USER, "Логін нового адміна Jellyfin", "admin")
+            password = ctx.secret(
+                JELLYFIN_ADMIN_PASSWORD,
+                "Пароль нового адміна Jellyfin",
+                _non_empty("Пароль не може бути порожнім"),
+            )
+            language = ctx.ask(JELLYFIN_LANGUAGE, "Мова Jellyfin", "uk")
+            country = ctx.ask(JELLYFIN_COUNTRY, "Країна для метаданих", "UA")
+            jellyfin.complete_startup(
+                url, language=language, country=country, admin=user, password=password
+            )
+            ctx.say(f"Стартовий майстер пройдено, адмін {user} створений.")
+            token = jellyfin.sign_in(url, user, password)
+            if token is None:
+                raise SetupError(
+                    "Jellyfin не пустив щойно створеного адміна. Повтори: slate setup jellyfin"
+                )
+            return token
+        ctx.say("Jellyfin уже налаштований: додам лише відсутнє.")
+        user = ctx.ask(JELLYFIN_ADMIN_USER, "Логін адміна Jellyfin", "admin")
+        tokens: list[str] = []
+
+        def check(password: str) -> str | None:
+            token = jellyfin.sign_in(url, user, password) if password else None
+            if token is None:
+                return _LOGIN_PROBLEM
+            tokens[:] = [token]
+            return None
+
+        ctx.secret(JELLYFIN_ADMIN_PASSWORD, "Пароль адміна Jellyfin", check)
+        return tokens[0]
+
     def run(ctx: StepContext) -> None:
-        raise NotImplementedError
+        current = ctx.current
+        media, strm = current.get(MEDIA_DIR), current.get(STRM_DIR)
+        if not media or not strm:
+            raise SetupError(
+                "Спершу пройди крок тек, щоб знати, де медіа й .strm: slate setup folders"
+            )
+        port = current.get(JELLYFIN_PORT) or _DEFAULT_JELLYFIN_PORT
+        url = f"http://127.0.0.1:{port}"
+        token = admin_token(ctx, url)
+        group = current.get(QBIT_GROUP) or "qbittorrent"
+        roots = {MEDIA_DIR: media, STRM_DIR: strm}
+        existing = jellyfin.library_names(url, token)
+        for name, kind, root, subfolder in _LIBRARIES:
+            if name in existing:
+                ctx.say(f"Бібліотека «{name}» уже є")
+                continue
+            path = f"{roots[root]}/{subfolder}"
+            folders.ensure(path, owner=service_user, group=group, mode=_FOLDER_MODE)
+            jellyfin.add_library(url, token, LibrarySpec(name, kind, path))
+            ctx.say(f"Додано бібліотеку «{name}» на {path}")
+        key = jellyfin.api_key(url, token, _JELLYFIN_APP)
+        ctx.save({JELLYFIN_URL: url, JELLYFIN_API_KEY: key})
+        ctx.say(f"Ключ API для slate записано в налаштування ({JELLYFIN_API_KEY}).")
+        server = f"http://{current.get(LAN_IP) or '<IP сервера>'}:{port}"
+        ctx.say(
+            f"ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам) → "
+            f"адреса {server} → увійди користувачем Jellyfin. "
+            "Окремого користувача для ТВ створи в Jellyfin: Панель керування → Користувачі."
+        )
 
     return Step(
         "jellyfin",
