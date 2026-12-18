@@ -25,12 +25,34 @@ def get_json(
     service: str, url: str, *, headers: Mapping[str, str], timeout: float
 ) -> Any:
     request = urllib.request.Request(url, headers=dict(headers))  # noqa: S310 (адреса з налаштувань)
+    return _read_json(service, request, timeout)
+
+
+def _read_json(service: str, request: urllib.request.Request, timeout: float) -> Any:
     try:
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             return json.loads(response.read(MAX_BODY))
     except urllib.error.HTTPError as error:
         reason = f"HTTP {error.code}"
+        error.close()
     except (OSError, http.client.HTTPException, ValueError) as error:
         reason = type(error).__name__
     logger.warning("%s не відповідає: %s", service, reason)
     raise RequestFailed(f"{service} не відповідає: {reason}") from None
+
+
+def post_json(
+    service: str,
+    url: str,
+    body: Any,
+    *,
+    headers: Mapping[str, str],
+    timeout: float,
+) -> Any:
+    request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
+    return _read_json(service, request, timeout)

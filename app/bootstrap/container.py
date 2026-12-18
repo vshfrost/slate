@@ -52,6 +52,7 @@ from infrastructure.ids import UuidGenerator
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
+from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.notificator.messenger import NotificatorMessenger
@@ -106,10 +107,16 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
-    catalog = TmdbCatalog(
-        base_url=str(settings.tmdb_url),
-        api_key=settings.tmdb_api_key.get_secret_value(),
+    # Назву, рік, постер і id дає Jellyfin; тривалість і сезони — TMDB (SL-42, SL-43 це змінять).
+    catalog = JellyfinCatalog(
+        base_url=str(settings.jellyfin_url),
+        api_key=settings.jellyfin_api_key.get_secret_value(),
         timeout=settings.tmdb_timeout_seconds,
+        tmdb=TmdbCatalog(
+            base_url=str(settings.tmdb_url),
+            api_key=settings.tmdb_api_key.get_secret_value(),
+            timeout=settings.tmdb_timeout_seconds,
+        ),
     )
     torrserver = TorrServer(
         base_url=str(settings.torrserver_url),
