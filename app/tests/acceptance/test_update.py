@@ -92,6 +92,11 @@ def migrations_fail(services: FakeServices) -> None:
     services.fail_migration = True
 
 
+@given(parsers.parse('перезапуск сервісів падає на версії "{version}"'))
+def restart_fails(services: FakeServices, version: str) -> None:
+    services.fail_restart_on = version
+
+
 @when("виконують оновлення")
 def update(
     feed: FakeFeed,

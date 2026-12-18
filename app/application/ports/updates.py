@@ -17,6 +17,10 @@ class MigrationFailed(Exception):
     """Міграції нової версії не пройшли."""
 
 
+class RestartFailed(Exception):
+    """Сервіси не перезапустилися."""
+
+
 @dataclass(frozen=True)
 class Download:
     path: str  # завантажений архів

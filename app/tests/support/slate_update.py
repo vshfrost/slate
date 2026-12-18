@@ -10,6 +10,7 @@ from pathlib import Path
 from application.ports.updates import (
     Download,
     MigrationFailed,
+    RestartFailed,
     ReleaseNotFound,
     ReleaseStore,
 )
@@ -82,6 +83,8 @@ class FakeServices:
     def __init__(self, store: ReleaseStore) -> None:
         self._store = store
         self.fail_migration = False
+        # Версія, на якій перезапуск падає (на інших проходить).
+        self.fail_restart_on: str | None = None
         # Порядок викликів і версія, активна в ту мить: `migrate:0.3.0`, `restart:0.3.0`.
         self.calls: list[str] = []
 
@@ -91,4 +94,7 @@ class FakeServices:
             raise MigrationFailed
 
     def restart(self) -> None:
-        self.calls.append(f"restart:{self._store.active()}")
+        active = self._store.active()
+        self.calls.append(f"restart:{active}")
+        if active == self.fail_restart_on:
+            raise RestartFailed
