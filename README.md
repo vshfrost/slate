@@ -42,8 +42,8 @@ docker compose -f infra/compose.yaml down
 
 ## Перевірки
 
-З кореня репо: `scripts/check.sh` — швидка перевірка змінених файлів (≤ ~2 хв). Повний набір (Unit, BDD, `lint-imports`, E2E)
-запускає CI на GitHub на кожен PR (`scripts/ci.sh`). Тести окремо — у [docs/testing.md](docs/testing.md).
+З кореня репо: `infra/ci/check.sh` — швидка перевірка змінених файлів (≤ ~2 хв). Повний набір (Unit, BDD, `lint-imports`, E2E)
+запускає CI на GitHub на кожен PR (`infra/ci/ci.sh`). Тести окремо — у [docs/testing.md](docs/testing.md).
 
 ## База даних
 
@@ -56,3 +56,9 @@ PostgreSQL через async SQLAlchemy + psycopg 3. Адреса — `SLATE_DATA
   збіг зі схемою й одну голову перевіряє сценарій BDD `migrations.feature`.
 - Застосувати: `cd app && SLATE_DATABASE_URL=… uv run python -m bootstrap.migrate`
   (`alembic upgrade` навмисно не працює: оточення читає лише bootstrap). Контейнер робить це перед стартом.
+
+## Ліцензія
+
+[GPL-3.0](LICENSE) (`GPL-3.0-only`).
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.

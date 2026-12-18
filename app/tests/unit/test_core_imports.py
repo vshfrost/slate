@@ -1,6 +1,6 @@
 """Core (domain, application) повністю імпортується.
 
-Цей тест входить у core-only набір (`scripts/test-core.sh`), де не встановлено жодного
+Цей тест входить у core-only набір (`infra/ci/test-core.sh`), де не встановлено жодного
 інфраструктурного пакета. Тож імпорт фреймворку в core зламає його реальним ModuleNotFoundError.
 """
 

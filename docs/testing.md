@@ -46,7 +46,7 @@ e2e/
 Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
 `infra/e2e.env` (тестові, не секрети).
 
-E2E мають два варіанти, `scripts/ci.sh` ганяє обидва:
+E2E мають два варіанти, `infra/ci/ci.sh` ганяє обидва:
 
 | Канал | Накладка | Що читає чат | Які тести |
 |---|---|---|---|
@@ -86,7 +86,7 @@ uv --directory app sync --locked
 uv --directory app run pytest tests/unit
 uv --directory app run pytest tests/acceptance
 uv --directory app run pytest tests/acceptance/test_migrations.py -k "одну_голову"   # один сценарій (ім'я тесту — з назви сценарію)
-scripts/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
+infra/ci/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
 uv --directory app run lint-imports
 
 # E2E. Два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
@@ -108,7 +108,7 @@ $e2e up -d --build --wait
 $e2e down -v
 ```
 
-Локально під час роботи запускай лише тести, яких торкається зміна (`scripts/check.sh`); повний набір — для CI на GitHub.
+Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
 
 ## Test-first
 
@@ -140,7 +140,7 @@ $e2e down -v
 Лише в коміти з кодом (не в `test:`):
 
 - `infra/`: `compose.yaml`, `compose.e2e.yaml`, Dockerfile, `.env.example`, `e2e.env`;
-- `scripts/ci.sh` (і решта скриптів);
+- `infra/ci/ci.sh` (і решта скриптів);
 - міграції Alembic;
 - `Field(...)` і `mapped_column(...)`;
 - збирання в `app/bootstrap/`, зокрема `container.py`;

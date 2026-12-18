@@ -1,5 +1,5 @@
 # Накладка E2E для каналу notificator поверх compose.e2e.yaml. Notificator — справжній, з репо vshfrost/notificator:
-# каталог з його кодом задає NOTIFICATOR_SRC (scripts/ci.sh).
+# каталог з його кодом задає NOTIFICATOR_SRC (infra/ci/ci.sh).
 services:
   app:
     depends_on:

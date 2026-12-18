@@ -3,6 +3,7 @@
 name = "slate"
 version = "0.0.0"
 description = "Застосунок, яким керують із групи Telegram через двобічний шлюз notificator"
+license = "GPL-3.0-only"
 requires-python = ">=3.14,<3.15"
 dependencies = [
     "fastapi==0.142.2",
@@ -14,8 +15,11 @@ dependencies = [
     "psycopg[binary]==3.3.6",
 ]
 
+[project.scripts]
+slate = "bootstrap.cli:main"
+
 [dependency-groups]
-# Core-only набір: без infra-пакетів проєкту (scripts/test-core.sh).
+# Core-only набір: без infra-пакетів проєкту (infra/ci/test-core.sh).
 core-test = [
     "pytest==9.1.1",
     "pytest-bdd==9.0.0",
