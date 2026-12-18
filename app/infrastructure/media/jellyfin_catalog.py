@@ -20,6 +20,7 @@ from domain.search.catalog_pick import (
     release_year,
 )
 from infrastructure.media.http import RequestFailed, post_json
+from infrastructure.media.tvmaze import TvmazeShows
 
 Kind = Literal["movie", "tv"]
 PATHS: dict[Kind, str] = {"movie": "Movie", "tv": "Series"}
@@ -27,7 +28,7 @@ NO_ITEM = "00000000-0000-0000-0000-000000000000"
 
 
 class JellyfinCatalog:
-    def __init__(
+    def __init__(  # noqa: PLR0913 — адреса, ключ, таймаут і три джерела: TMDB, Wikidata, TVmaze
         self,
         *,
         base_url: str,
@@ -35,12 +36,14 @@ class JellyfinCatalog:
         timeout: float,
         tmdb: TitleCatalog,
         wikidata: MovieRuntimes,
+        tvmaze: TvmazeShows | None = None,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._timeout = timeout
         self._tmdb = tmdb
         self._wikidata = wikidata
+        self._tvmaze = tvmaze
 
     async def find(
         self, title: str, year: int | None, language: str

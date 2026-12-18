@@ -9,6 +9,7 @@ export const FAKE_PROWLARR_URL = process.env["SLATE_E2E_PROWLARR_URL"] ?? "http:
 export const FAKE_TMDB_URL = process.env["SLATE_E2E_TMDB_URL"] ?? "http://127.0.0.1:18083";
 export const FAKE_TORRSERVER_URL = process.env["SLATE_E2E_TORRSERVER_URL"] ?? "http://127.0.0.1:18084";
 export const FAKE_QBIT_URL = process.env["SLATE_E2E_QBIT_URL"] ?? "http://127.0.0.1:18085";
+export const FAKE_TVMAZE_URL = process.env["SLATE_E2E_TVMAZE_URL"] ?? "http://127.0.0.1:18087";
 export const FAKE_JELLYFIN_URL = process.env["SLATE_E2E_JELLYFIN_URL"] ?? "http://127.0.0.1:18086";
 export const FAKE_WIKIDATA_URL = process.env["SLATE_E2E_WIKIDATA_URL"] ?? "http://127.0.0.1:18088";
 // Тестові ключі з infra/e2e.env (не секрети).
@@ -84,11 +85,12 @@ export const prowlarr = {
   requests: async (): Promise<{ query: string; categories: string[]; type: string; key: boolean }[]> =>
     (await control(`${FAKE_PROWLARR_URL}/__requests`)).requests,
 };
-/** Твір для пошуку: назву, постер і id віддає фейковий Jellyfin, сезони — фейковий TMDB, тривалість фільму — фейковий Wikidata. */
+/** Твір для пошуку: назву, постер і id віддає фейковий Jellyfin, тривалість фільму — фейковий Wikidata, серіал (`seasons`) з сезонами й тривалістю серії — фейковий TVmaze. */
 export const tmdb = {
   title: async (title: Record<string, unknown>) => {
     await control(`${FAKE_JELLYFIN_URL}/__titles`, title);
     if (!title["seasons"] && title["media_type"] !== "tv") await control(`${FAKE_WIKIDATA_URL}/__titles`, title);
+    if (title["seasons"]) await control(`${FAKE_TVMAZE_URL}/__titles`, title);
     return control(`${FAKE_TMDB_URL}/__titles`, title);
   },
   requests: async (): Promise<{ query: string; language: string; year: string | null }[]> =>

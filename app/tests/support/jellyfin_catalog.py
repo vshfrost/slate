@@ -23,6 +23,8 @@ class Work:
     premiere: str = ""
     poster: str = ""
     imdb: str = ""  # порожньо — "tt<id TMDB>"
+    # Id інших баз у ProviderIds замість Imdb; None — лише Imdb.
+    ids: dict[str, str] | None = None
 
 
 @dataclass
@@ -71,7 +73,11 @@ class FakeJellyfinSearch:
             "ImageUrl": f"https://image.tmdb.org/t/p/original{work.poster}",
             "ProviderIds": {
                 "Tmdb": str(work.tmdb_id),
-                "Imdb": work.imdb or f"tt{work.tmdb_id}",
+                **(
+                    work.ids
+                    if work.ids is not None
+                    else {"Imdb": work.imdb or f"tt{work.tmdb_id}"}
+                ),
             },
             "SearchProviderName": "TheMovieDb",
         }
