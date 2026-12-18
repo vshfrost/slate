@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
 
 import { ADMIN_ID, telegram, uniqueMarker, USER_ID } from "../support/stack";
+import { stream } from "../support/stream";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -19,29 +22,28 @@ const shown = async (method: RegExp, fragment: string, button?: string) => {
   return (await find()).at(-1)!;
 };
 
-test("/log, /watched і «📝»: довга українська сторінка доходить, нотатка лягає в запис", async () => {
-  const marker = uniqueMarker("log").slice(0, 12);
-  // Двадцять довгих кириличних записів — найбільше повідомлення списку.
-  for (let n = 1; n <= 20; n++) {
-    await telegram.say(ADMIN_ID, `/log ${marker} ${n} ${"Дюна ".repeat(12)}`);
-    await shown(/^send/, `✅ записано: ${marker} ${n} `);
-  }
-  await telegram.say(ADMIN_ID, "/watched");
-  // Клавіатура додається редагуванням уже надісланого повідомлення.
-  const sent = await shown(/^send/, `1. ${marker} 20 `);
-  const list = await shown(/^edit/, `1. ${marker} 20 `, "📝 нотатка 1–10");
-  expect(text(list.body)).toContain("E2E User");
-  expect(text(sent.body)).toContain("вручну");
+test("/log, /watched і «📝»: стрім потрапляє в журнал, нотатка лягає в запис", async () => {
+  const id = uniqueMarker("film").replaceAll("-", "");
+  const hash = createHash("sha1").update(id).digest("hex");
+  await stream({ title: id, ua: `Фільм ${id}`, release: `${id} 2021 1080p WEB-DL Ukr`, hash });
 
-  await telegram.press(ADMIN_ID, { ...list, message_id: Number(list.body["message_id"]) }, "📝 нотатка 1–10");
-  const numbers = await shown(/^edit/, `1. ${marker} 20 `, "📝 1");
-  await telegram.press(ADMIN_ID, { ...numbers, message_id: Number(numbers.body["message_id"]) }, "📝 1");
+  await telegram.reset();
+  await telegram.say(ADMIN_ID, "/log");
+  const journal = await shown(/^send/, id);
+  expect(text(journal.body)).toContain("▶️ стрім");
+
+  await telegram.say(ADMIN_ID, "/watched");
+  const sent = await shown(/^send/, id);
+  expect(text(sent.body)).toContain("1080p");
+  // Клавіатура додається редагуванням уже надісланого повідомлення.
+  const list = await shown(/^edit/, id, "📝 1");
+  await telegram.press(ADMIN_ID, { ...list, message_id: Number(list.body["message_id"]) }, "📝 1");
   await shown(/^send/, "Напиши нотатку");
-  await telegram.say(ADMIN_ID, `нотатка ${marker}`);
+  await telegram.say(ADMIN_ID, `нотатка ${id}`);
   await shown(/^send/, "нотатку записано");
 
   await telegram.reset();
   await telegram.say(USER_ID, "/watched");
-  const seen = await shown(/^send/, `📝 нотатка ${marker}`);
+  const seen = await shown(/^send/, `📝 нотатка ${id}`);
   expect(labels(seen.body)).toEqual([]);
 });
