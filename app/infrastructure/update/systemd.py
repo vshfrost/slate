@@ -3,7 +3,7 @@
 import subprocess
 
 from application.install.services import API, MIGRATE, TELEGRAM, WORKER
-from application.ports.updates import MigrationFailed
+from application.ports.updates import MigrationFailed, RestartFailed
 
 
 def _systemctl(*arguments: str) -> None:
@@ -20,4 +20,7 @@ class SystemdServices:
 
     def restart(self) -> None:
         # try-restart не вмикає й не запускає те, що не працювало (наприклад, telegram за каналу notificator).
-        _systemctl("try-restart", API, WORKER, TELEGRAM)
+        try:
+            _systemctl("try-restart", API, WORKER, TELEGRAM)
+        except subprocess.CalledProcessError as error:
+            raise RestartFailed from error

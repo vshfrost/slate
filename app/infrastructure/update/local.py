@@ -29,7 +29,7 @@ class LocalReleases:
     def active(self) -> str | None:
         try:
             return self._current.readlink().name
-        except FileNotFoundError, OSError:
+        except OSError:
             return None
 
     def installed(self) -> list[str]:

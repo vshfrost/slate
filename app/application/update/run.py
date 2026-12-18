@@ -1,5 +1,6 @@
 """`slate update`: знайти реліз, перевірити суму, поставити поруч, перемкнути, мігрувати, перезапустити."""
 
+from contextlib import suppress
 from dataclasses import dataclass
 from typing import Literal
 
@@ -9,6 +10,7 @@ from application.ports.updates import (
     ReleaseFeed,
     ReleaseNotFound,
     ReleaseStore,
+    RestartFailed,
     Services,
 )
 from application.update.versions import version_key
@@ -19,6 +21,7 @@ Status = Literal[
     "checksum_mismatch",
     "install_failed",
     "migration_failed",
+    "restart_failed",
     "not_found",
     "not_installed",
 ]
@@ -58,6 +61,7 @@ class UpdateSlate:
             version is None and version_key(target) <= version_key(previous)
         ):
             return UpdateResult("up_to_date", f"оновлень немає, стоїть {previous}")
+        already_there = target in store.installed()
         failure = self._fetch_and_install(target, previous)
         if failure is not None:
             return failure
@@ -65,15 +69,28 @@ class UpdateSlate:
         try:
             self._services.migrate()
         except MigrationFailed:
-            store.activate(previous)
-            store.remove(target)
-            self._services.restart()
+            self._roll_back(previous, target, keep=already_there)
             return UpdateResult(
                 "migration_failed", f"міграція не пройшла, повернуто {previous}"
             )
-        self._services.restart()
+        try:
+            self._services.restart()
+        except RestartFailed:
+            self._roll_back(previous, target, keep=already_there)
+            return UpdateResult(
+                "restart_failed", f"перезапуск не вдався, повернуто {previous}"
+            )
         self._prune(target)
         return UpdateResult("updated", f"оновлено до {target}")
+
+    def _roll_back(self, previous: str, target: str, *, keep: bool) -> None:
+        """Повертає `current` на `previous`; версію, яку поставив цей запуск, прибирає."""
+        self._store.activate(previous)
+        if not keep:
+            self._store.remove(target)
+        # Стара версія лишається активною навіть якщо й цей перезапуск не вдався.
+        with suppress(RestartFailed):
+            self._services.restart()
 
     def _fetch_and_install(self, target: str, previous: str) -> UpdateResult | None:
         """`None` — версія стоїть поруч; інакше причина, чому ні (стара версія не чіпана)."""
