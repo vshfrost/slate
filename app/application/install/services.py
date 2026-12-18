@@ -104,7 +104,7 @@ def render_env(channel: ChatChannel) -> str:
 """
 
 
-def _channel_from_env(text: str | None) -> ChatChannel:
+def channel_from_env(text: str | None) -> ChatChannel:
     for line in (text or "").splitlines():
         key, _, value = line.partition("=")
         if key.strip() == _CHANNEL_KEY:
@@ -124,7 +124,7 @@ class InstallServices:
         """
         host = self._host
         if channel is None:
-            channel = _channel_from_env(host.read_file(ENV_FILE))
+            channel = channel_from_env(host.read_file(ENV_FILE))
         if not host.user_exists(SERVICE_USER):
             host.create_system_user(SERVICE_USER)
         host.create_file_if_missing(ENV_FILE, render_env(channel), mode=ENV_FILE_MODE)
