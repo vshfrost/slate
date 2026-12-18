@@ -2,6 +2,11 @@
 
 from collections.abc import Callable, Mapping
 
+from application.setup.wizard import SetupError
+
+_YES = {"y", "yes", "т", "так"}
+_NO = {"n", "no", "н", "ні"}
+
 
 class ConsolePrompter:
     def __init__(
@@ -11,37 +16,71 @@ class ConsolePrompter:
         read_secret: Callable[[str], str],
         write: Callable[[str], None],
     ) -> None:
-        raise NotImplementedError
+        self._read = read
+        self._read_secret = read_secret
+        self._write = write
 
     def say(self, text: str) -> None:
-        raise NotImplementedError
+        self._write(text)
 
     def ask(self, key: str, text: str, default: str | None = None) -> str:
-        raise NotImplementedError
+        suffix = f" [{default}]" if default else ""
+        return self._read(f"{text}{suffix}: ").strip() or (default or "")
 
     def ask_secret(self, key: str, text: str) -> str:
-        raise NotImplementedError
+        # Ввід без відлуння; прочитане значення нікуди не виводиться.
+        return self._read_secret(f"{text} (ввід прихований): ")
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
-        raise NotImplementedError
+        hint = "Т/н" if default else "т/Н"
+        while True:
+            answer = self._read(f"{text} [{hint}]: ").strip().lower()
+            if not answer:
+                return default
+            if answer in _YES:
+                return True
+            if answer in _NO:
+                return False
+            self._write("Відповідь «так» або «ні».")
 
 
 class ScriptedPrompter:
-    """Відповіді за ключем питання; кожне питання — один раз."""
+    """Відповіді за ключем питання; кожне питання — один раз.
+
+    Питання без відповіді бере типове значення; якщо його нема — помилка з назвою питання.
+    Те саме питання вдруге (відповідь не підійшла) — теж помилка, щоб не крутитися без кінця.
+    """
 
     def __init__(
         self, answers: Mapping[str, str | bool], write: Callable[[str], None]
     ) -> None:
-        raise NotImplementedError
+        self._answers = answers
+        self._write = write
+        self._asked: set[str] = set()
 
     def say(self, text: str) -> None:
-        raise NotImplementedError
+        self._write(text)
+
+    def _take(self, key: str) -> str | bool | None:
+        if key in self._asked:
+            raise SetupError(f"Відповідь на питання {key} не підійшла")
+        self._asked.add(key)
+        return self._answers.get(key)
 
     def ask(self, key: str, text: str, default: str | None = None) -> str:
-        raise NotImplementedError
+        answer = self._take(key)
+        if answer is None:
+            if default is None:
+                raise SetupError(f"Немає відповіді на питання {key}")
+            return default
+        return str(answer)
 
     def ask_secret(self, key: str, text: str) -> str:
-        raise NotImplementedError
+        answer = self._take(key)
+        if answer is None:
+            raise SetupError(f"Немає відповіді на питання {key}")
+        return str(answer)
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
-        raise NotImplementedError
+        answer = self._take(key)
+        return default if answer is None else bool(answer)
