@@ -20,6 +20,7 @@ class Played:
     season: int | None
     last_episode: int | None
     played_at: datetime
+    note: str = ""
 
 
 class PlayedRepository(Protocol):
