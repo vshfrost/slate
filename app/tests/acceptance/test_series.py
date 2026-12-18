@@ -490,7 +490,7 @@ def chat(
         ),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
-        log_view=watched_parts(uow, messenger, clock, ids).log,
+        log_list=watched_parts(uow, messenger, clock, ids).log,
         waitlist=wait_list(uow, messenger),
         series_list=series_list(uow, messenger),
         uow=uow,

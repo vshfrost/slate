@@ -34,7 +34,11 @@ from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import Watched, watched
 
-scenarios("features/watched_list.feature", "features/watched_notes.feature")
+scenarios(
+    "features/watched_list.feature",
+    "features/watched_notes.feature",
+    "features/log_journal.feature",
+)
 
 
 @pytest.fixture
@@ -83,7 +87,7 @@ def chat(
         ),
         watched_list=parts.listing,
         watched_notes=parts.notes,
-        log_view=parts.log,
+        log_list=parts.log,
         waitlist=wait_list(uow, messenger),
         series_list=series_list(uow, messenger),
         uow=uow,
@@ -163,6 +167,7 @@ def _add_view(
     title: str,
     quality: str,
     note: str = "",
+    downloaded: bool = False,
 ) -> None:
     async def add() -> None:
         async with uow() as tx:
@@ -179,6 +184,7 @@ def _add_view(
                     info_hash="0" * 40,
                     watched_at=clock.now(),
                     note=note,
+                    downloaded=downloaded,
                 )
             )
             await tx.commit()
@@ -208,6 +214,32 @@ def viewed(
     quality: str,
 ) -> None:
     _add_view(portal, uow, clock, who, title, quality)
+
+
+@given(parsers.parse('людина "{who}" додала стрім "{title}" в якості "{quality}"'))
+def streamed(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+    quality: str,
+) -> None:
+    _add_view(portal, uow, clock, who, title, quality)
+
+
+@given(
+    parsers.parse('людина "{who}" додала скачування "{title}" в якості "{quality}"')
+)
+def downloaded(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+    quality: str,
+) -> None:
+    _add_view(portal, uow, clock, who, title, quality, downloaded=True)
 
 
 @given(parsers.parse("переглянуто {count:d} фільмів"))
@@ -319,6 +351,12 @@ def _scalar(
 def says(messenger: FakeMessenger, fragment: str) -> None:
     body, _ = current(messenger)
     assert fragment in body
+
+
+@then(parsers.parse('останнє повідомлення не каже "{fragment}"'))
+def does_not_say(messenger: FakeMessenger, fragment: str) -> None:
+    body, _ = current(messenger)
+    assert fragment not in body
 
 
 @then("під повідомленням нема кнопок")

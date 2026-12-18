@@ -117,7 +117,7 @@ class World:
             waitlist=wait_list(self.uow, self.messenger),
             watched_list=self._watched().listing,
             watched_notes=self._watched().notes,
-            log_view=self._watched().log,
+            log_list=self._watched().log,
             series_list=series_list(self.uow, self.messenger),
             uow=self.uow,
             messenger=self.messenger,
