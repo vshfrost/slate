@@ -10,6 +10,7 @@ from application.ports.setup import (
     FirewallRule,
     Folders,
     Network,
+    ProwlarrAccess,
     TelegramBots,
     TmdbKeys,
 )
@@ -275,6 +276,13 @@ def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
     )
 
 
+def _prowlarr_step(prowlarr: ProwlarrAccess) -> Step:
+    def run(ctx: StepContext) -> None:
+        raise NotImplementedError
+
+    return Step("prowlarr", "Prowlarr, FlareSolverr, індексатори", (), run)
+
+
 def _params_step() -> Step:
     def run(ctx: StepContext) -> None:
         current = ctx.current
@@ -328,6 +336,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     *,
     tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
+    prowlarr: ProwlarrAccess | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:
@@ -340,5 +349,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(_tmdb_step(tmdb))
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds))
+    if prowlarr is not None:
+        steps.append(_prowlarr_step(prowlarr))
     steps.append(_params_step())
     return tuple(steps)

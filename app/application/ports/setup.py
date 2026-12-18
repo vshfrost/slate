@@ -92,3 +92,33 @@ class TelegramBots(Protocol):
         Повідомлення, що були до першого виклику, пропускаються.
         """
         ...
+
+
+@dataclass(frozen=True, slots=True)
+class IndexerOffer:
+    """Публічний індексатор зі схем Prowlarr; `added` — уже доданий."""
+
+    name: str
+    added: bool
+
+
+class ProwlarrServer(Protocol):
+    """Prowlarr з уже відомим ключем. Не відповідає чи відхилив ключ → `SetupError`."""
+
+    def ensure_flaresolverr(self, url: str) -> int:
+        """Проксі FlareSolverr і тег для нього (наявні не дублюються); повертає id тегу."""
+        ...
+
+    def public_indexers(self) -> list[IndexerOffer]: ...
+
+    def add_indexer(self, name: str, tag: int) -> str | None:
+        """Додає за схемою. Prowlarr не прийняв → причина текстом, інакше `None`."""
+        ...
+
+
+class ProwlarrAccess(Protocol):
+    def read_api_key(self) -> str:
+        """Ключ із `config.xml` Prowlarr; файлу нема → `SetupError`."""
+        ...
+
+    def connect(self, base_url: str, api_key: str) -> ProwlarrServer: ...
