@@ -1,0 +1,104 @@
+"""Юніти systemd slate: склад, залежність від міграцій, користувач, налаштування, перезапуск."""
+
+import pytest
+
+from application.install.services import render_units, units_to_enable
+from tests.support.units import Unit, parse_unit, values
+
+SERVICES = ("slate-api", "slate-worker", "slate-telegram")
+
+
+def unit(name: str) -> Unit:
+    return parse_unit(render_units()[f"{name}.service"])
+
+
+def test_four_units_are_generated() -> None:
+    assert sorted(render_units()) == [
+        "slate-api.service",
+        "slate-migrate.service",
+        "slate-telegram.service",
+        "slate-worker.service",
+    ]
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_service_waits_for_migrations_and_needs_them(name: str) -> None:
+    parsed = unit(name)
+    assert values(parsed, "Unit", "Requires") == ["slate-migrate.service"]
+    assert "slate-migrate.service" in " ".join(values(parsed, "Unit", "After"))
+
+
+def test_migrations_run_once_and_stay_active_for_dependants() -> None:
+    parsed = unit("slate-migrate")
+    assert values(parsed, "Service", "Type") == ["oneshot"]
+    assert values(parsed, "Service", "RemainAfterExit") == ["yes"]
+    assert values(parsed, "Service", "Restart") == []
+    assert "/opt/slate/current/venv/bin/python -m bootstrap.migrate" in values(
+        parsed, "Service", "ExecStart"
+    )
+
+
+@pytest.mark.parametrize("name", [*SERVICES, "slate-migrate"])
+def test_service_runs_as_slate_and_reads_the_settings_file(name: str) -> None:
+    parsed = unit(name)
+    assert values(parsed, "Service", "User") == ["slate"]
+    assert values(parsed, "Service", "Group") == ["slate"]
+    assert values(parsed, "Service", "EnvironmentFile") == ["/etc/slate/slate.env"]
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_service_restarts_after_a_crash(name: str) -> None:
+    parsed = unit(name)
+    assert values(parsed, "Service", "Restart") == ["on-failure"]
+    assert values(parsed, "Service", "RestartSec") == ["5"]
+
+
+@pytest.mark.parametrize("name", SERVICES)
+def test_service_starts_with_the_system(name: str) -> None:
+    assert values(unit(name), "Install", "WantedBy") == ["multi-user.target"]
+
+
+@pytest.mark.parametrize(
+    ("name", "module"),
+    [
+        ("slate-worker", "-m bootstrap.worker"),
+        ("slate-telegram", "-m bootstrap.telegram"),
+        (
+            "slate-api",
+            "-m uvicorn --factory bootstrap.api:create_app"
+            " --host ${SLATE_API_HOST} --port ${SLATE_API_PORT}",
+        ),
+    ],
+)
+def test_service_starts_its_own_process_from_the_installed_venv(
+    name: str, module: str
+) -> None:
+    assert values(unit(name), "Service", "ExecStart") == [
+        f"/opt/slate/current/venv/bin/python {module}"
+    ]
+
+
+def test_api_listens_on_localhost_8000_unless_settings_say_otherwise() -> None:
+    parsed = unit("slate-api")
+    assert values(parsed, "Service", "Environment") == [
+        "SLATE_API_HOST=127.0.0.1 SLATE_API_PORT=8000"
+    ]
+
+
+def test_initial_users_are_provisioned_right_after_migrations() -> None:
+    assert values(unit("slate-migrate"), "Service", "ExecStart") == [
+        "/opt/slate/current/venv/bin/python -m bootstrap.migrate",
+        "/opt/slate/current/venv/bin/python -m bootstrap.users",
+    ]
+
+
+def test_telegram_is_enabled_only_for_the_telegram_channel() -> None:
+    assert units_to_enable("telegram") == (
+        "slate-api.service",
+        "slate-worker.service",
+        "slate-telegram.service",
+    )
+    assert units_to_enable("notificator") == (
+        "slate-api.service",
+        "slate-worker.service",
+    )

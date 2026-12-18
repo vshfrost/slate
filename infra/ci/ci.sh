@@ -31,11 +31,12 @@ uv run coverage report
 
 cd "$repo"
 
-step "реліз: архів, його вміст і встановлення без мережі"
+step "реліз: архів, його вміст, встановлення без мережі, slate install і юніти systemd"
 rm -rf "$repo/dist"
 infra/release/bundle.sh 0.0.0
 infra/release/check-bundle.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
 infra/release/check-install.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
+infra/release/check-units.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
 
 step "infra: compose-конфіг валідний"
 # Placeholder лише для інтерполяції: справжній пароль — в infra/.env, у CI він не потрібен.
