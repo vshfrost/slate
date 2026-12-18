@@ -53,7 +53,9 @@ def empty_waitlist(folder: Path) -> None:
 
 
 @given(
-    parsers.parse('у чаті є люди "{first}" з id "{first_id}" і "{second}" з id "{second_id}"')
+    parsers.parse(
+        'у чаті є люди "{first}" з id "{first_id}" і "{second}" з id "{second_id}"'
+    )
 )
 def people(
     legacy: FakeLegacyImport, first: str, first_id: str, second: str, second_id: str
@@ -112,9 +114,7 @@ def launched_with_user(
 
 
 @then(parsers.parse('імпорт запущено з власником листа "{owner}"'))
-def launched_with_owner(
-    session: Session, legacy: FakeLegacyImport, owner: str
-) -> None:
+def launched_with_owner(session: Session, legacy: FakeLegacyImport, owner: str) -> None:
     assert session.error is None, session.error
     [launch] = legacy.launches
     assert launch.waitlist_owner == owner
