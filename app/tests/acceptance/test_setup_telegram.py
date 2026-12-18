@@ -172,6 +172,11 @@ def get_me_tokens(session: Session, telegram: FakeTelegram, tokens: str) -> None
     assert telegram.asked_tokens[: len(tokens.split(", "))] == tokens.split(", ")
 
 
+@then(parsers.parse('після зупинки у файлі налаштувань "{key}" дорівнює "{value}"'))
+def env_equals_after_stop(session: Session, key: str, value: str) -> None:
+    assert session.settings.read()[key] == value
+
+
 @then(parsers.parse('майстер зупинився з порадою пройти крок "{name}"'))
 def advise_step(session: Session, name: str) -> None:
     assert isinstance(session.error, SetupError)

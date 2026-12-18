@@ -33,6 +33,10 @@ def settings_read(session: Session, monkeypatch: pytest.MonkeyPatch) -> None:
     for key, value in written.items():
         monkeypatch.setenv(key, value)
     monkeypatch.setenv("SLATE_DATABASE_URL", "postgresql+psycopg://u:p@h/db")
+    # Канал чату у цих налаштуваннях не з цього кроку: щоб Settings зібрався, задаємо будь-який повний.
+    monkeypatch.setenv("SLATE_CHAT_CHANNEL", "telegram")
+    monkeypatch.setenv("SLATE_TELEGRAM_BOT_TOKEN", "1:token")
+    monkeypatch.setenv("SLATE_TELEGRAM_CHAT_ID", "-1")
     settings = Settings()
     assert settings.timezone == written["SLATE_TIMEZONE"]
     assert settings.download_limit_gb == int(written["SLATE_DOWNLOAD_LIMIT_GB"])
