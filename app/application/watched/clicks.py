@@ -44,12 +44,15 @@ class WatchedClicks:
             group = data.get("g")
             if type(group) is not int or group not in (0, 1):
                 return False
-        await self.listing.turn(
-            page,
-            message_id,
-            admin=admin,
-            group=group if isinstance(group, int) else None,
-        )
+        if action is Action.LOG:
+            await self.journal.turn(page, message_id)
+        else:
+            await self.listing.turn(
+                page,
+                message_id,
+                admin=admin,
+                group=group if isinstance(group, int) else None,
+            )
         return True
 
 
