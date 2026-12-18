@@ -55,3 +55,40 @@ class Firewall(Protocol):
     def has_rule(self, rule: FirewallRule) -> bool: ...
 
     def allow(self, rule: FirewallRule) -> None: ...
+
+
+class TmdbKeys(Protocol):
+    def is_valid(self, key: str) -> bool:
+        """TMDB відхилив ключ → `False`. TMDB недоступний → `SetupError`."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class BotInfo:
+    username: str
+    # Без privacy mode бот бачить усі повідомлення групи, а не лише команди й згадки.
+    sees_group_messages: bool
+
+
+@dataclass(frozen=True, slots=True)
+class GroupMessage:
+    """Перше повідомлення від людини в групі, яке побачив бот."""
+
+    chat_id: str
+    author_id: str
+    author_name: str
+
+
+class TelegramBots(Protocol):
+    def get_me(self, token: str) -> BotInfo | None:
+        """Токен хибний → `None`. Telegram недоступний → `SetupError`."""
+        ...
+
+    def wait_for_group_message(
+        self, token: str, wait_seconds: float
+    ) -> GroupMessage | None:
+        """Чекає нове повідомлення людини в групі; за `wait_seconds` нічого → `None`.
+
+        Повідомлення, що були до першого виклику, пропускаються.
+        """
+        ...

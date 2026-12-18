@@ -25,7 +25,7 @@ slate --version
 - Версія стає в `/opt/slate/releases/<версія>`, `/opt/slate/current` і `/usr/local/bin/slate` вказують на неї.
 - Повторний запуск тієї самої версії її не перебудовує; старі версії лишаються. `./install.sh --no-switch` лише ставить версію поруч
   (`current` і `/usr/local/bin/slate` не чіпає): так її викликає `slate update`. `SLATE_ROOT` замінює `/opt/slate` (для тестів).
-- PostgreSQL, ffmpeg, інші сервіси й systemd-юніти `install.sh` не ставить: юніти ставить `slate install`.
+- PostgreSQL, ffmpeg, інші сервіси й systemd-юніти `install.sh` не ставить: юніти ставить `slate install` ([install.md](install.md)).
 
 ## Оновити
 
@@ -51,7 +51,7 @@ sudo slate update --version 0.2.0    # конкретна версія, зокр
 
 ## Поставити сервіси
 
-Після `install.sh`, від root:
+Повний список кроків, портів і закріплених версій — [install.md](install.md). Нижче — частина про процеси slate (`slate install --slate-only` ставить лише її). Після `install.sh`, від root:
 
 ```bash
 sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env, інакше notificator
@@ -69,7 +69,7 @@ sudo systemctl start slate-api slate-worker slate-telegram
 - Сервіси працюють від `slate`, читають `/etc/slate/slate.env` і перезапускаються при падінні (`Restart=on-failure`).
   API слухає `127.0.0.1:8000`; змінюють `SLATE_API_HOST` і `SLATE_API_PORT` у `slate.env`.
 - Повторний запуск безпечний: юніти перезаписуються тим самим текстом, користувач і `slate.env` лишаються.
-- Ставить лише процеси slate: PostgreSQL, Prowlarr, qBittorrent та інші сервіси — окремо.
+- Без `--slate-only` `slate install` ще ставить PostgreSQL, ffmpeg, Prowlarr, qBittorrent та інші сервіси й дописує пароль бази в `slate.env`.
 
 ## Зібрати й перевірити локально
 

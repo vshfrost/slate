@@ -31,6 +31,9 @@ uv run coverage report
 
 cd "$repo"
 
+step "red-check: тести PR були червоними до коду (лише pull_request)"
+uv run --no-project python infra/ci/red_check.py
+
 step "реліз: архів, його вміст, встановлення без мережі, slate install і юніти systemd"
 rm -rf "$repo/dist"
 infra/release/bundle.sh 0.0.0

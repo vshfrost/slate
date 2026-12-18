@@ -157,3 +157,31 @@ def output_has(session: Session, text: str) -> None:
 def stopped_on_question(session: Session, key: str) -> None:
     assert isinstance(session.error, SetupError)
     assert key in str(session.error)
+
+
+@given(parsers.parse('на питання "{key}" порожня відповідь'))
+def give_empty_answer(session: Session, key: str) -> None:
+    session.answers[key] = ""
+
+
+@given(parsers.parse('на питання "{key}" відповіді {values}'))
+def give_answers(session: Session, key: str, values: str) -> None:
+    """Кілька спроб підряд: `"перша", "друга"`."""
+    session.answers[key] = [item.strip().strip('"') for item in values.split(",")]
+
+
+@then(parsers.parse('у файлі налаштувань "{key}" дорівнює "{value}"'))
+def env_equals(session: Session, key: str, value: str) -> None:
+    assert session.error is None, session.error
+    assert session.settings.read()[key] == value
+
+
+@then(parsers.parse('у файлі налаштувань немає "{key}"'))
+def env_lacks(session: Session, key: str) -> None:
+    assert key not in session.settings.read()
+
+
+@then(parsers.parse('у файлі налаштувань "{key}" порожній'))
+def env_empty_value(session: Session, key: str) -> None:
+    assert session.error is None, session.error
+    assert session.settings.read()[key] == ""

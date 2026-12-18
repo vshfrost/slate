@@ -3,12 +3,19 @@
 import argparse
 import getpass
 import json
+import secrets
 import sys
 import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
-from application.install.services import ChatChannel, InstallServices
+from application.install.run import InstallAll, InstallError
+from application.install.services import (
+    ENV_FILE,
+    ChatChannel,
+    InstallServices,
+    channel_from_env,
+)
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError, UnknownStep
 from application.update.run import UpdateSlate
@@ -17,6 +24,8 @@ from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
+from infrastructure.setup.telegram import BotApi
+from infrastructure.setup.tmdb import TmdbKeyCheck
 from infrastructure.system.host import LinuxHost
 from infrastructure.update.github import GitHubReleases, open_url
 from infrastructure.update.local import LocalReleases
@@ -25,19 +34,36 @@ from infrastructure.update.systemd import SystemdServices
 DEFAULT_ENV_FILE = "/etc/slate/slate.env"
 SLATE_ROOT = "/opt/slate"
 RELEASES_REPOSITORY = "vshfrost/slate"
+_PASSWORD_BYTES = 24
 
 
 def _print(text: str) -> None:
     print(text)  # noqa: T201 — вивід команди
 
 
-def _install(channel: ChatChannel | None) -> None:
-    installed = InstallServices(LinuxHost()).execute(channel)
-    print(  # noqa: T201 — вивід команди
+def _say(text: str) -> None:
+    print(text, flush=True)  # noqa: T201 — вивід команди
+
+
+def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
+    host = LinuxHost()
+    if slate_only:
+        installed = InstallServices(host).execute(channel)
+    else:
+        try:
+            InstallAll(
+                host, _say, lambda: secrets.token_urlsafe(_PASSWORD_BYTES)
+            ).execute(channel)
+        except InstallError as error:
+            print(error, file=sys.stderr)  # noqa: T201 — вивід команди
+            return 1
+        installed = channel_from_env(host.read_file(ENV_FILE))
+    _say(
         f"Сервіси slate поставлено для каналу {installed}. "
-        "Заповни /etc/slate/slate.env і запусти: systemctl start slate-api slate-worker"
+        f"Перевір {ENV_FILE} і запусти: systemctl start slate-api slate-worker"
         + (" slate-telegram" if installed == "telegram" else "")
     )
+    return 0
 
 
 def _update(requested: str | None) -> int:
@@ -60,7 +86,13 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             read=input, read_secret=getpass.getpass, write=_print
         )
     wizard = Setup(
-        build_steps(IpNetwork(), LocalFolders(), UfwFirewall()),
+        build_steps(
+            IpNetwork(),
+            LocalFolders(),
+            UfwFirewall(),
+            tmdb=TmdbKeyCheck(),
+            telegram=BotApi(),
+        ),
         prompter,
         EnvFile(Path(env_file)),
     )
@@ -83,7 +115,13 @@ def main(argv: list[str] | None = None) -> None:
     commands = parser.add_subparsers(dest="command")
     install = commands.add_parser(
         "install",
-        help="створити користувача slate, /etc/slate/slate.env і systemd-сервіси (потрібен root)",
+        help="поставити PostgreSQL, ffmpeg, Jellyfin та інші сервіси, користувача slate, "
+        "/etc/slate/slate.env і systemd-юніти slate (потрібен root); готове пропускається",
+    )
+    install.add_argument(
+        "--slate-only",
+        action="store_true",
+        help="лише користувач slate, slate.env і юніти slate, без зовнішніх сервісів",
     )
     install.add_argument(
         "--channel",
@@ -101,7 +139,8 @@ def main(argv: list[str] | None = None) -> None:
         help="поставити цю версію, наприклад 0.2.0 чи 0.3.0rc1 (типово — остання)",
     )
     setup = commands.add_parser(
-        "setup", help="майстер налаштування: мережа, теки, фаєрвол"
+        "setup",
+        help="майстер налаштування: мережа, теки, фаєрвол, TMDB, Telegram, параметри",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(
@@ -112,8 +151,7 @@ def main(argv: list[str] | None = None) -> None:
     setup.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.command == "install":
-        _install(args.channel)
-        return
+        sys.exit(_install(args.channel, slate_only=args.slate_only))
     if args.command == "update":
         raise SystemExit(_update(args.target))
     if args.command == "setup":
