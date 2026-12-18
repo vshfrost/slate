@@ -1,6 +1,6 @@
 """Каталог назв на Jellyfin: RemoteSearch бере назву, рік, постер і id TMDB з бібліотеки Jellyfin.
 
-Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість і серії лишаються за TMDB (`tmdb`).
+Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість фільму — з Wikidata (`wikidata`) за IMDb-id, серії й тривалість серіалу лишаються за TMDB (`tmdb`).
 """
 
 import asyncio
@@ -8,6 +8,7 @@ from typing import Any, Literal
 
 from application.ports.media import (
     CatalogUnavailable,
+    MovieRuntimes,
     TitleCatalog,
     TitleMatch,
     WorkDetails,
@@ -19,7 +20,6 @@ from domain.search.catalog_pick import (
     release_year,
 )
 from infrastructure.media.http import RequestFailed, post_json
-from infrastructure.media.wikidata import WikidataRuntimes
 
 Kind = Literal["movie", "tv"]
 PATHS: dict[Kind, str] = {"movie": "Movie", "tv": "Series"}
@@ -34,7 +34,7 @@ class JellyfinCatalog:
         api_key: str,
         timeout: float,
         tmdb: TitleCatalog,
-        wikidata: WikidataRuntimes,
+        wikidata: MovieRuntimes,
     ) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
@@ -62,6 +62,7 @@ class JellyfinCatalog:
             kind=picked.kind,
             title=shown.name,
             poster=poster_url(shown.image_url) or poster_url(picked.image_url),
+            imdb_id=picked.imdb_id,
         )
 
     async def details(self, match: TitleMatch) -> WorkDetails:
@@ -77,7 +78,11 @@ class JellyfinCatalog:
         )
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
-        return await self._tmdb.runtime_min(match)
+        if match.kind == "tv":
+            return await self._tmdb.runtime_min(match)
+        if match.imdb_id is None:
+            return None
+        return await self._wikidata.runtime_min(match.imdb_id)
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         return await self._tmdb.season_episodes(tmdb_id, season)
@@ -124,7 +129,8 @@ def _title(kind: Kind, item: Any) -> RemoteTitle | None:
         return None
     name = str(item.get("Name") or "").strip()
     ids = item.get("ProviderIds")
-    tmdb = str(ids.get("Tmdb") or "") if isinstance(ids, dict) else ""
+    ids = ids if isinstance(ids, dict) else {}
+    tmdb = str(ids.get("Tmdb") or "")
     year = item.get("ProductionYear")
     if not name:
         return None
@@ -135,4 +141,5 @@ def _title(kind: Kind, item: Any) -> RemoteTitle | None:
         production_year=year if isinstance(year, int) else None,
         premiere_date=str(item.get("PremiereDate") or ""),
         image_url=str(item["ImageUrl"]) if item.get("ImageUrl") else None,
+        imdb_id=str(ids.get("Imdb") or "") or None,
     )

@@ -22,6 +22,7 @@ class TitleMatch:
     kind: Literal["movie", "tv"]
     title: str
     poster: str | None = None
+    imdb_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -35,6 +36,12 @@ class WorkDetails:
 
 class ReleaseIndex(Protocol):
     async def search(self, query: str) -> list[FoundRelease]: ...
+
+
+class MovieRuntimes(Protocol):
+    async def runtime_min(self, imdb_id: str) -> int | None:
+        """Тривалість фільму за IMDb-id, хвилини; `None` — невідомо чи джерело не відповіло вчасно."""
+        ...
 
 
 class TitleCatalog(Protocol):
