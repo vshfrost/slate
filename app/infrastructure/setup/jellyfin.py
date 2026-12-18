@@ -1,0 +1,165 @@
+"""Jellyfin за API: стартовий майстер, вхід адміна, бібліотеки, ключ API."""
+
+import http.client
+import json
+import urllib.error
+import urllib.parse
+import urllib.request
+from collections.abc import Callable, Mapping
+from http import HTTPStatus
+from typing import Any
+
+from application.ports.setup import LibrarySpec
+from application.setup.wizard import SetupError
+
+_CLIENT = 'MediaBrowser Client="slate", Device="slate setup", DeviceId="slate-setup", Version="1"'
+_REJECTED = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+
+
+class JellyfinApi:
+    def __init__(
+        self,
+        *,
+        urlopen: Callable[..., Any] = urllib.request.urlopen,
+        timeout: float = 10.0,
+    ) -> None:
+        self._urlopen = urlopen
+        self._timeout = timeout
+
+    def startup_completed(self, url: str) -> bool:
+        answer = self._json(self._call("GET", url, "/System/Info/Public"))
+        return bool(answer.get("StartupWizardCompleted"))
+
+    def complete_startup(
+        self, url: str, *, language: str, country: str, admin: str, password: str
+    ) -> None:
+        self._call(
+            "POST",
+            url,
+            "/Startup/Configuration",
+            body={
+                "UICulture": language,
+                "MetadataCountryCode": country,
+                "PreferredMetadataLanguage": language,
+            },
+        )
+        # Без цього GET Jellyfin не створює запис першого користувача для наступного POST.
+        self._call("GET", url, "/Startup/User")
+        self._call(
+            "POST", url, "/Startup/User", body={"Name": admin, "Password": password}
+        )
+        self._call(
+            "POST",
+            url,
+            "/Startup/RemoteAccess",
+            body={"EnableRemoteAccess": False, "EnableAutomaticPortMapping": False},
+        )
+        self._call("POST", url, "/Startup/Complete")
+
+    def sign_in(self, url: str, admin: str, password: str) -> str | None:
+        answer = self._call(
+            "POST",
+            url,
+            "/Users/AuthenticateByName",
+            body={"Username": admin, "Pw": password},
+            rejected_ok=True,
+        )
+        if answer is None:
+            return None
+        token = self._json(answer).get("AccessToken")
+        if not isinstance(token, str) or not token:
+            raise SetupError(_unexpected("вхід адміна"))
+        return token
+
+    def library_names(self, url: str, token: str) -> set[str]:
+        folders = json.loads(
+            self._call("GET", url, "/Library/VirtualFolders", token=token) or b"[]"
+        )
+        return {str(folder["Name"]) for folder in folders}
+
+    def add_library(self, url: str, token: str, library: LibrarySpec) -> None:
+        self._call(
+            "POST",
+            url,
+            "/Library/VirtualFolders",
+            query={
+                "name": library.name,
+                "collectionType": library.kind,
+                "refreshLibrary": "false",
+            },
+            body={"LibraryOptions": {"PathInfos": [{"Path": library.path}]}},
+            token=token,
+        )
+
+    def api_key(self, url: str, token: str, app: str) -> str:
+        key = self._find_key(url, token, app)
+        if key is None:
+            self._call("POST", url, "/Auth/Keys", query={"app": app}, token=token)
+            key = self._find_key(url, token, app)
+        if key is None:
+            raise SetupError(_unexpected("створення ключа API"))
+        return key
+
+    def _find_key(self, url: str, token: str, app: str) -> str | None:
+        answer = self._json(self._call("GET", url, "/Auth/Keys", token=token))
+        for item in answer.get("Items", []):
+            if item.get("AppName") == app and item.get("AccessToken"):
+                return str(item["AccessToken"])
+        return None
+
+    @staticmethod
+    def _json(raw: bytes | None) -> Mapping[str, Any]:
+        try:
+            answer = json.loads(raw or b"{}")
+        except ValueError:
+            raise SetupError(_unexpected("відповідь")) from None
+        if not isinstance(answer, dict):
+            raise SetupError(_unexpected("відповідь"))
+        return answer
+
+    def _call(  # noqa: PLR0913 — частини одного HTTP-запиту
+        self,
+        method: str,
+        url: str,
+        path: str,
+        *,
+        query: Mapping[str, str] | None = None,
+        body: Mapping[str, Any] | None = None,
+        token: str | None = None,
+        rejected_ok: bool = False,
+    ) -> bytes | None:
+        """Тіло відповіді. 401/403 → `None`, якщо `rejected_ok`, інакше помилка кроку.
+
+        Токен лише в заголовку: ні адреса, ні текст помилки його не містять.
+        """
+        address = f"{url.rstrip('/')}{path}"
+        if query:
+            address += f"?{urllib.parse.urlencode(query)}"
+        authorization = f'{_CLIENT}, Token="{token}"' if token else _CLIENT
+        request = urllib.request.Request(  # noqa: S310 — адреса з налаштувань
+            address,
+            data=json.dumps(body).encode() if body is not None else None,
+            method=method,
+            headers={
+                "Authorization": authorization,
+                "Content-Type": "application/json",
+            },
+        )
+        try:
+            with self._urlopen(request, timeout=self._timeout) as answer:
+                return bytes(answer.read())
+        except urllib.error.HTTPError as error:
+            with error:
+                if error.code in _REJECTED and rejected_ok:
+                    return None
+                reason = f"HTTP {error.code}"
+        except (OSError, http.client.HTTPException) as error:
+            reason = type(error).__name__
+        raise SetupError(
+            f"Jellyfin недоступний або відхилив запит ({reason}). "
+            "Перевір, що сервіс працює (systemctl status jellyfin), і повтори: slate setup jellyfin"
+        )
+
+
+def _unexpected(what: str) -> str:
+    return f"Jellyfin відповів несподівано ({what}). Повтори: slate setup jellyfin"
