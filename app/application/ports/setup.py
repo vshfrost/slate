@@ -203,6 +203,28 @@ class JellyfinServers(Protocol):
         ...
 
 
+class JellyfinPlugins(Protocol):
+    """Плагіни Jellyfin за API; `key` — ключ API адміна. Недоступний чи відхилив → `ServiceUnavailable`."""
+
+    def plugin_id(self, url: str, key: str, name: str) -> str | None:
+        """Id встановленого й завантаженого плагіна `name`; нема → `None`."""
+        ...
+
+    def install(self, url: str, key: str, name: str) -> None:
+        """Ставить плагін із каталогу Jellyfin. Каталог його не знає → `ServiceUnavailable`."""
+        ...
+
+    def restart(self, url: str, key: str) -> None:
+        """Перезапускає Jellyfin і чекає, доки він знову відповість."""
+        ...
+
+    def configuration(self, url: str, key: str, plugin_id: str) -> dict[str, Any]: ...
+
+    def set_configuration(
+        self, url: str, key: str, plugin_id: str, configuration: dict[str, Any]
+    ) -> None: ...
+
+
 @dataclass(frozen=True, slots=True)
 class ChatPerson:
     """Людина, яка вже зареєстрована в slate через чат."""
