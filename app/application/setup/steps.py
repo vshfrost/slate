@@ -9,6 +9,7 @@ from application.ports.setup import (
     Firewall,
     FirewallRule,
     Folders,
+    JellyfinServers,
     Network,
     TelegramBots,
     TmdbKeys,
@@ -321,6 +322,25 @@ def _params_step() -> Step:
     )
 
 
+JELLYFIN_URL = "SLATE_JELLYFIN_URL"
+JELLYFIN_API_KEY = "SLATE_JELLYFIN_API_KEY"
+
+
+def _jellyfin_step(
+    jellyfin: JellyfinServers, folders: Folders, service_user: str
+) -> Step:
+    def run(ctx: StepContext) -> None:
+        raise NotImplementedError
+
+    return Step(
+        "jellyfin",
+        "Jellyfin: адмін, бібліотеки, ключ API",
+        (JELLYFIN_URL, JELLYFIN_API_KEY),
+        run,
+        secret_keys=(JELLYFIN_API_KEY,),
+    )
+
+
 def build_steps(  # noqa: PLR0913 — порти кроків і два параметри
     network: Network,
     folders: Folders,
@@ -328,6 +348,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     *,
     tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
+    jellyfin: JellyfinServers | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:
@@ -340,5 +361,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(_tmdb_step(tmdb))
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds))
+    if jellyfin is not None:
+        steps.append(_jellyfin_step(jellyfin, folders, service_user))
     steps.append(_params_step())
     return tuple(steps)
