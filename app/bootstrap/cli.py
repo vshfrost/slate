@@ -19,6 +19,7 @@ from application.install.services import (
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError, UnknownStep
 from application.update.run import UpdateSlate
+from bootstrap.setup_import import LegacyImporter
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
@@ -89,6 +90,7 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
         prompter = ConsolePrompter(
             read=input, read_secret=getpass.getpass, write=_print
         )
+    settings = EnvFile(Path(env_file))
     wizard = Setup(
         build_steps(
             IpNetwork(),
@@ -100,9 +102,10 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             telegram=BotApi(),
             prowlarr=ProwlarrSetup(),
             jellyfin=JellyfinApi(),
+            legacy=LegacyImporter(settings.read),
         ),
         prompter,
-        EnvFile(Path(env_file)),
+        settings,
     )
     try:
         wizard.run(step)
@@ -148,7 +151,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     setup = commands.add_parser(
         "setup",
-        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, Prowlarr, Jellyfin, параметри",
+        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, Prowlarr, Jellyfin, параметри, імпорт зі старого агента",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(

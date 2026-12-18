@@ -1,6 +1,6 @@
 """Порти майстра `slate setup`: розмова з людиною, файл налаштувань, мережа, теки, фаєрвол."""
 
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -200,4 +200,35 @@ class JellyfinServers(Protocol):
 
     def api_key(self, url: str, token: str, app: str) -> str:
         """Ключ API застосунку `app`: наявний, а якщо нема — новий."""
+        ...
+
+
+@dataclass(frozen=True, slots=True)
+class ChatPerson:
+    """Людина, яка вже зареєстрована в slate через чат."""
+
+    name: str
+    chat_user_id: str
+
+
+@dataclass(frozen=True, slots=True)
+class LegacyFolder:
+    """Що знайдено в теці старого агента."""
+
+    # Імена людей зі старої історії переглянутого.
+    names: Sequence[str]
+    has_waitlist: bool
+
+
+class LegacyImport(Protocol):
+    def inspect(self, folder: str) -> LegacyFolder:
+        """Теки нема чи в ній нема файлів старого агента → `SetupError` з переліком, що шукали."""
+        ...
+
+    def chat_people(self) -> list[ChatPerson]: ...
+
+    def run(
+        self, folder: str, users: Mapping[str, str], waitlist_owner: str | None
+    ) -> str:
+        """Запускає імпорт (`docs/import.md`), повертає звіт; відмова імпорту → `SetupError`."""
         ...

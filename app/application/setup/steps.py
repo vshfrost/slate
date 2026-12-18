@@ -1,17 +1,19 @@
 """Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, Prowlarr, параметри."""
 
 import ipaddress
-from collections.abc import Callable, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from application.install.service_units import QBITTORRENT_PORT
 from application.ports.setup import (
     BotInfo,
+    ChatPerson,
     Firewall,
     FirewallRule,
     Folders,
     IndexerOffer,
     JellyfinServers,
+    LegacyImport,
     LibrarySpec,
     Network,
     ProwlarrAccess,
@@ -636,6 +638,99 @@ def _jellyfin_step(
     )
 
 
+_IMPORT_FOLDER = "IMPORT_FOLDER"
+_NO_PEOPLE = (
+    "У slate ще нема жодної людини з чату. Спершу напиши будь-що в групу з ботом "
+    "(сервіс slate-telegram має працювати), щоб бот запам'ятав людей, і повтори: slate setup import"
+)
+
+
+def _import_step(legacy: LegacyImport) -> Step:
+    def run(ctx: StepContext) -> None:
+        if not ctx.confirm(
+            "import:run",
+            "Перенести дані зі старого агента (torrserver-agent)?",
+            default=False,
+        ):
+            return
+        folder = ctx.ask(
+            _IMPORT_FOLDER,
+            "Тека з файлами старого агента (watched.md, series_watch.json, waitlist.json, speed_log.json)",
+            None,
+            lambda value: None if value else "Вкажи теку",
+        )
+        found = legacy.inspect(folder)
+        people = legacy.chat_people()
+        if not people:
+            raise SetupError(_NO_PEOPLE)
+        users = _match_people(ctx, found.names, people)
+        owner = None
+        if found.has_waitlist:
+            owner = _waitlist_owner(ctx, users, people)
+        ctx.say("Переношу…")
+        ctx.say(legacy.run(folder, users, owner))
+
+    # Без ключів: нічого не пишемо у файл, тож крок можна запускати знову (імпорт не дублює записи).
+    return Step("import", "Імпорт зі старого агента (необов'язково)", (), run)
+
+
+def _match_people(
+    ctx: StepContext, names: Sequence[str], people: Sequence[ChatPerson]
+) -> dict[str, str]:
+    """Імена зі старої історії → люди чату; зіставлені самі за іменем, решту питаємо. Повертає лише питані."""
+    asked: dict[str, str] = {}
+    ids = ", ".join(f"{item.name} ({item.chat_user_id})" for item in people)
+    ctx.say("Люди зі старої історії й люди чату:")
+    for name in names:
+        person = _by_name(people, name)
+        if person is None:
+            chosen = ctx.ask(
+                f"IMPORT_USER:{name}",
+                f"Хто в чаті «{name}»? Імʼя чи id. Є: {ids}",
+                None,
+                lambda value: (
+                    None
+                    if _find(people, value)
+                    else f"Такої людини нема в чаті. Є: {ids}"
+                ),
+            )
+            person = _find(people, chosen)
+            if person is None:  # перевірку питання вже пройдено
+                raise SetupError(f"Людину «{chosen}» не знайдено в чаті")
+            asked[name] = person.chat_user_id
+        ctx.say(f"  {name} → {person.name} ({person.chat_user_id})")
+    return asked
+
+
+def _waitlist_owner(
+    ctx: StepContext, users: Mapping[str, str], people: Sequence[ChatPerson]
+) -> str:
+    known = ", ".join(person.name for person in people)
+
+    def check(value: str) -> str | None:
+        if value in users or _by_name(people, value) is not None:
+            return None
+        return f"Такої людини нема в чаті. Є: {known}"
+
+    return ctx.ask(
+        "IMPORT_WAITLIST_OWNER",
+        "Хто додав старий лист очікування? Імʼя з чату чи зі старої історії",
+        None,
+        check,
+    )
+
+
+def _by_name(people: Sequence[ChatPerson], name: str) -> ChatPerson | None:
+    found = [item for item in people if item.name.lower() == name.lower()]
+    return found[0] if len(found) == 1 else None
+
+
+def _find(people: Sequence[ChatPerson], value: str) -> ChatPerson | None:
+    return next(
+        (item for item in people if item.chat_user_id == value), _by_name(people, value)
+    )
+
+
 def build_steps(  # noqa: PLR0913 — порти кроків і два параметри
     network: Network,
     folders: Folders,
@@ -647,6 +742,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     telegram: TelegramBots | None = None,
     prowlarr: ProwlarrAccess | None = None,
     jellyfin: JellyfinServers | None = None,
+    legacy: LegacyImport | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:
@@ -668,4 +764,6 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     if jellyfin is not None:
         steps.append(_jellyfin_step(jellyfin, folders, service_user))
     steps.append(_params_step())
+    if legacy is not None:
+        steps.append(_import_step(legacy))
     return tuple(steps)

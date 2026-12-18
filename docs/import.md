@@ -3,6 +3,8 @@
 `python -m bootstrap.import_legacy <тека> [--user імʼя=id] [--waitlist-owner імʼя]` переносить у базу slate історію переглянутого,
 неповні серіали, лист очікування й журнал замірів однією транзакцією. Запускати можна повторно.
 
+Те саме з розмовою — крок `slate setup import` ([setup.md](setup.md)).
+
 ## Запуск
 
 1. Збери в одну теку `watched.md` (з `TORR_MEDIA_DIR` старого агента) і `series_watch.json`,
