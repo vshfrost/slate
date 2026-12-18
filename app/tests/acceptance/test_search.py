@@ -6,7 +6,7 @@ from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import time, timedelta
 from pathlib import Path
-from typing import cast
+from typing import Any, cast
 from uuid import UUID
 
 import pytest
@@ -59,6 +59,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.tmdb import TmdbCatalog
+from infrastructure.media.wikidata import WikidataRuntimes
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.jellyfin_catalog import (
@@ -79,10 +80,13 @@ from tests.support.torrents import (
 )
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
+from tests.support.wikidata import BASE_URL as WIKIDATA_URL
+from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
     "features/search_jellyfin_catalog.feature",
+    "features/search_wikidata.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
     "features/release_card.feature",
@@ -424,38 +428,96 @@ def jellyfin_search_down(jellyfin: FakeJellyfinSearch) -> None:
     jellyfin.down = True
 
 
+@pytest.fixture
+def wikidata() -> FakeWikidata:
+    return FakeWikidata()
+
+
+@given(
+    parsers.parse('Jellyfin дає фільму {tmdb_id:d} IMDb-id "{imdb}"'),
+)
+def jellyfin_imdb(jellyfin: FakeJellyfinSearch, tmdb_id: int, imdb: str) -> None:
+    next(w for w in jellyfin.works if w.tmdb_id == tmdb_id).imdb = imdb
+
+
+@given(parsers.parse('Wikidata знає, що фільм "{imdb}" триває {minutes:d} хвилин'))
+def wikidata_knows(wikidata: FakeWikidata, imdb: str, minutes: int) -> None:
+    wikidata.minutes[imdb] = minutes
+
+
+@given("Wikidata не відповідає")
+def wikidata_silent(wikidata: FakeWikidata) -> None:
+    wikidata.silent = True
+
+
+@then(parsers.parse('Wikidata спитано про "{imdb}"'))
+def wikidata_asked(wikidata: FakeWikidata, imdb: str) -> None:
+    assert wikidata.asked == [imdb]
+
+
+@then(parsers.parse("Wikidata спитано з очікуванням не довше {seconds:d} секунд"))
+def wikidata_waited(wikidata: FakeWikidata, seconds: int) -> None:
+    assert wikidata.timeouts == [seconds]
+
+
+@then(parsers.parse('запит до Wikidata називає себе "{name}"'))
+def wikidata_user_agent(wikidata: FakeWikidata, name: str) -> None:
+    assert len(wikidata.user_agents) == 1
+    assert wikidata.user_agents[0].startswith(f"{name}/")
+
+
 def _jellyfin_catalog(
     monkeypatch: pytest.MonkeyPatch,
     catalog: FakeCatalog,
     jellyfin: FakeJellyfinSearch,
+    wikidata: FakeWikidata,
     *,
     key: str,
-    tmdb: TitleCatalog,
+    tmdb: TitleCatalog | None = None,
 ) -> None:
-    monkeypatch.setattr(urllib.request, "urlopen", jellyfin.urlopen)
-    catalog.real = JellyfinCatalog(base_url=BASE_URL, api_key=key, timeout=1, tmdb=tmdb)
+    def urlopen(request: urllib.request.Request, timeout: float | None = None) -> Any:
+        fake = wikidata if request.full_url.startswith(WIKIDATA_URL) else jellyfin
+        return fake.urlopen(request, timeout)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    catalog.real = JellyfinCatalog(
+        base_url=BASE_URL,
+        api_key=key,
+        timeout=1,
+        tmdb=tmdb or FakeCatalog(),
+        wikidata=WikidataRuntimes(base_url=WIKIDATA_URL, timeout=3),
+    )
 
 
 @given("каталог назв — Jellyfin")
 def catalog_is_jellyfin(
-    monkeypatch: pytest.MonkeyPatch, catalog: FakeCatalog, jellyfin: FakeJellyfinSearch
+    monkeypatch: pytest.MonkeyPatch,
+    catalog: FakeCatalog,
+    jellyfin: FakeJellyfinSearch,
+    wikidata: FakeWikidata,
 ) -> None:
-    _jellyfin_catalog(monkeypatch, catalog, jellyfin, key=API_KEY, tmdb=FakeCatalog())
-
-
-@given("каталог назв — Jellyfin без ключа")
-def catalog_is_jellyfin_keyless(
-    monkeypatch: pytest.MonkeyPatch, catalog: FakeCatalog, jellyfin: FakeJellyfinSearch
-) -> None:
-    _jellyfin_catalog(monkeypatch, catalog, jellyfin, key="", tmdb=FakeCatalog())
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, key=API_KEY)
 
 
 @given("каталог назв — Jellyfin без ключа TMDB")
 def catalog_is_jellyfin_without_tmdb(
-    monkeypatch: pytest.MonkeyPatch, catalog: FakeCatalog, jellyfin: FakeJellyfinSearch
+    monkeypatch: pytest.MonkeyPatch,
+    catalog: FakeCatalog,
+    jellyfin: FakeJellyfinSearch,
+    wikidata: FakeWikidata,
 ) -> None:
     tmdb = TmdbCatalog(base_url="http://tmdb.test/3", api_key="", timeout=1)
-    _jellyfin_catalog(monkeypatch, catalog, jellyfin, key=API_KEY, tmdb=tmdb)
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, key=API_KEY, tmdb=tmdb)
+
+
+@given("каталог назв — Jellyfin без ключа")
+def catalog_is_jellyfin_keyless(
+    monkeypatch: pytest.MonkeyPatch,
+    catalog: FakeCatalog,
+    jellyfin: FakeJellyfinSearch,
+    wikidata: FakeWikidata,
+) -> None:
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, key="")
 
 
 @then(parsers.re(r"Jellyfin спитано: (?P<queries>.+)$"))

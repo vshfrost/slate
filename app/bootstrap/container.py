@@ -56,6 +56,7 @@ from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
+from infrastructure.media.wikidata import WikidataRuntimes
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
@@ -119,6 +120,7 @@ def build_container(settings: Settings) -> Container:
             api_key=settings.tmdb_api_key.get_secret_value(),
             timeout=settings.tmdb_timeout_seconds,
         ),
+        wikidata=WikidataRuntimes(base_url="", timeout=1),
     )
     torrserver = TorrServer(
         base_url=str(settings.torrserver_url),
