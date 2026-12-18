@@ -10,6 +10,7 @@
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
 | `tmdb` | ключ TMDB API v3; перевіряється запитом `/authentication`, хибний — повтор, Enter — пропустити (пошук без постерів і другої мови) | `SLATE_TMDB_API_KEY` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
+| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
 
 ```bash
@@ -22,6 +23,22 @@ slate setup folders     # лише один крок; невідомий кро�
 - Решта рядків і коментарі `slate.env` лишаються; пишуться тільки ключі кроку. Значення з пробілом чи `#` беруться в лапки.
 - `firewall` не вмикає ufw (`ufw enable` — вручну) і не дублює правила: наявне правило пропускається. Спершу пройди `network`.
 - Секрети в майстер вводяться без відлуння (`getpass`) і ніколи не виводяться назад.
+
+## Крок `prowlarr`
+
+Спершу `slate install` і хоч один запуск Prowlarr (`systemctl start prowlarr`): він створює `/var/lib/prowlarr/config.xml`.
+
+1. Ключ береться з `<ApiKey>` у `config.xml` (людина його не вводить) і пишеться в `SLATE_PROWLARR_API_KEY`; адреса — `SLATE_PROWLARR_URL`
+   (типово `http://127.0.0.1:9696`). Ключ нікуди не виводиться. Нема `config.xml` → помилка з порадою запустити Prowlarr.
+2. FlareSolverr (`http://127.0.0.1:8191`) додається проксі `POST /api/v1/indexerProxy` з тегом `flaresolverr`
+   (тег і проксі створюються один раз; наявні не дублюються).
+3. Майстер показує публічні індексатори зі схем Prowlarr (`GET /api/v1/indexer/schema`); питання `prowlarr:indexers` — назви
+   чи номери через кому, Enter — жодного. Обрані додаються `POST /api/v1/indexer`: схема як є, плюс `enable`, профіль
+   застосунків і тег `flaresolverr`. Невідома назва — питання повторюється.
+4. Prowlarr сам перевіряє індексатор при додаванні. Не пройшов → рядок «<назва>: не додано — <причина Prowlarr>», решта
+   додається далі. Уже доданий індексатор пропускається («вже додано»), тож повтор кроку нічого не дублює.
+5. Приватні трекери з логіном не пропонуються: додай їх у Prowlarr вручну.
+6. Prowlarr не відповідає або не прийняв ключ → помилка, у `slate.env` нічого не пишеться.
 
 ## Крок `telegram`
 
