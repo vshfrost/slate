@@ -4,7 +4,7 @@
 #     --env-file infra/e2e.env up -d --build --wait
 # API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres назовні
 # не публікується; порти мають лише app і фейки: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
-# TMDB на 18083, TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086 (тест задає, що вони віддають, і читає запити).
+# TMDB на 18083, TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086, Wikidata на 18088 (тест задає, що вони віддають, і читає запити).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
 services:
   postgres:
@@ -22,6 +22,7 @@ services:
       fake-telegram: { condition: service_healthy }
       fake-prowlarr: { condition: service_healthy }
       fake-tmdb: { condition: service_healthy }
+      fake-wikidata: { condition: service_healthy }
       fake-torrserver: { condition: service_healthy }
       fake-qbittorrent: { condition: service_healthy }
       fake-jellyfin: { condition: service_healthy }
@@ -67,6 +68,20 @@ services:
     ports: ["127.0.0.1:18083:8083"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8083/__requests"]
+      interval: 3s
+      timeout: 3s
+      retries: 20
+  fake-wikidata:
+    image: node:24.21.0-alpine
+    user: node
+    command: ["node", "/fake-wikidata.mjs"]
+    environment:
+      PORT: "8088"
+    volumes:
+      - ../e2e/fakes/fake-wikidata.mjs:/fake-wikidata.mjs:ro
+    ports: ["127.0.0.1:18088:8088"]
+    healthcheck:
+      test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8088/__requests"]
       interval: 3s
       timeout: 3s
       retries: 20

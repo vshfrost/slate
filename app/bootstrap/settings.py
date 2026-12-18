@@ -173,7 +173,7 @@ class Settings(BaseSettings):
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
     bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
 
-    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, без ключа TMDB — без тривалості й серій.
+    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, без ключа TMDB — без серій; тривалість фільму дає Wikidata без ключа.
     prowlarr_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:9696")
     prowlarr_api_key: SecretStr = SecretStr("")
     # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
@@ -182,6 +182,9 @@ class Settings(BaseSettings):
     tmdb_api_key: SecretStr = SecretStr("")
     # Короткий: без відповіді TMDB пошук іде далі лише назвою з чату.
     tmdb_timeout_seconds: float = Field(default=4, gt=0)
+    wikidata_url: AnyHttpUrl = AnyHttpUrl("https://query.wikidata.org/sparql")
+    # Ще коротший: без відповіді Wikidata тривалість невідома, пошук не чекає.
+    wikidata_timeout_seconds: float = Field(default=3, gt=0)
 
     # Перевірка файлів і «вже є» (docs/search.md). Без пароля qBittorrent його позначок нема.
     torrserver_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8090")
@@ -221,6 +224,7 @@ class Settings(BaseSettings):
     @field_validator(
         "prowlarr_url",
         "tmdb_url",
+        "wikidata_url",
         "torrserver_url",
         "qbit_url",
         "jellyfin_url",
