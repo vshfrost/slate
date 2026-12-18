@@ -300,7 +300,7 @@ def series_kept(
 
 
 @then(
-    parsers.parse('в листі очікування фільм "{name}" з TMDB {tmdb:d}, уже сповіщений')
+    parsers.parse('в листі очікування фільм "{name}" з id каталогу {tmdb:d}, уже сповіщений')
 )
 def movie_waits(
     portal: BlockingPortal, engine: AsyncEngine, name: str, tmdb: int
@@ -312,7 +312,7 @@ def movie_waits(
 
 @then(
     parsers.parse(
-        'в листі очікування серіал "{name}" з TMDB {tmdb:d}, сезон {season:d}, '
+        'в листі очікування серіал "{name}" з id каталогу {tmdb:d}, сезон {season:d}, '
         "ще не сповіщений"
     )
 )
