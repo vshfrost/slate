@@ -56,3 +56,9 @@ PostgreSQL через async SQLAlchemy + psycopg 3. Адреса — `SLATE_DATA
   збіг зі схемою й одну голову перевіряє сценарій BDD `migrations.feature`.
 - Застосувати: `cd app && SLATE_DATABASE_URL=… uv run python -m bootstrap.migrate`
   (`alembic upgrade` навмисно не працює: оточення читає лише bootstrap). Контейнер робить це перед стартом.
+
+## Ліцензія
+
+[GPL-3.0](LICENSE) (`GPL-3.0-only`).
+
+This product uses TMDB and the TMDB APIs but is not endorsed, certified, or otherwise approved by TMDB.
