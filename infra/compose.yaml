@@ -57,6 +57,8 @@ services:
       SLATE_DOWNLOAD_LIMIT_GB: ${SLATE_DOWNLOAD_LIMIT_GB:-}
       SLATE_TV_DOLBY_VISION: ${SLATE_TV_DOLBY_VISION:-}
       SLATE_TV_MAX_MBPS: ${SLATE_TV_MAX_MBPS:-}
+      # Вебхук Jellyfin → історія переглянутого (docs/played.md). Без секрету вхід не підіймається.
+      SLATE_JELLYFIN_WEBHOOK_SECRET: ${SLATE_JELLYFIN_WEBHOOK_SECRET:-}
     depends_on:
       postgres: { condition: service_healthy }
     ports: ["127.0.0.1:8000:8000"]

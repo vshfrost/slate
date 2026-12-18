@@ -20,6 +20,8 @@ export const CORRELATION_HEADER = "x-correlation-id";
 // Тестові значення з infra/e2e.env (не секрети).
 export const CHAT_TOKEN = process.env["SLATE_CHAT_TOKEN"] ?? "e2e-chat-token-notificator-to-slate";
 export const NOTIFICATOR_CLIENT_TOKEN = process.env["NOTIFICATOR_CLIENT_TOKEN"] ?? "e2e-client-token-slate-to-notificator";
+// Секрет вебхука Jellyfin з infra/e2e.env (SLATE_JELLYFIN_WEBHOOK_SECRET).
+export const JELLYFIN_WEBHOOK_SECRET = process.env["SLATE_JELLYFIN_WEBHOOK_SECRET"] ?? "e2e-jellyfin-webhook-secret";
 export const BUILD_VERSION = process.env["SLATE_VERSION"] ?? "e2e-build-7";
 export const CHAT_ID = Number(process.env["FAKE_TELEGRAM_CHAT_ID"] ?? "-100777");
 
@@ -178,4 +180,27 @@ export function strmFiles(): Record<string, string> {
   const script = "find . -type f -name '*.strm' | sort | while read -r f; do printf '%s\\t%s\\n' \"${f#./}\" \"$(cat \"$f\")\"; done";
   const output = execFileSync("docker", [...composeArgs, "exec", "-T", "-w", "/strm", "worker", "sh", "-c", script], { encoding: "utf8" });
   return Object.fromEntries(output.split("\n").filter(Boolean).map((line) => line.split("\t") as [string, string]));
+}
+
+export type PlayedRow = {
+  kind: string; title: string; year: number | null; season: number | null; last_episode: number | null; played_at: string;
+};
+
+/** Записи історії переглянутого з Jellyfin з такою назвою (читає базу з контейнера app). */
+export function playedRows(title: string): PlayedRow[] {
+  const script = `
+import json, os
+import psycopg
+
+url = os.environ["SLATE_DATABASE_URL"].replace("+psycopg", "")
+with psycopg.connect(url) as conn:
+    rows = conn.execute(
+        "SELECT kind, title, year, season, last_episode, played_at FROM played WHERE title = %s ORDER BY season NULLS FIRST, played_at",
+        (${JSON.stringify(title)},),
+    ).fetchall()
+print(json.dumps([dict(zip(["kind", "title", "year", "season", "last_episode", "played_at"], row[:5] + (row[5].isoformat(),))) for row in rows]))
+`;
+  const result = runInApp(script);
+  if (!result.ok) throw new Error(`не вдалося прочитати історію: ${result.output}`);
+  return JSON.parse(result.output.trim().split("\n").at(-1)!) as PlayedRow[];
 }

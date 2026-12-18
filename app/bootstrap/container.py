@@ -17,6 +17,7 @@ from application.download.remove import DownloadClicks
 from application.download.watch import WatchDownload
 from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
+from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
@@ -89,6 +90,7 @@ class Container:
     check_waiting: CheckWaiting
     scan_series: ScanSeries
     check_series: CheckSeries
+    record_playback: RecordPlayback
 
 
 def build_container(settings: Settings) -> Container:
@@ -347,6 +349,7 @@ def build_container(settings: Settings) -> Container:
             ids=UuidGenerator(),
             chain=chain,
         ),
+        record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         scan_series=ScanSeries(
             uow=unit_of_work,
             queue=queue,
