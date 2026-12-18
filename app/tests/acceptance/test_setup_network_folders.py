@@ -13,26 +13,10 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from application.ports.setup import LanAddress
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError
+from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.network import parse_ip_addr
 from tests.support.setup import FakeNetwork, FakeUfw, Session
-from tests.support.setup_steps import (
-    answer,
-    env_has,
-    output_has,
-    output_lacks,
-    session,
-    stopped_on_question,
-)
-
-__all__ = [
-    "answer",
-    "env_has",
-    "output_has",
-    "output_lacks",
-    "session",
-    "stopped_on_question",
-]
 
 scenarios("features/setup_network_folders.feature")
 
@@ -47,7 +31,10 @@ def addresses() -> list[LanAddress]:
 
 def _run(session: Session, addresses: list[LanAddress], name: str) -> None:
     steps = build_steps(
-        FakeNetwork(addresses), LocalFolders(), FakeUfw(), service_user=USER
+        FakeNetwork(addresses),
+        LocalFolders(),
+        UfwFirewall(FakeUfw()),
+        service_user=USER,
     )
     try:
         Setup(steps, session.prompter(), session.settings).run(name)
@@ -81,9 +68,7 @@ def run_step(session: Session, addresses: list[LanAddress], name: str) -> None:
 
 
 @when(parsers.parse('запускають крок "{name}" з типовими відповідями'))
-def run_step_defaults(
-    session: Session, addresses: list[LanAddress], name: str
-) -> None:
+def run_step_defaults(session: Session, addresses: list[LanAddress], name: str) -> None:
     _run(session, addresses, name)
 
 
@@ -120,9 +105,7 @@ def _ip_json(*entries: tuple[str, str, int]) -> str:
     )
 
 
-@when(
-    parsers.parse('розбирають вивід ip з адресою "{address}" і строком "{lifetime}"')
-)
+@when(parsers.parse('розбирають вивід ip з адресою "{address}" і строком "{lifetime}"'))
 def parse_one(session: Session, address: str, lifetime: str) -> None:
     session.answers["__parsed__"] = json.dumps(
         [
@@ -134,7 +117,9 @@ def parse_one(session: Session, address: str, lifetime: str) -> None:
 
 @when("розбирають вивід ip з loopback і link-local адресами")
 def parse_skipped(session: Session) -> None:
-    out = _ip_json(("127.0.0.1", "host", 4294967295), ("169.254.3.4", "link", 4294967295))
+    out = _ip_json(
+        ("127.0.0.1", "host", 4294967295), ("169.254.3.4", "link", 4294967295)
+    )
     session.answers["__parsed__"] = json.dumps(
         [(a.address, a.dynamic) for a in parse_ip_addr(out)]
     )
@@ -180,7 +165,9 @@ def run_folders(session: Session, addresses: list[LanAddress], root: Path) -> No
 
 
 @when('запускають крок "folders" з відносною текою media')
-def run_folders_relative(session: Session, addresses: list[LanAddress], root: Path) -> None:
+def run_folders_relative(
+    session: Session, addresses: list[LanAddress], root: Path
+) -> None:
     _folder_answers(session, root)
     session.answers["SLATE_MEDIA_DIR"] = "media"
     _run(session, addresses, "folders")

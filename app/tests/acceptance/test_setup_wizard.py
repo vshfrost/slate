@@ -1,7 +1,6 @@
 """Кроки для features/setup_wizard.feature."""
 
 import stat
-from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -10,23 +9,6 @@ from application.setup.wizard import Setup, SetupError, UnknownStep
 from bootstrap.cli import main
 from infrastructure.setup.prompts import ConsolePrompter
 from tests.support.setup import Session, simple_steps
-from tests.support.setup_steps import (
-    answer,
-    env_has,
-    output_has,
-    output_lacks,
-    session,
-    stopped_on_question,
-)
-
-__all__ = [
-    "answer",
-    "env_has",
-    "output_has",
-    "output_lacks",
-    "session",
-    "stopped_on_question",
-]
 
 scenarios("features/setup_wizard.feature")
 
@@ -160,14 +142,14 @@ def console() -> _Console:
 @when(parsers.parse('у консолі просять секрет "{text}" і людина вводить "{typed}"'))
 def console_secret(console: _Console, session: Session, text: str, typed: str) -> None:
     console.typed = typed
-    session.answers["__secret__"] = console.prompter().ask_secret("TOKEN", text)
+    session.answers["__hidden__"] = console.prompter().ask_secret("TOKEN", text)
 
 
 @then("секрет прочитано через прихований ввід")
 def secret_read_hidden(console: _Console, session: Session) -> None:
     assert console.secret_reads
     assert not console.plain_reads
-    assert session.answers["__secret__"] == "s3cret"
+    assert session.answers["__hidden__"] == "s3cret"
 
 
 @then(parsers.parse('у виводі консолі немає "{text}"'))
@@ -175,7 +157,11 @@ def console_lacks(console: _Console, text: str) -> None:
     assert not any(text in line for line in console.written + console.secret_reads)
 
 
-@when(parsers.parse('у консолі питають "{text}" з типовим "{default}" і людина тисне Enter'))
+@when(
+    parsers.parse(
+        'у консолі питають "{text}" з типовим "{default}" і людина тисне Enter'
+    )
+)
 def console_default(
     console: _Console, session: Session, text: str, default: str
 ) -> None:

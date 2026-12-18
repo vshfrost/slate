@@ -3,15 +3,17 @@
 import os
 from collections.abc import Callable, Iterator
 from datetime import timedelta
+from pathlib import Path
 
 import anyio
 import pytest
 from anyio.from_thread import BlockingPortal
-from pytest_bdd import given, parsers, when
+from pytest_bdd import given, parsers, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.community.postgres import PostgresContainer
 
+from application.setup.wizard import SetupError
 from infrastructure.db.engine import create_engine
 from infrastructure.db.migrate import upgrade
 from infrastructure.db.schema import metadata
@@ -19,6 +21,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
 from tests.support.core_conftest import clock, ids, portal
 from tests.support.isolation import deny_network_except
+from tests.support.setup import Session
 
 __all__ = ["clock", "ids", "portal"]
 
@@ -120,3 +123,37 @@ def time_passes(clock: FakeClock, amount: int, unit: str) -> None:
         "доба": "days",
     }
     clock.advance(timedelta(**{units[unit]: amount}))
+
+
+# Спільне для сценаріїв майстра `slate setup` (features/setup_*.feature).
+@pytest.fixture
+def session(tmp_path: Path) -> Session:
+    return Session(env_path=tmp_path / "etc" / "slate" / "slate.env")
+
+
+@given(parsers.parse('у файлі налаштувань "{text}"'))
+def env_has(session: Session, text: str) -> None:
+    session.env_path.parent.mkdir(parents=True, exist_ok=True)
+    session.env_path.write_text(text.replace("\\n", "\n") + "\n")
+    session.env_path.chmod(0o600)
+
+
+@given(parsers.parse('на питання "{key}" відповідь "{value}"'))
+def give_answer(session: Session, key: str, value: str) -> None:
+    session.answers[key] = {"так": True, "ні": False}.get(value, value)
+
+
+@then(parsers.parse('у виводі майстра немає "{text}"'))
+def output_lacks(session: Session, text: str) -> None:
+    assert not any(text in line for line in session.output)
+
+
+@then(parsers.parse('у виводі майстра є "{text}"'))
+def output_has(session: Session, text: str) -> None:
+    assert any(text in line for line in session.output)
+
+
+@then(parsers.parse('майстер зупинився з помилкою про питання "{key}"'))
+def stopped_on_question(session: Session, key: str) -> None:
+    assert isinstance(session.error, SetupError)
+    assert key in str(session.error)

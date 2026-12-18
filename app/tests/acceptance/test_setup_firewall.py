@@ -9,23 +9,6 @@ from application.setup.wizard import Setup, SetupError
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from tests.support.setup import FakeNetwork, FakeUfw, Session
-from tests.support.setup_steps import (
-    answer,
-    env_has,
-    output_has,
-    output_lacks,
-    session,
-    stopped_on_question,
-)
-
-__all__ = [
-    "answer",
-    "env_has",
-    "output_has",
-    "output_lacks",
-    "session",
-    "stopped_on_question",
-]
 
 scenarios("features/setup_firewall.feature")
 
@@ -97,9 +80,9 @@ def ufw_only_two(ufw: FakeUfw) -> None:
     assert len(ufw.rules) == 2
 
 
-@then(parsers.parse("ufw має рівно {count:d} прав{_ending}"))
-def ufw_count(ufw: FakeUfw, count: int, _ending: str) -> None:
-    assert len(ufw.rules) == count
+@then(parsers.re(r"ufw має рівно (?P<count>\d+) прав\w+"))
+def ufw_count(ufw: FakeUfw, count: str) -> None:
+    assert len(ufw.rules) == int(count)
 
 
 @then(parsers.parse('майстер зупинився з порадою пройти крок "{name}"'))

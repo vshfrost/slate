@@ -37,7 +37,12 @@ def simple_steps(session: Session) -> list[Step]:
 
     def beta(ctx: StepContext) -> None:
         session.ran.append("beta")
-        ctx.save({"BETA": ctx.ask("BETA", "Значення beta", "b0"), "TOKEN": ctx.secret("TOKEN", "Токен")})
+        ctx.save(
+            {
+                "BETA": ctx.ask("BETA", "Значення beta", "b0"),
+                "TOKEN": ctx.secret("TOKEN", "Токен"),
+            }
+        )
 
     return [
         Step("alpha", "Перший", ("ALPHA",), alpha),
