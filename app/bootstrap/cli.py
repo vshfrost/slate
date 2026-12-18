@@ -9,6 +9,7 @@ import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
+from application.doctor.run import Doctor
 from application.install.run import InstallAll, InstallError
 from application.install.services import (
     ENV_FILE,
@@ -19,6 +20,7 @@ from application.install.services import (
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError, UnknownStep
 from application.update.run import UpdateSlate
+from bootstrap.doctor import build_probes
 from bootstrap.setup_import import LegacyImporter
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
@@ -122,6 +124,13 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
     return 0
 
 
+def _doctor(env_file: str) -> int:
+    report = Doctor(build_probes(env_file)).run()
+    # Без перевірок (не root, нема slate.env) — це помилка запуску, вона йде в stderr.
+    print(report.render(), file=sys.stderr if report.fatal else sys.stdout)
+    return report.exit_code
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="slate")
     parser.add_argument(
@@ -164,6 +173,11 @@ def main(argv: list[str] | None = None) -> None:
         help="JSON з відповідями за ключами питань (без розмови з людиною, для тестів)",
     )
     setup.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
+    doctor = commands.add_parser(
+        "doctor",
+        help="перевірити встановлений slate, його сервіси й зв'язки між ними (потрібен root); нічого не змінює",
+    )
+    doctor.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.command == "install":
         sys.exit(_install(args.channel, slate_only=args.slate_only))
@@ -171,4 +185,6 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_update(args.target))
     if args.command == "setup":
         raise SystemExit(_setup(args.step, args.answers, args.env_file))
+    if args.command == "doctor":
+        raise SystemExit(_doctor(args.env_file))
     parser.print_help()

@@ -5,6 +5,13 @@ from typing import Literal
 
 Level = Literal["ok", "warning", "problem"]
 
+_MARKS: dict[Level, str] = {
+    "ok": "ок",
+    "warning": "попередження",
+    "problem": "проблема",
+}
+_MARK_WIDTH = 14
+
 
 @dataclass(frozen=True, slots=True)
 class Finding:
@@ -23,7 +30,20 @@ class Report:
 
     @property
     def exit_code(self) -> int:
-        raise NotImplementedError
+        """Проблема або неможливість перевірити → 1; самі попередження → 0."""
+        return int(bool(self.fatal) or any(f.level == "problem" for f in self.findings))
 
     def render(self) -> str:
-        raise NotImplementedError
+        if self.fatal:
+            return self.fatal
+        lines: list[str] = []
+        for finding in self.findings:
+            text = (
+                f"{finding.title}: {finding.detail}"
+                if finding.detail
+                else finding.title
+            )
+            lines.append(f"{_MARKS[finding.level]:<{_MARK_WIDTH}}{text}")
+            if finding.advice:
+                lines.append(f"{'':<{_MARK_WIDTH}}що зробити: {finding.advice}")
+        return "\n".join(lines)
