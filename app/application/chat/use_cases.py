@@ -244,12 +244,6 @@ _BUTTONS = (
 )
 
 
-def _argument(text: str) -> str:
-    """Текст після команди."""
-    words = text.split(maxsplit=1)
-    return words[1] if len(words) > 1 else ""
-
-
 def _action_of(data: object) -> Action | None:
     """Дія з даних кнопки `{"action": "<ім'я>"}`; усе інше — не дія."""
     if not isinstance(data, dict):

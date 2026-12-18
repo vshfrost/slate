@@ -28,7 +28,7 @@ class Action(StrEnum):
     WAIT_KEEP = "wait_keep"  # «Ще чекаємо»
     WATCHED = "watched"  # `/watched` і гортання
     NOTE = "note"  # «📝 нотатка»
-    LOG = "log"  # `/log <назва>`
+    LOG = "log"  # `/log` і гортання журналу
     SERIES = "series"  # `/series`
     UNWATCH = "unwatch"  # «перестати стежити»
 
@@ -37,7 +37,6 @@ ACTION_ROLES: Mapping[Action, Role] = {
     **dict.fromkeys(Action, Role.USER),
     # user — усе, крім нотаток, правки переглянутого й «перестати стежити».
     Action.NOTE: Role.ADMIN,
-    Action.LOG: Role.ADMIN,
     Action.UNWATCH: Role.ADMIN,
 }
 

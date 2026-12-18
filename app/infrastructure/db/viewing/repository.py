@@ -8,7 +8,7 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.viewing import HistoryEntry, View
+from application.ports.viewing import HistoryEntry, JournalEntry, View
 from domain.identity.ids import UserId
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
@@ -57,6 +57,27 @@ class SqlAlchemyViewingRepository:
                 who=name or "",
                 role=role or "",
                 note=view.note,
+            )
+            for view, name, role in rows
+        ]
+
+    async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
+        rows = await self._session.execute(
+            select(ViewRow, TelegramUserRow.name, UserRow.role)
+            .outerjoin(UserRow, UserRow.id == ViewRow.user_id)
+            .outerjoin(TelegramUserRow, TelegramUserRow.user_id == ViewRow.user_id)
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [
+            JournalEntry(
+                title=view.title,
+                quality=view.quality,
+                downloaded=view.downloaded,
+                watched_at=view.watched_at,
+                who=name or "",
+                role=role or "",
             )
             for view, name, role in rows
         ]

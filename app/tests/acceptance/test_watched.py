@@ -228,9 +228,7 @@ def streamed(
     _add_view(portal, uow, clock, who, title, quality)
 
 
-@given(
-    parsers.parse('людина "{who}" додала скачування "{title}" в якості "{quality}"')
-)
+@given(parsers.parse('людина "{who}" додала скачування "{title}" в якості "{quality}"'))
 def downloaded(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,

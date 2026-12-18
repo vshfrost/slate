@@ -30,10 +30,9 @@ class WatchedClicks:
         """`False` — дані кнопки хибні."""
         if action is Action.NOTE and "v" in data:
             view_id = _uuid_of(data["v"])
-            if view_id is None:
-                return False
-            await self.notes.ask(user_id, view_id)
-            return True
+            if view_id is not None:
+                await self.notes.ask(user_id, view_id)
+            return view_id is not None
         page, message_id = data.get("p"), data.get("m")
         if type(page) is not int or not 1 <= page <= _LAST_PAGE:
             return False
