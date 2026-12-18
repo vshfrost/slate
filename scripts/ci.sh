@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Повний CI-прогін. Той самий скрипт запускається локально і в GitHub Actions.
-# Секретів не потребує; потрібні uv і Docker.
+# Секретів не потребує; потрібні uv, Docker і Linux x86_64.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/.." && pwd)"
 
@@ -30,6 +30,12 @@ uv run coverage run -m pytest -q
 uv run coverage report
 
 cd "$repo"
+
+step "реліз: архів, його вміст і встановлення без мережі"
+rm -rf "$repo/dist"
+scripts/bundle.sh 0.0.0
+scripts/check-bundle.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
+scripts/check-install.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
 
 step "infra: compose-конфіг валідний"
 # Placeholder лише для інтерполяції: справжній пароль — в infra/.env, у CI він не потрібен.

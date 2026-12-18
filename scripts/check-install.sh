@@ -1,0 +1,32 @@
+#!/usr/bin/env bash
+# Ставить архів у чистому Debian 13 без мережі, двічі, і перевіряє `slate --version`. Потрібен Docker.
+#   scripts/check-install.sh dist/slate-server-<версія>-linux-amd64.tar.gz
+set -euo pipefail
+archive="$(realpath "$1")"
+name="$(basename "$archive" .tar.gz)"
+version="${name#slate-server-}"
+version="${version%-linux-amd64}"
+
+# Образ тягнеться окремо: сам контейнер мережі не має.
+image=docker.io/library/debian:13-slim
+docker pull -q "$image" >/dev/null
+
+# --pids-limit: rootless Podman без нього може дати контейнеру один процес.
+docker run --rm -i --network none --pids-limit 1024 -v "$archive:/release.tar.gz:ro" "$image" \
+  sh -eu -s "$name" "$version" <<'SCRIPT'
+tar -xzf /release.tar.gz -C /root
+cd "/root/$1"
+check() {
+  got=$(cd / && slate --version)
+  [ "$got" = "slate $2" ] || { echo "slate --version: '$got', а не 'slate $2'" >&2; exit 1; }
+}
+./install.sh
+check "$@"
+# Застосунок і його залежності імпортуються з установленого venv.
+(cd / && /opt/slate/current/venv/bin/python -I -c 'import bootstrap.api, bootstrap.worker, psycopg')
+before=$(stat -c '%i %Y' "/opt/slate/releases/$2/.installed")
+./install.sh
+check "$@"
+[ "$before" = "$(stat -c '%i %Y' "/opt/slate/releases/$2/.installed")" ] || { echo "повторний запуск перебудував версію" >&2; exit 1; }
+SCRIPT
+echo "архів $name: встановлення без мережі гаразд"

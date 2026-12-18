@@ -6,6 +6,11 @@ on:
     branches: [main]
   pull_request:
   workflow_dispatch:
+  # Реліз (release.yml) проганяє той самий CI перед збіркою.
+  workflow_call:
+    secrets:
+      NOTIFICATOR_DEPLOY_KEY:
+        required: true
 
 permissions:
   contents: read
