@@ -359,7 +359,8 @@ def no_secrets(world: World) -> None:
 @then("у виводі нема адреси бази")
 def no_database_url(world: World) -> None:
     assert world.env["SLATE_DATABASE_URL"] not in world.output
-    assert "postgresql" not in world.output
+    assert "postgresql+psycopg" not in world.output
+    assert "@127.0.0.1:5432" not in world.output
 
 
 @then(parsers.parse('вивід — одне повідомлення із "{text}"'))

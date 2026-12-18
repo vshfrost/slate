@@ -188,6 +188,7 @@ class World:
             "SLATE_STREAM_BASE_URL": f"http://{LAN_IP}:8090",
             "SLATE_STRM_DIR": str(self.root / "strm"),
             "SLATE_DOWNLOAD_LIMIT_GB": "70",
+            "SLATE_TELEGRAM_CHAT_ID": "-1001234567890",
             **SECRETS,
         }
         self.webhook_options = [self.expected_webhook()]
