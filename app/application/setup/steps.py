@@ -21,6 +21,7 @@ from application.ports.setup import (
     QBittorrentApi,
     QBittorrentProfile,
     ServiceUnavailable,
+    SystemInfo,
     TelegramBots,
     TorrServerApi,
 )
@@ -783,6 +784,8 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     jellyfin: JellyfinServers | None = None,
     jellyfin_webhook: JellyfinPlugins | None = None,
     new_secret: Callable[[], str] | None = None,
+    new_password: Callable[[], str] | None = None,
+    system: SystemInfo | None = None,
     legacy: LegacyImport | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",

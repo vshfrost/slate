@@ -23,8 +23,14 @@ class UnknownStep(SetupError):
 
 class StepContext:
     def __init__(
-        self, prompter: Prompter, settings: SettingsFile, current: Mapping[str, str]
+        self,
+        prompter: Prompter,
+        settings: SettingsFile,
+        current: Mapping[str, str],
+        *,
+        guided: bool = False,
     ) -> None:
+        self.guided = guided
         self._prompter = prompter
         self._settings = settings
         self._current = dict(current)
@@ -88,6 +94,8 @@ class Step:
     keys: tuple[str, ...]
     run: Callable[[StepContext], None]
     secret_keys: tuple[str, ...] = ()
+    # Не йде в загальному проході, лише за назвою: `slate setup <крок>`.
+    manual: bool = False
 
 
 class Setup:

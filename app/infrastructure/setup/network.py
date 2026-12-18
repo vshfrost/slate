@@ -3,6 +3,7 @@
 import ipaddress
 import json
 import subprocess
+from collections.abc import Callable
 
 from application.ports.setup import LanAddress
 from application.setup.wizard import SetupError
@@ -27,17 +28,25 @@ def parse_ip_addr(output: str) -> list[LanAddress]:
     return found
 
 
+def run_ip(args: list[str]) -> str:
+    try:
+        result = subprocess.run(  # noqa: S603 — фіксований набір аргументів
+            ["ip", *args],  # noqa: S607
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+    except (OSError, subprocess.CalledProcessError) as error:
+        raise SetupError(f"Не вдалося прочитати адреси командою ip: {error}") from error
+    return result.stdout
+
+
 class IpNetwork:
+    def __init__(self, run: Callable[[list[str]], str] = run_ip) -> None:
+        self._run = run
+
     def lan_addresses(self) -> list[LanAddress]:
-        try:
-            result = subprocess.run(
-                ["ip", "-j", "-4", "addr", "show", "scope", "global"],  # noqa: S607
-                capture_output=True,
-                text=True,
-                check=True,
-            )
-        except (OSError, subprocess.CalledProcessError) as error:
-            raise SetupError(
-                f"Не вдалося прочитати адреси командою ip: {error}"
-            ) from error
-        return parse_ip_addr(result.stdout)
+        return parse_ip_addr(self._run(["-j", "-4", "addr", "show", "scope", "global"]))
+
+    def default_route_address(self) -> LanAddress | None:
+        raise NotImplementedError
