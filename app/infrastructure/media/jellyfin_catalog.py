@@ -35,7 +35,7 @@ class JellyfinCatalog:
         base_url: str,
         api_key: str,
         timeout: float,
-        tmdb: TitleCatalog,
+        tmdb: TitleCatalog | None = None,
         wikidata: MovieRuntimes,
         tvmaze: TvmazeShows,
     ) -> None:

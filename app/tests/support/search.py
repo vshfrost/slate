@@ -1,4 +1,4 @@
-"""Фейки Prowlarr і TMDB для BDD: віддають задане й запамʼятовують запити (мережі нема)."""
+"""Фейки Prowlarr і каталогу назв для BDD: віддають задане й запамʼятовують запити (мережі нема)."""
 
 from application.ports.media import (
     CatalogUnavailable,
@@ -47,33 +47,33 @@ class FakeCatalog:
         if self.real is not None:
             return await self.real.find(title, year, language)
         if self.down:
-            raise CatalogUnavailable("TMDB не відповідає")
+            raise CatalogUnavailable("Каталог не відповідає")
         return self.matches.get((title, language))
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
         if self.real is not None:
             return await self.real.runtime_min(match)
         if self.down:
-            raise CatalogUnavailable("TMDB не відповідає")
+            raise CatalogUnavailable("Каталог не відповідає")
         return self.runtime
 
     async def details(self, match: TitleMatch) -> WorkDetails:
         if self.real is not None:
             return await self.real.details(match)
         if self.down:
-            raise CatalogUnavailable("TMDB не відповідає")
+            raise CatalogUnavailable("Каталог не відповідає")
         return self.work
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         if self.real is not None:
             return await self.real.season_episodes(tmdb_id, season)
         if self.down:
-            raise CatalogUnavailable("TMDB не відповідає")
+            raise CatalogUnavailable("Каталог не відповідає")
         return self.episodes
 
     async def newest_season(self, tmdb_id: int) -> int:
         if self.real is not None:
             return await self.real.newest_season(tmdb_id)
         if self.down:
-            raise CatalogUnavailable("TMDB не відповідає")
+            raise CatalogUnavailable("Каталог не відповідає")
         return self.season

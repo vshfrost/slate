@@ -19,7 +19,7 @@ from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_facto
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from tests.support.ids import SequentialIds
-from tests.support.legacy_catalog import LegacyCatalog
+from tests.support.legacy_catalog import LegacyJellyfin
 from tests.support.setup import FakeNetwork, FakeUfw, Session
 
 scenarios("features/setup_import_report.feature")
@@ -39,6 +39,12 @@ def _environment(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:
     }
     for name, value in env.items():
         monkeypatch.setenv(f"SLATE_{name}", value)
+
+
+@pytest.fixture(autouse=True)
+def _jellyfin(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Каталог назв — справжній адаптер Jellyfin, мережа — фейковий Jellyfin."""
+    LegacyJellyfin().install(monkeypatch)
 
 
 @pytest.fixture
@@ -92,7 +98,7 @@ def run_step(session: Session) -> None:
         FakeNetwork([]),
         LocalFolders(),
         UfwFirewall(FakeUfw()),
-        legacy=LegacyImporter(catalog=LegacyCatalog()),
+        legacy=LegacyImporter(),
     )
     session.output.clear()
     session.error = None
