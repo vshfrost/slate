@@ -2,7 +2,7 @@
 # API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres, notificator і фейковий Telegram назовні
 # не публікуються, окрім фейків: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
 # TMDB на 18083, TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086 (тест задає, що вони віддають, і читає запити).
-# Notificator — справжній, з репо vshfrost/notificator: каталог з його кодом задає NOTIFICATOR_SRC (scripts/ci.sh).
+# Notificator — справжній, з репо vshfrost/notificator: каталог з його кодом задає NOTIFICATOR_SRC (infra/ci/ci.sh).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
 services:
   postgres:

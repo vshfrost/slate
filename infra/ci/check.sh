@@ -1,10 +1,10 @@
 #!/usr/bin/env bash
-# Швидка локальна перевірка (≤ ~2 хв), одна синхронна команда. Повний CI — scripts/ci.sh (лише на GitHub).
-#   scripts/check.sh                 → тести лише зі змінених файлів відносно origin/main
-#   scripts/check.sh <файл>...       → ті самі перевірки, але тести лише з указаних шляхів
+# Швидка локальна перевірка (≤ ~2 хв), одна синхронна команда. Повний CI — infra/ci/ci.sh (лише на GitHub).
+#   infra/ci/check.sh                 → тести лише зі змінених файлів відносно origin/main
+#   infra/ci/check.sh <файл>...       → ті самі перевірки, але тести лише з указаних шляхів
 # Потрібен uv.
 set -euo pipefail
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
 
 step() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
