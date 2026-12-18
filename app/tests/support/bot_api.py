@@ -5,6 +5,7 @@ import json
 import urllib.error
 import urllib.request
 from collections import defaultdict
+from collections.abc import Callable
 from email.message import Message
 from typing import Any
 
@@ -17,6 +18,10 @@ class FakeBotApi:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._queued: defaultdict[str, list[Answer]] = defaultdict(list)
         self._message_id = 0
+        # Черга оновлень для getUpdates; `on_idle` — коли віддавати вже нічого.
+        self.updates: list[dict[str, Any]] = []
+        self.on_idle: Callable[[], None] = lambda: None
+        self.on_call: Callable[[str], None] = lambda method: None
 
     def answer(self, method: str, *answers: Answer) -> None:
         """Наступні відповіді методу; `*` — будь-якого. Далі знову успіх."""
@@ -32,13 +37,25 @@ class FakeBotApi:
         assert request.full_url.startswith(prefix), "не та адреса Bot API"
         method = request.full_url.removeprefix(prefix)
         assert isinstance(request.data, bytes)
-        self.calls.append((method, json.loads(request.data)))
+        body = json.loads(request.data)
+        self.calls.append((method, body))
+        self.on_call(method)
         queued = self._queued[method] or self._queued["*"]
         if queued:
             answer = queued.pop(0)
             if isinstance(answer, Exception):
                 raise answer
             status, payload = answer
+        elif method == "getUpdates":
+            offset = body.get("offset")
+            pending = [
+                u for u in self.updates if offset is None or u["update_id"] >= offset
+            ]
+            if not pending:
+                self.on_idle()
+            status, payload = 200, {"ok": True, "result": pending}
+        elif method == "answerCallbackQuery":
+            status, payload = 200, {"ok": True, "result": True}
         else:
             self._message_id += 1
             status, payload = (

@@ -6,16 +6,12 @@
 ні помилки HTTP-клієнта, ні відповідь Telegram далі адаптера й у лог не йдуть.
 """
 
-import asyncio
 import hashlib
 import html
-import http.client
 import json
 import logging
 import re
 import secrets
-import urllib.error
-import urllib.request
 from collections.abc import Awaitable, Callable, Mapping
 from http import HTTPStatus
 from typing import Any, Protocol
@@ -31,12 +27,13 @@ from application.ports.messenger import (
 )
 from application.ports.users import IdentityUnitOfWork
 from domain.identity.ids import UserId
+from infrastructure.telegram.api import request
 
 logger = logging.getLogger(__name__)
 
-API_URL = "https://api.telegram.org"
 TIMEOUT_SECONDS = 10.0
 ATTEMPTS = 5  # скільки разів пробуємо, поки Telegram відповідає 429
+ANSWER_LIMIT = 65536
 TEXT_LIMIT = 4096  # Telegram рахує символи після розбору HTML
 CAPTION_LIMIT = 1024  # те саме для підпису фото
 TITLE_LIMIT = 300
@@ -191,7 +188,13 @@ class TelegramMessenger:
     async def _call(self, method: str, body: dict[str, Any]) -> dict[str, Any]:
         data = json.dumps({"chat_id": self._chat_id, **body}).encode("utf-8")
         for attempt in range(1, ATTEMPTS + 1):
-            status, answer = await self._request(method, data)
+            status, answer = await request(
+                self._token,
+                method,
+                data,
+                wait_seconds=TIMEOUT_SECONDS,
+                limit=ANSWER_LIMIT,
+            )
             if status != HTTPStatus.TOO_MANY_REQUESTS or attempt == ATTEMPTS:
                 break
             await self._sleep(_retry_after(answer))
@@ -211,32 +214,6 @@ class TelegramMessenger:
             else MessengerUnavailable
         )
         raise error(f"Telegram відповів HTTP {status}")
-
-    async def _request(self, method: str, data: bytes) -> tuple[int, dict[str, Any]]:
-        try:
-            status, payload = await asyncio.to_thread(self._post, method, data)
-            answer = json.loads(payload)
-        except (OSError, http.client.HTTPException, ValueError) as error:
-            failure = type(error).__name__
-        else:
-            return status, answer if isinstance(answer, dict) else {}
-        # Поза `except`: у контексті винятка лишилась би адреса з токеном.
-        logger.warning("Telegram %s не відповів: %s", method, failure)
-        raise MessengerUnavailable("Telegram недоступний")
-
-    def _post(self, method: str, data: bytes) -> tuple[int, bytes]:
-        request = urllib.request.Request(  # noqa: S310 (адреса стала: https)
-            f"{API_URL}/bot{self._token}/{method}",
-            data=data,
-            method="POST",
-            headers={"Content-Type": "application/json"},
-        )
-        try:
-            with urllib.request.urlopen(request, timeout=TIMEOUT_SECONDS) as response:  # noqa: S310
-                return 200, response.read(65536)
-        except urllib.error.HTTPError as error:
-            with error:
-                return error.code, error.read(65536)
 
     async def _mention(self, user_id: UserId | None) -> dict[str, Any] | None:
         """`None` — тегнути нема кого чи як: нема id Telegram або імені."""

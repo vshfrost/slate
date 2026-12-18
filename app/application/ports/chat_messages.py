@@ -21,8 +21,11 @@ class ChatMessageRepository(Protocol):
 
     async def state(self, key: str) -> Mapping[str, Any] | None: ...
 
-    async def button_data(self, callback_data: str) -> Mapping[str, str | int] | None:
-        """Дані кнопки за коротким ключем, що прийшов з каналу; `None` — не знайдено."""
+    async def button_data(
+        self, callback_data: str, *, now: datetime | None = None
+    ) -> Mapping[str, str | int] | None:
+        """Дані кнопки за коротким ключем, що прийшов з каналу; `None` — не знайдено
+        чи, коли задано `now`, повідомлення вже застаріло."""
         ...
 
 
