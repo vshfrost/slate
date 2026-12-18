@@ -10,6 +10,8 @@ from application.ports.setup import (
     FirewallRule,
     Folders,
     Network,
+    QBittorrentApi,
+    QBittorrentProfile,
     TelegramBots,
     TmdbKeys,
 )
@@ -149,6 +151,10 @@ def _firewall_step(firewall: Firewall) -> Step:
     return Step("firewall", "Фаєрвол ufw для локальної мережі", (), run)
 
 
+QBIT_URL = "SLATE_QBIT_URL"
+QBIT_USER = "SLATE_QBIT_USER"
+QBIT_PASSWORD = "SLATE_QBIT_PASSWORD"  # noqa: S105 — назва змінної, не секрет
+QBIT_SAVE_PATH = "SLATE_QBIT_SAVE_PATH"
 TMDB_API_KEY = "SLATE_TMDB_API_KEY"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
@@ -207,6 +213,19 @@ def _with_admin(users: str, author: str) -> str:
     else:
         entries.append(admin)
     return ",".join(entries)
+
+
+def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
+    def run(ctx: StepContext) -> None:
+        raise NotImplementedError
+
+    return Step(
+        "qbittorrent",
+        "qBittorrent: логін, пароль, тека збереження",
+        (QBIT_URL, QBIT_USER, QBIT_PASSWORD, QBIT_SAVE_PATH),
+        run,
+        secret_keys=(QBIT_PASSWORD,),
+    )
 
 
 def _tmdb_step(tmdb: TmdbKeys) -> Step:
@@ -326,6 +345,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     folders: Folders,
     firewall: Firewall,
     *,
+    qbittorrent: tuple[QBittorrentApi, QBittorrentProfile] | None = None,
     tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
     group_wait_seconds: float = 60.0,
@@ -336,6 +356,8 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         _folders_step(folders, service_user),
         _firewall_step(firewall),
     ]
+    if qbittorrent is not None:
+        steps.append(_qbittorrent_step(*qbittorrent))
     if tmdb is not None:
         steps.append(_tmdb_step(tmdb))
     if telegram is not None:
