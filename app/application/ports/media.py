@@ -1,4 +1,4 @@
-"""Порти пошуку: індексатор роздач (Prowlarr) і каталог назв (TMDB)."""
+"""Порти пошуку: індексатор роздач (Prowlarr) і каталог назв (Jellyfin)."""
 
 from dataclasses import dataclass
 from typing import Literal, Protocol

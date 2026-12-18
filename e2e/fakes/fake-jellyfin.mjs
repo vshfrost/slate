@@ -2,7 +2,7 @@
 //   GET /Sessions з тим самим ключем → ніхто нічого не дивиться
 //   POST /Items/RemoteSearch/Movie і /Series з тим самим ключем → каталог назв (як TMDB через Jellyfin):
 //     SearchInfo.Name — пошук мовою запиту, SearchInfo.ProviderIds.Tmdb — той самий твір іншою мовою
-//   POST /__titles → {query, id, title, poster_path, names, release_date, seasons}: твір на такий пошук (як у fake-tmdb);
+//   POST /__titles → {query, id, title, poster_path, names, release_date, seasons}: твір на такий пошук ;
 //                    {query, status}: помилка. seasons → це серіал (без ProductionYear, лише PremiereDate)
 //   GET /__requests → кількість оновлень {refreshes}, запитів сесій {sessions} і пошуків {searches: [{kind, name, language, tmdb}]}
 import { createServer } from "node:http";

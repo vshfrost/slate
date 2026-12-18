@@ -41,8 +41,6 @@ services:
       # Пошук (docs/search.md): ключі — з infra/.env.
       SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}
       SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
-      SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
-      SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
       SLATE_WIKIDATA_URL: ${SLATE_WIKIDATA_URL:-}
       SLATE_TVMAZE_URL: ${SLATE_TVMAZE_URL:-}
       # Каталог назв: «⏳ Чекати» питає Jellyfin (docs/search.md).
@@ -91,8 +89,6 @@ services:
       # Пошук (docs/search.md): ключі — з infra/.env.
       SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}
       SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
-      SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
-      SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
       SLATE_WIKIDATA_URL: ${SLATE_WIKIDATA_URL:-}
       SLATE_TVMAZE_URL: ${SLATE_TVMAZE_URL:-}
       # Перевірка файлів і «вже є».

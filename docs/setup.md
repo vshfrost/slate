@@ -10,7 +10,6 @@
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
 | `qbittorrent` | логін, пароль і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
-| `tmdb` | ключ TMDB API v3; перевіряється запитом `/authentication`, хибний — повтор, Enter — пропустити (пошук без постерів і другої мови) | `SLATE_TMDB_API_KEY` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` |
@@ -121,7 +120,7 @@ slate setup folders     # лише один крок; невідомий кро�
 2. У slate ще нема людей чату → помилка з порадою спершу написати в групу з ботом.
 3. Показує `старе імʼя → імʼя в чаті (id)`; імена зі старої історії шукаються серед людей чату без урахування регістру. Імені, якого
    нема, крок питає, хто це (імʼя чи id в чаті) — це `--user` імпорту.
-4. Лист очікування не порожній → питає, хто його додав (`--waitlist-owner`). Для листа потрібен `SLATE_TMDB_API_KEY`.
+4. Лист очікування не порожній → питає, хто його додав (`--waitlist-owner`). Для листа потрібен каталог назв — Jellyfin (`SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`, крок `jellyfin`).
 5. Запускає той самий імпорт і друкує його звіт: скільки додано, скільки вже було, що пропущено й чому. Повторний запуск
    `slate setup import` нічого не дублює.
 
@@ -132,7 +131,7 @@ slate setup folders     # лише один крок; невідомий кро�
 
 `slate setup [крок] --answers відповіді.json` бере відповіді з JSON за ключем питання: `{"SLATE_LAN_IP": "192.168.1.20",
 "keep:network": false, "firewall:apply": true}`. Ключ питання — ключ налаштування; `keep:<крок>` — «лишити крок», `keep:<КЛЮЧ>` —
-«лишити секрет», `firewall:apply` — «додати правила». Для `jellyfin` питання `JELLYFIN_ADMIN_USER`, `JELLYFIN_ADMIN_PASSWORD`, `JELLYFIN_LANGUAGE`, `JELLYFIN_COUNTRY`. Список замість рядка дає відповіді на повторні спроби того самого питання: `{"SLATE_TMDB_API_KEY": ["хибний", "дійсний"]}`.
+«лишити секрет», `firewall:apply` — «додати правила». Для `jellyfin` питання `JELLYFIN_ADMIN_USER`, `JELLYFIN_ADMIN_PASSWORD`, `JELLYFIN_LANGUAGE`, `JELLYFIN_COUNTRY`. Список замість рядка дає відповіді на повторні спроби того самого питання: `{"SLATE_TELEGRAM_BOT_TOKEN": ["хибний", "дійсний"]}`.
 Питання без відповіді бере типове значення, без типового — помилка з назвою
 питання. Те саме питання вдруге (відповідь не пройшла перевірку) — помилка, цикл не крутиться.
 

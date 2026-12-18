@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, tmdb, torrserver, uniqueMarker, USER_ID } from "../support/stack";
+import { PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -39,7 +39,7 @@ test("неповний серіал оновлюється: нова розда�
   const episode = (n: number, fileId: number) => ({ id: fileId, path: `Show/Show.S01E0${n}.mkv`, length: 1000 });
   await torrserver.files(oldHash, [episode(1, 1), episode(2, 2)]);
   await torrserver.files(newHash, [episode(1, 4), episode(2, 5), episode(3, 6)]);
-  await tmdb.title({
+  await catalog.title({
     query: id, id: Number.parseInt(oldHash.slice(0, 7), 16), title: id, media_type: "tv", runtime: 0,
     names: { "uk-UA": id, "en-US": id }, release_date: "2021-09-15", seasons: [{ season_number: 1, episode_count: 10 }],
   });

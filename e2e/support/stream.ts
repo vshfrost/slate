@@ -1,6 +1,6 @@
 import { expect } from "@playwright/test";
 
-import { prowlarr, telegram, tmdb, USER_ID } from "./stack";
+import { prowlarr, telegram, catalog, USER_ID } from "./stack";
 
 const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
 const calls = async (method: RegExp, fragment: string) =>
@@ -10,7 +10,7 @@ const wait = { timeout: 30_000 };
 /** Пошук однієї роздачі, картка й «▶️ Стрім»; чекає на повідомлення про успіх. */
 export async function stream(work: { title: string; ua: string; release: string; hash: string }) {
   const query = work.title;
-  await tmdb.title({
+  await catalog.title({
     query, id: Number.parseInt(work.hash.slice(0, 7), 16), title: work.title, runtime: 100,
     names: { "uk-UA": work.ua, "en-US": work.title }, release_date: "2021-09-15",
   });

@@ -34,12 +34,12 @@ from domain.series.series_check import analyze_series
 from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
-MAX_SEASONS = 5  # скільки різних сезонів питаємо в TMDB за один пошук
+MAX_SEASONS = 5  # скільки різних сезонів питаємо в каталозі за один пошук
 
 SEARCH_FAILED = "Пошук не вдався. Спробуй пізніше."
 INDEX_DOWN = "Пошук не вдався: Prowlarr не відповідає. Спробуй пізніше."
 NO_SECOND_LANGUAGE = "другою мовою не перевірено"
-CATALOG_DOWN = "TMDB не відповідає: шукав лише твоєю назвою, поради неточні"
+CATALOG_DOWN = "Каталог не відповідає: шукав лише твоєю назвою, поради неточні"
 
 
 @dataclass(frozen=True, slots=True)

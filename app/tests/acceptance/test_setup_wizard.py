@@ -1,6 +1,8 @@
 """Кроки для features/setup_wizard.feature."""
 
+import json
 import stat
+from pathlib import Path
 
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
@@ -57,6 +59,27 @@ def run_command(
 ) -> None:
     with pytest.raises(SystemExit) as stopped:
         main(line.removeprefix("slate ").split())
+    session.answers["__code__"] = str(stopped.value.code)
+    captured = capsys.readouterr()
+    session.output.extend((captured.out + captured.err).splitlines())
+
+
+@when(
+    parsers.parse('запускають команду "{line}" з порожніми відповідями'),
+)
+def run_command_with_empty_answers(
+    session: Session,
+    line: str,
+    capsys: pytest.CaptureFixture[str],
+    tmp_path: Path,
+) -> None:
+    """Відповіді з файлу: питання не чекають людини, а файл налаштувань — свій, не системний."""
+    answers = tmp_path / "answers.json"
+    answers.write_text(json.dumps({"SLATE_TMDB_API_KEY": ""}))
+    arguments = line.removeprefix("slate ").split()
+    arguments += ["--answers", str(answers), "--env-file", str(tmp_path / "slate.env")]
+    with pytest.raises(SystemExit) as stopped:
+        main(arguments)
     session.answers["__code__"] = str(stopped.value.code)
     captured = capsys.readouterr()
     session.output.extend((captured.out + captured.err).splitlines())

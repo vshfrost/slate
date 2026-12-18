@@ -20,7 +20,7 @@ from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from tests.support.ids import SequentialIds
-from tests.support.legacy_catalog import LegacyCatalog
+from tests.support.legacy_catalog import LegacyJellyfin
 from tests.support.telegram import register_person
 
 scenarios("features/legacy_import.feature", "features/legacy_import_errors.feature")
@@ -42,9 +42,12 @@ def uow(engine: AsyncEngine) -> UnitOfWorkFactory:
     return unit_of_work_factory(engine)
 
 
-@pytest.fixture
-def catalog() -> LegacyCatalog:
-    return LegacyCatalog()
+@pytest.fixture(autouse=True)
+def jellyfin(monkeypatch: pytest.MonkeyPatch) -> LegacyJellyfin:
+    """Каталог назв — справжній адаптер Jellyfin, мережа — фейковий Jellyfin."""
+    fake = LegacyJellyfin()
+    fake.install(monkeypatch)
+    return fake
 
 
 @pytest.fixture
@@ -68,12 +71,11 @@ def _environment(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:
 
 def run(
     capsys: pytest.CaptureFixture[str],
-    catalog: LegacyCatalog,
     arguments: Sequence[str],
 ) -> Outcome:
     capsys.readouterr()
     try:
-        code = main(arguments, catalog=catalog)
+        code = main(arguments)
     except SystemExit as exit_:  # argparse: невідомий параметр
         code = int(str(exit_.code))
     captured = capsys.readouterr()
@@ -147,10 +149,8 @@ def removed(folder: Path, name: str) -> None:
 
 
 @given("перенесення вже запускали")
-def imported_before(
-    capsys: pytest.CaptureFixture[str], catalog: LegacyCatalog, folder: Path
-) -> None:
-    first = run(capsys, catalog, [str(folder), *OWNER])
+def imported_before(capsys: pytest.CaptureFixture[str], folder: Path) -> None:
+    first = run(capsys, [str(folder), *OWNER])
     assert first.code == 0, first.err
 
 
@@ -166,17 +166,13 @@ def series_swapped(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
 
 
 @when("запускаємо перенесення", target_fixture="outcome")
-def imported(
-    capsys: pytest.CaptureFixture[str], catalog: LegacyCatalog, folder: Path
-) -> Outcome:
-    return run(capsys, catalog, [str(folder), *OWNER])
+def imported(capsys: pytest.CaptureFixture[str], folder: Path) -> Outcome:
+    return run(capsys, [str(folder), *OWNER])
 
 
 @when("запускаємо перенесення без власника листа", target_fixture="outcome")
-def imported_without_owner(
-    capsys: pytest.CaptureFixture[str], catalog: LegacyCatalog, folder: Path
-) -> Outcome:
-    return run(capsys, catalog, [str(folder)])
+def imported_without_owner(capsys: pytest.CaptureFixture[str], folder: Path) -> Outcome:
+    return run(capsys, [str(folder)])
 
 
 @when(
@@ -185,11 +181,10 @@ def imported_without_owner(
 )
 def imported_for(
     capsys: pytest.CaptureFixture[str],
-    catalog: LegacyCatalog,
     folder: Path,
     owner: str,
 ) -> Outcome:
-    return run(capsys, catalog, [str(folder), "--waitlist-owner", owner])
+    return run(capsys, [str(folder), "--waitlist-owner", owner])
 
 
 @when(
@@ -198,12 +193,11 @@ def imported_for(
 )
 def imported_with(
     capsys: pytest.CaptureFixture[str],
-    catalog: LegacyCatalog,
     folder: Path,
     flag: str,
     value: str,
 ) -> Outcome:
-    return run(capsys, catalog, [str(folder), *OWNER, flag, value])
+    return run(capsys, [str(folder), *OWNER, flag, value])
 
 
 @then("перенесення успішне")
@@ -306,7 +300,9 @@ def series_kept(
 
 
 @then(
-    parsers.parse('в листі очікування фільм "{name}" з TMDB {tmdb:d}, уже сповіщений')
+    parsers.parse(
+        'в листі очікування фільм "{name}" з id каталогу {tmdb:d}, уже сповіщений'
+    )
 )
 def movie_waits(
     portal: BlockingPortal, engine: AsyncEngine, name: str, tmdb: int
@@ -318,7 +314,7 @@ def movie_waits(
 
 @then(
     parsers.parse(
-        'в листі очікування серіал "{name}" з TMDB {tmdb:d}, сезон {season:d}, '
+        'в листі очікування серіал "{name}" з id каталогу {tmdb:d}, сезон {season:d}, '
         "ще не сповіщений"
     )
 )
@@ -356,9 +352,9 @@ def content_is(folder: Path, name: str, content: str) -> None:
     (folder / name).write_text(content, encoding="utf-8")
 
 
-@given("TMDB не відповідає")
-def catalog_down(catalog: LegacyCatalog) -> None:
-    catalog.down = True
+@given("Jellyfin не відповідає")
+def jellyfin_down(jellyfin: LegacyJellyfin) -> None:
+    jellyfin.down = True
 
 
 @then(parsers.parse('перенесення не вдалося з повідомленням "{message}"'))
@@ -388,11 +384,10 @@ def waiting_owner(
 )
 def imported_for_mapped(
     capsys: pytest.CaptureFixture[str],
-    catalog: LegacyCatalog,
     folder: Path,
     owner: str,
     flag: str,
     value: str,
 ) -> Outcome:
     arguments = [str(folder), "--waitlist-owner", owner, flag, value]
-    return run(capsys, catalog, arguments)
+    return run(capsys, arguments)

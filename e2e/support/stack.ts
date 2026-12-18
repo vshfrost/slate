@@ -6,7 +6,6 @@ export const API_URL = process.env["SLATE_E2E_API_URL"] ?? "http://127.0.0.1:180
 export const FAKE_TELEGRAM_URL = process.env["SLATE_E2E_TELEGRAM_URL"] ?? "http://127.0.0.1:18081";
 
 export const FAKE_PROWLARR_URL = process.env["SLATE_E2E_PROWLARR_URL"] ?? "http://127.0.0.1:18082";
-export const FAKE_TMDB_URL = process.env["SLATE_E2E_TMDB_URL"] ?? "http://127.0.0.1:18083";
 export const FAKE_TORRSERVER_URL = process.env["SLATE_E2E_TORRSERVER_URL"] ?? "http://127.0.0.1:18084";
 export const FAKE_QBIT_URL = process.env["SLATE_E2E_QBIT_URL"] ?? "http://127.0.0.1:18085";
 export const FAKE_TVMAZE_URL = process.env["SLATE_E2E_TVMAZE_URL"] ?? "http://127.0.0.1:18087";
@@ -14,7 +13,7 @@ export const FAKE_JELLYFIN_URL = process.env["SLATE_E2E_JELLYFIN_URL"] ?? "http:
 export const FAKE_WIKIDATA_URL = process.env["SLATE_E2E_WIKIDATA_URL"] ?? "http://127.0.0.1:18088";
 // Тестові ключі з infra/e2e.env (не секрети).
 export const PROWLARR_API_KEY = "e2e-fake-prowlarr-key";
-export const TMDB_API_KEY = "e2e-fake-tmdb-key";
+export const JELLYFIN_API_KEY = "e2e-fake-jellyfin-key";
 
 // Заголовок сліду запиту; значення має відповідати app/infrastructure/http/correlation.py.
 export const CORRELATION_HEADER = "x-correlation-id";
@@ -77,7 +76,7 @@ async function control(url: string, body?: unknown): Promise<any> {
   return response.json();
 }
 
-/** Фейкові Prowlarr і TMDB (e2e/fakes/): тест задає, що вони віддають, і читає запити застосунку. */
+/** Фейковий Prowlarr (e2e/fakes/): тест задає, що вони віддають, і читає запити застосунку. */
 export const prowlarr = {
   releases: (query: string, releases: unknown[]) => control(`${FAKE_PROWLARR_URL}/__releases`, { query, releases }),
   torrent: (link: string, name: string) => control(`${FAKE_PROWLARR_URL}/__torrents`, { link, name }),
@@ -86,15 +85,12 @@ export const prowlarr = {
     (await control(`${FAKE_PROWLARR_URL}/__requests`)).requests,
 };
 /** Твір для пошуку: назву, постер і id віддає фейковий Jellyfin, тривалість фільму — фейковий Wikidata, серіал (`seasons`) з сезонами й тривалістю серії — фейковий TVmaze. */
-export const tmdb = {
+export const catalog = {
   title: async (title: Record<string, unknown>) => {
     await control(`${FAKE_JELLYFIN_URL}/__titles`, title);
     if (!title["seasons"] && title["media_type"] !== "tv") await control(`${FAKE_WIKIDATA_URL}/__titles`, title);
     if (title["seasons"]) await control(`${FAKE_TVMAZE_URL}/__titles`, title);
-    return control(`${FAKE_TMDB_URL}/__titles`, title);
   },
-  requests: async (): Promise<{ query: string; language: string; year: string | null }[]> =>
-    (await control(`${FAKE_TMDB_URL}/__requests`)).requests,
 };
 
 /** Фейковий Wikidata: `silent` — не відповідає на запит про цей твір. */

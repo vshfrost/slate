@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { jellyfin, prowlarr, strmFiles, telegram, tmdb, torrserver, uniqueMarker, USER_ID } from "../support/stack";
+import { jellyfin, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -21,7 +21,7 @@ test("/now показує стрім, а «🗑» після «Так» приб
   const id = uniqueMarker("now").replaceAll("-", "");
   const hash = createHash("sha1").update(id).digest("hex");
   const release = `${id} 2021 1080p WEB-DL Ukr`;
-  await tmdb.title({
+  await catalog.title({
     query: id, id: Number.parseInt(hash.slice(0, 7), 16), title: id, runtime: 100,
     names: { "uk-UA": `Фільм ${id}`, "en-US": id }, release_date: "2021-09-15",
   });

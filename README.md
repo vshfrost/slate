@@ -1,7 +1,7 @@
 # slate
 
 Застосунок, яким керують із групи Telegram через двобічний шлюз notificator. Зовнішні сервіси: Prowlarr, TorrServer,
-qBittorrent, TMDB, Jellyfin.
+qBittorrent, Jellyfin.
 
 Зараз є каркас (шари, Postgres, перевірки якості, CI) чат (користувачі з ролями, вхід від notificator, `/version` — [docs/chat.md](docs/chat.md))
 і пошук роздач із чату ([docs/search.md](docs/search.md)). Решта поведінки — в планах.

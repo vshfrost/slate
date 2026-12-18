@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  jellyfin, PROWLARR_API_KEY, prowlarr, serviceLog, telegram, TMDB_API_KEY, tmdb, uniqueMarker, USER_ID,
+  jellyfin, PROWLARR_API_KEY, prowlarr, serviceLog, telegram, JELLYFIN_API_KEY, catalog, uniqueMarker, USER_ID,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -34,7 +34,7 @@ const logs = () => serviceLog("app") + serviceLog("worker");
 
 function expectNoSecrets(text: string): void {
   expect(text).not.toContain(PROWLARR_API_KEY);
-  expect(text).not.toContain(TMDB_API_KEY);
+  expect(text).not.toContain(JELLYFIN_API_KEY);
   expect(text).not.toContain("prowlarr.internal");
   expect(text).not.toContain("api_key=");
 }
@@ -42,7 +42,7 @@ function expectNoSecrets(text: string): void {
 test("назва в чаті → підтвердження → результат новим повідомленням з постером, шукали двома мовами", async () => {
   const query = uniqueMarker("дюна");
   const other = uniqueMarker("dune");
-  await tmdb.title({ query, id: 693134, title: other, poster_path: "/dune.jpg", runtime: 166 });
+  await catalog.title({ query, id: 693134, title: other, poster_path: "/dune.jpg", runtime: 166 });
   await prowlarr.releases(query, [release("Дюна 2024 2160p WEB-DL HDR Ukr", "a")]);
   await prowlarr.releases(other, [release("Dune 2024 2160p BDRemux DV", "b"), release("Dune 2024 trailer", "c")]);
 
@@ -63,7 +63,7 @@ test("назва в чаті → підтвердження → результа
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
   expect(asked.map((r) => r.query)).toEqual([query, other]);
   expect(asked[0]).toMatchObject({ type: "search", key: true, categories: ["2000", "5000", "3020"] });
-  // Назву шукали мовою запиту в фільмах і серіалах, другу мову взяли за id TMDB; сам TMDB про назву не питали.
+  // Назву шукали мовою запиту в фільмах і серіалах, другу мову взяли за id твору.
   // Стек спільний: запити за id 693134 лишились і від інших тестів, тож за id перевіряємо лише наявність.
   const jellyfinAsked = (await jellyfin.searches()).map(({ kind, name, language, tmdb }) => ({ kind, name, language, tmdb }));
   expect(jellyfinAsked.filter((r) => r.name === query)).toEqual([
@@ -71,7 +71,6 @@ test("назва в чаті → підтвердження → результа
     { kind: "Series", name: query, language: "uk", tmdb: null },
   ]);
   expect(jellyfinAsked).toContainEqual({ kind: "Movie", name: null, language: "en", tmdb: "693134" });
-  expect((await tmdb.requests()).filter((r) => r.query === query)).toEqual([]);
 
   expectNoSecrets(await allSent());
   expectNoSecrets(logs());
@@ -93,7 +92,7 @@ test("Jellyfin відповідає 500 → пошук триває, у чаті
   await jellyfin.title({ query, status: 500 });
   await prowlarr.releases(query, [release("Film 2024 1080p WEB-DL", "d")]);
   await telegram.say(USER_ID, query);
-  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("TMDB не відповідає");
+  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Каталог не відповідає");
   expect((await sent()).join()).toContain("20 ГБ");
   expectNoSecrets(logs());
 });

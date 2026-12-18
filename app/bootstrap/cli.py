@@ -32,7 +32,6 @@ from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.setup.prowlarr import ProwlarrSetup
 from infrastructure.setup.qbittorrent import LocalQBittorrentProfile, QBittorrentWebApi
 from infrastructure.setup.telegram import BotApi
-from infrastructure.setup.tmdb import TmdbKeyCheck
 from infrastructure.setup.torrserver import TorrServerWebApi
 from infrastructure.system.host import LinuxHost
 from infrastructure.update.github import GitHubReleases, open_url
@@ -102,7 +101,6 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             UfwFirewall(),
             qbittorrent=(QBittorrentWebApi(), LocalQBittorrentProfile()),
             torrserver=TorrServerWebApi(),
-            tmdb=TmdbKeyCheck(),
             telegram=BotApi(),
             prowlarr=ProwlarrSetup(),
             jellyfin=JellyfinApi(),
@@ -164,7 +162,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     setup = commands.add_parser(
         "setup",
-        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, TMDB, Telegram, Prowlarr, Jellyfin, параметри, імпорт зі старого агента",
+        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, Telegram, Prowlarr, Jellyfin, параметри, імпорт зі старого агента",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(

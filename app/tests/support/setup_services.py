@@ -1,4 +1,4 @@
-"""Фейки TMDB і Telegram Bot API для майстра `slate setup`: ні мережі, ні справжнього часу."""
+"""Фейк Telegram Bot API для майстра `slate setup`: ні мережі, ні справжнього часу."""
 
 import io
 import json
@@ -10,32 +10,6 @@ from email.message import Message
 from typing import Any
 
 from tests.support.bot_api import FakeBotApi
-
-
-class FakeTmdbApi:
-    """`GET /authentication?api_key=…`: свій ключ — 200, чужий — 401, `down` — мережі нема."""
-
-    def __init__(self, valid: set[str]) -> None:
-        self.valid = valid
-        self.down = False
-        self.requested: list[str] = []
-
-    def urlopen(
-        self, request: urllib.request.Request, timeout: float | None = None
-    ) -> io.BytesIO:
-        url = urllib.parse.urlsplit(request.full_url)
-        assert url.netloc == "api.themoviedb.org", "не та адреса TMDB"
-        assert url.path == "/3/authentication", url.path
-        if self.down:
-            raise urllib.error.URLError("мережі нема")
-        key = urllib.parse.parse_qs(url.query).get("api_key", [""])[0]
-        self.requested.append(key)
-        if key in self.valid:
-            return io.BytesIO(b'{"success": true}')
-        body = json.dumps({"success": False, "status_code": 7}).encode()
-        raise urllib.error.HTTPError(
-            request.full_url, 401, "Unauthorized", Message(), io.BytesIO(body)
-        )
 
 
 @dataclass

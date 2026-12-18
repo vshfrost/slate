@@ -231,3 +231,15 @@ def server_profile(
         settings_result.tv_dolby_vision,
         settings_result.tv_max_mbps,
     ) == (limit, dolby == "увімкнено", mbps)
+
+
+@then("налаштування прочитано без жодного поля про TMDB")
+def settings_without_tmdb(settings_result: Settings | ValidationError) -> None:
+    assert isinstance(settings_result, Settings), str(settings_result)
+    assert [name for name in Settings.model_fields if "tmdb" in name] == []
+
+
+@then("застосунок із цих налаштувань збирається")
+def container_builds(settings_result: Settings | ValidationError) -> None:
+    assert isinstance(settings_result, Settings), str(settings_result)
+    assert build_container(settings_result).settings is settings_result

@@ -173,15 +173,13 @@ class Settings(BaseSettings):
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
     bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
 
-    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, тривалість фільму дає Wikidata, серіали (серії, сезон, тривалість серії) — TVmaze, обидва без ключа; ключ TMDB пошуку вже не потрібен.
+    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, тривалість фільму дає Wikidata, серіали (серії, сезон, тривалість серії) — TVmaze, обидва без ключа.
     prowlarr_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:9696")
     prowlarr_api_key: SecretStr = SecretStr("")
     # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
     prowlarr_timeout_seconds: float = Field(default=120, gt=0)
-    tmdb_url: AnyHttpUrl = AnyHttpUrl("https://api.themoviedb.org/3")
-    tmdb_api_key: SecretStr = SecretStr("")
-    # Короткий: без відповіді TMDB чи TVmaze пошук іде далі без тривалості й серій.
-    tmdb_timeout_seconds: float = Field(default=4, gt=0)
+    # Короткий: без відповіді Jellyfin чи TVmaze пошук іде далі без другої назви, тривалості й серій.
+    catalog_timeout_seconds: float = Field(default=4, gt=0)
     wikidata_url: AnyHttpUrl = AnyHttpUrl("https://query.wikidata.org/sparql")
     # Ще коротший: без відповіді Wikidata тривалість невідома, пошук не чекає.
     wikidata_timeout_seconds: float = Field(default=3, gt=0)
@@ -224,7 +222,6 @@ class Settings(BaseSettings):
 
     @field_validator(
         "prowlarr_url",
-        "tmdb_url",
         "wikidata_url",
         "tvmaze_url",
         "torrserver_url",

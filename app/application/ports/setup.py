@@ -57,12 +57,6 @@ class Firewall(Protocol):
     def allow(self, rule: FirewallRule) -> None: ...
 
 
-class TmdbKeys(Protocol):
-    def is_valid(self, key: str) -> bool:
-        """TMDB відхилив ключ → `False`. TMDB недоступний → `SetupError`."""
-        ...
-
-
 @dataclass(frozen=True, slots=True)
 class BotInfo:
     username: str

@@ -41,6 +41,7 @@ from application.watched.clicks import WatchedClicks
 from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
+from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings, TelegramChat
 from domain.jobs.cron import CronSchedule
 from domain.releases.chain_profile import load_chain_config
@@ -53,11 +54,7 @@ from infrastructure.ids import UuidGenerator
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
-from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.prowlarr import ProwlarrIndex
-from infrastructure.media.tmdb import TmdbCatalog
-from infrastructure.media.tvmaze import TvmazeShows
-from infrastructure.media.wikidata import WikidataRuntimes
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
@@ -111,24 +108,7 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
-    # Назву, рік, постер і id дає Jellyfin; серіали (серії, сезон, тривалість серії) — TVmaze, тривалість фільму — Wikidata.
-    catalog = JellyfinCatalog(
-        base_url=str(settings.jellyfin_url),
-        api_key=settings.jellyfin_api_key.get_secret_value(),
-        timeout=settings.tmdb_timeout_seconds,
-        tmdb=TmdbCatalog(
-            base_url=str(settings.tmdb_url),
-            api_key=settings.tmdb_api_key.get_secret_value(),
-            timeout=settings.tmdb_timeout_seconds,
-        ),
-        wikidata=WikidataRuntimes(
-            base_url=str(settings.wikidata_url),
-            timeout=settings.wikidata_timeout_seconds,
-        ),
-        tvmaze=TvmazeShows(
-            base_url=str(settings.tvmaze_url), timeout=settings.tmdb_timeout_seconds
-        ),
-    )
+    catalog = build_catalog(settings)
     torrserver = TorrServer(
         base_url=str(settings.torrserver_url),
         prowlarr_url=str(settings.prowlarr_url),

@@ -11,19 +11,17 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from application.legacy.import_legacy import ImportLegacy, ImportReport
 from application.ports.legacy import LegacyData, LegacyDataError
-from application.ports.media import CatalogUnavailable, TitleCatalog
+from application.ports.media import CatalogUnavailable
+from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings
 from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import unit_of_work_factory
 from infrastructure.legacy.files import read_folder
-from infrastructure.media.tmdb import TmdbCatalog
 
 
-def main(
-    arguments: Sequence[str] | None = None, *, catalog: TitleCatalog | None = None
-) -> int:
+def main(arguments: Sequence[str] | None = None) -> int:
     parser = argparse.ArgumentParser(
         prog="python -m bootstrap.import_legacy",
         description="Переносить дані torrserver-agent у базу slate.",
@@ -45,7 +43,7 @@ def main(
     try:
         data = read_folder(options.folder)
         users = _users(options.user)
-        report = asyncio.run(_import(data, users, options.waitlist_owner, catalog))
+        report = asyncio.run(_import(data, users, options.waitlist_owner))
     except (LegacyDataError, CatalogUnavailable) as error:
         return _fail(str(error))
     except InvalidValue as error:
@@ -61,19 +59,13 @@ async def _import(
     data: LegacyData,
     users: Mapping[str, ChatUserId],
     waitlist_owner: str | None,
-    catalog: TitleCatalog | None,
 ) -> ImportReport:
     settings = Settings()
     engine = create_engine(settings.database_url.get_secret_value())
     try:
         use_case = ImportLegacy(
             uow=unit_of_work_factory(engine),
-            catalog=catalog
-            or TmdbCatalog(
-                base_url=str(settings.tmdb_url),
-                api_key=settings.tmdb_api_key.get_secret_value(),
-                timeout=settings.tmdb_timeout_seconds,
-            ),
+            catalog=build_catalog(settings),
             zone=ZoneInfo(settings.timezone),
         )
         return await use_case.execute(data, users, waitlist_owner)

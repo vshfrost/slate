@@ -25,7 +25,7 @@ from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import Job
-from application.ports.media import TitleCatalog, TitleMatch, WorkDetails
+from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import (
     Button,
     MessengerUnavailable,
@@ -58,7 +58,6 @@ from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_facto
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
-from infrastructure.media.tmdb import TmdbCatalog
 from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
 from tests.support.clock import FakeClock
@@ -483,7 +482,6 @@ def _jellyfin_catalog(
     tvmaze: FakeTvmaze,
     *,
     key: str,
-    tmdb: TitleCatalog | None = None,
 ) -> None:
     def urlopen(request: urllib.request.Request, timeout: float | None = None) -> Any:
         if request.full_url.startswith(WIKIDATA_URL):
@@ -499,7 +497,6 @@ def _jellyfin_catalog(
         base_url=BASE_URL,
         api_key=key,
         timeout=1,
-        tmdb=tmdb or FakeCatalog(),
         wikidata=WikidataRuntimes(base_url=WIKIDATA_URL, timeout=3),
         tvmaze=TvmazeShows(base_url=TVMAZE_URL, timeout=1),
     )
@@ -524,12 +521,7 @@ def catalog_is_jellyfin_and_tvmaze(
     wikidata: FakeWikidata,
     tvmaze: FakeTvmaze,
 ) -> None:
-    # TMDB для серіалів уже не питаємо: його відповіді (12 серій, 1 хв, сезон 5) не повинні знадобитись.
-    tmdb = FakeCatalog()
-    tmdb.episodes, tmdb.runtime, tmdb.season = 12, 1, 5
-    _jellyfin_catalog(
-        monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY, tmdb=tmdb
-    )
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY)
 
 
 @given("каталог назв — Jellyfin без ключа")
@@ -541,20 +533,6 @@ def catalog_is_jellyfin_keyless(
     tvmaze: FakeTvmaze,
 ) -> None:
     _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, tvmaze, key="")
-
-
-@given("каталог назв — Jellyfin без ключа TMDB")
-def catalog_is_jellyfin_without_tmdb(
-    monkeypatch: pytest.MonkeyPatch,
-    catalog: FakeCatalog,
-    jellyfin: FakeJellyfinSearch,
-    wikidata: FakeWikidata,
-    tvmaze: FakeTvmaze,
-) -> None:
-    tmdb = TmdbCatalog(base_url="http://tmdb.test/3", api_key="", timeout=1)
-    _jellyfin_catalog(
-        monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY, tmdb=tmdb
-    )
 
 
 @given(parsers.parse('у Jellyfin серіал {tmdb_id:d} має лише TVDB-id "{tvdb}"'))
