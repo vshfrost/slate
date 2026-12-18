@@ -1,9 +1,11 @@
-"""Кроки майстра: мережа, теки, фаєрвол."""
+"""Кроки майстра: мережа, теки, фаєрвол, TMDB, Telegram, параметри."""
 
 import ipaddress
 from collections.abc import Sequence
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from application.ports.setup import (
+    BotInfo,
     Firewall,
     FirewallRule,
     Folders,
@@ -11,7 +13,7 @@ from application.ports.setup import (
     TelegramBots,
     TmdbKeys,
 )
-from application.setup.wizard import SetupError, Step, StepContext
+from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
 LAN_CIDR = "SLATE_LAN_CIDR"
@@ -159,16 +161,110 @@ TV_MAX_MBPS = "SLATE_TV_MAX_MBPS"
 REMUX_DV_CONVERT = "SLATE_REMUX_DV_CONVERT"
 
 
+_GROUP_ATTEMPTS = 3
+_TMDB_SKIPPED = (
+    "Ключ TMDB пропущено: пошук працюватиме без постерів і без другої мови назви. "
+    "Додати ключ потім: slate setup tmdb"
+)
+_PRIVACY_REMINDER = (
+    "⚠️ У бота ввімкнений privacy mode: він не бачить звичайних повідомлень групи. "
+    "Вимкни його: @BotFather → /mybots → твій бот → Bot Settings → Group Privacy → Turn off "
+    "(після цього вилучи бота з групи й додай знову) — або зроби бота адміном групи."
+)
+_SILENCE_HINT = (
+    "Повідомлення не дійшло. Перевір: бот доданий у групу; privacy mode вимкнений (@BotFather → Group Privacy) "
+    "або бот — адмін групи; ти пишеш саме в групу, а не боту в особисті; у бота нема webhook."
+)
+
+
+def _positive_int(message: str) -> Validator:
+    def check(value: str) -> str | None:
+        return None if value.isdecimal() and int(value) > 0 else message
+
+    return check
+
+
+def _timezone_problem(value: str) -> str | None:
+    try:
+        ZoneInfo(value)
+    except ZoneInfoNotFoundError, ValueError, OSError:
+        return "Невідома часова зона. Назва IANA, наприклад Europe/Kyiv"
+    return None
+
+
+def _flag(value: str | None, *, default: bool) -> bool:
+    return default if value is None else value == "true"
+
+
+def _with_admin(users: str, author: str) -> str:
+    """`id:роль,…` з автором у ролі admin: наявний запис оновлюється, інші лишаються."""
+    entries = [item.strip() for item in users.split(",") if item.strip()]
+    admin = f"{author}:admin"
+    for index, item in enumerate(entries):
+        if item.partition(":")[0] == author:
+            entries[index] = admin
+            break
+    else:
+        entries.append(admin)
+    return ",".join(entries)
+
+
 def _tmdb_step(tmdb: TmdbKeys) -> Step:
+    def check(key: str) -> str | None:
+        if not key or tmdb.is_valid(key):
+            return None
+        return "Ключ не підійшов: TMDB його відхилив. Це ключ API v3 зі сторінки themoviedb.org/settings/api. Спробуй ще раз або Enter, щоб пропустити"
+
     def run(ctx: StepContext) -> None:
-        del ctx
+        key = ctx.secret(TMDB_API_KEY, "Ключ TMDB (API v3), Enter — пропустити", check)
+        if not key:
+            ctx.say(_TMDB_SKIPPED)
+        ctx.save({TMDB_API_KEY: key})
 
     return Step("tmdb", "Ключ TMDB", (TMDB_API_KEY,), run, secret_keys=(TMDB_API_KEY,))
 
 
 def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
     def run(ctx: StepContext) -> None:
-        del ctx
+        found: list[BotInfo] = []
+
+        def check(token: str) -> str | None:
+            info = telegram.get_me(token) if token else None
+            if info is None:
+                return "Токен не підійшов: Telegram його не знає. Скопіюй токен від @BotFather повністю"
+            found[:] = [info]
+            return None
+
+        token = ctx.secret(TELEGRAM_BOT_TOKEN, "Токен бота (від @BotFather)", check)
+        ctx.save({TELEGRAM_BOT_TOKEN: token})
+        bot = found[0]
+        ctx.say(f"Бот @{bot.username} знайдено.")
+        if not bot.sees_group_messages:
+            ctx.say(_PRIVACY_REMINDER)
+        ctx.say(
+            "Додай бота в групу й напиши там будь-що — я запам'ятаю групу, а автора зроблю admin."
+        )
+        for _ in range(_GROUP_ATTEMPTS):
+            message = telegram.wait_for_group_message(token, group_wait_seconds)
+            if message is not None:
+                break
+            ctx.say(_SILENCE_HINT)
+        else:
+            raise SetupError(
+                "Повідомлення з групи не прийшло. Перевір пункти вище й повтори: slate setup telegram"
+            )
+        ctx.save(
+            {
+                CHAT_CHANNEL: "telegram",
+                TELEGRAM_CHAT_ID: message.chat_id,
+                BOOTSTRAP_USERS: _with_admin(
+                    ctx.current.get(BOOTSTRAP_USERS, ""), message.author_id
+                ),
+            }
+        )
+        ctx.say(
+            f"Група {message.chat_id} записана, {message.author_name} (id {message.author_id}) — admin."
+        )
 
     return Step(
         "telegram",
@@ -181,7 +277,41 @@ def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
 
 def _params_step() -> Step:
     def run(ctx: StepContext) -> None:
-        del ctx
+        current = ctx.current
+        timezone = ctx.ask(
+            TIMEZONE, "Часова зона (IANA)", "Europe/Kyiv", _timezone_problem
+        )
+        limit = ctx.ask(
+            DOWNLOAD_LIMIT_GB,
+            "Ліміт усіх скачувань slate, ГБ",
+            "70",
+            _positive_int("Ліміт — ціле число гігабайт більше нуля"),
+        )
+        dolby_vision = ctx.confirm(
+            TV_DOLBY_VISION,
+            "ТВ показує Dolby Vision?",
+            default=_flag(current.get(TV_DOLBY_VISION), default=True),
+        )
+        mbps = ctx.ask(
+            TV_MAX_MBPS,
+            "Найбільший бітрейт, який тягне ТВ, Мбіт/с",
+            "150",
+            _positive_int("Бітрейт — ціле число Мбіт/с більше нуля"),
+        )
+        remux = ctx.confirm(
+            REMUX_DV_CONVERT,
+            "Ремукс: конвертувати Dolby Vision P7 → P8.1?",
+            default=_flag(current.get(REMUX_DV_CONVERT), default=False),
+        )
+        ctx.save(
+            {
+                TIMEZONE: timezone,
+                DOWNLOAD_LIMIT_GB: limit,
+                TV_DOLBY_VISION: "true" if dolby_vision else "false",
+                TV_MAX_MBPS: mbps,
+                REMUX_DV_CONVERT: "true" if remux else "false",
+            }
+        )
 
     return Step(
         "params",

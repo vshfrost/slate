@@ -55,13 +55,25 @@ class StepContext:
                 return value
             self._prompter.say(problem)
 
-    def secret(self, key: str, text: str) -> str:
-        """Секрет вводиться приховано; заданий уже секрет лишається за згодою й не показується."""
-        if self._current.get(key) and self._prompter.confirm(
+    def secret(self, key: str, text: str, validate: Validator | None = None) -> str:
+        """Секрет вводиться приховано; заданий уже секрет лишається за згодою й не показується.
+
+        Перевірка (`validate`) стосується і наявного секрету, і нового: нове значення питається, доки не пройде.
+        """
+        current = self._current.get(key)
+        if current and self._prompter.confirm(
             f"keep:{key}", f"{text} {HIDDEN_MARK}. Лишити?", default=True
         ):
-            return self._current[key]
-        return self._prompter.ask_secret(key, text)
+            problem = validate(current) if validate else None
+            if problem is None:
+                return current
+            self._prompter.say(problem)
+        while True:
+            value = self._prompter.ask_secret(key, text).strip()
+            problem = validate(value) if validate else None
+            if problem is None:
+                return value
+            self._prompter.say(problem)
 
     def save(self, values: Mapping[str, str]) -> None:
         self._settings.update(values)
