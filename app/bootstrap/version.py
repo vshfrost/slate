@@ -1,4 +1,4 @@
-"""Версія релізу з git-тегу. Лише stdlib: `scripts/bundle.sh` запускає модуль напряму, поза venv."""
+"""Версія релізу з git-тегу. Лише stdlib: `infra/release/bundle.sh` запускає модуль напряму, поза venv."""
 
 import re
 import sys

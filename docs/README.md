@@ -1,5 +1,7 @@
 # Документація
 
+Локальна перевірка — `infra/ci/check.sh` (≤ ~2 хв, лише змінені файли); повний набір запускає CI (`infra/ci/ci.sh`). Скрипти збірки релізу — `infra/release/`.
+
 - [testing.md](testing.md) — види тестів (Unit, BDD, E2E), що де перевіряти, фейки, команди, test-first і що йде в `test:` коміт, а що в коміти з кодом.
 - [architecture.md](architecture.md) — рішення: черга задач і воркер, розклад.
 - [search.md](search.md) — пошук із чату: потік, правила видачі, налаштування Prowlarr і TMDB.

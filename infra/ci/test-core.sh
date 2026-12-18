@@ -3,7 +3,7 @@
 # Встановлюється лише група `core-test`; залежності проєкту (FastAPI, SQLAlchemy, MCP, Redis…)
 # і група `dev` — ні. Аргументи передаються в pytest.
 set -euo pipefail
-cd "$(dirname "$0")/../app"
+cd "$(dirname "$0")/../../app"
 
 export UV_PROJECT_ENVIRONMENT=.venv-core
 uv sync --locked --only-group core-test --quiet

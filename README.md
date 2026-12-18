@@ -42,8 +42,8 @@ docker compose -f infra/compose.yaml down
 
 ## Перевірки
 
-З кореня репо: `scripts/check.sh` — швидка перевірка змінених файлів (≤ ~2 хв). Повний набір (Unit, BDD, `lint-imports`, E2E)
-запускає CI на GitHub на кожен PR (`scripts/ci.sh`). Тести окремо — у [docs/testing.md](docs/testing.md).
+З кореня репо: `infra/ci/check.sh` — швидка перевірка змінених файлів (≤ ~2 хв). Повний набір (Unit, BDD, `lint-imports`, E2E)
+запускає CI на GitHub на кожен PR (`infra/ci/ci.sh`). Тести окремо — у [docs/testing.md](docs/testing.md).
 
 ## База даних
 

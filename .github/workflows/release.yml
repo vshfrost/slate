@@ -26,10 +26,10 @@ jobs:
           persist-credentials: false
       - name: Архів
         run: |
-          scripts/bundle.sh "$GITHUB_REF_NAME"
+          infra/release/bundle.sh "$GITHUB_REF_NAME"
           archive=(dist/slate-server-*-linux-amd64.tar.gz)
-          scripts/check-bundle.sh "${archive[0]}"
-          scripts/check-install.sh "${archive[0]}"
+          infra/release/check-bundle.sh "${archive[0]}"
+          infra/release/check-install.sh "${archive[0]}"
       - name: GitHub Release
         env:
           GH_TOKEN: ${{ github.token }}

@@ -1,4 +1,4 @@
-# Той самий scripts/ci.sh, що й локально. Секрет: NOTIFICATOR_DEPLOY_KEY (deploy key notificator лише на читання, для E2E).
+# Той самий infra/ci/ci.sh, що й локально. Секрет: NOTIFICATOR_DEPLOY_KEY (deploy key notificator лише на читання, для E2E).
 name: CI
 
 on:
@@ -48,6 +48,6 @@ jobs:
           path: .notificator
           persist-credentials: false
       - name: CI
-        run: scripts/ci.sh
+        run: infra/ci/ci.sh
         env:
           NOTIFICATOR_SRC: ${{ github.workspace }}/.notificator

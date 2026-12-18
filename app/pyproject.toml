@@ -18,7 +18,7 @@ dependencies = [
 slate = "bootstrap.cli:main"
 
 [dependency-groups]
-# Core-only набір: без infra-пакетів проєкту (scripts/test-core.sh).
+# Core-only набір: без infra-пакетів проєкту (infra/ci/test-core.sh).
 core-test = [
     "pytest==9.1.1",
     "pytest-bdd==9.0.0",

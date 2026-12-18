@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Перевіряє вміст архіву релізу й SHA256SUMS поруч із ним.
-#   scripts/check-bundle.sh dist/slate-server-<версія>-linux-amd64.tar.gz
+#   infra/release/check-bundle.sh dist/slate-server-<версія>-linux-amd64.tar.gz
 set -euo pipefail
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
 archive="$(realpath "$1")"
 name="$(basename "$archive" .tar.gz)"
 version="${name#slate-server-}"

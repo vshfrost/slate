@@ -31,11 +31,11 @@ slate --version
 Linux x86_64, curl, Docker і мережа (GitHub, PyPI):
 
 ```bash
-scripts/bundle.sh 0.1.0
-scripts/check-bundle.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
-scripts/check-install.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
+infra/release/bundle.sh 0.1.0
+infra/release/check-bundle.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
+infra/release/check-install.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
 ```
 
 В архіві: wheel slate і wheelhouse залежностей за `uv.lock`, `requirements.txt` з хешами, Python (у Debian 13 лише 3.13),
-статичний `uv`, `install.sh`, `VERSION`, `LICENSE` (якщо є в репо). Версії `uv` і Python задано в `scripts/bundle.sh`:
+статичний `uv`, `install.sh`, `VERSION`, `LICENSE` (якщо є в репо). Версії `uv` і Python задано в `infra/release/bundle.sh`:
 Python міняй разом з `infra/docker/app.Dockerfile`.

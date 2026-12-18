@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Ставить архів у чистому Debian 13 без мережі, двічі, і перевіряє `slate --version`. Потрібен Docker.
-#   scripts/check-install.sh dist/slate-server-<версія>-linux-amd64.tar.gz
+#   infra/release/check-install.sh dist/slate-server-<версія>-linux-amd64.tar.gz
 set -euo pipefail
 archive="$(realpath "$1")"
 name="$(basename "$archive" .tar.gz)"

@@ -1,11 +1,11 @@
 #!/usr/bin/env bash
 # Архів релізу для linux amd64: dist/slate-server-<версія>-linux-amd64.tar.gz і dist/SHA256SUMS.
-#   scripts/bundle.sh <версія або тег>     (1.2.0, v1.2.0, v1.2.0-rc1)
+#   infra/release/bundle.sh <версія або тег>     (1.2.0, v1.2.0, v1.2.0-rc1)
 # Потрібні Linux x86_64, curl і доступ до GitHub та PyPI. Системний Python не потрібен.
 set -euo pipefail
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
 
-[ "$#" -eq 1 ] || { echo "використання: scripts/bundle.sh <версія>" >&2; exit 2; }
+[ "$#" -eq 1 ] || { echo "використання: infra/release/bundle.sh <версія>" >&2; exit 2; }
 [ "$(uname -sm)" = "Linux x86_64" ] || { echo "архів збирається лише на Linux x86_64" >&2; exit 1; }
 
 # uv зі статичним musl-бінарником: ним збирається архів і він же їде всередині.
@@ -59,7 +59,7 @@ grep -qx "version = \"$version\"" "$work/src/pyproject.toml" || { echo "не в�
 "$uv" build --quiet --wheel --python "${pythons[0]}/bin/python3" --out-dir "$out/wheelhouse" "$work/src"
 rm -f "$out/wheelhouse/.gitignore"
 
-cp "$repo/packaging/install.sh" "$out/install.sh"
+cp "$repo/infra/release/install.sh" "$out/install.sh"
 chmod 755 "$out/install.sh" "$out/uv"
 echo "$version" >"$out/VERSION"
 if [ -f "$repo/LICENSE" ]; then cp "$repo/LICENSE" "$out/LICENSE"; fi

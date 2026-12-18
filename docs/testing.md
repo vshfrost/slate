@@ -74,7 +74,7 @@ uv --directory app sync --locked
 uv --directory app run pytest tests/unit
 uv --directory app run pytest tests/acceptance
 uv --directory app run pytest tests/acceptance/test_migrations.py -k "одну_голову"   # один сценарій (ім'я тесту — з назви сценарію)
-scripts/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
+infra/ci/test-core.sh   # лише Unit, у чистому venv без FastAPI і решти інфраструктури
 uv --directory app run lint-imports
 
 # E2E; NOTIFICATOR_SRC — каталог з клоном vshfrost/notificator; два перші рядки — один раз (chromium потрібен лише тестам із браузером, HTTP-тестам — ні)
@@ -87,7 +87,7 @@ docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --en
 docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env down -v
 ```
 
-Локально під час роботи запускай лише тести, яких торкається зміна (`scripts/check.sh`); повний набір — для CI на GitHub.
+Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
 
 ## Test-first
 
@@ -119,7 +119,7 @@ docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --en
 Лише в коміти з кодом (не в `test:`):
 
 - `infra/`: `compose.yaml`, `compose.e2e.yaml`, Dockerfile, `.env.example`, `e2e.env`;
-- `scripts/ci.sh` (і решта скриптів);
+- `infra/ci/ci.sh` (і решта скриптів);
 - міграції Alembic;
 - `Field(...)` і `mapped_column(...)`;
 - збирання в `app/bootstrap/`, зокрема `container.py`;

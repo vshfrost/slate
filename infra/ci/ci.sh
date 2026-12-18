@@ -2,7 +2,7 @@
 # Повний CI-прогін. Той самий скрипт запускається локально і в GitHub Actions.
 # Секретів не потребує; потрібні uv, Docker і Linux x86_64.
 set -euo pipefail
-repo="$(cd "$(dirname "$0")/.." && pwd)"
+repo="$(cd "$(dirname "$0")/../.." && pwd)"
 
 step() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
 
@@ -22,7 +22,7 @@ step "lint-imports: межі шарів"
 uv run lint-imports
 
 step "Unit: core-only тести (без інфраструктурних пакетів)"
-"$repo/scripts/test-core.sh" -q
+"$repo/infra/ci/test-core.sh" -q
 
 step "Unit + BDD (справжній Postgres) + покриття (рядки+гілки, поріг 80%)"
 uv run coverage erase
@@ -33,9 +33,9 @@ cd "$repo"
 
 step "реліз: архів, його вміст і встановлення без мережі"
 rm -rf "$repo/dist"
-scripts/bundle.sh 0.0.0
-scripts/check-bundle.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
-scripts/check-install.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
+infra/release/bundle.sh 0.0.0
+infra/release/check-bundle.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
+infra/release/check-install.sh dist/slate-server-0.0.0-linux-amd64.tar.gz
 
 step "infra: compose-конфіг валідний"
 # Placeholder лише для інтерполяції: справжній пароль — в infra/.env, у CI він не потрібен.
