@@ -27,9 +27,25 @@ class View:
     note: str = ""
 
 
+@dataclass(frozen=True, slots=True)
+class JournalEntry:
+    """Запис журналу додавань для показу."""
+
+    title: str
+    quality: str
+    downloaded: bool  # скачування; інакше стрім
+    watched_at: datetime
+    who: str  # імʼя з чату; порожньо — людина ще не писала
+    role: str
+
+
 class ViewingRepository(Protocol):
     async def add_view(self, view: View) -> bool:
         """Повторний запис з тим самим id нічого не додає й повертає `False`."""
+        ...
+
+    async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
+        """Усі додавання, найновіші першими."""
         ...
 
     async def await_note(
