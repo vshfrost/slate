@@ -7,7 +7,7 @@ from uuid import UUID
 
 from application.ports.clock import Clock
 from application.ports.messenger import Messenger
-from application.ports.viewing import ViewingUnitOfWork
+from application.ports.played import WatchedUnitOfWork
 from application.watched import replies
 from domain.identity.ids import UserId
 
@@ -16,20 +16,22 @@ WAIT_FOR = timedelta(minutes=10)  # забуте «📝» не зʼїсть по
 
 @dataclass(frozen=True, kw_only=True)
 class WatchedNotes:
-    uow: Callable[[], ViewingUnitOfWork]
+    uow: Callable[[], WatchedUnitOfWork]
     messenger: Messenger
     clock: Clock
 
     async def ask(self, user_id: UserId, view_id: UUID) -> None:
         async with self.uow() as tx:
-            title = await tx.viewing.title_of(view_id)
-            if title is not None:
+            found = await tx.played.get(view_id)
+            if found is not None:
                 await tx.viewing.await_note(user_id, view_id, self.clock.now())
                 await tx.commit()
         text = (
             replies.GONE
-            if title is None
-            else replies.ask_note(title, int(WAIT_FOR.total_seconds() // 60))
+            if found is None
+            else replies.ask_note(
+                replies.name(found), int(WAIT_FOR.total_seconds() // 60)
+            )
         )
         await self.messenger.send(replies.message(text))
 
@@ -44,8 +46,8 @@ class WatchedNotes:
 
     async def write(self, view_id: UUID, note: str) -> None:
         async with self.uow() as tx:
-            title = await tx.viewing.title_of(view_id)
-            await tx.viewing.set_note(view_id, note.strip())
+            found = await tx.played.get(view_id)
+            await tx.played.set_note(view_id, note.strip())
             await tx.commit()
-        text = replies.GONE if title is None else replies.noted(title)
+        text = replies.GONE if found is None else replies.noted(replies.name(found))
         await self.messenger.send(replies.message(text))

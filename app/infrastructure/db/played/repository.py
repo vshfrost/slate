@@ -2,6 +2,7 @@
 
 from dataclasses import asdict
 from typing import Literal, cast
+from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -27,6 +28,24 @@ class SqlAlchemyPlayedRepository:
             update(PlayedRow).where(PlayedRow.id == played.id).values(**asdict(played))
         )
 
+    async def get(self, played_id: UUID) -> Played | None:
+        row = await self._session.get(PlayedRow, played_id)
+        return None if row is None else _played(row)
+
+    async def recent(self, *, limit: int, offset: int) -> list[Played]:
+        rows = await self._session.scalars(
+            select(PlayedRow)
+            .order_by(PlayedRow.played_at.desc(), PlayedRow.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [_played(row) for row in rows]
+
+    async def set_note(self, played_id: UUID, note: str) -> None:
+        await self._session.execute(
+            update(PlayedRow).where(PlayedRow.id == played_id).values(note=note)
+        )
+
 
 def _played(row: PlayedRow) -> Played:
     return Played(
@@ -38,4 +57,5 @@ def _played(row: PlayedRow) -> Played:
         season=row.season,
         last_episode=row.last_episode,
         played_at=row.played_at,
+        note=row.note,
     )
