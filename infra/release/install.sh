@@ -1,6 +1,8 @@
 #!/bin/sh
 # Ставить slate з розпакованого архіву релізу в /opt/slate. Мережа не потрібна: sudo ./install.sh
 # Повторний запуск тієї самої версії безпечний: готова версія не перебудовується.
+#   --no-switch  лише поставити версію поруч, не міняючи /opt/slate/current і /usr/local/bin/slate (так оновлює `slate update`)
+# SLATE_ROOT замінює /opt/slate (для тестів).
 set -eu
 umask 022
 
@@ -8,7 +10,9 @@ umask 022
 [ "$(uname -m)" = "x86_64" ] || { echo "підтримується лише amd64" >&2; exit 1; }
 
 src=$(cd "$(dirname "$0")" && pwd)
-root=/opt/slate
+root=${SLATE_ROOT:-/opt/slate}
+switch=yes
+[ "${1:-}" = "--no-switch" ] && switch=no
 version=$(cat "$src/VERSION")
 case $version in
   "" | *[!0-9a-z.]* | .*) echo "хибний файл VERSION" >&2; exit 1 ;;
@@ -34,6 +38,7 @@ else
   echo "slate $version встановлено"
 fi
 
+[ "$switch" = yes ] || exit 0
 ln -sfn "releases/$version" "$root/current"
 mkdir -p /usr/local/bin
 ln -sfn "$root/current/venv/bin/slate" /usr/local/bin/slate

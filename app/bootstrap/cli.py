@@ -4,20 +4,27 @@ import argparse
 import getpass
 import json
 import sys
+import tempfile
 from importlib.metadata import version
 from pathlib import Path
 
 from application.install.services import ChatChannel, InstallServices
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError, UnknownStep
+from application.update.run import UpdateSlate
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.system.host import LinuxHost
+from infrastructure.update.github import GitHubReleases, open_url
+from infrastructure.update.local import LocalReleases
+from infrastructure.update.systemd import SystemdServices
 
 DEFAULT_ENV_FILE = "/etc/slate/slate.env"
+SLATE_ROOT = "/opt/slate"
+RELEASES_REPOSITORY = "vshfrost/slate"
 
 
 def _print(text: str) -> None:
@@ -31,6 +38,16 @@ def _install(channel: ChatChannel | None) -> None:
         "Заповни /etc/slate/slate.env і запусти: systemctl start slate-api slate-worker"
         + (" slate-telegram" if installed == "telegram" else "")
     )
+
+
+def _update(requested: str | None) -> int:
+    store = LocalReleases(Path(SLATE_ROOT))
+    with tempfile.TemporaryDirectory(prefix="slate-update-") as workdir:
+        feed = GitHubReleases(RELEASES_REPOSITORY, open_url, workdir)
+        result = UpdateSlate(feed, store, SystemdServices()).execute(requested)
+    ok = result.status in ("updated", "up_to_date")
+    print(result.text, file=sys.stdout if ok else sys.stderr)
+    return 0 if ok else 1
 
 
 def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
@@ -73,6 +90,16 @@ def main(argv: list[str] | None = None) -> None:
         choices=("notificator", "telegram"),
         help="канал чату; без нього — з наявного slate.env, інакше notificator",
     )
+    update = commands.add_parser(
+        "update",
+        help="оновити slate до останнього релізу або вказаної версії (потрібен root)",
+    )
+    update.add_argument(
+        "--version",
+        dest="target",
+        metavar="ВЕРСІЯ",
+        help="поставити цю версію, наприклад 0.2.0 чи 0.3.0rc1 (типово — остання)",
+    )
     setup = commands.add_parser(
         "setup", help="майстер налаштування: мережа, теки, фаєрвол"
     )
@@ -87,6 +114,8 @@ def main(argv: list[str] | None = None) -> None:
     if args.command == "install":
         _install(args.channel)
         return
+    if args.command == "update":
+        raise SystemExit(_update(args.target))
     if args.command == "setup":
         raise SystemExit(_setup(args.step, args.answers, args.env_file))
     parser.print_help()
