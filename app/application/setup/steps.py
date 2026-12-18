@@ -12,6 +12,7 @@ from application.ports.setup import (
     FirewallRule,
     Folders,
     IndexerOffer,
+    JellyfinPlugins,
     JellyfinServers,
     LegacyImport,
     LibrarySpec,
@@ -24,7 +25,7 @@ from application.ports.setup import (
     TmdbKeys,
     TorrServerApi,
 )
-from application.setup import qbittorrent_conf
+from application.setup import qbittorrent_conf, webhook
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -638,6 +639,64 @@ def _jellyfin_step(
     )
 
 
+WEBHOOK_SECRET = "SLATE_JELLYFIN_WEBHOOK_SECRET"  # noqa: S105 — назва ключа, не секрет
+API_PORT = "SLATE_API_PORT"
+_DEFAULT_API_PORT = "8000"
+
+
+def _webhook_step(plugins: JellyfinPlugins, new_secret: Callable[[], str]) -> Step:
+    def run(ctx: StepContext) -> None:
+        url = ctx.current.get(JELLYFIN_URL)
+        key = ctx.current.get(JELLYFIN_API_KEY)
+        if not url or not key:
+            raise SetupError(
+                "Спершу пройди крок Jellyfin (потрібен ключ API): slate setup jellyfin"
+            )
+        # Наявний секрет лишається: його вже знає плагін, а slate читає з налаштувань.
+        secret = ctx.current.get(WEBHOOK_SECRET, "")
+        if len(secret) < webhook.MIN_SECRET_LENGTH:
+            secret = new_secret()
+        port = ctx.current.get(API_PORT) or _DEFAULT_API_PORT
+        option = webhook.hook_option(
+            f"http://127.0.0.1:{port}/jellyfin/webhook", secret
+        )
+
+        def configure() -> None:
+            plugin_id = plugins.plugin_id(url, key, webhook.PLUGIN)
+            if plugin_id is None:
+                ctx.say(f"Ставлю плагін {webhook.PLUGIN} у Jellyfin.")
+                plugins.install(url, key, webhook.PLUGIN)
+                ctx.say("Перезапускаю Jellyfin, щоб підхопити плагін.")
+                plugins.restart(url, key)
+                plugin_id = plugins.plugin_id(url, key, webhook.PLUGIN)
+                if plugin_id is None:
+                    raise SetupError(
+                        f"Плагін {webhook.PLUGIN} не з'явився в Jellyfin після перезапуску. "
+                        "Повтори: slate setup webhook"
+                    )
+            merged = webhook.merge(plugins.configuration(url, key, plugin_id), option)
+            if merged is None:
+                ctx.say("Вебхук slate у плагіні вже налаштований.")
+                return
+            plugins.set_configuration(url, key, plugin_id, merged)
+            ctx.say("Вебхук slate налаштовано: Jellyfin шле подію «переглянуто».")
+
+        _until_up(ctx, "webhook", configure)
+        ctx.save({WEBHOOK_SECRET: secret})
+        ctx.say(
+            f"Секрет вебхука записано в налаштування ({WEBHOOK_SECRET}). "
+            "Щоб slate його підхопив: systemctl restart slate-api"
+        )
+
+    return Step(
+        "webhook",
+        "Вебхук Jellyfin: плагін і секрет",
+        (WEBHOOK_SECRET,),
+        run,
+        secret_keys=(WEBHOOK_SECRET,),
+    )
+
+
 _IMPORT_FOLDER = "IMPORT_FOLDER"
 _NO_PEOPLE = (
     "У slate ще нема жодної людини з чату. Спершу напиши будь-що в групу з ботом "
@@ -742,6 +801,8 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     telegram: TelegramBots | None = None,
     prowlarr: ProwlarrAccess | None = None,
     jellyfin: JellyfinServers | None = None,
+    jellyfin_webhook: JellyfinPlugins | None = None,
+    new_secret: Callable[[], str] | None = None,
     legacy: LegacyImport | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
@@ -763,6 +824,10 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(_prowlarr_step(prowlarr))
     if jellyfin is not None:
         steps.append(_jellyfin_step(jellyfin, folders, service_user))
+    if jellyfin_webhook is not None:
+        if new_secret is None:
+            raise ValueError("Крок webhook потребує генератора секретів (new_secret)")
+        steps.append(_webhook_step(jellyfin_webhook, new_secret))
     steps.append(_params_step())
     if legacy is not None:
         steps.append(_import_step(legacy))

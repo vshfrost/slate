@@ -14,6 +14,7 @@
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` |
+| `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
 | `import` | необов'язково: перенесення даних старого агента ([import.md](import.md)) | — |
 
@@ -90,6 +91,23 @@ slate setup folders     # лише один крок; невідомий кро�
 5. Наприкінці — підказка, як додати сервер у клієнті Jellyfin на ТВ.
 
 Імпорту переглядів зі старого Jellyfin нема: історія починається з нуля.
+
+## Крок `webhook`
+
+Після кроку `jellyfin` (потрібні `SLATE_JELLYFIN_URL` і ключ API; нема — помилка з порадою `slate setup jellyfin`). Людина нічого не
+налаштовує в Jellyfin руками; адмін-пароль не питається, крок працює ключем API slate.
+
+1. Плагіна `Webhook` нема в `GET /Plugins` → `POST /Packages/Installed/Webhook?assemblyGuid=71552a5a-5c5c-4350-a2ae-ebe451a30173`
+   (каталог Jellyfin) і `POST /System/Restart`; майстер чекає, доки Jellyfin знову відповість (до 2 хв). Плагін уже стоїть —
+   ні встановлення, ні перезапуску.
+2. У налаштуваннях плагіна (`/Plugins/<id>/Configuration`) створюється один вебхук `slate`: подія `PlaybackStop`, лише фільми
+   й серії, адреса `http://127.0.0.1:<SLATE_API_PORT, типово 8000>/jellyfin/webhook`, заголовок `Authorization: Bearer <секрет>`,
+   шаблон тіла з [played.md](played.md). Чужі вебхуки плагіна не чіпаються.
+3. Секрет — `secrets.token_urlsafe(32)`; пишеться в `SLATE_JELLYFIN_WEBHOOK_SECRET` і в заголовок плагіна, у вивід не потрапляє.
+   Наявний секрет від 16 символів лишається (його вже знає плагін); коротший замінюється. Після кроку: `systemctl restart slate-api`.
+4. Повтор нічого не дублює: вебхук `slate` оновлюється на місці, а коли він уже збігається — Jellyfin нічого не записує.
+5. Jellyfin не відповів (3 спроби з паузою 1 с) → повідомлення з порадою `systemctl status jellyfin` і питання «Спробувати ще раз?»
+   (`retry:webhook`); відмова → помилка, у `slate.env` нічого не пишеться. Каталог відхилив пакет — помилка без повтору.
 
 ## Крок `import`
 

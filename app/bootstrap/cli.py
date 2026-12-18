@@ -24,6 +24,7 @@ from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.jellyfin import JellyfinApi
+from infrastructure.setup.jellyfin_plugins import JellyfinPluginsApi
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.setup.prowlarr import ProwlarrSetup
@@ -40,6 +41,7 @@ DEFAULT_ENV_FILE = "/etc/slate/slate.env"
 SLATE_ROOT = "/opt/slate"
 RELEASES_REPOSITORY = "vshfrost/slate"
 _PASSWORD_BYTES = 24
+_WEBHOOK_SECRET_BYTES = 32
 
 
 def _print(text: str) -> None:
@@ -102,6 +104,8 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             telegram=BotApi(),
             prowlarr=ProwlarrSetup(),
             jellyfin=JellyfinApi(),
+            jellyfin_webhook=JellyfinPluginsApi(),
+            new_secret=lambda: secrets.token_urlsafe(_WEBHOOK_SECRET_BYTES),
             legacy=LegacyImporter(settings.read),
         ),
         prompter,
