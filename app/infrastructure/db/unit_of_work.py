@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from infrastructure.db.chat_messages.repository import SqlAlchemyChatMessageRepository
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
+from infrastructure.db.played.repository import SqlAlchemyPlayedRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
 from infrastructure.db.series.repository import SqlAlchemySeriesRepository
@@ -64,6 +65,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def series(self) -> SqlAlchemySeriesRepository:
         return SqlAlchemySeriesRepository(self.session)
+
+    @property
+    def played(self) -> SqlAlchemyPlayedRepository:
+        return SqlAlchemyPlayedRepository(self.session)
 
     async def __aenter__(self) -> Self:
         self._session = self._sessions()
