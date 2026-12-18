@@ -43,6 +43,9 @@ services:
       SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
       SLATE_TMDB_URL: ${SLATE_TMDB_URL:-}
       SLATE_TMDB_API_KEY: ${SLATE_TMDB_API_KEY:-}
+      # Каталог назв: «⏳ Чекати» питає Jellyfin (docs/search.md).
+      SLATE_JELLYFIN_URL: ${SLATE_JELLYFIN_URL:-}
+      SLATE_JELLYFIN_API_KEY: ${SLATE_JELLYFIN_API_KEY:-}
       # Перевірка файлів і «вже є».
       SLATE_TORRSERVER_URL: ${SLATE_TORRSERVER_URL:-}
       SLATE_QBIT_URL: ${SLATE_QBIT_URL:-}
