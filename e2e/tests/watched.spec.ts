@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { ADMIN_ID, telegram, uniqueMarker, USER_ID } from "../support/stack";
+import { ADMIN_ID, bearer, JELLYFIN_WEBHOOK_SECRET, telegram, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -19,19 +19,29 @@ const shown = async (method: RegExp, fragment: string, button?: string) => {
   return (await find()).at(-1)!;
 };
 
-test("/log, /watched і «📝»: довга українська сторінка доходить, нотатка лягає в запис", async () => {
+test("/watched читає історію вебхука Jellyfin: довга українська сторінка доходить, нотатка лягає в запис", async ({ request }) => {
   const marker = uniqueMarker("log").slice(0, 12);
-  // Двадцять довгих кириличних записів — найбільше повідомлення списку.
+  // Двадцять довгих кириличних записів — найбільше повідомлення списку; час новіший за все, що вже є в базі.
+  const start = Date.now();
   for (let n = 1; n <= 20; n++) {
-    await telegram.say(ADMIN_ID, `/log ${marker} ${n} ${"Дюна ".repeat(12)}`);
-    await shown(/^send/, `✅ записано: ${marker} ${n} `);
+    const response = await request.post("/jellyfin/webhook", {
+      headers: bearer(JELLYFIN_WEBHOOK_SECRET),
+      data: {
+        NotificationType: "PlaybackStop",
+        ItemType: "Movie",
+        Name: `${marker} ${n} ${"Дюна ".repeat(12)}`,
+        Year: 2021,
+        PlayedToCompletion: true,
+        UtcTimestamp: new Date(start + n * 1000).toISOString(),
+      },
+    });
+    expect(response.status()).toBeLessThan(300);
   }
   await telegram.say(ADMIN_ID, "/watched");
   // Клавіатура додається редагуванням уже надісланого повідомлення.
   const sent = await shown(/^send/, `1. ${marker} 20 `);
   const list = await shown(/^edit/, `1. ${marker} 20 `, "📝 нотатка 1–10");
-  expect(text(list.body)).toContain("E2E User");
-  expect(text(sent.body)).toContain("вручну");
+  expect(text(sent.body)).not.toContain("E2E User");
 
   await telegram.press(ADMIN_ID, { ...list, message_id: Number(list.body["message_id"]) }, "📝 нотатка 1–10");
   const numbers = await shown(/^edit/, `1. ${marker} 20 `, "📝 1");
