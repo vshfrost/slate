@@ -24,7 +24,29 @@ slate --version
 
 - Версія стає в `/opt/slate/releases/<версія>`, `/opt/slate/current` і `/usr/local/bin/slate` вказують на неї.
 - Повторний запуск тієї самої версії її не перебудовує; старі версії лишаються.
-- PostgreSQL, ffmpeg, інші сервіси й systemd-юніти `install.sh` не ставить.
+- PostgreSQL, ffmpeg, інші сервіси й systemd-юніти `install.sh` не ставить: юніти ставить `slate install`.
+
+## Поставити сервіси
+
+Після `install.sh`, від root:
+
+```bash
+sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env, інакше notificator
+sudoedit /etc/slate/slate.env
+sudo systemctl start slate-api slate-worker slate-telegram
+```
+
+- Створює системного користувача `slate` (без входу й домашньої теки) і `/etc/slate/slate.env` із правами 0600. Наявний
+  `slate.env` не змінюється, зокрема коли `--channel` інший.
+- Пише `/etc/systemd/system/slate-{api,worker,telegram,migrate}.service`, перечитує юніти й вмикає `slate-api`,
+  `slate-worker` та, лише для каналу `telegram`, `slate-telegram`. Не запускає: спершу заповни `slate.env`
+  (`SLATE_DATABASE_URL` і поля каналу, див. `infra/.env.example`).
+- `slate-migrate` — разовий (`oneshot`): міграції, потім початкові користувачі з `SLATE_BOOTSTRAP_USERS`. Кожен сервіс
+  вимагає його (`Requires=`/`After=`), тож він іде першим. Після нової версії: `systemctl restart slate-migrate slate-api slate-worker`.
+- Сервіси працюють від `slate`, читають `/etc/slate/slate.env` і перезапускаються при падінні (`Restart=on-failure`).
+  API слухає `127.0.0.1:8000`; змінюють `SLATE_API_HOST` і `SLATE_API_PORT` у `slate.env`.
+- Повторний запуск безпечний: юніти перезаписуються тим самим текстом, користувач і `slate.env` лишаються.
+- Ставить лише процеси slate: PostgreSQL, Prowlarr, qBittorrent та інші сервіси — окремо.
 
 ## Зібрати й перевірити локально
 
@@ -34,6 +56,7 @@ Linux x86_64, curl, Docker і мережа (GitHub, PyPI):
 infra/release/bundle.sh 0.1.0
 infra/release/check-bundle.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
 infra/release/check-install.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
+infra/release/check-units.sh dist/slate-server-0.1.0-linux-amd64.tar.gz   # потрібна мережа: ставить systemd для systemd-analyze verify
 ```
 
 В архіві: wheel slate і wheelhouse залежностей за `uv.lock`, `requirements.txt` з хешами, Python (у Debian 13 лише 3.13),

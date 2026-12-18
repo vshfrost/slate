@@ -9,19 +9,107 @@ ChatChannel = Literal["notificator", "telegram"]
 SERVICE_USER = "slate"
 ENV_FILE = "/etc/slate/slate.env"
 UNIT_DIR = "/etc/systemd/system"
+PYTHON = "/opt/slate/current/venv/bin/python"
+# Файл налаштувань містить токени: читає його лише root (systemd передає значення сервісу).
+ENV_FILE_MODE = 0o600
+UNIT_MODE = 0o644
+
+MIGRATE = "slate-migrate.service"
+API = "slate-api.service"
+WORKER = "slate-worker.service"
+TELEGRAM = "slate-telegram.service"
+
+_CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
+_DEFAULT_CHANNEL: ChatChannel = "notificator"
+_CHANNEL_KEYS: dict[ChatChannel, tuple[str, ...]] = {
+    "notificator": (
+        "SLATE_CHAT_TOKEN",
+        "SLATE_NOTIFICATOR_URL",
+        "SLATE_NOTIFICATOR_TOKEN",
+        "SLATE_CHAT_CALLBACK_URL",
+    ),
+    "telegram": ("SLATE_TELEGRAM_BOT_TOKEN", "SLATE_TELEGRAM_CHAT_ID"),
+}
+
+_SERVICE_COMMON = f"""User={SERVICE_USER}
+Group={SERVICE_USER}
+EnvironmentFile={ENV_FILE}"""
+
+
+def _migrate_unit() -> str:
+    return f"""[Unit]
+Description=Slate: міграції бази й початкові користувачі
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+{_SERVICE_COMMON}
+ExecStart={PYTHON} -m bootstrap.migrate
+ExecStart={PYTHON} -m bootstrap.users
+"""
+
+
+def _long_running_unit(description: str, command: str, *, environment: str = "") -> str:
+    return f"""[Unit]
+Description={description}
+Requires={MIGRATE}
+After={MIGRATE}
+
+[Service]
+{environment}{_SERVICE_COMMON}
+ExecStart={PYTHON} {command}
+Restart=on-failure
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
+"""
 
 
 def render_units() -> dict[str, str]:
     """Ім'я файлу юніта → його текст."""
-    raise NotImplementedError
+    return {
+        MIGRATE: _migrate_unit(),
+        API: _long_running_unit(
+            "Slate: API",
+            "-m uvicorn --factory bootstrap.api:create_app"
+            " --host ${SLATE_API_HOST} --port ${SLATE_API_PORT}",
+            # Значення з файлу налаштувань перекривають ці типові.
+            environment="Environment=SLATE_API_HOST=127.0.0.1 SLATE_API_PORT=8000\n",
+        ),
+        WORKER: _long_running_unit("Slate: воркер задач", "-m bootstrap.worker"),
+        TELEGRAM: _long_running_unit(
+            "Slate: вхідні повідомлення Telegram", "-m bootstrap.telegram"
+        ),
+    }
 
 
 def units_to_enable(channel: ChatChannel) -> tuple[str, ...]:
-    raise NotImplementedError
+    # Міграції окремо не вмикаємо: їх тягне Requires= від кожного сервісу.
+    units = (API, WORKER)
+    return (*units, TELEGRAM) if channel == "telegram" else units
 
 
 def render_env(channel: ChatChannel) -> str:
-    raise NotImplementedError
+    keys = "\n".join(f"# {key}=" for key in _CHANNEL_KEYS[channel])
+    return f"""# Налаштування slate. Права 0600; `slate install` цей файл не перезаписує.
+# Розкоментуй і заповни значення, потім: systemctl start slate-api slate-worker
+{_CHANNEL_KEY}={channel}
+# SLATE_DATABASE_URL=postgresql+psycopg://slate:<пароль>@127.0.0.1:5432/slate
+{keys}
+# Початкові користувачі `id:роль,id:роль`, роль admin або user.
+# SLATE_BOOTSTRAP_USERS=
+"""
+
+
+def _channel_from_env(text: str | None) -> ChatChannel:
+    for line in (text or "").splitlines():
+        key, _, value = line.partition("=")
+        if key.strip() == _CHANNEL_KEY:
+            return "telegram" if value.strip() == "telegram" else _DEFAULT_CHANNEL
+    return _DEFAULT_CHANNEL
 
 
 class InstallServices:
@@ -29,5 +117,22 @@ class InstallServices:
         self._host = host
 
     def execute(self, channel: ChatChannel | None = None) -> ChatChannel:
-        """Повертає канал, для якого поставлено сервіси."""
-        raise NotImplementedError
+        """Повертає канал, для якого поставлено сервіси.
+
+        Канал не вказано — береться з наявного файлу налаштувань, інакше notificator.
+        Повторний запуск безпечний: юніти замінюються тим самим текстом, файл налаштувань не чіпається.
+        """
+        host = self._host
+        if channel is None:
+            channel = _channel_from_env(host.read_file(ENV_FILE))
+        if not host.user_exists(SERVICE_USER):
+            host.create_system_user(SERVICE_USER)
+        host.create_file_if_missing(ENV_FILE, render_env(channel), mode=ENV_FILE_MODE)
+        for name, text in render_units().items():
+            host.write_file(f"{UNIT_DIR}/{name}", text, mode=UNIT_MODE)
+        host.reload_units()
+        enable = units_to_enable(channel)
+        host.enable_units(enable)
+        if TELEGRAM not in enable:
+            host.disable_units((TELEGRAM,))
+        return channel
