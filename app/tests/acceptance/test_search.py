@@ -59,6 +59,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.tmdb import TmdbCatalog
+from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
@@ -78,6 +79,8 @@ from tests.support.torrents import (
     FakeStreamer,
     info_hash_of,
 )
+from tests.support.tvmaze import BASE_URL as TVMAZE_URL
+from tests.support.tvmaze import FakeTvmaze, Show
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
 from tests.support.wikidata import BASE_URL as WIKIDATA_URL
@@ -87,6 +90,7 @@ scenarios(
     "features/search_two_languages.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
+    "features/search_tvmaze.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
     "features/release_card.feature",
@@ -466,17 +470,28 @@ def wikidata_user_agent(wikidata: FakeWikidata, name: str) -> None:
     assert wikidata.user_agents[0].startswith(f"{name}/")
 
 
+@pytest.fixture
+def tvmaze() -> FakeTvmaze:
+    return FakeTvmaze()
+
+
 def _jellyfin_catalog(
     monkeypatch: pytest.MonkeyPatch,
     catalog: FakeCatalog,
     jellyfin: FakeJellyfinSearch,
     wikidata: FakeWikidata,
+    tvmaze: FakeTvmaze,
     *,
     key: str,
     tmdb: TitleCatalog | None = None,
 ) -> None:
     def urlopen(request: urllib.request.Request, timeout: float | None = None) -> Any:
-        fake = wikidata if request.full_url.startswith(WIKIDATA_URL) else jellyfin
+        if request.full_url.startswith(WIKIDATA_URL):
+            fake: Any = wikidata
+        elif request.full_url.startswith(TVMAZE_URL):
+            fake = tvmaze
+        else:
+            fake = jellyfin
         return fake.urlopen(request, timeout)
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
@@ -486,6 +501,7 @@ def _jellyfin_catalog(
         timeout=1,
         tmdb=tmdb or FakeCatalog(),
         wikidata=WikidataRuntimes(base_url=WIKIDATA_URL, timeout=3),
+        tvmaze=TvmazeShows(base_url=TVMAZE_URL, timeout=1),
     )
 
 
@@ -495,19 +511,25 @@ def catalog_is_jellyfin(
     catalog: FakeCatalog,
     jellyfin: FakeJellyfinSearch,
     wikidata: FakeWikidata,
+    tvmaze: FakeTvmaze,
 ) -> None:
-    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, key=API_KEY)
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY)
 
 
-@given("каталог назв — Jellyfin без ключа TMDB")
-def catalog_is_jellyfin_without_tmdb(
+@given("каталог назв — Jellyfin і TVmaze")
+def catalog_is_jellyfin_and_tvmaze(
     monkeypatch: pytest.MonkeyPatch,
     catalog: FakeCatalog,
     jellyfin: FakeJellyfinSearch,
     wikidata: FakeWikidata,
+    tvmaze: FakeTvmaze,
 ) -> None:
-    tmdb = TmdbCatalog(base_url="http://tmdb.test/3", api_key="", timeout=1)
-    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, key=API_KEY, tmdb=tmdb)
+    # TMDB для серіалів уже не питаємо: його відповіді (12 серій, 1 хв, сезон 5) не повинні знадобитись.
+    tmdb = FakeCatalog()
+    tmdb.episodes, tmdb.runtime, tmdb.season = 12, 1, 5
+    _jellyfin_catalog(
+        monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY, tmdb=tmdb
+    )
 
 
 @given("каталог назв — Jellyfin без ключа")
@@ -516,8 +538,96 @@ def catalog_is_jellyfin_keyless(
     catalog: FakeCatalog,
     jellyfin: FakeJellyfinSearch,
     wikidata: FakeWikidata,
+    tvmaze: FakeTvmaze,
 ) -> None:
-    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, key="")
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, tvmaze, key="")
+
+
+@given("каталог назв — Jellyfin без ключа TMDB")
+def catalog_is_jellyfin_without_tmdb(
+    monkeypatch: pytest.MonkeyPatch,
+    catalog: FakeCatalog,
+    jellyfin: FakeJellyfinSearch,
+    wikidata: FakeWikidata,
+    tvmaze: FakeTvmaze,
+) -> None:
+    tmdb = TmdbCatalog(base_url="http://tmdb.test/3", api_key="", timeout=1)
+    _jellyfin_catalog(
+        monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY, tmdb=tmdb
+    )
+
+
+@given(parsers.parse('у Jellyfin серіал {tmdb_id:d} має лише TVDB-id "{tvdb}"'))
+def jellyfin_only_tvdb(jellyfin: FakeJellyfinSearch, tmdb_id: int, tvdb: str) -> None:
+    _jellyfin_work(jellyfin, tmdb_id).ids = {"Tvdb": tvdb}
+
+
+@given(parsers.parse("у Jellyfin серіал {tmdb_id:d} без id IMDb і TVDB"))
+def jellyfin_no_ids(jellyfin: FakeJellyfinSearch, tmdb_id: int) -> None:
+    _jellyfin_work(jellyfin, tmdb_id).ids = {}
+
+
+def _jellyfin_work(jellyfin: FakeJellyfinSearch, tmdb_id: int) -> Work:
+    return next(w for w in jellyfin.works if w.tmdb_id == tmdb_id)
+
+
+@given(parsers.parse('TVmaze знає серіал {show_id:d} з IMDb "{imdb}"'))
+def tvmaze_knows_imdb(tvmaze: FakeTvmaze, show_id: int, imdb: str) -> None:
+    tvmaze.shows.append(Show(id=show_id, imdb=imdb))
+
+
+@given(parsers.parse('TVmaze знає серіал {show_id:d} з TVDB "{tvdb}"'))
+def tvmaze_knows_tvdb(tvmaze: FakeTvmaze, show_id: int, tvdb: str) -> None:
+    tvmaze.shows.append(Show(id=show_id, tvdb=int(tvdb)))
+
+
+def _show(tvmaze: FakeTvmaze, show_id: int) -> Show:
+    return next(s for s in tvmaze.shows if s.id == show_id)
+
+
+@given(
+    parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} на {count:d} серій")
+)
+def tvmaze_season(tvmaze: FakeTvmaze, show_id: int, season: int, count: int) -> None:
+    _show(tvmaze, show_id).seasons[season] = count
+
+
+@given(
+    parsers.parse(
+        "у TVmaze серіал {show_id:d} має анонсований сезон {season:d} без кількості серій"
+    )
+)
+def tvmaze_announced(tvmaze: FakeTvmaze, show_id: int, season: int) -> None:
+    _show(tvmaze, show_id).seasons[season] = None
+
+
+@given(
+    parsers.parse(
+        "у TVmaze серіал {show_id:d} середня тривалість серії {minutes:d} хвилина"
+    )
+)
+def tvmaze_runtime(tvmaze: FakeTvmaze, show_id: int, minutes: int) -> None:
+    _show(tvmaze, show_id).average_runtime = minutes
+
+
+@given("TVmaze не відповідає")
+def tvmaze_down(tvmaze: FakeTvmaze) -> None:
+    tvmaze.down = True
+
+
+@then(parsers.parse('у TVmaze питали "{request}"'))
+def tvmaze_was_asked(tvmaze: FakeTvmaze, request: str) -> None:
+    assert request in tvmaze.asked
+
+
+@then(parsers.parse('у TVmaze не питали "{request}"'))
+def tvmaze_was_not_asked(tvmaze: FakeTvmaze, request: str) -> None:
+    assert not [asked for asked in tvmaze.asked if request in asked]
+
+
+@then("TVmaze нічого не питали")
+def tvmaze_not_asked(tvmaze: FakeTvmaze) -> None:
+    assert tvmaze.asked == []
 
 
 @then(parsers.re(r"Jellyfin спитано: (?P<queries>.+)$"))
@@ -557,9 +667,23 @@ def prowlarr_fails(index: FakeIndex, query: str) -> None:
 
 @given(parsers.parse('Prowlarr за запитом "{query}" віддає роздачі:'))
 def prowlarr_releases(index: FakeIndex, query: str, datatable: list[list[str]]) -> None:
+    _prowlarr_releases(index, query, datatable, category=None)
+
+
+@given(parsers.parse('Prowlarr за запитом "{query}" віддає серіальні роздачі:'))
+def prowlarr_series_releases(
+    index: FakeIndex, query: str, datatable: list[list[str]]
+) -> None:
+    _prowlarr_releases(index, query, datatable, category=5000)
+
+
+def _prowlarr_releases(
+    index: FakeIndex, query: str, datatable: list[list[str]], *, category: int | None
+) -> None:
     header, *rows = datatable
     index.releases[query] = [
         FoundRelease(
+            category=category,
             title=row["назва"],
             indexer=row["трекер"],
             link=row["лінк"],
