@@ -11,6 +11,7 @@
 | `tmdb` | ключ TMDB API v3; перевіряється запитом `/authentication`, хибний — повтор, Enter — пропустити (пошук без постерів і другої мови) | `SLATE_TMDB_API_KEY` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
+| `import` | необов'язково: перенесення даних старого агента ([import.md](import.md)) | — |
 
 ```bash
 slate setup             # усі кроки по черзі
@@ -35,6 +36,23 @@ slate setup folders     # лише один крок; невідомий кро�
    базу командою `python -m bootstrap.users`.
 5. Три спроби без повідомлення → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
    майстер просить зняти webhook (`deleteWebhook`). Канал notificator майстер не налаштовує.
+
+## Крок `import`
+
+Останній, необов'язковий: «Перенести дані зі старого агента?» — за замовчуванням «ні», крок пропускається. Потребує, щоб
+`slate.env` мав адресу бази (після `slate install`), і щоб у чаті вже писали (див. нижче).
+
+1. Питає теку з файлами старого агента. Нема теки або нема жодного з `watched.md`, `series_watch.json`, `waitlist.json`,
+   `speed_log.json` → помилка зі списком файлів, що шукали.
+2. У slate ще нема людей чату → помилка з порадою спершу написати в групу з ботом.
+3. Показує `старе імʼя → імʼя в чаті (id)`; імена зі старої історії шукаються серед людей чату без урахування регістру. Імені, якого
+   нема, крок питає, хто це (імʼя чи id в чаті) — це `--user` імпорту.
+4. Лист очікування не порожній → питає, хто його додав (`--waitlist-owner`). Для листа потрібен `SLATE_TMDB_API_KEY`.
+5. Запускає той самий імпорт і друкує його звіт: скільки додано, скільки вже було, що пропущено й чому. Повторний запуск
+   `slate setup import` нічого не дублює.
+
+Питання для `--answers`: `import:run`, `IMPORT_FOLDER`, `IMPORT_USER:<старе імʼя>`, `IMPORT_WAITLIST_OWNER`.
+Імпорту переглядів Jellyfin нема.
 
 ## Без розмови (тести)
 
