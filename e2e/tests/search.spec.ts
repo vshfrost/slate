@@ -1,7 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  PROWLARR_API_KEY, prowlarr, serviceLog, telegram, TMDB_API_KEY, tmdb, uniqueMarker, USER_ID,
+  jellyfin, PROWLARR_API_KEY, prowlarr, serviceLog, telegram, TMDB_API_KEY, tmdb, uniqueMarker, USER_ID,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -63,7 +63,15 @@ test("назва в чаті → підтвердження → результа
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
   expect(asked.map((r) => r.query)).toEqual([query, other]);
   expect(asked[0]).toMatchObject({ type: "search", key: true, categories: ["2000", "5000", "3020"] });
-  expect((await tmdb.requests()).find((r) => r.query === query)).toMatchObject({ language: "en-US" });
+  // Назву шукали мовою запиту в фільмах і серіалах, другу мову взяли за id TMDB; сам TMDB про назву не питали.
+  // Стек спільний: запити за id 693134 лишились і від інших тестів, тож за id перевіряємо лише наявність.
+  const jellyfinAsked = (await jellyfin.searches()).map(({ kind, name, language, tmdb }) => ({ kind, name, language, tmdb }));
+  expect(jellyfinAsked.filter((r) => r.name === query)).toEqual([
+    { kind: "Movie", name: query, language: "uk", tmdb: null },
+    { kind: "Series", name: query, language: "uk", tmdb: null },
+  ]);
+  expect(jellyfinAsked).toContainEqual({ kind: "Movie", name: null, language: "en", tmdb: "693134" });
+  expect((await tmdb.requests()).filter((r) => r.query === query)).toEqual([]);
 
   expectNoSecrets(await allSent());
   expectNoSecrets(logs());
@@ -80,9 +88,9 @@ test("Prowlarr відповідає 500 → зрозуміле повідомл�
   expectNoSecrets(logs());
 });
 
-test("TMDB відповідає 500 → пошук триває, у чаті попередження", async () => {
-  const query = uniqueMarker("без-tmdb");
-  await tmdb.title({ query, status: 500 });
+test("Jellyfin відповідає 500 → пошук триває, у чаті попередження", async () => {
+  const query = uniqueMarker("без-jellyfin");
+  await jellyfin.title({ query, status: 500 });
   await prowlarr.releases(query, [release("Film 2024 1080p WEB-DL", "d")]);
   await telegram.say(USER_ID, query);
   await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("TMDB не відповідає");

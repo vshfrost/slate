@@ -1,6 +1,7 @@
 """Кроки для features/search_*.feature."""
 
 import logging
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import time, timedelta
@@ -24,7 +25,7 @@ from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import Job
-from application.ports.media import TitleMatch, WorkDetails
+from application.ports.media import TitleCatalog, TitleMatch, WorkDetails
 from application.ports.messenger import (
     Button,
     MessengerUnavailable,
@@ -56,8 +57,16 @@ from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
+from infrastructure.media.jellyfin_catalog import JellyfinCatalog
+from infrastructure.media.tmdb import TmdbCatalog
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
+from tests.support.jellyfin_catalog import (
+    API_KEY,
+    BASE_URL,
+    FakeJellyfinSearch,
+    Work,
+)
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
@@ -73,6 +82,7 @@ from tests.support.watched import watched as watched_parts
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_jellyfin_catalog.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
     "features/release_card.feature",
@@ -244,6 +254,7 @@ def chat(
 def clicks(
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
+    catalog: FakeCatalog,
     clock: FakeClock,
     queue: PostgresJobQueue,
     owned: OwnedLookup,
@@ -261,7 +272,7 @@ def clicks(
             owned=owned,
             streamer=streamer,
             ids=ids,
-            waiting=add_to_waitlist(uow, messenger, clock, ids),
+            waiting=add_to_waitlist(uow, messenger, clock, ids, catalog),
         ),
         download_clicks=DownloadClicks(
             downloads=downloads, messenger=messenger, clock=clock, listing=listing
@@ -375,6 +386,91 @@ def tmdb_knows(
     catalog.matches[title, language] = TitleMatch(
         tmdb_id=1, kind="movie", title=other, poster=poster
     )
+
+
+@pytest.fixture
+def jellyfin() -> FakeJellyfinSearch:
+    return FakeJellyfinSearch()
+
+
+@given(
+    parsers.re(
+        r'Jellyfin знає (?P<kind>фільм|серіал) (?P<tmdb_id>\d+) з назвами "(?P<ua>[^"]+)" і "(?P<en>[^"]+)", '
+        r'рік (?P<year>\d+), постер "(?P<poster>[^"]+)"'
+    )
+)
+def jellyfin_knows(
+    jellyfin: FakeJellyfinSearch,
+    kind: str,
+    tmdb_id: str,
+    ua: str,
+    en: str,
+    year: str,
+    poster: str,
+) -> None:
+    jellyfin.works.append(
+        Work(
+            kind="movie" if kind == "фільм" else "tv",
+            tmdb_id=int(tmdb_id),
+            names={"uk": ua, "en": en},
+            year=int(year),
+            poster=poster,
+        )
+    )
+
+
+@given("Jellyfin не відповідає на пошук назв")
+def jellyfin_search_down(jellyfin: FakeJellyfinSearch) -> None:
+    jellyfin.down = True
+
+
+def _jellyfin_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+    catalog: FakeCatalog,
+    jellyfin: FakeJellyfinSearch,
+    *,
+    key: str,
+    tmdb: TitleCatalog,
+) -> None:
+    monkeypatch.setattr(urllib.request, "urlopen", jellyfin.urlopen)
+    catalog.real = JellyfinCatalog(base_url=BASE_URL, api_key=key, timeout=1, tmdb=tmdb)
+
+
+@given("каталог назв — Jellyfin")
+def catalog_is_jellyfin(
+    monkeypatch: pytest.MonkeyPatch, catalog: FakeCatalog, jellyfin: FakeJellyfinSearch
+) -> None:
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, key=API_KEY, tmdb=FakeCatalog())
+
+
+@given("каталог назв — Jellyfin без ключа")
+def catalog_is_jellyfin_keyless(
+    monkeypatch: pytest.MonkeyPatch, catalog: FakeCatalog, jellyfin: FakeJellyfinSearch
+) -> None:
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, key="", tmdb=FakeCatalog())
+
+
+@given("каталог назв — Jellyfin без ключа TMDB")
+def catalog_is_jellyfin_without_tmdb(
+    monkeypatch: pytest.MonkeyPatch, catalog: FakeCatalog, jellyfin: FakeJellyfinSearch
+) -> None:
+    tmdb = TmdbCatalog(base_url="http://tmdb.test/3", api_key="", timeout=1)
+    _jellyfin_catalog(monkeypatch, catalog, jellyfin, key=API_KEY, tmdb=tmdb)
+
+
+@then(parsers.re(r"Jellyfin спитано: (?P<queries>.+)$"))
+def jellyfin_asked(jellyfin: FakeJellyfinSearch, queries: str) -> None:
+    assert jellyfin.asked == _quoted(queries)
+
+
+@then(parsers.parse("у збереженому пошуку id TMDB {tmdb_id:d}"))
+def stored_tmdb_id(portal: BlockingPortal, engine: AsyncEngine, tmdb_id: int) -> None:
+    async def read() -> list[int]:
+        async with engine.connect() as conn:
+            rows = await conn.execute(text("SELECT data FROM searches"))
+            return [data["match"]["tmdb_id"] for (data,) in rows]
+
+    assert portal.call(read) == [tmdb_id]
 
 
 @given(parsers.parse("тривалість твору за TMDB {minutes:d} хвилин"))

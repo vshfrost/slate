@@ -173,7 +173,7 @@ class Settings(BaseSettings):
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
     bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
 
-    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа TMDB — без другої мови й постера.
+    # Пошук. Без ключа Prowlarr пошук відповідає «не відповідає»; без ключа Jellyfin (каталог назв) — без другої мови й постера, без ключа TMDB — без тривалості й серій.
     prowlarr_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:9696")
     prowlarr_api_key: SecretStr = SecretStr("")
     # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
