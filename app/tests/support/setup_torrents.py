@@ -3,12 +3,14 @@
 import base64
 import hashlib
 import io
+import json
 import urllib.error
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass, field
 from email.message import Message
 from pathlib import Path
+from typing import Any
 
 _PBKDF2_ITERATIONS = 100_000
 _DEFAULT_PORT = 8080
@@ -120,3 +122,56 @@ class FakeQbittorrent:
             )
             return _Response(f"[{body}]".encode())
         raise AssertionError(f"неочікуваний запит: {url.path}")
+
+
+@dataclass
+class FakeTorrServer:
+    """TorrServer: `POST /settings` (get/set, set замінює налаштування цілком), `POST /torrents` (list), `GET /echo`."""
+
+    port: int = 8090
+    settings: dict[str, Any] = field(
+        default_factory=lambda: {
+            "CacheSize": 67108864,
+            "ReaderReadAHead": 95,
+            "PreloadCache": 50,
+            "UseDisk": False,
+            "TorrentsSavePath": "",
+        }
+    )
+    torrents: list[str] = field(default_factory=list)
+    down_for: int = 0
+    rejects_set: bool = False
+    requests: list[str] = field(default_factory=list)
+    set_calls: list[dict[str, Any]] = field(default_factory=list)
+
+    def urlopen(
+        self, request: urllib.request.Request, timeout: float | None = None
+    ) -> io.BytesIO:
+        url = urllib.parse.urlsplit(request.full_url)
+        assert url.hostname == "127.0.0.1", url.hostname
+        assert url.port == self.port, f"TorrServer слухає {self.port}, а не {url.port}"
+        self.requests.append(f"{request.get_method()} {url.path}")
+        if self.down_for > 0:
+            self.down_for -= 1
+            raise urllib.error.URLError("connection refused")
+        if url.path == "/echo":
+            return io.BytesIO(b"MatriX.141")
+        assert isinstance(request.data, bytes)
+        body = json.loads(request.data)
+        if url.path == "/settings" and body["action"] == "get":
+            return io.BytesIO(json.dumps(self.settings).encode())
+        if url.path == "/settings" and body["action"] == "set":
+            if self.rejects_set:
+                raise urllib.error.HTTPError(
+                    request.full_url, 500, "boom", Message(), io.BytesIO(b"boom")
+                )
+            self.set_calls.append(body["sets"])
+            self.settings = dict(body["sets"])
+            return io.BytesIO(b"")
+        if url.path == "/torrents" and body["action"] == "list":
+            listed = [
+                {"hash": f"{i:040x}", "title": name}
+                for i, name in enumerate(self.torrents, start=1)
+            ]
+            return io.BytesIO(json.dumps(listed).encode())
+        raise AssertionError(f"неочікуваний запит: {url.path} {body}")

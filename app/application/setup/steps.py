@@ -14,6 +14,7 @@ from application.ports.setup import (
     QBittorrentProfile,
     TelegramBots,
     TmdbKeys,
+    TorrServerApi,
 )
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
@@ -155,6 +156,8 @@ QBIT_URL = "SLATE_QBIT_URL"
 QBIT_USER = "SLATE_QBIT_USER"
 QBIT_PASSWORD = "SLATE_QBIT_PASSWORD"  # noqa: S105 — назва змінної, не секрет
 QBIT_SAVE_PATH = "SLATE_QBIT_SAVE_PATH"
+TORRSERVER_URL = "SLATE_TORRSERVER_URL"
+TORRSERVER_CACHE_MB = "SLATE_TORRSERVER_CACHE_MB"
 TMDB_API_KEY = "SLATE_TMDB_API_KEY"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
@@ -225,6 +228,18 @@ def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
         (QBIT_URL, QBIT_USER, QBIT_PASSWORD, QBIT_SAVE_PATH),
         run,
         secret_keys=(QBIT_PASSWORD,),
+    )
+
+
+def _torrserver_step(api: TorrServerApi) -> Step:
+    def run(ctx: StepContext) -> None:
+        raise NotImplementedError
+
+    return Step(
+        "torrserver",
+        "TorrServer: адреса й кеш",
+        (TORRSERVER_URL, TORRSERVER_CACHE_MB),
+        run,
     )
 
 
@@ -346,6 +361,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     firewall: Firewall,
     *,
     qbittorrent: tuple[QBittorrentApi, QBittorrentProfile] | None = None,
+    torrserver: TorrServerApi | None = None,
     tmdb: TmdbKeys | None = None,
     telegram: TelegramBots | None = None,
     group_wait_seconds: float = 60.0,
@@ -358,6 +374,8 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     ]
     if qbittorrent is not None:
         steps.append(_qbittorrent_step(*qbittorrent))
+    if torrserver is not None:
+        steps.append(_torrserver_step(torrserver))
     if tmdb is not None:
         steps.append(_tmdb_step(tmdb))
     if telegram is not None:
