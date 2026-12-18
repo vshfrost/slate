@@ -11,18 +11,21 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from tests.support.bot_api import FakeBotApi
+from domain.identity.access import Action
+from tests.support.bot_api import FakeBotApi, refusal
 from tests.support.telegram import register_person, telegram_people
 from tests.support.updates import (
     OTHER_CHAT,
     TOKEN,
     VERSION,
     Bot,
+    click,
     message,
 )
 
 scenarios(
     "features/telegram_inbound.feature",
+    "features/telegram_buttons.feature",
 )
 
 
@@ -138,3 +141,78 @@ def welcomed(bot: Bot, name: str) -> None:
     welcome, version = bot.sent()
     assert welcome.startswith(f"<b>Вітаю, {name}!</b>")
     assert version.endswith(f"slate {VERSION}")
+
+
+# --- кнопки
+
+
+@given(parsers.parse('бот надіслав кнопку "{action}"'), target_fixture="button")
+def sent_button(bot: Bot, action: str) -> str:
+    return bot.push_button(Action(action))
+
+
+@given("бот надіслав кнопку гортання пошуку, якого вже нема", target_fixture="button")
+def sent_page_button(bot: Bot) -> str:
+    return bot.push_button(Action.PAGE, search="0" * 32, page=2)
+
+
+@given("у черзі натискання цієї кнопки")
+def queued_click(bot: Bot, button: str) -> None:
+    bot.api.updates.append(click(10, button))
+
+
+@given("у черзі натискання цієї кнопки в іншому чаті")
+def queued_foreign_click(bot: Bot, button: str) -> None:
+    bot.api.updates.append(click(10, button, chat=OTHER_CHAT))
+
+
+@given(parsers.parse('у черзі натискання цієї кнопки людиною {sender:d} "{name}"'))
+def queued_new_click(bot: Bot, button: str, sender: int, name: str) -> None:
+    bot.api.updates.append(click(10, button, sender=sender, first_name=name))
+
+
+@given("у черзі натискання з невідомим ключем")
+def queued_unknown_click(bot: Bot) -> None:
+    bot.api.updates.append(click(10, "unknown.0123456789abcdef"))
+
+
+@given(parsers.parse("у черзі натискання кнопки, якій {days:d} день"))
+def queued_old_click(
+    bot: Bot, portal: BlockingPortal, engine: AsyncEngine, days: int
+) -> None:
+    button = bot.push_button(Action.VERSION)
+    execute(
+        portal,
+        engine,
+        "UPDATE chat_messages SET created_at = now() - make_interval(days => :days)",
+        days=days,
+    )
+    bot.api.updates.append(click(10, button))
+
+
+@given(parsers.parse('Telegram відповідає на "{method}" кодом {status:d}'))
+def method_refused(bot: Bot, method: str, status: int) -> None:
+    bot.api.answer(method, refusal(status, "Bad Request: query is too old"))
+
+
+@then("на натискання відповіли без тексту")
+def answered_silently(bot: Bot) -> None:
+    assert bot.answers() == [{"callback_query_id": "q10"}]
+
+
+@then(parsers.parse('на натискання відповіли "{reply}"'))
+def answered_with(bot: Bot, reply: str) -> None:
+    assert bot.answers() == [
+        {"callback_query_id": "q10", "text": reply, "show_alert": True}
+    ]
+
+
+@then("на натискання не відповідали")
+def not_answered(bot: Bot) -> None:
+    assert bot.answers() == []
+
+
+@then(parsers.parse('бот надіслав повідомлення з заголовком "{title}"'))
+def titled(bot: Bot, title: str) -> None:
+    (body,) = bot.sent()
+    assert body.startswith(f"<b>{title}</b>"), body
