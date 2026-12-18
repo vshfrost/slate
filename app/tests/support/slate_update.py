@@ -10,9 +10,9 @@ from pathlib import Path
 from application.ports.updates import (
     Download,
     MigrationFailed,
-    RestartFailed,
     ReleaseNotFound,
     ReleaseStore,
+    RestartFailed,
 )
 
 # Заглушка install.sh з архіву: те саме, що справжній, але без root і мережі.
