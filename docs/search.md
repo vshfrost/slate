@@ -29,7 +29,7 @@
 
 Потрібен ключ Jellyfin з правами адміна (його створює крок майстра `slate setup`). Нема ключа чи Jellyfin не відповідає —
 каталог недоступний: пошук іде лише назвою з чату з приміткою, «⏳ Чекати» відповідає «не додано».
-Серії й тривалість серіалу досі беруться з TMDB: без його ключа вони «невідомі», порада рахується за роздільністю.
+Тривалість фільму дає Wikidata, серії й тривалість серіалу — TVmaze; обидва без ключа, TMDB пошук більше не питає.
 
 ## Тривалість фільму (Wikidata)
 
@@ -40,6 +40,17 @@
 3. Запит несе `User-Agent: slate/1 (https://github.com/vshfrost/slate)` — Wikidata вимагає назву клієнта. Не змінюй його на загальний.
 4. Wikidata не знає тривалості, відповіла помилкою чи не вклалась у `SLATE_WIKIDATA_TIMEOUT_SECONDS` (3 с) — тривалість
    «невідома», порада за роздільністю; приміток у результат це не додає, пошук не чекає довше.
+
+## Серіали (TVmaze)
+
+`TvmazeShows` (`infrastructure/media/tvmaze.py`) дає серіалам кількість серій сезону, найновіший сезон і тривалість серії; ключ не потрібен.
+`JellyfinCatalog` бере IMDb- і TVDB-id серіалу з `ProviderIds` відповіді Jellyfin (запам'ятовує з пошуку, інакше питає ще раз за id TMDB).
+
+1. `GET /lookup/shows?imdb=<id>`, а без IMDb-id — `?thetvdb=<id>`. Нема ні одного id — TVmaze не питаємо.
+2. Тривалість серії — `averageRuntime` (інакше `runtime`) з відповіді.
+3. `GET /shows/<id>/seasons`: `number` → `episodeOrder`. Анонсований сезон має `episodeOrder: null` — він є найновішим, а серій у ньому «невідомо».
+4. «Невідомо» (`None`) — коли нема id, TVmaze відповів 404 чи не відповів: пошук іде далі, порада за роздільністю, стрім неповного сезону не відстежується.
+   Виняток — «⏳ Чекати»: TVmaze не відповів → «не додано», бо сезон вгадувати не можна; серіал, якого TVmaze не знає, чекає сезон 1.
 
 ## Перевірка файлу
 
@@ -73,9 +84,10 @@
 | `SLATE_PROWLARR_URL` | адреса Prowlarr; типово `http://127.0.0.1:9696` |
 | `SLATE_PROWLARR_API_KEY` | ключ Prowlarr; без нього пошук відповідає «не відповідає» |
 | `SLATE_TMDB_URL` | API TMDB; типово `https://api.themoviedb.org/3` |
-| `SLATE_TMDB_API_KEY` | ключ API v3; без нього серії й тривалість серіалу невідомі, порада за роздільністю |
+| `SLATE_TMDB_API_KEY` | ключ API v3; пошук його вже не питає |
 | `SLATE_WIKIDATA_URL` | SPARQL Wikidata; типово `https://query.wikidata.org/sparql` |
 | `SLATE_WIKIDATA_TIMEOUT_SECONDS` | скільки чекати Wikidata, с; типово 3 |
+| `SLATE_TVMAZE_URL` | API TVmaze (без ключа); типово `https://api.tvmaze.com`; таймаут — `SLATE_TMDB_TIMEOUT_SECONDS` |
 | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` | Jellyfin: каталог назв (ключ з правами адміна) і «▶️ Стрім»; без ключа каталог недоступний |
 | `SLATE_TORRSERVER_URL` | адреса TorrServer; типово `http://127.0.0.1:8090` |
 | `SLATE_QBIT_URL` | WebUI qBittorrent; типово `http://127.0.0.1:8091` |
