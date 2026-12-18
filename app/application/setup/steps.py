@@ -552,6 +552,8 @@ _LIBRARIES = (
     ("Фільми (.strm)", "movies", STRM_DIR, "movies"),
     ("Серіали (.strm)", "tvshows", STRM_DIR, "shows"),
 )
+# Назви бібліотек, які створює крок jellyfin; `slate doctor` шукає їх у Jellyfin.
+LIBRARY_NAMES = tuple(name for name, *_ in _LIBRARIES)
 
 
 def _non_empty(message: str) -> Validator:
