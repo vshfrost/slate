@@ -41,8 +41,8 @@ e2e/
   telegram/     запуск процесів slate з каналом telegram проти фейка (run.py)
 ```
 
-Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml` + накладка каналу чату: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TMDB, TorrServer, qBittorrent і Jellyfin на
-`127.0.0.1:18081`–`18086`,
+Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml` + накладка каналу чату: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TMDB, TorrServer, qBittorrent, Jellyfin і Wikidata на
+`127.0.0.1:18081`–`18086` і `18088`,
 Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
 `infra/e2e.env` (тестові, не секрети).
 

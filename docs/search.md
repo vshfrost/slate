@@ -29,7 +29,17 @@
 
 Потрібен ключ Jellyfin з правами адміна (його створює крок майстра `slate setup`). Нема ключа чи Jellyfin не відповідає —
 каталог недоступний: пошук іде лише назвою з чату з приміткою, «⏳ Чекати» відповідає «не додано».
-Тривалість і серії досі беруться з TMDB: без його ключа вони «невідомі», порада рахується за роздільністю.
+Серії й тривалість серіалу досі беруться з TMDB: без його ключа вони «невідомі», порада рахується за роздільністю.
+
+## Тривалість фільму (Wikidata)
+
+`WikidataRuntimes` (`infrastructure/media/wikidata.py`, порт `MovieRuntimes`) бере тривалість фільму з Wikidata Query Service; ключ не потрібен.
+
+1. IMDb-id фільму дає Jellyfin (`ProviderIds.Imdb`, поле `TitleMatch.imdb_id`); без нього тривалість невідома.
+2. SPARQL `GET {SLATE_WIKIDATA_URL}?query=…&format=json`: `?f wdt:P345 "<imdb-id>"; wdt:P2047 ?d` — хвилини.
+3. Запит несе `User-Agent: slate/1 (https://github.com/vshfrost/slate)` — Wikidata вимагає назву клієнта. Не змінюй його на загальний.
+4. Wikidata не знає тривалості, відповіла помилкою чи не вклалась у `SLATE_WIKIDATA_TIMEOUT_SECONDS` (3 с) — тривалість
+   «невідома», порада за роздільністю; приміток у результат це не додає, пошук не чекає довше.
 
 ## Перевірка файлу
 
@@ -63,7 +73,9 @@
 | `SLATE_PROWLARR_URL` | адреса Prowlarr; типово `http://127.0.0.1:9696` |
 | `SLATE_PROWLARR_API_KEY` | ключ Prowlarr; без нього пошук відповідає «не відповідає» |
 | `SLATE_TMDB_URL` | API TMDB; типово `https://api.themoviedb.org/3` |
-| `SLATE_TMDB_API_KEY` | ключ API v3; без нього тривалість і серії невідомі, порада за роздільністю |
+| `SLATE_TMDB_API_KEY` | ключ API v3; без нього серії й тривалість серіалу невідомі, порада за роздільністю |
+| `SLATE_WIKIDATA_URL` | SPARQL Wikidata; типово `https://query.wikidata.org/sparql` |
+| `SLATE_WIKIDATA_TIMEOUT_SECONDS` | скільки чекати Wikidata, с; типово 3 |
 | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` | Jellyfin: каталог назв (ключ з правами адміна) і «▶️ Стрім»; без ключа каталог недоступний |
 | `SLATE_TORRSERVER_URL` | адреса TorrServer; типово `http://127.0.0.1:8090` |
 | `SLATE_QBIT_URL` | WebUI qBittorrent; типово `http://127.0.0.1:8091` |
