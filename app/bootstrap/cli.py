@@ -1,9 +1,12 @@
 """Команда `slate`."""
 
 import argparse
+import getpass
+import json
 import secrets
 import sys
 from importlib.metadata import version
+from pathlib import Path
 
 from application.install.run import InstallAll, InstallError
 from application.install.services import (
@@ -12,9 +15,21 @@ from application.install.services import (
     InstallServices,
     channel_from_env,
 )
+from application.setup.steps import build_steps
+from application.setup.wizard import Setup, SetupError, UnknownStep
+from infrastructure.setup.env_file import EnvFile
+from infrastructure.setup.firewall import UfwFirewall
+from infrastructure.setup.folders import LocalFolders
+from infrastructure.setup.network import IpNetwork
+from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.system.host import LinuxHost
 
+DEFAULT_ENV_FILE = "/etc/slate/slate.env"
 _PASSWORD_BYTES = 24
+
+
+def _print(text: str) -> None:
+    print(text)  # noqa: T201 — вивід команди
 
 
 def _say(text: str) -> None:
@@ -42,6 +57,31 @@ def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
     return 0
 
 
+def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
+    prompter: ConsolePrompter | ScriptedPrompter
+    if answers_file:
+        answers = json.loads(Path(answers_file).read_text())
+        prompter = ScriptedPrompter(answers, _print)
+    else:
+        prompter = ConsolePrompter(
+            read=input, read_secret=getpass.getpass, write=_print
+        )
+    wizard = Setup(
+        build_steps(IpNetwork(), LocalFolders(), UfwFirewall()),
+        prompter,
+        EnvFile(Path(env_file)),
+    )
+    try:
+        wizard.run(step)
+    except UnknownStep as error:
+        print(error, file=sys.stderr)  # noqa: T201 — вивід команди
+        return 2
+    except SetupError as error:
+        print(f"Помилка: {error}", file=sys.stderr)  # noqa: T201 — вивід команди
+        return 1
+    return 0
+
+
 def main(argv: list[str] | None = None) -> None:
     parser = argparse.ArgumentParser(prog="slate")
     parser.add_argument(
@@ -63,7 +103,19 @@ def main(argv: list[str] | None = None) -> None:
         choices=("notificator", "telegram"),
         help="канал чату; без нього — з наявного slate.env, інакше notificator",
     )
+    setup = commands.add_parser(
+        "setup", help="майстер налаштування: мережа, теки, фаєрвол"
+    )
+    setup.add_argument("step", nargs="?", help="пройти лише цей крок")
+    setup.add_argument(
+        "--answers",
+        metavar="ФАЙЛ",
+        help="JSON з відповідями за ключами питань (без розмови з людиною, для тестів)",
+    )
+    setup.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
     args = parser.parse_args(argv)
     if args.command == "install":
         sys.exit(_install(args.channel, slate_only=args.slate_only))
+    if args.command == "setup":
+        raise SystemExit(_setup(args.step, args.answers, args.env_file))
     parser.print_help()
