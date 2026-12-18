@@ -18,7 +18,11 @@ MAX_BODY = 20 * 1024 * 1024
 
 
 class RequestFailed(Exception):
-    """Запит не вдався. Текст без адреси й ключів."""
+    """Запит не вдався. Текст без адреси й ключів; `status` — код HTTP, коли сервіс відповів."""
+
+    def __init__(self, message: str, status: int | None = None) -> None:
+        super().__init__(message)
+        self.status = status
 
 
 def get_json(
@@ -33,12 +37,12 @@ def _read_json(service: str, request: urllib.request.Request, timeout: float) ->
         with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
             return json.loads(response.read(MAX_BODY))
     except urllib.error.HTTPError as error:
-        reason = f"HTTP {error.code}"
+        reason, status = f"HTTP {error.code}", error.code
         error.close()
     except (OSError, http.client.HTTPException, ValueError) as error:
-        reason = type(error).__name__
+        reason, status = type(error).__name__, None
     logger.warning("%s не відповідає: %s", service, reason)
-    raise RequestFailed(f"{service} не відповідає: {reason}") from None
+    raise RequestFailed(f"{service} не відповідає: {reason}", status) from None
 
 
 def post_json(

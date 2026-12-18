@@ -56,6 +56,7 @@ from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.tmdb import TmdbCatalog
+from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
@@ -110,7 +111,7 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
-    # Назву, рік, постер і id дає Jellyfin; сезони й тривалість серіалу — TMDB (SL-42 це змінить), тривалість фільму — Wikidata.
+    # Назву, рік, постер і id дає Jellyfin; серіали (серії, сезон, тривалість серії) — TVmaze, тривалість фільму — Wikidata.
     catalog = JellyfinCatalog(
         base_url=str(settings.jellyfin_url),
         api_key=settings.jellyfin_api_key.get_secret_value(),
@@ -123,6 +124,9 @@ def build_container(settings: Settings) -> Container:
         wikidata=WikidataRuntimes(
             base_url=str(settings.wikidata_url),
             timeout=settings.wikidata_timeout_seconds,
+        ),
+        tvmaze=TvmazeShows(
+            base_url=str(settings.tvmaze_url), timeout=settings.tmdb_timeout_seconds
         ),
     )
     torrserver = TorrServer(
