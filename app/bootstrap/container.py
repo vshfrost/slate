@@ -38,7 +38,7 @@ from application.waitlist.clicks import WaitClicks
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
-from application.watched.log import LogView
+from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from bootstrap.settings import Settings, TelegramChat
@@ -198,6 +198,9 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
     watched_notes = WatchedNotes(uow=unit_of_work, messenger=messenger, clock=clock)
+    log_list = LogList(
+        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+    )
     zone = ZoneInfo(settings.timezone)
     series_list = SeriesList(uow=unit_of_work, messenger=messenger, zone=zone)
     stream_base = str(settings.stream_base_url or "").rstrip("/")
@@ -221,12 +224,7 @@ def build_container(settings: Settings) -> Container:
             watched_list=watched_list,
             series_list=series_list,
             watched_notes=watched_notes,
-            log_view=LogView(
-                uow=unit_of_work,
-                messenger=messenger,
-                clock=clock,
-                ids=UuidGenerator(),
-            ),
+            log_view=log_list,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -272,7 +270,9 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
                 listing=now_list,
             ),
-            watched_clicks=WatchedClicks(listing=watched_list, notes=watched_notes),
+            watched_clicks=WatchedClicks(
+                listing=watched_list, notes=watched_notes, journal=log_list
+            ),
             series_list=series_list,
             uow=unit_of_work,
             messenger=messenger,

@@ -1,4 +1,4 @@
-"""Тексти `/watched`, нотаток і `/log`."""
+"""Тексти `/watched` і нотаток."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
@@ -9,9 +9,9 @@ from application.ports.played import Played
 from domain.identity.access import Action
 
 TITLE = "📜 Переглянуте"
+LOG_TITLE = "🧾 Журнал додавань"
 EMPTY = "Ще нічого не переглянуто."
 GONE = "Цього запису вже нема."
-LOG_USAGE = "Напиши так: /log Назва"
 PAGE_SIZE = 20
 _GROUP = 10
 # notificator: до 5 рядків по 3 кнопки; під номерами лишаємо рядок гортання.
@@ -34,7 +34,7 @@ class Page:
         return (self.number - 1) * PAGE_SIZE + 1
 
 
-def _short(value: str, limit: int) -> str:
+def short(value: str, limit: int) -> str:
     value = " ".join(value.split())
     return value if len(value) <= limit else value[: limit - 1] + "…"
 
@@ -50,10 +50,10 @@ def listing(page: Page, zone: tzinfo) -> str:
     lines: list[str] = []
     for number, entry in enumerate(page.entries, page.first):
         when = entry.played_at.astimezone(zone).strftime("%d.%m.%Y %H:%M")
-        lines.append(f"{number}. {_short(name(entry), _TITLE)}")
+        lines.append(f"{number}. {short(name(entry), _TITLE)}")
         lines.append(f"   {when}")
         if entry.note:
-            lines.append(f"   📝 {_short(entry.note, _NOTE)}")
+            lines.append(f"   📝 {short(entry.note, _NOTE)}")
     return "\n".join(lines) or EMPTY
 
 
@@ -98,20 +98,16 @@ def keyboard(
     return (*rows, tuple(arrows)) if arrows else rows
 
 
-def message(text: str) -> OutgoingMessage:
-    return OutgoingMessage(title=TITLE, text=text)
+def message(text: str, title: str = TITLE) -> OutgoingMessage:
+    return OutgoingMessage(title=title, text=text)
 
 
 def ask_note(title: str, minutes: int) -> str:
     return (
-        f"Напиши нотатку до «{_short(title, _TITLE)}» "
+        f"Напиши нотатку до «{short(title, _TITLE)}» "
         f"наступним повідомленням (чекаю {minutes} хв)."
     )
 
 
 def noted(title: str) -> str:
-    return f"📝 нотатку записано: {_short(title, _TITLE)}"
-
-
-def logged(title: str) -> str:
-    return f"✅ записано: {_short(title, _TITLE)}"
+    return f"📝 нотатку записано: {short(title, _TITLE)}"

@@ -1,6 +1,9 @@
+import { createHash } from "node:crypto";
+
 import { expect, test } from "@playwright/test";
 
 import { ADMIN_ID, bearer, JELLYFIN_WEBHOOK_SECRET, telegram, uniqueMarker, USER_ID } from "../support/stack";
+import { stream } from "../support/stream";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -54,4 +57,24 @@ test("/watched читає історію вебхука Jellyfin: довга у�
   await telegram.say(USER_ID, "/watched");
   const seen = await shown(/^send/, `📝 нотатка ${marker}`);
   expect(labels(seen.body)).toEqual([]);
+});
+
+test("/log показує стрім у журналі всім у чаті, а в /watched його нема", async () => {
+  const id = uniqueMarker("film").replaceAll("-", "");
+  const hash = createHash("sha1").update(id).digest("hex");
+  await stream({ title: id, ua: `Фільм ${id}`, release: `${id} 2021 1080p WEB-DL Ukr`, hash });
+
+  await telegram.reset();
+  await telegram.say(USER_ID, "/log");
+  const journal = await shown(/^send/, id);
+  expect(text(journal.body)).toContain("▶️ стрім");
+  expect(text(journal.body)).toContain("1080p");
+
+  await telegram.reset();
+  await telegram.say(USER_ID, `/log ${id}-ручний`);
+  await shown(/^send/, id);
+  await telegram.reset();
+  await telegram.say(USER_ID, "/watched");
+  const watched = await shown(/^send/, "📜 Переглянуте");
+  expect(text(watched.body)).not.toContain(id);
 });

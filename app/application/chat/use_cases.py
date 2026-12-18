@@ -23,7 +23,7 @@ from application.series.show import SeriesList
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
-from application.watched.log import LogView
+from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from domain.identity.access import ACTION_ROLES, Action, allowed
@@ -126,7 +126,7 @@ class HandleChatMessage(_ChatUseCase):
     waitlist: WaitList
     watched_list: WatchedList
     watched_notes: WatchedNotes
-    log_view: LogView
+    log_view: LogList
     series_list: SeriesList
 
     async def execute(self, person: ChatPerson, text: str) -> None:
@@ -164,7 +164,7 @@ class HandleChatMessage(_ChatUseCase):
                 admin=allowed(user.role, Action.UNWATCH, self.policy)
             )
         elif action is Action.LOG:
-            await self.log_view.execute(user.id, _argument(text))
+            await self.log_view.show()
         else:
             await self.messenger.send(self._reply_to(action))
 
@@ -232,7 +232,7 @@ _WAIT_BUTTONS = frozenset(
     {Action.UNWAIT, Action.WAIT_STREAM, Action.WAIT_DOWNLOAD, Action.WAIT_KEEP}
 )
 
-_WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE})
+_WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE, Action.LOG})
 
 _BUTTONS = (
     _SEARCH_BUTTONS
@@ -242,12 +242,6 @@ _BUTTONS = (
     | _WATCHED_BUTTONS
     | {Action.UNWATCH}
 )
-
-
-def _argument(text: str) -> str:
-    """Текст після команди."""
-    words = text.split(maxsplit=1)
-    return words[1] if len(words) > 1 else ""
 
 
 def _action_of(data: object) -> Action | None:

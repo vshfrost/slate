@@ -8,9 +8,10 @@ from sqlalchemy import delete, func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.viewing import View
+from application.ports.viewing import JournalEntry, View
 from domain.identity.ids import UserId
 from domain.viewing.speed_calibration import SpeedSample
+from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
 
 
@@ -37,6 +38,27 @@ class SqlAlchemyViewingRepository:
             .returning(ViewRow.id)
         )
         return added.first() is not None
+
+    async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
+        rows = await self._session.execute(
+            select(ViewRow, TelegramUserRow.name, UserRow.role)
+            .outerjoin(UserRow, UserRow.id == ViewRow.user_id)
+            .outerjoin(TelegramUserRow, TelegramUserRow.user_id == ViewRow.user_id)
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id.desc())
+            .limit(limit)
+            .offset(offset)
+        )
+        return [
+            JournalEntry(
+                title=view.title,
+                quality=view.quality,
+                downloaded=view.downloaded,
+                watched_at=view.watched_at,
+                who=name or "",
+                role=role or "",
+            )
+            for view, name, role in rows
+        ]
 
     async def await_note(
         self, user_id: UserId, view_id: UUID, asked_at: datetime

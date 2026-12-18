@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
 
+from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from domain.identity.access import Action
@@ -16,6 +17,7 @@ _LAST_PAGE = 10_000  # більшу сторінку кнопка не несе
 class WatchedClicks:
     listing: WatchedList
     notes: WatchedNotes
+    journal: LogList
 
     async def execute(
         self,
@@ -42,12 +44,15 @@ class WatchedClicks:
             group = data.get("g")
             if type(group) is not int or group not in (0, 1):
                 return False
-        await self.listing.turn(
-            page,
-            message_id,
-            admin=admin,
-            group=group if isinstance(group, int) else None,
-        )
+        if action is Action.LOG:
+            await self.journal.turn(page, message_id)
+        else:
+            await self.listing.turn(
+                page,
+                message_id,
+                admin=admin,
+                group=group if isinstance(group, int) else None,
+            )
         return True
 
 
