@@ -3,7 +3,14 @@
 import ipaddress
 from collections.abc import Sequence
 
-from application.ports.setup import Firewall, FirewallRule, Folders, Network
+from application.ports.setup import (
+    Firewall,
+    FirewallRule,
+    Folders,
+    Network,
+    TelegramBots,
+    TmdbKeys,
+)
 from application.setup.wizard import SetupError, Step, StepContext
 
 LAN_IP = "SLATE_LAN_IP"
@@ -140,15 +147,68 @@ def _firewall_step(firewall: Firewall) -> Step:
     return Step("firewall", "Фаєрвол ufw для локальної мережі", (), run)
 
 
-def build_steps(
+TMDB_API_KEY = "SLATE_TMDB_API_KEY"
+TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
+TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
+CHAT_CHANNEL = "SLATE_CHAT_CHANNEL"
+BOOTSTRAP_USERS = "SLATE_BOOTSTRAP_USERS"
+TIMEZONE = "SLATE_TIMEZONE"
+DOWNLOAD_LIMIT_GB = "SLATE_DOWNLOAD_LIMIT_GB"
+TV_DOLBY_VISION = "SLATE_TV_DOLBY_VISION"
+TV_MAX_MBPS = "SLATE_TV_MAX_MBPS"
+REMUX_DV_CONVERT = "SLATE_REMUX_DV_CONVERT"
+
+
+def _tmdb_step(tmdb: TmdbKeys) -> Step:
+    def run(ctx: StepContext) -> None:
+        del ctx
+
+    return Step("tmdb", "Ключ TMDB", (TMDB_API_KEY,), run, secret_keys=(TMDB_API_KEY,))
+
+
+def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
+    def run(ctx: StepContext) -> None:
+        del ctx
+
+    return Step(
+        "telegram",
+        "Бот Telegram і група",
+        (TELEGRAM_BOT_TOKEN, TELEGRAM_CHAT_ID),
+        run,
+        secret_keys=(TELEGRAM_BOT_TOKEN,),
+    )
+
+
+def _params_step() -> Step:
+    def run(ctx: StepContext) -> None:
+        del ctx
+
+    return Step(
+        "params",
+        "Часова зона, ліміт скачувань, профіль ТВ, ремукс",
+        (TIMEZONE, DOWNLOAD_LIMIT_GB, TV_DOLBY_VISION, TV_MAX_MBPS, REMUX_DV_CONVERT),
+        run,
+    )
+
+
+def build_steps(  # noqa: PLR0913 — порти кроків і два параметри
     network: Network,
     folders: Folders,
     firewall: Firewall,
     *,
+    tmdb: TmdbKeys | None = None,
+    telegram: TelegramBots | None = None,
+    group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:
-    return (
+    steps = [
         _network_step(network),
         _folders_step(folders, service_user),
         _firewall_step(firewall),
-    )
+    ]
+    if tmdb is not None:
+        steps.append(_tmdb_step(tmdb))
+    if telegram is not None:
+        steps.append(_telegram_step(telegram, group_wait_seconds))
+    steps.append(_params_step())
+    return tuple(steps)

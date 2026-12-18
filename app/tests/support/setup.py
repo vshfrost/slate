@@ -15,7 +15,7 @@ class Session:
     """Один запуск майстра: файл налаштувань, відповіді, вивід і журнал виконаних кроків."""
 
     env_path: Path
-    answers: dict[str, str | bool] = field(default_factory=dict)
+    answers: dict[str, str | bool | list[str]] = field(default_factory=dict)
     output: list[str] = field(default_factory=list)
     ran: list[str] = field(default_factory=list)
     error: Exception | None = None

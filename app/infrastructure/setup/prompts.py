@@ -48,24 +48,36 @@ class ScriptedPrompter:
     """Відповіді за ключем питання; кожне питання — один раз.
 
     Питання без відповіді бере типове значення; якщо його нема — помилка з назвою питання.
-    Те саме питання вдруге (відповідь не підійшла) — теж помилка, щоб не крутитися без кінця.
+    Те саме питання вдруге (відповідь не підійшла) — теж помилка, щоб не крутитися без кінця;
+    список відповідей дає по одній на кожну спробу.
     """
 
     def __init__(
-        self, answers: Mapping[str, str | bool], write: Callable[[str], None]
+        self,
+        answers: Mapping[str, str | bool | list[str]],
+        write: Callable[[str], None],
     ) -> None:
         self._answers = answers
         self._write = write
         self._asked: set[str] = set()
+        self._tries: dict[str, int] = {}
 
     def say(self, text: str) -> None:
         self._write(text)
 
     def _take(self, key: str) -> str | bool | None:
+        answer = self._answers.get(key)
+        if isinstance(answer, list):
+            # Список — по відповіді на кожну спробу того самого питання (хибна, потім дійсна).
+            tried = self._tries.get(key, 0)
+            if tried >= len(answer):
+                raise SetupError(f"Відповідь на питання {key} не підійшла")
+            self._tries[key] = tried + 1
+            return answer[tried]
         if key in self._asked:
             raise SetupError(f"Відповідь на питання {key} не підійшла")
         self._asked.add(key)
-        return self._answers.get(key)
+        return answer
 
     def ask(self, key: str, text: str, default: str | None = None) -> str:
         answer = self._take(key)
