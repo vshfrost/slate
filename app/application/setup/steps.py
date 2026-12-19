@@ -3,9 +3,11 @@
 import ipaddress
 import re
 from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from application.install.service_units import QBITTORRENT_PORT
+from application.install.services import API, ENV_FILE, MIGRATE, TELEGRAM, WORKER
 from application.ports.setup import (
     BotInfo,
     ChatPerson,
@@ -17,16 +19,19 @@ from application.ports.setup import (
     JellyfinServers,
     LegacyImport,
     LibrarySpec,
+    LidPower,
     Network,
     ProwlarrAccess,
     QBittorrentApi,
     QBittorrentProfile,
+    ServiceLauncher,
     ServiceUnavailable,
     SystemInfo,
     TelegramBots,
     TorrServerApi,
 )
 from application.setup import qbittorrent_conf, webhook
+from application.setup.tv_access import access_lines, ensure_tv
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -39,9 +44,10 @@ DOWNLOADS_DIR = "SLATE_DOWNLOADS_DIR"
 STRM_DIR = "SLATE_STRM_DIR"
 QBIT_GROUP = "SLATE_QBIT_GROUP"
 
-_DEFAULT_JELLYFIN_PORT = "8096"
+DEFAULT_JELLYFIN_PORT = "8096"
 _DEFAULT_TORRSERVER_PORT = "8090"
 _MAX_PORT = 65535
+JELLYFIN_DISCOVERY_PORT = 7359
 # Теки спільні для slate (власник) і qBittorrent (група): групі запис, нові файли успадковують групу.
 _FOLDER_MODE = 0o2775
 
@@ -92,7 +98,7 @@ def _network_step(network: Network) -> Step:
                 "Налаштування я продовжую; якщо адреса зміниться, slate сам оновить адресу стрімів."
             )
         jellyfin = ctx.decide(
-            JELLYFIN_PORT, "Порт Jellyfin", _DEFAULT_JELLYFIN_PORT, _port_problem
+            JELLYFIN_PORT, "Порт Jellyfin", DEFAULT_JELLYFIN_PORT, _port_problem
         )
         torrserver = ctx.decide(
             TORRSERVER_PORT, "Порт TorrServer", _DEFAULT_TORRSERVER_PORT, _port_problem
@@ -170,18 +176,21 @@ def _firewall_step(firewall: Firewall) -> Step:
             FirewallRule(current[LAN_CIDR], int(current[port]))
             for port in (JELLYFIN_PORT, TORRSERVER_PORT)
         ]
+        # Автопошук Jellyfin: застосунок на ТВ сам знаходить сервер у локальній мережі.
+        rules.append(FirewallRule(current[LAN_CIDR], JELLYFIN_DISCOVERY_PORT, "udp"))
         ctx.say(
             "ufw дозволить із локальної мережі "
-            + ", ".join(f"{rule.port}/tcp з {rule.source}" for rule in rules)
+            + ", ".join(f"{rule.port}/{rule.proto} з {rule.source}" for rule in rules)
         )
         if not ctx.agree("firewall:apply", "Додати правила?", automatic=True):
             return
         for rule in rules:
+            label = f"{rule.port}/{rule.proto} з {rule.source}"
             if firewall.has_rule(rule):
-                ctx.say(f"Правило {rule.port}/tcp з {rule.source} уже є")
+                ctx.say(f"Правило {label} уже є")
             else:
                 firewall.allow(rule)
-                ctx.say(f"Додано правило {rule.port}/tcp з {rule.source}")
+                ctx.say(f"Додано правило {label}")
 
     # Без ключів: нічого не пишемо у файл, тож крок можна запускати знову (правила не дублюються).
     return Step("firewall", "Фаєрвол ufw для локальної мережі", (), run)
@@ -582,6 +591,9 @@ JELLYFIN_ADMIN_USER = "JELLYFIN_ADMIN_USER"
 JELLYFIN_ADMIN_PASSWORD = "JELLYFIN_ADMIN_PASSWORD"  # noqa: S105 — назва питання, не секрет
 JELLYFIN_LANGUAGE = "JELLYFIN_LANGUAGE"
 JELLYFIN_COUNTRY = "JELLYFIN_COUNTRY"
+# Пароль адміна, який вигадав майстер, лежить у файлі налаштувань (читає лише root): людина його не знає.
+JELLYFIN_ADMIN_SAVED_USER = "SLATE_JELLYFIN_ADMIN_USER"
+JELLYFIN_ADMIN_SAVED_PASSWORD = "SLATE_JELLYFIN_ADMIN_PASSWORD"  # noqa: S105 — назва ключа, не секрет
 
 
 _JELLYFIN_APP = "slate"
@@ -607,30 +619,63 @@ def _non_empty(message: str) -> Validator:
     return check
 
 
-def _jellyfin_step(
-    jellyfin: JellyfinServers, folders: Folders, service_user: str
+@dataclass
+class _TvHandoff:
+    """Що крок `jellyfin` передає підсумку наприкінці майстра: пароль `tv` показується лише раз."""
+
+    password: str | None = None
+    admin_saved: bool = False
+
+
+def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: адмін, бібліотеки, ключ, tv
+    jellyfin: JellyfinServers,
+    folders: Folders,
+    service_user: str,
+    new_password: Callable[[], str],
+    new_pin: Callable[[], str],
+    handoff: _TvHandoff,
 ) -> Step:
-    def admin_token(ctx: StepContext, url: str) -> str:
+    def admin_token(ctx: StepContext, url: str) -> tuple[str, dict[str, str]]:
+        """Токен адміна й те, що треба записати у файл налаштувань."""
         if not jellyfin.startup_completed(url):
             ctx.say("Jellyfin ще не налаштований: проходжу його стартовий майстер.")
-            user = ctx.ask(JELLYFIN_ADMIN_USER, "Логін нового адміна Jellyfin", "admin")
-            password = ctx.secret(
+            user = ctx.decide(
+                JELLYFIN_ADMIN_USER, "Логін нового адміна Jellyfin", "admin"
+            )
+            generated: list[str] = []
+
+            def generate() -> str:
+                generated[:] = [new_password()]
+                return generated[0]
+
+            password = ctx.secret_or_generate(
                 JELLYFIN_ADMIN_PASSWORD,
                 "Пароль нового адміна Jellyfin",
+                generate,
                 _non_empty("Пароль не може бути порожнім"),
             )
-            language = ctx.ask(JELLYFIN_LANGUAGE, "Мова Jellyfin", "uk")
-            country = ctx.ask(JELLYFIN_COUNTRY, "Країна для метаданих", "UA")
+            language = ctx.decide(JELLYFIN_LANGUAGE, "Мова Jellyfin", "uk")
+            country = ctx.decide(JELLYFIN_COUNTRY, "Країна для метаданих", "UA")
             jellyfin.complete_startup(
                 url, language=language, country=country, admin=user, password=password
             )
             ctx.say(f"Стартовий майстер пройдено, адмін {user} створений.")
+            saved = (
+                {
+                    JELLYFIN_ADMIN_SAVED_USER: user,
+                    JELLYFIN_ADMIN_SAVED_PASSWORD: password,
+                }
+                if generated
+                else {}
+            )
+            # Одразу: пароль, який вигадав майстер, ніде більше не лежить, а збій далі не повинен його губити.
+            ctx.save(saved)
             token = jellyfin.sign_in(url, user, password)
             if token is None:
                 raise SetupError(
                     "Jellyfin не пустив щойно створеного адміна. Повтори: slate setup jellyfin"
                 )
-            return token
+            return token, saved
         ctx.say("Jellyfin уже налаштований: додам лише відсутнє.")
         user = ctx.ask(JELLYFIN_ADMIN_USER, "Логін адміна Jellyfin", "admin")
         tokens: list[str] = []
@@ -643,7 +688,7 @@ def _jellyfin_step(
             return None
 
         ctx.secret(JELLYFIN_ADMIN_PASSWORD, "Пароль адміна Jellyfin", check)
-        return tokens[0]
+        return tokens[0], {}
 
     def run(ctx: StepContext) -> None:
         current = ctx.current
@@ -652,9 +697,9 @@ def _jellyfin_step(
             raise SetupError(
                 "Спершу пройди крок тек, щоб знати, де медіа й .strm: slate setup folders"
             )
-        port = current.get(JELLYFIN_PORT) or _DEFAULT_JELLYFIN_PORT
+        port = current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
         url = f"http://127.0.0.1:{port}"
-        token = admin_token(ctx, url)
+        token, saved = admin_token(ctx, url)
         group = current.get(QBIT_GROUP) or "qbittorrent"
         roots = {MEDIA_DIR: media, STRM_DIR: strm}
         existing = jellyfin.library_names(url, token)
@@ -667,18 +712,29 @@ def _jellyfin_step(
             jellyfin.add_library(url, token, LibrarySpec(name, kind, path))
             ctx.say(f"Додано бібліотеку «{name}» на {path}")
         key = jellyfin.api_key(url, token, _JELLYFIN_APP)
-        ctx.save({JELLYFIN_URL: url, JELLYFIN_API_KEY: key})
+        tv_password = ensure_tv(jellyfin, url, token, new_pin)
+        ctx.save({JELLYFIN_URL: url, JELLYFIN_API_KEY: key, **saved})
         ctx.say(f"Ключ API для slate записано в налаштування ({JELLYFIN_API_KEY}).")
-        server = f"http://{current.get(LAN_IP) or '<IP сервера>'}:{port}"
+        handoff.admin_saved = bool(saved)
+        if tv_password is None:
+            ctx.say("Користувач tv для телевізора вже є: його пароль не змінюю.")
+        else:
+            ctx.say("Створено користувача tv для телевізора.")
+        if ctx.guided:
+            handoff.password = tv_password
+            return
+        # Окремий крок підсумку не матиме: пароль показується тут, інакше він загубиться.
         ctx.say(
-            f"ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам) → "
-            f"адреса {server} → увійди користувачем Jellyfin. "
-            "Окремого користувача для ТВ створи в Jellyfin: Панель керування → Користувачі."
+            "ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам):"
         )
+        for line in access_lines(
+            current.get(LAN_IP) or "<IP сервера>", port, tv_password
+        ):
+            ctx.say(line)
 
     return Step(
         "jellyfin",
-        "Jellyfin: адмін, бібліотеки, ключ API",
+        "Jellyfin: адмін, бібліотеки, ключ API, користувач tv",
         (JELLYFIN_URL, JELLYFIN_API_KEY),
         run,
         secret_keys=(JELLYFIN_API_KEY,),
@@ -731,7 +787,7 @@ def _webhook_step(plugins: JellyfinPlugins, new_secret: Callable[[], str]) -> St
         ctx.save({WEBHOOK_SECRET: secret})
         ctx.say(
             f"Секрет вебхука записано в налаштування ({WEBHOOK_SECRET}). "
-            "Щоб slate його підхопив: systemctl restart slate-api"
+            "Служби slate підхоплять його при запуску: наприкінці майстра або командою slate setup launch"
         )
 
     return Step(
@@ -741,6 +797,88 @@ def _webhook_step(plugins: JellyfinPlugins, new_secret: Callable[[], str]) -> St
         run,
         secret_keys=(WEBHOOK_SECRET,),
     )
+
+
+LID_IGNORE = "SLATE_LID_IGNORE"
+
+
+def _lid_step(power: LidPower) -> Step:
+    def run(ctx: StepContext) -> None:
+        if not power.has_lid():
+            ctx.say("Це не ноутбук (кришки нема): налаштування сну не чіпаю.")
+            return
+        keep_awake = ctx.confirm(
+            "lid:ignore", "Не засинати, коли закрита кришка?", default=True
+        )
+        if keep_awake:
+            power.keep_awake_when_closed()
+            ctx.say(
+                "Готово: сервер працює із закритою кришкою, і після перезавантаження теж."
+            )
+        else:
+            ctx.say("Налаштування сну не змінено.")
+        ctx.save({LID_IGNORE: "true" if keep_awake else "false"})
+
+    return Step("lid", "Ноутбук: закрита кришка", (LID_IGNORE,), run)
+
+
+def _launch_step(
+    launcher: ServiceLauncher, jellyfin: JellyfinServers | None, handoff: _TvHandoff
+) -> Step:
+    def start_services(ctx: StepContext) -> list[str]:
+        """Перезапускає служби slate з новими налаштуваннями; повертає назви тих, що не запустилися."""
+        # Міграції йдуть першими: той самий юніт додає початкових користувачів (SLATE_BOOTSTRAP_USERS).
+        units = [MIGRATE, API, WORKER]
+        if ctx.current.get(CHAT_CHANNEL) == "telegram":
+            units.append(TELEGRAM)
+        failed: list[str] = []
+        for unit in units:
+            problem = launcher.restart(unit)
+            if problem is None:
+                ctx.say(f"{unit} запущена")
+                continue
+            failed.append(unit)
+            ctx.say(
+                f"{unit} не запустилася ({problem}). Подивись причину: journalctl -u {unit} -n 50 — "
+                "виправ і повтори: slate setup launch"
+            )
+            if unit == MIGRATE:
+                ctx.say("Без міграцій решту служб не запускаю.")
+                break
+        return failed
+
+    def show_summary(ctx: StepContext, failed: list[str]) -> None:
+        url = ctx.current.get(JELLYFIN_URL)
+        if jellyfin is None or not url:
+            ctx.say("Jellyfin ще не налаштований: slate setup jellyfin")
+            return
+        try:
+            jellyfin.startup_completed(url)
+        except SetupError:
+            ctx.say(
+                "⚠️ Не готово: Jellyfin не відповідає, тож дані для телевізора показувати рано. "
+                "Перевір: systemctl status jellyfin, потім виконай: slate tv"
+            )
+            return
+        ctx.say(
+            "Не готово: перевір служби вище. Дані для телевізора вже працюють:"
+            if failed
+            else "✅ Усе готово. На телевізорі відкрий застосунок Jellyfin → «Додати сервер»:"
+        )
+        port = ctx.current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
+        ip = ctx.current.get(LAN_IP) or "<IP сервера>"
+        for line in access_lines(ip, port, handoff.password):
+            ctx.say(line)
+        handoff.password = None
+        if handoff.admin_saved:
+            ctx.say(
+                f"Пароль адміна Jellyfin лежить у {ENV_FILE}, ключ {JELLYFIN_ADMIN_SAVED_PASSWORD} (читає лише root)."
+            )
+
+    def run(ctx: StepContext) -> None:
+        show_summary(ctx, start_services(ctx))
+
+    return Step("launch", "Запуск служб і підсумок", (), run)
 
 
 _IMPORT_FOLDER = "IMPORT_FOLDER"
@@ -851,6 +989,9 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     jellyfin_webhook: JellyfinPlugins | None = None,
     new_secret: Callable[[], str] | None = None,
     new_password: Callable[[], str] | None = None,
+    new_pin: Callable[[], str] | None = None,
+    launcher: ServiceLauncher | None = None,
+    power: LidPower | None = None,
     system: SystemInfo | None = None,
     legacy: LegacyImport | None = None,
     group_wait_seconds: float = 60.0,
@@ -874,13 +1015,29 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(_telegram_step(telegram, group_wait_seconds))
     if prowlarr is not None:
         steps.append(_prowlarr_step(prowlarr))
+    handoff = _TvHandoff()
     if jellyfin is not None:
-        steps.append(_jellyfin_step(jellyfin, folders, service_user))
+        if new_pin is None:
+            raise ValueError("Крок jellyfin потребує генератора пароля tv (new_pin)")
+        steps.append(
+            _jellyfin_step(
+                jellyfin,
+                folders,
+                service_user,
+                new_password or _no_password_generator,
+                new_pin,
+                handoff,
+            )
+        )
     if jellyfin_webhook is not None:
         if new_secret is None:
             raise ValueError("Крок webhook потребує генератора секретів (new_secret)")
         steps.append(_webhook_step(jellyfin_webhook, new_secret))
     steps.append(_params_step(system))
+    if power is not None:
+        steps.append(_lid_step(power))
     if legacy is not None:
         steps.append(_import_step(legacy))
+    if launcher is not None:
+        steps.append(_launch_step(launcher, jellyfin, handoff))
     return tuple(steps)

@@ -14,6 +14,7 @@ from application.setup.wizard import SetupError
 
 _CLIENT = 'MediaBrowser Client="slate", Device="slate setup", DeviceId="slate-setup", Version="1"'
 _REJECTED = (HTTPStatus.UNAUTHORIZED, HTTPStatus.FORBIDDEN)
+_ABSENT = (HTTPStatus.NOT_FOUND, HTTPStatus.METHOD_NOT_ALLOWED)
 
 
 class JellyfinApi:
@@ -100,6 +101,52 @@ class JellyfinApi:
             raise SetupError(_unexpected("створення ключа API"))
         return key
 
+    def user_names(self, url: str, token: str) -> set[str]:
+        return {name for name, _ in self._users(url, token)}
+
+    def create_user(self, url: str, token: str, name: str, password: str) -> None:
+        # Новий користувач Jellyfin не адмін і бачить усі бібліотеки (EnableAllFolders) — окремої політики не треба.
+        self._call(
+            "POST",
+            url,
+            "/Users/New",
+            body={"Name": name, "Password": password},
+            token=token,
+        )
+
+    def set_user_password(self, url: str, token: str, name: str, password: str) -> None:
+        user_id = dict(self._users(url, token)).get(name)
+        if user_id is None:
+            raise SetupError(f"У Jellyfin нема користувача {name}")
+        # Спершу скидання, потім новий пароль без старого: так працює і з ключем API, і зі старими версіями.
+        for body in ({"ResetPassword": True}, {"CurrentPw": "", "NewPw": password}):
+            answer = self._call(
+                "POST",
+                url,
+                "/Users/Password",
+                query={"userId": user_id},
+                body=body,
+                token=token,
+                absent_ok=True,
+            )
+            if (
+                answer is None
+            ):  # старіший Jellyfin міняє пароль за `/Users/<id>/Password`
+                self._call(
+                    "POST",
+                    url,
+                    f"/Users/{urllib.parse.quote(user_id)}/Password",
+                    body=body,
+                    token=token,
+                )
+
+    def _users(self, url: str, token: str) -> list[tuple[str, str]]:
+        try:
+            users = json.loads(self._call("GET", url, "/Users", token=token) or b"[]")
+            return [(str(user["Name"]), str(user["Id"])) for user in users]
+        except ValueError, KeyError, TypeError:
+            raise SetupError(_unexpected("список користувачів")) from None
+
     def _find_key(self, url: str, token: str, app: str) -> str | None:
         answer = self._json(self._call("GET", url, "/Auth/Keys", token=token))
         for item in answer.get("Items", []):
@@ -127,8 +174,9 @@ class JellyfinApi:
         body: Mapping[str, Any] | None = None,
         token: str | None = None,
         rejected_ok: bool = False,
+        absent_ok: bool = False,
     ) -> bytes | None:
-        """Тіло відповіді. 401/403 → `None`, якщо `rejected_ok`, інакше помилка кроку.
+        """Тіло відповіді. 401/403 → `None`, якщо `rejected_ok`; 404/405 → `None`, якщо `absent_ok`; інакше помилка.
 
         Токен лише в заголовку: ні адреса, ні текст помилки його не містять.
         """
@@ -152,12 +200,14 @@ class JellyfinApi:
             with error:
                 if error.code in _REJECTED and rejected_ok:
                     return None
+                if error.code in _ABSENT and absent_ok:
+                    return None
                 reason = f"HTTP {error.code}"
         except (OSError, http.client.HTTPException) as error:
             reason = type(error).__name__
         raise SetupError(
             f"Jellyfin недоступний або відхилив запит ({reason}). "
-            "Перевір, що сервіс працює (systemctl status jellyfin), і повтори: slate setup jellyfin"
+            "Перевір, що сервіс працює (systemctl status jellyfin), і повтори команду"
         )
 
 

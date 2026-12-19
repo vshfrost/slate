@@ -75,9 +75,15 @@ def ufw_allows(session: Session, ufw: FakeUfw, port: int, source: str) -> None:
     assert FirewallRule(source, port) in ufw.rules
 
 
-@then("ufw не дозволяє нічого, крім цих двох правил")
-def ufw_only_two(ufw: FakeUfw) -> None:
-    assert len(ufw.rules) == 2
+@then(parsers.parse('ufw дозволяє автопошук Jellyfin (7359/udp) з "{source}"'))
+def ufw_allows_discovery(session: Session, ufw: FakeUfw, source: str) -> None:
+    assert session.error is None
+    assert FirewallRule(source, 7359, "udp") in ufw.rules
+
+
+@then("ufw не дозволяє нічого, крім цих трьох правил")
+def ufw_only_three(ufw: FakeUfw) -> None:
+    assert len(ufw.rules) == 3
 
 
 @then(parsers.re(r"ufw має рівно (?P<count>\d+) прав\w+"))

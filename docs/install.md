@@ -26,7 +26,7 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 Крок 11 додає ключ `/etc/apt/keyrings/jellyfin.asc` і `/etc/apt/sources.list.d/jellyfin.sources`.
 
-Налаштування самих сервісів (адреси, ключі, теки) — окремі задачі; `slate install` лише ставить і запускає.
+`slate install` лише ставить сервіси; налаштовує їх і запускає служби slate `slate setup` ([setup.md](setup.md)): у кінці він показує адресу, логін і пароль для телевізора, загублений пароль повертає `sudo slate tv`.
 
 ## Закріплені версії й суми
 
@@ -48,7 +48,7 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 ## `--slate-only`
 
-`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає; єдиний виняток — `slate-address.timer`, він стартує одразу (див. release.md).
+`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (їх перезапускає `slate setup` наприкінці, крок `launch`); єдиний виняток — `slate-address.timer`, він стартує одразу (див. release.md).
 
 ## Перевірка
 
