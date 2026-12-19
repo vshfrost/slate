@@ -50,19 +50,9 @@ def prowlarr_knows(prowlarr: FakeProwlarrApi, names: str) -> None:
     prowlarr.schemas += [schema(name) for name in names.split(", ")]
 
 
-@given(parsers.parse('Prowlarr знає приватний індексатор "{name}"'))
-def prowlarr_knows_private(prowlarr: FakeProwlarrApi, name: str) -> None:
-    prowlarr.schemas.append(schema(name, privacy="private"))
-
-
 @given("Prowlarr недоступний")
 def prowlarr_down(prowlarr: FakeProwlarrApi) -> None:
     prowlarr.down = True
-
-
-@given(parsers.parse('Prowlarr відхиляє індексатор "{name}" з причиною "{reason}"'))
-def prowlarr_refuses(prowlarr: FakeProwlarrApi, name: str, reason: str) -> None:
-    prowlarr.refusals[name] = reason
 
 
 def _run(session: Session, prowlarr: FakeProwlarrApi, config_path: Path) -> None:
@@ -149,34 +139,3 @@ def proxy_tagged(prowlarr: FakeProwlarrApi, label: str) -> None:
 @then(parsers.parse('у Prowlarr один тег "{label}"'))
 def one_tag(prowlarr: FakeProwlarrApi, label: str) -> None:
     assert [tag["label"] for tag in prowlarr.tags] == [label]
-
-
-@then(parsers.parse('у списку для вибору були "{names}"'))
-def choices_shown(session: Session, names: str) -> None:
-    listing = "\n".join(session.output)
-    for name in names.split(", "):
-        assert name in listing
-
-
-@then(parsers.parse('у списку для вибору немає "{name}"'))
-def choices_lack(session: Session, name: str) -> None:
-    assert session.error is None, session.error
-    assert not any(name in line for line in session.output)
-
-
-@then(parsers.parse('у Prowlarr додано індексатори "{names}"'))
-def indexers_added(session: Session, prowlarr: FakeProwlarrApi, names: str) -> None:
-    assert session.error is None, session.error
-    assert sorted(i["name"] for i in prowlarr.indexers) == sorted(names.split(", "))
-
-
-@then(parsers.parse('індексатори додано з тегом "{label}"'))
-def indexers_tagged(prowlarr: FakeProwlarrApi, label: str) -> None:
-    assert prowlarr.indexers
-    assert all(i["tags"] == [_tag_id(prowlarr, label)] for i in prowlarr.indexers)
-
-
-@then("у Prowlarr кожен індексатор один раз")
-def indexers_unique(prowlarr: FakeProwlarrApi) -> None:
-    names = [i["name"] for i in prowlarr.indexers]
-    assert len(names) == len(set(names))

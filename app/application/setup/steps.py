@@ -14,7 +14,6 @@ from application.ports.setup import (
     Firewall,
     FirewallRule,
     Folders,
-    IndexerOffer,
     JellyfinPlugins,
     JellyfinServers,
     LegacyImport,
@@ -32,6 +31,7 @@ from application.ports.setup import (
     TorrServerApi,
 )
 from application.setup import qbittorrent_conf, webhook
+from application.setup.trackers import add_account_trackers, choose_trackers
 from application.setup.tv_access import access_lines, ensure_tv
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
@@ -218,9 +218,6 @@ PROWLARR_USER = "SLATE_PROWLARR_USER"
 PROWLARR_PASSWORD = "SLATE_PROWLARR_PASSWORD"  # noqa: S105 — назва змінної, не секрет
 _PROWLARR_LOGIN = "slate"
 _PROWLARR_PORT = 9696
-PROWLARR_INDEXERS = (
-    "prowlarr:indexers"  # питання без ключа налаштування: індексатори живуть у Prowlarr
-)
 _DEFAULT_PROWLARR_URL = "http://127.0.0.1:9696"
 _FLARESOLVERR_URL = "http://127.0.0.1:8191"
 
@@ -453,24 +450,6 @@ def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
     )
 
 
-def _indexer_names(value: str, offers: Sequence[IndexerOffer]) -> list[str] | str:
-    """Назви або номери зі списку через кому → назви індексаторів; невідоме → текст проблеми."""
-    by_name = {offer.name.lower(): offer.name for offer in offers}
-    chosen: list[str] = []
-    for item in (part.strip() for part in value.split(",")):
-        if not item:
-            continue
-        if item.isdecimal() and 1 <= int(item) <= len(offers):
-            name = offers[int(item) - 1].name
-        elif item.lower() in by_name:
-            name = by_name[item.lower()]
-        else:
-            return f"Немає індексатора «{item}». Обери назви або номери зі списку, через кому"
-        if name not in chosen:
-            chosen.append(name)
-    return chosen
-
-
 def _protect_prowlarr(
     ctx: StepContext,
     prowlarr: ProwlarrAccess,
@@ -511,31 +490,8 @@ def _prowlarr_step(
         ctx.say(
             f"Ключ Prowlarr взято з config.xml. FlareSolverr ({_FLARESOLVERR_URL}) підключено як проксі з тегом flaresolverr."
         )
-        offers = server.public_indexers()
-        ctx.say("Публічні індексатори:")
-        for number, offer in enumerate(offers, 1):
-            ctx.say(
-                f"  {number}. {offer.name}" + (" (вже додано)" if offer.added else "")
-            )
-        ctx.say("Приватні трекери з логіном додай у Prowlarr вручну.")
-        chosen = ctx.ask(
-            PROWLARR_INDEXERS,
-            "Які додати? Назви чи номери через кому, Enter — жодного",
-            "",
-            lambda value: (
-                found
-                if isinstance(found := _indexer_names(value, offers), str)
-                else None
-            ),
-        )
-        added = {offer.name for offer in offers if offer.added}
-        for name in _indexer_names(chosen, offers):
-            if name in added:
-                ctx.say(f"{name}: вже додано")
-            elif (reason := server.add_indexer(name, tag)) is None:
-                ctx.say(f"{name}: додано")
-            else:
-                ctx.say(f"{name}: не додано — {reason}")
+        choose_trackers(ctx, server, tag)
+        add_account_trackers(ctx, server, tag)
         _protect_prowlarr(ctx, prowlarr, server, firewall, new_password)
 
     return Step(

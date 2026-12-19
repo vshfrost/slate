@@ -193,8 +193,27 @@ class ProwlarrServer(Protocol):
 
     def public_indexers(self) -> list[IndexerOffer]: ...
 
-    def add_indexer(self, name: str, tag: int) -> str | None:
-        """Додає за схемою. Prowlarr не прийняв → причина текстом, інакше `None`."""
+    def offer(self, name: str) -> IndexerOffer | None:
+        """Індексатор за назвою зі схем Prowlarr (будь-який, і з акаунтом); схеми нема → `None`."""
+        ...
+
+    def has_indexers(self) -> bool:
+        """У Prowlarr є хоч один індексатор."""
+        ...
+
+    def add_indexer(
+        self,
+        name: str,
+        tag: int,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+    ) -> str | None:
+        """Додає за схемою (з логіном і паролем для трекерів з акаунтом). Prowlarr не прийняв → причина текстом, інакше `None`."""
+        ...
+
+    def remove_indexer(self, name: str) -> None:
+        """Прибирає доданий індексатор; його нема → нічого не робить."""
         ...
 
 
