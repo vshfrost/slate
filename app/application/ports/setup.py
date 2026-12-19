@@ -11,6 +11,8 @@ class LanAddress:
     prefix: int
     # Адреса видана на строк (DHCP): після перезапуску роутера може змінитися.
     dynamic: bool
+    # Інтерфейс, на якому адреса (для вибору за типовим маршрутом).
+    interface: str = ""
 
 
 @dataclass(frozen=True, slots=True)

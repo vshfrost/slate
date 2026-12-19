@@ -23,7 +23,12 @@ def parse_ip_addr(output: str) -> list[LanAddress]:
                 continue
             lifetime = info.get("valid_life_time", _FOREVER)
             found.append(
-                LanAddress(str(address), int(info["prefixlen"]), lifetime != _FOREVER)
+                LanAddress(
+                    str(address),
+                    int(info["prefixlen"]),
+                    lifetime != _FOREVER,
+                    str(interface.get("ifname", "")),
+                )
             )
     return found
 
@@ -49,4 +54,10 @@ class IpNetwork:
         return parse_ip_addr(self._run(["-j", "-4", "addr", "show", "scope", "global"]))
 
     def default_route_address(self) -> LanAddress | None:
-        raise NotImplementedError
+        """Перша адреса інтерфейсу типового маршруту з найменшою метрикою (Docker і VPN типового маршруту не мають)."""
+        routes = json.loads(self._run(["-j", "-4", "route", "show", "default"]))
+        for route in sorted(routes, key=lambda item: int(item.get("metric", 0))):
+            for address in self.lan_addresses():
+                if address.interface == route.get("dev"):
+                    return address
+        return None
