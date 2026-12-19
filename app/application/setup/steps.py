@@ -1,9 +1,8 @@
 """Кроки майстра: мережа, теки, фаєрвол, Telegram, Prowlarr, параметри."""
 
 import ipaddress
-import secrets
+import re
 from collections.abc import Callable, Mapping, Sequence
-from urllib.parse import urlsplit
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from application.install.service_units import QBITTORRENT_PORT
@@ -108,7 +107,7 @@ def _network_step(network: Network) -> Step:
         # Свою адресу стрімів (задану вручну чи з ім'ям хоста) не чіпаємо.
         base = ctx.current.get(STREAM_BASE_URL)
         old_ip = ctx.current.get(LAN_IP)
-        if not base or (old_ip and urlsplit(base).hostname == old_ip):
+        if not base or (old_ip and replace_url_host(base, old_ip, ip)):
             values[STREAM_BASE_URL] = f"http://{ip}:{torrserver}"
         ctx.save(values)
 
@@ -118,6 +117,14 @@ def _network_step(network: Network) -> Step:
         (LAN_IP, LAN_CIDR, JELLYFIN_PORT, TORRSERVER_PORT, STREAM_BASE_URL),
         run,
     )
+
+
+def replace_url_host(url: str, old: str, new: str) -> str | None:
+    """Та сама адреса з новим IP; None — хост адреси не `old` (ім'я хоста чи інший IP)."""
+    moved, count = re.subn(
+        rf"^(https?://){re.escape(old)}(?=[:/?#]|$)", rf"\g<1>{new}", url
+    )
+    return moved if count else None
 
 
 def _folders_step(folders: Folders, service_user: str) -> Step:
@@ -252,7 +259,6 @@ _MIN_QBIT_PASSWORD = 6  # менше qBittorrent не приймає
 _MIB = 1024 * 1024
 _DEFAULT_CACHE_MB = "256"
 _DEFAULT_DOWNLOADS = "/srv/media/downloads"
-_NEW_PASSWORD_BYTES = 18
 
 
 def _until_up[T](ctx: StepContext, step: str, action: Callable[[], T]) -> T:
@@ -272,6 +278,10 @@ def _qbit_password_problem(value: str) -> str | None:
     if len(value) >= _MIN_QBIT_PASSWORD:
         return None
     return f"Пароль — щонайменше {_MIN_QBIT_PASSWORD} символів"
+
+
+def _no_password_generator() -> str:
+    raise ValueError("Крок qbittorrent потребує генератора пароля (new_password)")
 
 
 def _url_problem(value: str) -> str | None:
@@ -855,7 +865,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(
             _qbittorrent_step(
                 *qbittorrent,
-                new_password or (lambda: secrets.token_urlsafe(_NEW_PASSWORD_BYTES)),
+                new_password or _no_password_generator,
             )
         )
     if torrserver is not None:

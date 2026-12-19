@@ -2,7 +2,6 @@
 
 import ipaddress
 from collections.abc import Callable
-from urllib.parse import urlsplit
 
 from application.ports.setup import (
     Firewall,
@@ -19,6 +18,7 @@ from application.setup.steps import (
     STREAM_BASE_URL,
     STRM_DIR,
     TORRSERVER_PORT,
+    replace_url_host,
 )
 from application.setup.wizard import SetupError
 
@@ -60,11 +60,9 @@ class RefreshAddress:
         cidr = str(ipaddress.ip_interface(f"{new}/{found.prefix}").network)
         changes = {LAN_IP: new, LAN_CIDR: cidr}
         base = values.get(STREAM_BASE_URL)
-        base_moved = bool(base) and urlsplit(base or "").hostname == old
-        if base and base_moved:
-            parts = urlsplit(base)
-            port = f":{parts.port}" if parts.port else ""
-            changes[STREAM_BASE_URL] = parts._replace(netloc=f"{new}{port}").geturl()
+        moved_base = replace_url_host(base, old, new) if base else None
+        if moved_base:
+            changes[STREAM_BASE_URL] = moved_base
         self._settings.update(changes)
         self._say(f"IP сервера змінився: {old} → {new}.")
         if cidr != values.get(LAN_CIDR):
@@ -73,7 +71,7 @@ class RefreshAddress:
         if strm_dir:
             count = self._strm.replace_host(strm_dir, old, new)
             self._say(f"Оновлено файлів .strm: {count}.")
-        if base_moved:
+        if moved_base:
             self._services.restart()
             self._say("Служби slate перезапущено з новою адресою стрімів.")
 
