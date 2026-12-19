@@ -35,7 +35,7 @@ Prowlarr, адміна Jellyfin і чи показує ТВ Dolby Vision.
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
-| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
+| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
@@ -89,6 +89,26 @@ slate setup folders     # лише один крок, з питаннями; н�
    додається далі. Уже доданий індексатор пропускається («вже додано»), тож повтор кроку нічого не дублює.
 5. Приватні трекери з логіном не пропонуються: додай їх у Prowlarr вручну.
 6. Prowlarr не відповідає або не прийняв ключ → помилка, у `slate.env` нічого не пишеться.
+7. Prowlarr закривається: у `config.xml` стає `<BindAddress>127.0.0.1</BindAddress>` і служба перезапускається, тож він
+   приймає з'єднання лише з сервера, навіть коли ufw вимкнений. Slate ходить у Prowlarr з ключем на `127.0.0.1`, пошук це не зачіпає.
+   Не піднявся після перезапуску → помилка з порадою (`journalctl -u prowlarr -n 50`).
+8. Вхід за формою: логін `slate` і випадковий пароль (майстер про це не питає; пароль не виводиться) → `SLATE_PROWLARR_USER`,
+   `SLATE_PROWLARR_PASSWORD` у `slate.env`. Якщо в Prowlarr уже є свій вхід (не «None»), slate його не змінює й пароля не пише.
+9. Повторний крок не міняє пароль і не закриває Prowlarr, відкритий через `slate prowlarr` (є правило ufw на 9696).
+
+### `slate prowlarr`: відкрити Prowlarr у браузері
+
+Від root, після `slate setup`:
+
+| Команда | Що робить |
+|---|---|
+| `slate prowlarr` | ставить `BindAddress=*`, перезапускає Prowlarr, додає правило ufw на 9696/tcp лише для `SLATE_LAN_CIDR`; показує `http://<SLATE_LAN_IP>:9696`, логін і пароль |
+| `slate prowlarr --close` | повертає `127.0.0.1`, перезапускає Prowlarr, прибирає правило ufw; індексатори й налаштування лишаються |
+
+- Повторний `slate prowlarr` показує те саме й не дублює правило. Закритий уже Prowlarr → «Доступ уже закритий», код 0.
+- Вхід задав сам користувач → замість пароля рядок, що slate його не знає.
+- Пароль друкує лише `slate prowlarr`: у `slate setup`, `--close`, повідомленнях про помилки й журналах його нема.
+- Не від root чи до `slate setup` → один рядок із порадою, код 1. Prowlarr не запустився → причина й порада, код 1.
 
 ## Крок `telegram`
 

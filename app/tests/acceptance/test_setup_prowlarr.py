@@ -11,6 +11,7 @@ from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.prowlarr import ProwlarrSetup
 from tests.support.prowlarr import FakeProwlarrApi, schema
+from tests.support.prowlarr_host import FakeProwlarrService
 from tests.support.setup import FakeNetwork, FakeUfw, Session
 
 scenarios("features/setup_prowlarr.feature")
@@ -69,7 +70,14 @@ def _run(session: Session, prowlarr: FakeProwlarrApi, config_path: Path) -> None
         FakeNetwork([]),
         LocalFolders(),
         UfwFirewall(FakeUfw()),
-        prowlarr=ProwlarrSetup(config_path, urlopen=prowlarr.urlopen),
+        prowlarr=ProwlarrSetup(
+            config_path,
+            urlopen=prowlarr.urlopen,
+            systemctl=FakeProwlarrService(prowlarr, config_path),
+            sleep=lambda _seconds: None,
+            attempts=2,
+        ),
+        new_password=lambda: "generated-prowlarr-password-0001",
     )
     session.error = None
     try:
