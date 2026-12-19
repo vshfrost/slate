@@ -660,11 +660,6 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
                 url, language=language, country=country, admin=user, password=password
             )
             ctx.say(f"Стартовий майстер пройдено, адмін {user} створений.")
-            token = jellyfin.sign_in(url, user, password)
-            if token is None:
-                raise SetupError(
-                    "Jellyfin не пустив щойно створеного адміна. Повтори: slate setup jellyfin"
-                )
             saved = (
                 {
                     JELLYFIN_ADMIN_SAVED_USER: user,
@@ -673,6 +668,13 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
                 if generated
                 else {}
             )
+            # Одразу: пароль, який вигадав майстер, ніде більше не лежить, а збій далі не повинен його губити.
+            ctx.save(saved)
+            token = jellyfin.sign_in(url, user, password)
+            if token is None:
+                raise SetupError(
+                    "Jellyfin не пустив щойно створеного адміна. Повтори: slate setup jellyfin"
+                )
             return token, saved
         ctx.say("Jellyfin уже налаштований: додам лише відсутнє.")
         user = ctx.ask(JELLYFIN_ADMIN_USER, "Логін адміна Jellyfin", "admin")
