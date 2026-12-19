@@ -4,6 +4,7 @@ import copy
 import http.client
 import json
 import re
+import time
 import urllib.error
 import urllib.request
 from collections.abc import Callable
@@ -13,6 +14,7 @@ from typing import Any
 
 from application.ports.setup import IndexerOffer, ProwlarrServer
 from application.setup.wizard import SetupError
+from infrastructure.setup.qbittorrent import run_systemctl
 
 DEFAULT_CONFIG = Path("/var/lib/prowlarr/config.xml")
 TAG_LABEL = "flaresolverr"
@@ -22,16 +24,22 @@ _API_KEY = re.compile(r"<ApiKey>\s*([^<\s]+)\s*</ApiKey>")
 
 
 class ProwlarrSetup:
-    def __init__(
+    def __init__(  # noqa: PLR0913 — підміни для тестів
         self,
         config_path: Path = DEFAULT_CONFIG,
         *,
         urlopen: Callable[..., Any] = urllib.request.urlopen,
         timeout: float = 10.0,
+        systemctl: Callable[[list[str]], str] = run_systemctl,
+        sleep: Callable[[float], None] = time.sleep,
+        attempts: int = 30,
     ) -> None:
         self._config_path = config_path
         self._urlopen = urlopen
         self._timeout = timeout
+        self._systemctl = systemctl
+        self._sleep = sleep
+        self._attempts = attempts
 
     def read_api_key(self) -> str:
         try:
@@ -55,6 +63,15 @@ class ProwlarrSetup:
 
     def connect(self, base_url: str, api_key: str) -> ProwlarrServer:
         return _ProwlarrApi(base_url.rstrip("/"), api_key, self._urlopen, self._timeout)
+
+    def bind_address(self) -> str:
+        raise NotImplementedError
+
+    def set_bind_address(self, address: str) -> bool:
+        raise NotImplementedError
+
+    def restart(self) -> bool:
+        raise NotImplementedError
 
 
 class _Refused(Exception):
@@ -124,6 +141,9 @@ class _ProwlarrApi:
                 },
             )
         return int(tag["id"])
+
+    def set_login(self, username: str, password: str) -> bool:
+        raise NotImplementedError
 
     def _indexer_schemas(self) -> list[dict[str, Any]]:
         if self._schemas is None:

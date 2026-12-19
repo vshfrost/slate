@@ -55,3 +55,6 @@ class UfwFirewall:
                 "tcp",
             ]
         )
+
+    def delete(self, rule: FirewallRule) -> None:
+        raise NotImplementedError
