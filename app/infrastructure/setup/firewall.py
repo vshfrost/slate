@@ -57,4 +57,19 @@ class UfwFirewall:
         )
 
     def delete(self, rule: FirewallRule) -> None:
-        raise NotImplementedError
+        # `--force`: без нього ufw питає підтвердження в живому терміналі.
+        self._run(
+            [
+                "--force",
+                "delete",
+                "allow",
+                "from",
+                rule.source,
+                "to",
+                "any",
+                "port",
+                str(rule.port),
+                "proto",
+                "tcp",
+            ]
+        )
