@@ -100,6 +100,15 @@ class JellyfinApi:
             raise SetupError(_unexpected("створення ключа API"))
         return key
 
+    def user_names(self, url: str, token: str) -> set[str]:
+        raise NotImplementedError
+
+    def create_user(self, url: str, token: str, name: str, password: str) -> None:
+        raise NotImplementedError
+
+    def set_user_password(self, url: str, token: str, name: str, password: str) -> None:
+        raise NotImplementedError
+
     def _find_key(self, url: str, token: str, app: str) -> str | None:
         answer = self._json(self._call("GET", url, "/Auth/Keys", token=token))
         for item in answer.get("Items", []):

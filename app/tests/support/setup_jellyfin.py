@@ -36,6 +36,10 @@ class FakeJellyfinServer:
     install_requests: list[dict[str, str]] = field(default_factory=list)
     configuration_writes: int = 0
     restarts: int = 0
+    # Користувачі: ім'я → запис {Id, password, Policy}; адмін теж тут. Новий користувач, як у Jellyfin, бачить усі бібліотеки.
+    users: dict[str, dict[str, Any]] = field(default_factory=dict)
+    # Старий Jellyfin міняє пароль за `/Users/<id>/Password`, новий — за `/Users/Password?userId=`.
+    legacy_password_route: bool = False
     # Скільки наступних запитів Jellyfin не відповість (мережі нема) і скільки — після перезапуску.
     fail_next: int = 0
     restart_downtime: int = 0
@@ -48,6 +52,32 @@ class FakeJellyfinServer:
         self.completed = True
         self.admin = admin
         self.password = password
+        self._new_user(admin, password, administrator=True)
+
+    def add_plain_user(self, name: str, password: str) -> None:
+        self._new_user(name, password, administrator=False)
+
+    def can_sign_in(self, name: str, password: str) -> bool:
+        user = self.users.get(name)
+        return user is not None and user["password"] == password
+
+    def _new_user(self, name: str, password: str, *, administrator: bool) -> str:
+        user_id = f"user-{len(self.users) + 1}"
+        self.users[name] = {
+            "Id": user_id,
+            "password": password,
+            "Policy": {
+                "IsAdministrator": administrator,
+                "EnableAllFolders": not administrator,
+            },
+        }
+        return user_id
+
+    def _by_id(self, request: urllib.request.Request, user_id: str) -> dict[str, Any]:
+        for user in self.users.values():
+            if user["Id"] == user_id:
+                return user
+        raise self._refused(request, 404, "Not Found")
 
     def urlopen(  # noqa: PLR0911, PLR0912 — маршрути фейка
         self, request: urllib.request.Request, timeout: float | None = None
@@ -85,6 +115,8 @@ class FakeJellyfinServer:
             return self._install(url.path.rsplit("/", 1)[1], query)
         if url.path.startswith("/Plugins/") and url.path.endswith("/Configuration"):
             return self._plugin_configuration(request, method, url.path, body)
+        if url.path == "/Users" or url.path.startswith("/Users/"):
+            return self._users(request, method, url.path, query, body)
         if route == "GET /Library/VirtualFolders":
             return self._json(
                 [
@@ -160,6 +192,7 @@ class FakeJellyfinServer:
             self.startup["admin"] = body["Name"]
             self.admin = body["Name"]
             self.password = self.password_sent_on_create = body["Password"]
+            self._new_user(body["Name"], body["Password"], administrator=True)
         elif route == "POST /Startup/RemoteAccess":
             self.startup["remote_access"] = body
         elif route == "POST /Startup/Complete":
@@ -171,20 +204,73 @@ class FakeJellyfinServer:
     def _sign_in(
         self, request: urllib.request.Request, body: dict[str, Any]
     ) -> io.BytesIO:
-        if not self.completed or (body["Username"], body["Pw"]) != (
-            self.admin,
-            self.password,
-        ):
+        if not self.completed or not self.can_sign_in(body["Username"], body["Pw"]):
             raise self._refused(request, 401, "Unauthorized")
         token = f"session-{len(self.sessions) + 1}"
-        self.sessions[token] = self.admin
-        return self._json({"AccessToken": token, "User": {"Name": self.admin}})
+        self.sessions[token] = body["Username"]
+        return self._json({"AccessToken": token, "User": {"Name": body["Username"]}})
 
     def _require_session(self, request: urllib.request.Request) -> None:
         header = request.get_header("Authorization") or ""
         token = header.partition('Token="')[2].rstrip('"')
         if token not in self.sessions and token not in self.keys.values():
             raise self._refused(request, 401, "Unauthorized")
+
+    def _users(
+        self,
+        request: urllib.request.Request,
+        method: str,
+        path: str,
+        query: dict[str, list[str]],
+        body: dict[str, Any],
+    ) -> io.BytesIO:
+        header = request.get_header("Authorization") or ""
+        token = header.partition('Token="')[2].rstrip('"')
+        if (
+            token in self.sessions
+            and not self.users[self.sessions[token]]["Policy"]["IsAdministrator"]
+        ):
+            raise self._refused(request, 403, "Forbidden")
+        route = f"{method} {path}"
+        if route == "GET /Users":
+            return self._json([self._dto(name) for name in self.users])
+        if route == "POST /Users/New":
+            if body["Name"] in self.users:
+                raise self._refused(request, 400, "Bad Request")
+            self._new_user(
+                body["Name"], body.get("Password") or "", administrator=False
+            )
+            return self._json(self._dto(body["Name"]))
+        if route == "POST /Users/Password":
+            if self.legacy_password_route:
+                raise self._refused(request, 404, "Not Found")
+            return self._password(
+                request, self._by_id(request, query["userId"][0]), body
+            )
+        parts = path.split("/")  # ["", "Users", "<id>", "Password"]
+        if len(parts) == 4 and route.endswith("/Password") and method == "POST":
+            if not self.legacy_password_route:
+                raise self._refused(request, 404, "Not Found")
+            return self._password(request, self._by_id(request, parts[2]), body)
+        raise AssertionError(f"неочікуваний запит до Jellyfin: {route}")
+
+    def _password(
+        self,
+        request: urllib.request.Request,
+        user: dict[str, Any],
+        body: dict[str, Any],
+    ) -> io.BytesIO:
+        if body.get("ResetPassword"):
+            user["password"] = ""
+        elif body.get("CurrentPw", "") != user["password"]:
+            raise self._refused(request, 403, "Forbidden")
+        else:
+            user["password"] = body["NewPw"]
+        return io.BytesIO(b"")
+
+    def _dto(self, name: str) -> dict[str, Any]:
+        user = self.users[name]
+        return {"Name": name, "Id": user["Id"], "Policy": user["Policy"]}
 
     @staticmethod
     def _json(value: Any) -> io.BytesIO:
