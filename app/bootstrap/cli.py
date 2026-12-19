@@ -3,6 +3,7 @@
 import argparse
 import getpass
 import json
+import os
 import secrets
 import sys
 import tempfile
@@ -17,6 +18,7 @@ from application.install.services import (
     InstallServices,
     channel_from_env,
 )
+from application.prowlarr_access.run import ProwlarrDoor
 from application.setup.steps import build_steps
 from application.setup.tv import ShowTv
 from application.setup.wizard import Setup, SetupError, UnknownStep
@@ -132,6 +134,18 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
     return 0
 
 
+def _prowlarr(*, close: bool, env_file: str) -> int:
+    door = ProwlarrDoor(
+        EnvFile(Path(env_file)),
+        ProwlarrSetup(),
+        UfwFirewall(),
+        is_root=lambda: os.geteuid() == 0,
+    )
+    result = door.close() if close else door.open()
+    print(result.text, file=sys.stdout if result.ok else sys.stderr)
+    return 0 if result.ok else 1
+
+
 def _tv(env_file: str) -> int:
     try:
         ShowTv(
@@ -196,6 +210,16 @@ def main(argv: list[str] | None = None) -> None:
         help="JSON з відповідями за ключами питань (без розмови з людиною, для тестів)",
     )
     setup.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
+    prowlarr = commands.add_parser(
+        "prowlarr",
+        help="відкрити Prowlarr для домашньої мережі й показати адресу, логін і пароль; --close закриває доступ (потрібен root)",
+    )
+    prowlarr.add_argument(
+        "--close", action="store_true", help="знову закрити Prowlarr для мережі"
+    )
+    prowlarr.add_argument(
+        "--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS
+    )
     tv = commands.add_parser(
         "tv",
         help="показати, що ввести на телевізорі (адреса, логін), і за згодою створити новий пароль користувача tv (потрібен root)",
@@ -213,6 +237,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_update(args.target))
     if args.command == "setup":
         raise SystemExit(_setup(args.step, args.answers, args.env_file))
+    if args.command == "prowlarr":
+        raise SystemExit(_prowlarr(close=args.close, env_file=args.env_file))
     if args.command == "tv":
         raise SystemExit(_tv(args.env_file))
     if args.command == "doctor":

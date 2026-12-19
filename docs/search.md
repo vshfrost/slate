@@ -83,6 +83,7 @@
 |---|---|
 | `SLATE_PROWLARR_URL` | адреса Prowlarr; типово `http://127.0.0.1:9696` |
 | `SLATE_PROWLARR_API_KEY` | ключ Prowlarr; без нього пошук відповідає «не відповідає» |
+| `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD` | вхід у веб-інтерфейс Prowlarr (лише якщо його задав slate); пошук їх не використовує |
 | `SLATE_WIKIDATA_URL` | SPARQL Wikidata; типово `https://query.wikidata.org/sparql` |
 | `SLATE_WIKIDATA_TIMEOUT_SECONDS` | скільки чекати Wikidata, с; типово 3 |
 | `SLATE_TVMAZE_URL` | API TVmaze (без ключа); типово `https://api.tvmaze.com`; таймаут (як і Jellyfin) — `SLATE_CATALOG_TIMEOUT_SECONDS`, с; типово 4 |
@@ -94,3 +95,12 @@
 | `SLATE_TV_MAX_MBPS` | найбільший бітрейт, який тягне ТВ, Мбіт/с; типово 150, ціле > 0 |
 
 Ключі й пароль задає лише людина в `infra/.env`. Образ `app` містить `ffprobe` (пакет `ffmpeg`).
+
+## Трекер з акаунтом (приватний)
+
+Prowlarr типово закритий для мережі: слухає лише `127.0.0.1`, вхід за паролем. Пошук slate від цього не залежить (ключ API, адреса `127.0.0.1`).
+
+1. `sudo slate prowlarr` — покаже `http://<IP сервера>:9696`, логін і пароль; доступ відкривається лише з домашньої мережі.
+2. У браузері: Indexers → Add Indexer → обери трекер, введи логін/пароль трекера, Test, Save. Тег `flaresolverr` постав, якщо трекеру
+   потрібен обхід Cloudflare.
+3. `sudo slate prowlarr --close` — знову закрити. Додані трекери лишаються, пошук працює.

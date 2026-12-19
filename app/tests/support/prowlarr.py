@@ -48,6 +48,22 @@ class FakeProwlarrApi:
         self.tags: list[dict[str, Any]] = []
         self.proxies: list[dict[str, Any]] = []
         self.indexers: list[dict[str, Any]] = []
+        # Вхід у Prowlarr (`/config/host`): типово без входу, як у щойно поставленого.
+        self.host_config: dict[str, Any] = {
+            "id": 1,
+            "authenticationMethod": "none",
+            "authenticationRequired": "enabled",
+            "username": "",
+            "password": "",
+        }
+        self.login_changes = 0
+        # Адреса, на якій Prowlarr слухає після останнього (пере)запуску.
+        self.listening = "*"
+
+    def set_own_login(self, username: str, password: str) -> None:
+        self.host_config.update(
+            authenticationMethod="forms", username=username, password=password
+        )
 
     def urlopen(
         self, request: urllib.request.Request, timeout: float | None = None
@@ -71,6 +87,12 @@ class FakeProwlarrApi:
         self, request: urllib.request.Request, route: tuple[str, str], body: Any
     ) -> Any:
         match route:
+            case ("GET", "system/status"):
+                return {"version": "2.0.0"}
+            case ("GET", "config/host"):
+                return {**self.host_config, "password": ""}
+            case ("PUT", "config/host/1"):
+                return self._change_host(body)
             case ("GET", "tag"):
                 return self.tags
             case ("POST", "tag"):
@@ -90,6 +112,16 @@ class FakeProwlarrApi:
             case ("POST", "indexer"):
                 return self._add_indexer(request, body)
         raise AssertionError(f"неочікуваний запит до Prowlarr: {route}")
+
+    def _change_host(self, body: dict[str, Any]) -> dict[str, Any]:
+        assert body["id"] == 1
+        if body.get("password"):
+            assert body["password"] == body["passwordConfirmation"]
+        self.login_changes += 1
+        self.host_config.update(
+            {k: v for k, v in body.items() if k != "passwordConfirmation"}
+        )
+        return {**self.host_config, "password": ""}
 
     def _add_indexer(
         self, request: urllib.request.Request, body: dict[str, Any]

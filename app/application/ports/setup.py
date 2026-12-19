@@ -92,6 +92,10 @@ class Firewall(Protocol):
 
     def allow(self, rule: FirewallRule) -> None: ...
 
+    def delete(self, rule: FirewallRule) -> None:
+        """Прибирає правило `allow`; такого правила нема — нічого не робить."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class BotInfo:
@@ -183,6 +187,10 @@ class ProwlarrServer(Protocol):
         """Проксі FlareSolverr і тег для нього (наявні не дублюються); повертає id тегу."""
         ...
 
+    def set_login(self, username: str, password: str) -> bool:
+        """Вхід за логіном і паролем. Користувач уже задав свій вхід → нічого не міняє й повертає `False`."""
+        ...
+
     def public_indexers(self) -> list[IndexerOffer]: ...
 
     def add_indexer(self, name: str, tag: int) -> str | None:
@@ -196,6 +204,18 @@ class ProwlarrAccess(Protocol):
         ...
 
     def connect(self, base_url: str, api_key: str) -> ProwlarrServer: ...
+
+    def bind_address(self) -> str:
+        """Адреса, на якій Prowlarr слухає (`BindAddress` у `config.xml`); не задана → `*`."""
+        ...
+
+    def set_bind_address(self, address: str) -> bool:
+        """Пише адресу в `config.xml`; `True`, якщо файл змінився (потрібен перезапуск)."""
+        ...
+
+    def restart(self) -> bool:
+        """Перезапускає службу й чекає відповіді API; не піднявся → `False`."""
+        ...
 
 
 @dataclass(frozen=True, slots=True)

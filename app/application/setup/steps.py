@@ -22,6 +22,7 @@ from application.ports.setup import (
     LidPower,
     Network,
     ProwlarrAccess,
+    ProwlarrServer,
     QBittorrentApi,
     QBittorrentProfile,
     ServiceLauncher,
@@ -213,6 +214,10 @@ TV_MAX_MBPS = "SLATE_TV_MAX_MBPS"
 REMUX_DV_CONVERT = "SLATE_REMUX_DV_CONVERT"
 PROWLARR_URL = "SLATE_PROWLARR_URL"
 PROWLARR_API_KEY = "SLATE_PROWLARR_API_KEY"
+PROWLARR_USER = "SLATE_PROWLARR_USER"
+PROWLARR_PASSWORD = "SLATE_PROWLARR_PASSWORD"  # noqa: S105 — назва змінної, не секрет
+_PROWLARR_LOGIN = "slate"
+_PROWLARR_PORT = 9696
 PROWLARR_INDEXERS = (
     "prowlarr:indexers"  # питання без ключа налаштування: індексатори живуть у Prowlarr
 )
@@ -290,7 +295,9 @@ def _qbit_password_problem(value: str) -> str | None:
 
 
 def _no_password_generator() -> str:
-    raise ValueError("Крок qbittorrent потребує генератора пароля (new_password)")
+    raise ValueError(
+        "Кроки qbittorrent і prowlarr потребують генератора пароля (new_password)"
+    )
 
 
 def _url_problem(value: str) -> str | None:
@@ -464,7 +471,37 @@ def _indexer_names(value: str, offers: Sequence[IndexerOffer]) -> list[str] | st
     return chosen
 
 
-def _prowlarr_step(prowlarr: ProwlarrAccess) -> Step:
+def _protect_prowlarr(
+    ctx: StepContext,
+    prowlarr: ProwlarrAccess,
+    server: ProwlarrServer,
+    firewall: Firewall,
+    new_password: Callable[[], str],
+) -> None:
+    """Вхід за паролем і прослуховування лише 127.0.0.1; відкритий через `slate prowlarr` доступ лишається."""
+    if not ctx.current.get(PROWLARR_PASSWORD):
+        password = new_password()
+        if server.set_login(_PROWLARR_LOGIN, password):
+            ctx.save({PROWLARR_USER: _PROWLARR_LOGIN, PROWLARR_PASSWORD: password})
+            ctx.say("Вхід у Prowlarr захищено паролем; його покаже slate prowlarr.")
+        else:
+            ctx.say("Логін і пароль Prowlarr уже задано вами: slate їх не змінює.")
+    cidr = ctx.current.get(LAN_CIDR)
+    if cidr and firewall.has_rule(FirewallRule(cidr, _PROWLARR_PORT)):
+        ctx.say(
+            "Prowlarr відкрито для домашньої мережі: slate prowlarr --close закриє."
+        )
+    elif prowlarr.set_bind_address("127.0.0.1"):
+        if not prowlarr.restart():
+            raise SetupError(
+                "Prowlarr не запустився після зміни адреси. Причина в журналі: journalctl -u prowlarr -n 50"
+            )
+        ctx.say("Prowlarr закрито для мережі: він приймає з'єднання лише з сервера.")
+
+
+def _prowlarr_step(
+    prowlarr: ProwlarrAccess, firewall: Firewall, new_password: Callable[[], str]
+) -> Step:
     def run(ctx: StepContext) -> None:
         url = ctx.current.get(PROWLARR_URL) or _DEFAULT_PROWLARR_URL
         api_key = prowlarr.read_api_key()
@@ -499,6 +536,7 @@ def _prowlarr_step(prowlarr: ProwlarrAccess) -> Step:
                 ctx.say(f"{name}: додано")
             else:
                 ctx.say(f"{name}: не додано — {reason}")
+        _protect_prowlarr(ctx, prowlarr, server, firewall, new_password)
 
     return Step(
         "prowlarr",
@@ -1014,7 +1052,9 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds))
     if prowlarr is not None:
-        steps.append(_prowlarr_step(prowlarr))
+        steps.append(
+            _prowlarr_step(prowlarr, firewall, new_password or _no_password_generator)
+        )
     handoff = _TvHandoff()
     if jellyfin is not None:
         if new_pin is None:

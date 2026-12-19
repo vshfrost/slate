@@ -55,3 +55,21 @@ class UfwFirewall:
                 rule.proto,
             ]
         )
+
+    def delete(self, rule: FirewallRule) -> None:
+        # `--force`: без нього ufw питає підтвердження в живому терміналі.
+        self._run(
+            [
+                "--force",
+                "delete",
+                "allow",
+                "from",
+                rule.source,
+                "to",
+                "any",
+                "port",
+                str(rule.port),
+                "proto",
+                rule.proto,
+            ]
+        )

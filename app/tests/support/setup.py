@@ -182,6 +182,16 @@ class FakeUfw:
             return "\n".join(lines) + "\n"
         if args[:1] == ["allow"]:
             # allow from <source> to any port <port> proto <tcp|udp>
-            self.rules.append(FirewallRule(args[2], int(args[6]), args[8]))
+            rule = FirewallRule(args[2], int(args[6]), args[8])
+            if rule in self.rules:
+                return "Skipping adding existing rule\n"
+            self.rules.append(rule)
             return "Rule added\n"
+        if args[:3] == ["--force", "delete", "allow"]:
+            # --force delete allow from <source> to any port <port> proto <tcp|udp>
+            rule = FirewallRule(args[4], int(args[8]), args[10])
+            if rule not in self.rules:
+                return "Could not delete non-existent rule\n"
+            self.rules.remove(rule)
+            return "Rule deleted\n"
         raise AssertionError(f"неочікувана команда ufw: {args}")
