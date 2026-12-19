@@ -35,7 +35,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
-| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
+| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
@@ -84,12 +84,34 @@ slate setup folders     # лише один крок, з питаннями; н�
    (типово `http://127.0.0.1:9696`). Ключ нікуди не виводиться. Нема `config.xml` → помилка з порадою запустити Prowlarr.
 2. FlareSolverr (`http://127.0.0.1:8191`) додається проксі `POST /api/v1/indexerProxy` з тегом `flaresolverr`
    (тег і проксі створюються один раз; наявні не дублюються).
-3. Майстер показує публічні індексатори зі схем Prowlarr (`GET /api/v1/indexer/schema`); питання `prowlarr:indexers` — назви
-   чи номери через кому, Enter — жодного. Обрані додаються `POST /api/v1/indexer`: схема як є, плюс `enable`, профіль
-   застосунків і тег `flaresolverr`. Невідома назва — питання повторюється.
-4. Prowlarr сам перевіряє індексатор при додаванні. Не пройшов → рядок «<назва>: не додано — <причина Prowlarr>», решта
-   додається далі. Уже доданий індексатор пропускається («вже додано»), тож повтор кроку нічого не дублює.
-5. Приватні трекери з логіном не пропонуються: додай їх у Prowlarr вручну.
+3. Майстер показує короткий список перевірених трекерів з поясненням (`TRACKERS` у `app/application/setup/trackers.py`: NoNaMe Club,
+   Knaben, YTS, Nyaa.si, SubsPlease; тексти й порядок затверджені, не міняй без рішення). NoNaMe Club, Knaben і YTS позначені,
+   тож досить Enter. Питання `prowlarr:indexers`:
+
+   | Відповідь | Що буде |
+   |---|---|
+   | Enter | додаються позначені |
+   | `3` або `3,4` | ставить чи знімає позначку, список показується знову |
+   | `всі` | повний список публічних трекерів Prowlarr (питання `prowlarr:indexers:more`: номер — позначити чи зняти, Enter — назад) |
+   | `пошук <назва>` | трекери зі схожою назвою; нічого нема → повідомлення й повернення до списку |
+   | інше, невідомий номер | пояснення, що можна ввести, і питання ще раз |
+
+   Назви в списку мають збігатися з назвами у схемах Prowlarr (`GET /api/v1/indexer/schema`): `NoNaMe Club`, `Knaben`, `YTS`,
+   `Nyaa.si`, `SubsPlease`, `Toloka.to`, `UATorrent`. Позначені додаються `POST /api/v1/indexer`: схема як є, плюс `enable`,
+   профіль застосунків і тег `flaresolverr`.
+4. Prowlarr сам перевіряє трекер при додаванні. Не відповів → «<назва>: не відповів, тому не додано.», решта додається далі.
+   Трекера нема у схемах Prowlarr → «<назва>: нема в Prowlarr, пропущено.», майстер не падає. Уже доданий пропускається
+   («вже додано»), тож повтор кроку нічого не дублює. Не додався жоден (і в Prowlarr нема жодного індексатора) → попередження,
+   що пошук нічого не знайде, і питання `prowlarr:retry` «Вибрати інші трекери?».
+5. Зміна потім: `slate setup prowlarr` показує вже додані трекери зі списку позначеними. Знята позначка → трекер прибирається
+   з Prowlarr (`DELETE /api/v1/indexer/<id>`, «<назва>: прибрано.»). Трекери, додані користувачем поза списком, не чіпаються.
+   Трекери з акаунтом (п. 5a) цим списком не керуються: прибирай їх у самому Prowlarr.
+5a. Українська озвучка: майстер питає про акаунт Toloka (`Toloka.to`) чи UATorrent. Питання `prowlarr:account` — `1` чи `toloka`,
+   `2` чи `uatorrent`, Enter — пропустити (жодного трекера з акаунтом не додано). Далі `prowlarr:account:user` і
+   `prowlarr:account:password` (пароль вводиться приховано). Prowlarr перевіряє вхід при додаванні: прийняв → «додано», ні →
+   повідомлення без причини з боку Prowlarr, логін питається знову (Enter — пропустити). Можна додати обидва. Пароль іде лише
+   в запит до Prowlarr: його нема у виводі, журналах і `slate.env`. Інші трекери з акаунтом додавай у самому Prowlarr
+   (`slate prowlarr`).
 6. Prowlarr не відповідає або не прийняв ключ → помилка, у `slate.env` нічого не пишеться.
 7. Prowlarr закривається: у `config.xml` стає `<BindAddress>127.0.0.1</BindAddress>` і служба перезапускається, тож він
    приймає з'єднання лише з сервера, навіть коли ufw вимкнений. Slate ходить у Prowlarr з ключем на `127.0.0.1`, пошук це не зачіпає.
