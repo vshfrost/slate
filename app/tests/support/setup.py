@@ -1,6 +1,7 @@
 """Спільне для сценаріїв майстра `slate setup`: фейкові мережа, фаєрвол і прості кроки."""
 
-from collections.abc import Mapping
+import json
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -18,6 +19,8 @@ class Session:
     answers: dict[str, str | bool | list[str]] = field(default_factory=dict)
     output: list[str] = field(default_factory=list)
     ran: list[str] = field(default_factory=list)
+    # Ключі питань, які майстер поставив людині (з відповіддю чи з типовим значенням).
+    asked: list[str] = field(default_factory=list)
     error: Exception | None = None
 
     @property
@@ -25,7 +28,32 @@ class Session:
         return EnvFile(self.env_path)
 
     def prompter(self) -> ScriptedPrompter:
-        return ScriptedPrompter(self.answers, self.output.append)
+        return RecordingPrompter(self.answers, self.output.append, self.asked)
+
+
+class RecordingPrompter(ScriptedPrompter):
+    """Відповіді з файлу плюс запис, про що майстер питав."""
+
+    def __init__(
+        self,
+        answers: Mapping[str, str | bool | list[str]],
+        write: Callable[[str], None],
+        asked: list[str],
+    ) -> None:
+        super().__init__(answers, write)
+        self._log = asked
+
+    def ask(self, key: str, text: str, default: str | None = None) -> str:
+        self._log.append(key)
+        return super().ask(key, text, default)
+
+    def ask_secret(self, key: str, text: str) -> str:
+        self._log.append(key)
+        return super().ask_secret(key, text)
+
+    def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
+        self._log.append(key)
+        return super().confirm(key, text, default=default)
 
 
 def simple_steps(session: Session) -> list[Step]:
@@ -57,11 +85,85 @@ class FakeNetwork:
     def lan_addresses(self) -> list[LanAddress]:
         return self._addresses
 
+    def default_route_address(self) -> LanAddress | None:
+        return self._addresses[0] if self._addresses else None
+
+
+@dataclass
+class FakeIp:
+    """Підроблена команда `ip -j`: інтерфейси з адресами й таблиця типових маршрутів."""
+
+    # (інтерфейс, "адреса/префікс", видана за DHCP)
+    interfaces: list[tuple[str, str, bool]] = field(default_factory=list)
+    # (інтерфейс, метрика) типових маршрутів
+    default_routes: list[tuple[str, int]] = field(default_factory=list)
+    calls: list[list[str]] = field(default_factory=list)
+
+    def __call__(self, args: list[str]) -> str:
+        self.calls.append(args)
+        if "addr" in args:
+            return json.dumps(
+                [
+                    {
+                        "ifname": name,
+                        "addr_info": [
+                            {
+                                "family": "inet",
+                                "local": spec.partition("/")[0],
+                                "prefixlen": int(spec.partition("/")[2]),
+                                "scope": "global",
+                                "valid_life_time": 86399 if dhcp else 4294967295,
+                            }
+                        ],
+                    }
+                    for name, spec, dhcp in self.interfaces
+                ]
+            )
+        if "route" in args:
+            return json.dumps(
+                [
+                    {"dst": "default", "dev": name, "metric": metric}
+                    for name, metric in self.default_routes
+                ]
+            )
+        raise AssertionError(f"неочікувана команда ip: {args}")
+
+
+@dataclass
+class FakeFolders:
+    made: dict[str, tuple[str, str, int]] = field(default_factory=dict)
+
+    def ensure(self, path: str, *, owner: str, group: str, mode: int) -> None:
+        self.made[path] = (owner, group, mode)
+
+
+@dataclass
+class FakeSystem:
+    zone: str | None = "Europe/Kyiv"
+    free: float = 500.0
+
+    def timezone(self) -> str | None:
+        return self.zone
+
+    def free_gb(self, path: str) -> float:
+        return self.free
+
+
+@dataclass
+class FakeServices:
+    restarts: int = 0
+
+    def restart(self) -> None:
+        self.restarts += 1
+
 
 class FakeUfw:
     """Підроблений `ufw`: запам'ятовує правила й віддає їх у `ufw status`."""
 
-    def __init__(self, existing: Mapping[int, str] | None = None) -> None:
+    def __init__(
+        self, existing: Mapping[int, str] | None = None, *, active: bool = True
+    ) -> None:
+        self.active = active
         self.rules: list[FirewallRule] = [
             FirewallRule(source, port) for port, source in (existing or {}).items()
         ]
@@ -70,6 +172,8 @@ class FakeUfw:
     def __call__(self, args: list[str]) -> str:
         self.commands.append(args)
         if args == ["status"]:
+            if not self.active:
+                return "Status: inactive\n"
             lines = ["Status: active", "", "To  Action  From", "--  ------  ----"]
             lines += [
                 f"{rule.port}/tcp                   ALLOW       {rule.source}"

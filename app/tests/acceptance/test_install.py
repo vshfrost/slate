@@ -46,6 +46,11 @@ def enabled(host: FakeHost, names: str) -> None:
     assert host.enabled == set(names.split(", "))
 
 
+@then(parsers.parse('запущено таймер "{name}"'))
+def timer_started(host: FakeHost, name: str) -> None:
+    assert name in host.started
+
+
 @then(parsers.parse('вимкнено сервіси "{names}"'))
 def disabled(host: FakeHost, names: str) -> None:
     assert host.disabled == set(names.split(", "))

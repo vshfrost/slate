@@ -1,6 +1,7 @@
 """Кроки майстра: мережа, теки, фаєрвол, Telegram, Prowlarr, параметри."""
 
 import ipaddress
+import re
 from collections.abc import Callable, Mapping, Sequence
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -21,6 +22,7 @@ from application.ports.setup import (
     QBittorrentApi,
     QBittorrentProfile,
     ServiceUnavailable,
+    SystemInfo,
     TelegramBots,
     TorrServerApi,
 )
@@ -31,6 +33,7 @@ LAN_IP = "SLATE_LAN_IP"
 LAN_CIDR = "SLATE_LAN_CIDR"
 JELLYFIN_PORT = "SLATE_JELLYFIN_PORT"
 TORRSERVER_PORT = "SLATE_TORRSERVER_PORT"
+STREAM_BASE_URL = "SLATE_STREAM_BASE_URL"
 MEDIA_DIR = "SLATE_MEDIA_DIR"
 DOWNLOADS_DIR = "SLATE_DOWNLOADS_DIR"
 STRM_DIR = "SLATE_STRM_DIR"
@@ -57,13 +60,20 @@ def _path_problem(value: str) -> str | None:
     return None
 
 
+_NO_NETWORK = (
+    "Сервер не підключений до мережі: нема типового маршруту й LAN-адреси. "
+    "Для налаштування підключи сервер до мережі й повтори: slate setup network"
+)
+
+
 def _network_step(network: Network) -> Step:
     def run(ctx: StepContext) -> None:
         addresses = {item.address: item for item in network.lan_addresses()}
-        if not addresses:
-            raise SetupError(
-                "На сервері не знайдено жодної LAN-адреси. Підключи його до мережі й повтори: slate setup network"
-            )
+        primary = network.default_route_address()
+        if not addresses or (ctx.guided and primary is None):
+            raise SetupError(_NO_NETWORK)
+        # Типова адреса — інтерфейс типового маршруту (не Docker і не VPN); без маршруту — перша.
+        detected = primary or next(iter(addresses.values()))
         known = ", ".join(addresses)
 
         def known_address(value: str) -> str | None:
@@ -71,46 +81,62 @@ def _network_step(network: Network) -> Step:
                 return None
             return f"Такої адреси на сервері немає. Доступні: {known}"
 
-        ip = ctx.ask(LAN_IP, "LAN IP сервера", next(iter(addresses)), known_address)
-        chosen = addresses[ip]
+        ip = ctx.decide(LAN_IP, "LAN IP сервера", detected.address, known_address)
+        # Збережена адреса зникла з сервера: беремо нинішню.
+        chosen = addresses.get(ip) or detected
+        ip = chosen.address
         if chosen.dynamic:
             ctx.say(
-                f"⚠️ Адреса {ip} видана за DHCP і може змінитися після перезапуску роутера: "
-                "ТВ і Jellyfin перестануть знаходити сервер. "
-                "Щоб закріпити її, зроби резервацію за MAC на роутері або задай статичну адресу в налаштуваннях мережі сервера."
+                f"⚠️ Адресу сервера {ip} видає роутер, і вона може змінитися. "
+                "Закріпи її в роутері (резервація адреси за MAC) — тоді ТВ завжди знайде сервер. "
+                "Налаштування я продовжую; якщо адреса зміниться, slate сам оновить адресу стрімів."
             )
-        jellyfin = ctx.ask(
+        jellyfin = ctx.decide(
             JELLYFIN_PORT, "Порт Jellyfin", _DEFAULT_JELLYFIN_PORT, _port_problem
         )
-        torrserver = ctx.ask(
+        torrserver = ctx.decide(
             TORRSERVER_PORT, "Порт TorrServer", _DEFAULT_TORRSERVER_PORT, _port_problem
         )
         cidr = ipaddress.ip_interface(f"{ip}/{chosen.prefix}").network
-        ctx.save(
-            {
-                LAN_IP: ip,
-                LAN_CIDR: str(cidr),
-                JELLYFIN_PORT: jellyfin,
-                TORRSERVER_PORT: torrserver,
-            }
-        )
+        values = {
+            LAN_IP: ip,
+            LAN_CIDR: str(cidr),
+            JELLYFIN_PORT: jellyfin,
+            TORRSERVER_PORT: torrserver,
+        }
+        # Свою адресу стрімів (задану вручну чи з ім'ям хоста) не чіпаємо.
+        base = ctx.current.get(STREAM_BASE_URL)
+        old_ip = ctx.current.get(LAN_IP)
+        if not base or (old_ip and replace_url_host(base, old_ip, ip)):
+            values[STREAM_BASE_URL] = f"http://{ip}:{torrserver}"
+        ctx.save(values)
 
     return Step(
         "network",
         "LAN IP сервера і порти",
-        (LAN_IP, LAN_CIDR, JELLYFIN_PORT, TORRSERVER_PORT),
+        (LAN_IP, LAN_CIDR, JELLYFIN_PORT, TORRSERVER_PORT, STREAM_BASE_URL),
         run,
     )
 
 
+def replace_url_host(url: str, old: str, new: str) -> str | None:
+    """Та сама адреса з новим IP; None — хост адреси не `old` (ім'я хоста чи інший IP)."""
+    moved, count = re.subn(
+        rf"^(https?://){re.escape(old)}(?=[:/?#]|$)", rf"\g<1>{new}", url
+    )
+    return moved if count else None
+
+
 def _folders_step(folders: Folders, service_user: str) -> Step:
     def run(ctx: StepContext) -> None:
-        media = ctx.ask(MEDIA_DIR, "Тека медіа (Jellyfin)", "/srv/media", _path_problem)
-        downloads = ctx.ask(
+        media = ctx.decide(
+            MEDIA_DIR, "Тека медіа (Jellyfin)", "/srv/media", _path_problem
+        )
+        downloads = ctx.decide(
             DOWNLOADS_DIR, "Тека скачувань", f"{media}/downloads", _path_problem
         )
-        strm = ctx.ask(STRM_DIR, "Тека .strm", f"{media}/strm", _path_problem)
-        group = ctx.ask(QBIT_GROUP, "Група qBittorrent", "qbittorrent")
+        strm = ctx.decide(STRM_DIR, "Тека .strm", f"{media}/strm", _path_problem)
+        group = ctx.decide(QBIT_GROUP, "Група qBittorrent", "qbittorrent")
         for path in (media, downloads, strm):
             folders.ensure(path, owner=service_user, group=group, mode=_FOLDER_MODE)
             ctx.say(f"Тека {path}: власник {service_user}, група {group}")
@@ -148,7 +174,7 @@ def _firewall_step(firewall: Firewall) -> Step:
             "ufw дозволить із локальної мережі "
             + ", ".join(f"{rule.port}/tcp з {rule.source}" for rule in rules)
         )
-        if not ctx.confirm("firewall:apply", "Додати правила?", default=True):
+        if not ctx.agree("firewall:apply", "Додати правила?", automatic=True):
             return
         for rule in rules:
             if firewall.has_rule(rule):
@@ -232,6 +258,7 @@ def _with_admin(users: str, author: str) -> str:
 _MIN_QBIT_PASSWORD = 6  # менше qBittorrent не приймає
 _MIB = 1024 * 1024
 _DEFAULT_CACHE_MB = "256"
+_DEFAULT_DOWNLOADS = "/srv/media/downloads"
 
 
 def _until_up[T](ctx: StepContext, step: str, action: Callable[[], T]) -> T:
@@ -253,24 +280,33 @@ def _qbit_password_problem(value: str) -> str | None:
     return f"Пароль — щонайменше {_MIN_QBIT_PASSWORD} символів"
 
 
+def _no_password_generator() -> str:
+    raise ValueError("Крок qbittorrent потребує генератора пароля (new_password)")
+
+
 def _url_problem(value: str) -> str | None:
     if value.startswith(("http://", "https://")):
         return None
     return "Адреса починається з http:// або https://"
 
 
-def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
+def _qbittorrent_step(
+    api: QBittorrentApi,
+    profile: QBittorrentProfile,
+    new_password: Callable[[], str],
+) -> Step:
     def run(ctx: StepContext) -> None:
-        user = ctx.ask(QBIT_USER, "Логін веб-інтерфейсу qBittorrent", "admin")
-        password = ctx.secret(
+        user = ctx.decide(QBIT_USER, "Логін веб-інтерфейсу qBittorrent", "admin")
+        password = ctx.secret_or_generate(
             QBIT_PASSWORD,
             "Пароль веб-інтерфейсу qBittorrent",
+            new_password,
             _qbit_password_problem,
         )
-        save_path = ctx.ask(
+        save_path = ctx.decide(
             QBIT_SAVE_PATH,
             "Тека збереження qBittorrent",
-            ctx.current.get(DOWNLOADS_DIR),
+            ctx.current.get(DOWNLOADS_DIR) or _DEFAULT_DOWNLOADS,
             _path_problem,
         )
         # Порт той самий, що в юніті qBittorrent (--webui-port), щоб конфіг і запуск не розходилися.
@@ -315,14 +351,14 @@ def _qbittorrent_step(api: QBittorrentApi, profile: QBittorrentProfile) -> Step:
 def _torrserver_step(api: TorrServerApi) -> Step:
     def run(ctx: StepContext) -> None:
         port = ctx.current.get(TORRSERVER_PORT) or _DEFAULT_TORRSERVER_PORT
-        url = ctx.ask(
+        url = ctx.decide(
             TORRSERVER_URL,
             "Адреса TorrServer",
             f"http://127.0.0.1:{port}",
             _url_problem,
         ).rstrip("/")
         cache_mb = int(
-            ctx.ask(
+            ctx.decide(
                 TORRSERVER_CACHE_MB,
                 "Кеш TorrServer, МБ",
                 _DEFAULT_CACHE_MB,
@@ -464,16 +500,45 @@ def _prowlarr_step(prowlarr: ProwlarrAccess) -> Step:
     )
 
 
-def _params_step() -> Step:
+_DEFAULT_LIMIT_GB = 70
+_LIMIT_SHARE_PERCENT = 80
+_DEFAULT_TIMEZONE = "Europe/Kyiv"
+
+
+def _system_timezone(system: SystemInfo | None) -> str:
+    found = system.timezone() if system else None
+    return found if found and _timezone_problem(found) is None else _DEFAULT_TIMEZONE
+
+
+def _limit_default(ctx: StepContext, system: SystemInfo | None) -> str:
+    """70 ГБ; вільного місця менше → 80% вільного (майстер каже, скільки вийшло)."""
+    if system is None or ctx.current.get(DOWNLOAD_LIMIT_GB):
+        return str(_DEFAULT_LIMIT_GB)
+    path = ctx.current.get(DOWNLOADS_DIR) or _DEFAULT_DOWNLOADS
+    free = system.free_gb(path)
+    if free >= _DEFAULT_LIMIT_GB:
+        return str(_DEFAULT_LIMIT_GB)
+    limit = max(1, int(free * _LIMIT_SHARE_PERCENT // 100))
+    ctx.say(
+        f"Вільного місця на диску з {path} лише {int(free)} ГБ, тому ліміт скачувань — {limit} ГБ "
+        f"({_LIMIT_SHARE_PERCENT}% вільного). Змінити: slate setup params"
+    )
+    return str(limit)
+
+
+def _params_step(system: SystemInfo | None = None) -> Step:
     def run(ctx: StepContext) -> None:
         current = ctx.current
-        timezone = ctx.ask(
-            TIMEZONE, "Часова зона (IANA)", "Europe/Kyiv", _timezone_problem
+        timezone = ctx.decide(
+            TIMEZONE,
+            "Часова зона (IANA)",
+            _system_timezone(system),
+            _timezone_problem,
         )
-        limit = ctx.ask(
+        limit = ctx.decide(
             DOWNLOAD_LIMIT_GB,
             "Ліміт усіх скачувань slate, ГБ",
-            "70",
+            _limit_default(ctx, system),
             _positive_int("Ліміт — ціле число гігабайт більше нуля"),
         )
         dolby_vision = ctx.confirm(
@@ -481,16 +546,16 @@ def _params_step() -> Step:
             "ТВ показує Dolby Vision?",
             default=_flag(current.get(TV_DOLBY_VISION), default=True),
         )
-        mbps = ctx.ask(
+        mbps = ctx.decide(
             TV_MAX_MBPS,
             "Найбільший бітрейт, який тягне ТВ, Мбіт/с",
             "150",
             _positive_int("Бітрейт — ціле число Мбіт/с більше нуля"),
         )
-        remux = ctx.confirm(
+        remux = ctx.agree(
             REMUX_DV_CONVERT,
             "Ремукс: конвертувати Dolby Vision P7 → P8.1?",
-            default=_flag(current.get(REMUX_DV_CONVERT), default=False),
+            automatic=_flag(current.get(REMUX_DV_CONVERT), default=False),
         )
         ctx.save(
             {
@@ -711,7 +776,9 @@ def _import_step(legacy: LegacyImport) -> Step:
         ctx.say(legacy.run(folder, users, owner))
 
     # Без ключів: нічого не пишемо у файл, тож крок можна запускати знову (імпорт не дублює записи).
-    return Step("import", "Імпорт зі старого агента (необов'язково)", (), run)
+    return Step(
+        "import", "Імпорт зі старого агента (необов'язково)", (), run, manual=True
+    )
 
 
 def _match_people(
@@ -783,6 +850,8 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     jellyfin: JellyfinServers | None = None,
     jellyfin_webhook: JellyfinPlugins | None = None,
     new_secret: Callable[[], str] | None = None,
+    new_password: Callable[[], str] | None = None,
+    system: SystemInfo | None = None,
     legacy: LegacyImport | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
@@ -793,7 +862,12 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         _firewall_step(firewall),
     ]
     if qbittorrent is not None:
-        steps.append(_qbittorrent_step(*qbittorrent))
+        steps.append(
+            _qbittorrent_step(
+                *qbittorrent,
+                new_password or _no_password_generator,
+            )
+        )
     if torrserver is not None:
         steps.append(_torrserver_step(torrserver))
     if telegram is not None:
@@ -806,7 +880,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         if new_secret is None:
             raise ValueError("Крок webhook потребує генератора секретів (new_secret)")
         steps.append(_webhook_step(jellyfin_webhook, new_secret))
-    steps.append(_params_step())
+    steps.append(_params_step(system))
     if legacy is not None:
         steps.append(_import_step(legacy))
     return tuple(steps)

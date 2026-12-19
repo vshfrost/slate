@@ -12,8 +12,10 @@ def unit(name: str) -> Unit:
     return parse_unit(render_units()[f"{name}.service"])
 
 
-def test_four_units_are_generated() -> None:
+def test_slate_units_are_generated() -> None:
     assert sorted(render_units()) == [
+        "slate-address.service",
+        "slate-address.timer",
         "slate-api.service",
         "slate-migrate.service",
         "slate-telegram.service",
@@ -92,13 +94,33 @@ def test_initial_users_are_provisioned_right_after_migrations() -> None:
     ]
 
 
+def test_address_check_runs_as_root_because_it_writes_the_settings_file() -> None:
+    assert "slate-address.service" in render_units()
+    parsed = parse_unit(render_units()["slate-address.service"])
+    assert values(parsed, "Service", "Type") == ["oneshot"]
+    assert values(parsed, "Service", "User") == []
+    assert values(parsed, "Service", "ExecStart") == [
+        "/opt/slate/current/venv/bin/python -m bootstrap.refresh_address"
+    ]
+
+
+def test_address_check_repeats_from_boot() -> None:
+    assert "slate-address.timer" in render_units()
+    parsed = parse_unit(render_units()["slate-address.timer"])
+    assert values(parsed, "Timer", "OnBootSec") == ["2min"]
+    assert values(parsed, "Timer", "OnUnitActiveSec") == ["5min"]
+    assert values(parsed, "Install", "WantedBy") == ["timers.target"]
+
+
 def test_telegram_is_enabled_only_for_the_telegram_channel() -> None:
     assert units_to_enable("telegram") == (
         "slate-api.service",
         "slate-worker.service",
         "slate-telegram.service",
+        "slate-address.timer",
     )
     assert units_to_enable("notificator") == (
         "slate-api.service",
         "slate-worker.service",
+        "slate-address.timer",
     )

@@ -46,7 +46,7 @@ sudo slate update --version 0.2.0    # конкретна версія, зокр
 7. Після успіху лишаються нова (активна) і найновіша з решти версій; старші видаляються.
 
 - Код виходу 0 — оновлено або «оновлень немає»; 1 — будь-яка відмова (текст у stderr). Версію, що впала, повторюй після виправлення релізу.
-- Потрібні root і мережа до `api.github.com` та `github.com`. Сервіси ставить `slate install`, не `update`: нові юніти systemd оновлення не пише.
+- Потрібні root і мережа до `api.github.com` та `github.com`. Сервіси ставить `slate install`, не `update`: нові юніти systemd оновлення не пише: після оновлення зі старішої версії запусти `slate install`, щоб з'явився `slate-address.timer`.
 - Не встановлено через `install.sh` (нема `/opt/slate/current`) — `slate update` відмовляє.
 - Після оновлення запусти `sudo slate doctor`: він перевірить служби, ревізію бази й зв'язки ([doctor.md](doctor.md)); нічого не змінює.
 
@@ -62,9 +62,10 @@ sudo systemctl start slate-api slate-worker slate-telegram
 
 - Створює системного користувача `slate` (без входу й домашньої теки) і `/etc/slate/slate.env` із правами 0600. Наявний
   `slate.env` не змінюється, зокрема коли `--channel` інший.
-- Пише `/etc/systemd/system/slate-{api,worker,telegram,migrate}.service`, перечитує юніти й вмикає `slate-api`,
-  `slate-worker` та, лише для каналу `telegram`, `slate-telegram`. Не запускає: спершу заповни `slate.env`
-  (`SLATE_DATABASE_URL` і поля каналу, див. `infra/.env.example`).
+- Пише `/etc/systemd/system/slate-{api,worker,telegram,migrate,address}.service` і `slate-address.timer`, перечитує юніти й
+  вмикає `slate-api`, `slate-worker`, `slate-address.timer` та, лише для каналу `telegram`, `slate-telegram`. Служби не
+  запускає: спершу заповни `slate.env` (`SLATE_DATABASE_URL` і поля каналу, див. `infra/.env.example`). Запускає лише
+  таймер адреси (див. [stream.md](stream.md)).
 - `slate-migrate` — разовий (`oneshot`): міграції, потім початкові користувачі з `SLATE_BOOTSTRAP_USERS`. Кожен сервіс
   вимагає його (`Requires=`/`After=`), тож він іде першим. Після нової версії: `systemctl restart slate-migrate slate-api slate-worker`.
 - Сервіси працюють від `slate`, читають `/etc/slate/slate.env` і перезапускаються при падінні (`Restart=on-failure`).

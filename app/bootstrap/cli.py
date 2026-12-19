@@ -31,6 +31,7 @@ from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.setup.prowlarr import ProwlarrSetup
 from infrastructure.setup.qbittorrent import LocalQBittorrentProfile, QBittorrentWebApi
+from infrastructure.setup.system import LocalSystem
 from infrastructure.setup.telegram import BotApi
 from infrastructure.setup.torrserver import TorrServerWebApi
 from infrastructure.system.host import LinuxHost
@@ -106,6 +107,8 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             jellyfin=JellyfinApi(),
             jellyfin_webhook=JellyfinPluginsApi(),
             new_secret=lambda: secrets.token_urlsafe(_WEBHOOK_SECRET_BYTES),
+            new_password=lambda: secrets.token_urlsafe(_PASSWORD_BYTES),
+            system=LocalSystem(),
             legacy=LegacyImporter(settings.read),
         ),
         prompter,

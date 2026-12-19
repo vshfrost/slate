@@ -173,7 +173,9 @@ def give_answers(session: Session, key: str, values: str) -> None:
 @then(parsers.parse('у файлі налаштувань "{key}" дорівнює "{value}"'))
 def env_equals(session: Session, key: str, value: str) -> None:
     assert session.error is None, session.error
-    assert session.settings.read()[key] == value
+    values = session.settings.read()
+    assert key in values, f"у файлі налаштувань нема {key}"
+    assert values[key] == value
 
 
 @then(parsers.parse('у файлі налаштувань немає "{key}"'))

@@ -27,7 +27,7 @@ slate install --slate-only --channel telegram >/dev/null
 id slate >/dev/null
 [ "$(stat -c %a /etc/slate/slate.env)" = 600 ] || fail "slate.env: права не 0600"
 grep -qx 'SLATE_CHAT_CHANNEL=telegram' /etc/slate/slate.env || fail "slate.env без каналу telegram"
-grep -qx 'enable slate-api.service slate-worker.service slate-telegram.service' /tmp/systemctl.log || fail "telegram не ввімкнено"
+grep -qx 'enable slate-api.service slate-worker.service slate-telegram.service slate-address.timer' /tmp/systemctl.log || fail "telegram не ввімкнено"
 
 # Повторний запуск без каналу: канал з slate.env; файл налаштувань і користувач ті самі.
 echo 'SLATE_DATABASE_URL=postgresql+psycopg://slate@db/slate' >> /etc/slate/slate.env
@@ -35,9 +35,10 @@ before=$(cksum < /etc/slate/slate.env)
 slate install --slate-only >/dev/null
 [ "$before" = "$(cksum < /etc/slate/slate.env)" ] || fail "повторний запуск змінив slate.env"
 [ "$(getent passwd slate | wc -l)" = 1 ] || fail "користувач slate задубльовано"
-[ "$(tail -n 2 /tmp/systemctl.log | grep -c 'enable slate-api.service slate-worker.service slate-telegram.service')" = 1 ] || fail "повторний запуск не зберіг канал telegram"
-[ "$(ls /etc/systemd/system/slate-*.service | wc -l)" = 4 ] || fail "очікувано чотири юніти"
+[ "$(tail -n 3 /tmp/systemctl.log | grep -c 'enable slate-api.service slate-worker.service slate-telegram.service slate-address.timer')" = 1 ] || fail "повторний запуск не зберіг канал telegram"
+[ "$(ls /etc/systemd/system/slate-*.service | wc -l)" = 5 ] || fail "очікувано п'ять сервісних юнітів"
+[ -f /etc/systemd/system/slate-address.timer ] || fail "нема таймера адреси"
 
-systemd-analyze verify /etc/systemd/system/slate-*.service
+systemd-analyze verify /etc/systemd/system/slate-*.service /etc/systemd/system/slate-address.timer
 SCRIPT
 echo "архів $name: slate install і юніти гаразд"

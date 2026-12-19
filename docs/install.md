@@ -12,12 +12,12 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 | № | Крок | Звідки | Порт | Як перевіряється, що готово |
 |---|---|---|---|---|
-| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
+| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate й `slate-address.timer` (стежить за IP сервера, [stream.md](stream.md)) | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
 | 2 | PostgreSQL, роль і база `slate` | пакет `postgresql` | 5432 | пакет є й у `slate.env` є `SLATE_DATABASE_URL` |
 | 3 | FFmpeg | пакет `ffmpeg` | — | пакет є |
 | 4 | MKVToolNix | пакет `mkvtoolnix` | — | пакет є |
 | 5 | qbittorrent-nox + `qbittorrent-nox.service` | пакет `qbittorrent-nox` | 8080 | пакет і юніт є |
-| 6 | ufw (лише пакет, правила — `slate setup`) | пакет `ufw` | — | пакет є |
+| 6 | ufw (лише пакет; правила додає `slate setup` без питання, ufw не вмикає) | пакет `ufw` | — | пакет є |
 | 7 | TorrServer + `torrserver.service` | GitHub releases YouROK/TorrServer | 8090 | `/opt/slate/services/torrserver/VERSION` = закріплена версія |
 | 8 | Prowlarr + `prowlarr.service` | GitHub releases Prowlarr/Prowlarr | 9696 | так само |
 | 9 | FlareSolverr + `flaresolverr.service` | GitHub releases FlareSolverr/FlareSolverr | 8191 | так само |
@@ -48,7 +48,7 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 ## `--slate-only`
 
-`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (див. release.md).
+`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає; єдиний виняток — `slate-address.timer`, він стартує одразу (див. release.md).
 
 ## Перевірка
 

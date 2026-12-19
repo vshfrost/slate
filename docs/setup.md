@@ -1,31 +1,55 @@
 # Майстер `slate setup`
 
-`slate setup` веде по кроках у консолі й пише відповіді в `/etc/slate/slate.env` (права 0600). Запускай від root: теки й ufw
-потребують прав.
+`slate setup` проходить кроки й пише налаштування в `/etc/slate/slate.env` (права 0600). Запускай від root: теки й ufw
+потребують прав. Технічне майстер вибирає сам; питає лише те, чого знати не може: бот Telegram (токен, група), індексатори
+Prowlarr, адміна Jellyfin і чи показує ТВ Dolby Vision.
+
+## Що майстер вирішує сам
+
+Загальний прохід (`slate setup` без кроку) не питає про:
+
+| Що | Значення |
+|---|---|
+| LAN IP | адреса інтерфейсу типового маршруту (не Docker і не VPN); кілька маршрутів — з меншою метрикою. Нема типового маршруту → помилка «підключи сервер до мережі», нічого не пишеться |
+| Порти | Jellyfin 8096, TorrServer 8090 |
+| Адреса стрімів | `SLATE_STREAM_BASE_URL=http://<LAN IP>:<порт TorrServer>`; уже задану вручну чи з ім'ям хоста не чіпає |
+| Теки, група, кеш TorrServer | `/srv/media`, `/srv/media/downloads`, `/srv/media/strm`, група `qbittorrent`, кеш 256 МБ, адреса `http://127.0.0.1:<порт>` |
+| Фаєрвол | правила ufw додаються без питання; вимкнений ufw лишається вимкненим |
+| qBittorrent | логін `admin`, випадковий пароль (у вивід не потрапляє; лежить у `slate.env`), тека збереження — тека скачувань |
+| Часова зона | з системи (`/etc/timezone` чи `/etc/localtime`); не вдалося або назва хибна → `Europe/Kyiv` |
+| Ліміт скачувань | 70 ГБ; вільного місця на диску теки скачувань менше → 80% вільного, майстер каже, скільки вийшло |
+| Бітрейт ТВ, ремукс | 150 Мбіт/с, ремукс Dolby Vision вимкнений |
+
+- Повторний `slate setup` не змінює вже заданих значень, зокрема паролів: уже налаштований крок пропускається без питання.
+- `slate setup <крок>` питає все, що питав раніше: типове значення береться з файлу чи з автоматичного вибору і пропонується людині.
+- `--answers`: задана відповідь завжди важливіша за автоматичне значення.
+- `import` у загальному проході не йде: `slate setup import`.
+- IP сервера змінився → адресу стрімів і `.strm` оновлює `slate-address.timer` ([stream.md](stream.md)). Адреса від роутера
+  (DHCP) → майстер радить закріпити її в роутері й іде далі.
 
 | Крок | Що робить | Ключі в `slate.env` |
 |---|---|---|
-| `network` | LAN IP сервера (з `ip -j addr`), порти Jellyfin (8096) і TorrServer (8090) | `SLATE_LAN_IP`, `SLATE_LAN_CIDR`, `SLATE_JELLYFIN_PORT`, `SLATE_TORRSERVER_PORT` |
+| `network` | LAN IP сервера (інтерфейс типового маршруту, `ip -j`), порти Jellyfin (8096) і TorrServer (8090), адреса стрімів | `SLATE_LAN_IP`, `SLATE_LAN_CIDR`, `SLATE_JELLYFIN_PORT`, `SLATE_TORRSERVER_PORT`, `SLATE_STREAM_BASE_URL` |
 | `folders` | теки медіа, скачувань і `.strm`; власник `slate`, група qBittorrent, права `2775` | `SLATE_MEDIA_DIR`, `SLATE_DOWNLOADS_DIR`, `SLATE_STRM_DIR`, `SLATE_QBIT_GROUP` |
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
-| `qbittorrent` | логін, пароль і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
+| `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, індексатори, які обере людина | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
-| `import` | необов'язково: перенесення даних старого агента ([import.md](import.md)) | — |
+| `import` | лише `slate setup import`: перенесення даних старого агента ([import.md](import.md)) | — |
 
 ```bash
-slate setup             # усі кроки по черзі
-slate setup folders     # лише один крок; невідомий крок → список доступних, код виходу 2
+slate setup             # усі кроки по черзі, технічне — без питань
+slate setup folders     # лише один крок, з питаннями; невідомий крок → список доступних, код виходу 2
 ```
 
 Після кроків (і після `slate update`) запусти `sudo slate doctor`: він перевіряє служби й зв'язки між ними й нічого не змінює ([doctor.md](doctor.md)).
 
-- Крок, чиї ключі вже задані, показує значення й питає «Лишити як є?». Секрети показуються як `(задано)`.
-- Адреса з DHCP (скінченний строк оренди в `ip addr`) → попередження закріпити її на роутері чи статично.
+- Крок, чиї ключі вже задані: окремо запущений показує значення й питає «Лишити як є?»; загальний прохід його пропускає. Секрети показуються як `(задано)`.
+- Адреса з DHCP (скінченний строк оренди в `ip addr`) → попередження простими словами закріпити її в роутері.
 - Решта рядків і коментарі `slate.env` лишаються; пишуться тільки ключі кроку. Значення з пробілом чи `#` беруться в лапки.
 - `firewall` не вмикає ufw (`ufw enable` — вручну) і не дублює правила: наявне правило пропускається. Спершу пройди `network`.
 - Секрети в майстер вводяться без відлуння (`getpass`) і ніколи не виводяться назад.
@@ -34,7 +58,7 @@ slate setup folders     # лише один крок; невідомий кро�
 
 Спершу `slate install` (сервіси мають стояти), краще й `folders` (типова тека збереження — `SLATE_DOWNLOADS_DIR`), `network` (порт TorrServer).
 
-1. `qbittorrent`: логін (типово `admin`), пароль (вводиш сам, без відлуння, від 6 символів) і тека збереження. Конфіг
+1. `qbittorrent`: логін (типово `admin`), пароль (окремо запущений крок питає без відлуння, від 6 символів; у загальному проході — випадковий) і тека збереження. Конфіг
    `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
    (PBKDF2-SHA512, відкритого пароля в конфігу нема), `Downloads\SavePath`, `Session\DefaultSavePath`. Решта рядків лишається.
    Працюючий qBittorrent спершу зупиняється (він перезаписує конфіг при виході), потім запис і старт. Конфіг не змінився —
@@ -133,10 +157,13 @@ slate setup folders     # лише один крок; невідомий кро�
 "keep:network": false, "firewall:apply": true}`. Ключ питання — ключ налаштування; `keep:<крок>` — «лишити крок», `keep:<КЛЮЧ>` —
 «лишити секрет», `firewall:apply` — «додати правила». Для `jellyfin` питання `JELLYFIN_ADMIN_USER`, `JELLYFIN_ADMIN_PASSWORD`, `JELLYFIN_LANGUAGE`, `JELLYFIN_COUNTRY`. Список замість рядка дає відповіді на повторні спроби того самого питання: `{"SLATE_TELEGRAM_BOT_TOKEN": ["хибний", "дійсний"]}`.
 Питання без відповіді бере типове значення, без типового — помилка з назвою
-питання. Те саме питання вдруге (відповідь не пройшла перевірку) — помилка, цикл не крутиться.
+питання. У загальному проході технічні питання не ставляться, але їхні ключі (`SLATE_TORRSERVER_PORT`, `SLATE_MEDIA_DIR`,
+`SLATE_TIMEZONE`, `SLATE_QBIT_PASSWORD` тощо) працюють: задана відповідь перекриває автоматичне значення. Те саме питання вдруге (відповідь не пройшла перевірку) — помилка, цикл не крутиться.
 
 ## Новий крок
 
-Крок — `Step(name, title, keys, run)` у `application/setup/steps.py`; `run` питає через `ctx.ask` / `ctx.secret`, пише
-`ctx.save({...})`. Системні дії (теки, ufw, мережа) — через порт з `application/ports/setup.py` і його адаптер в
+Крок — `Step(name, title, keys, run)` у `application/setup/steps.py`; `run` технічне значення бере через
+`ctx.decide` / `ctx.agree` / `ctx.secret_or_generate` (у загальному проході без питання, в окремому кроці — з питанням), а те,
+чого знати не може, питає через `ctx.ask` / `ctx.secret`; пише `ctx.save({...})`. Крок, якого нема в загальному проході, —
+`manual=True`. Системні дії (теки, ufw, мережа) — через порт з `application/ports/setup.py` і його адаптер в
 `infrastructure/setup/`; сценарій BDD — у `tests/acceptance/features/setup_*.feature`.

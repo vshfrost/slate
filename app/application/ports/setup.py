@@ -11,6 +11,8 @@ class LanAddress:
     prefix: int
     # Адреса видана на строк (DHCP): після перезапуску роутера може змінитися.
     dynamic: bool
+    # Інтерфейс, на якому адреса (для вибору за типовим маршрутом).
+    interface: str = ""
 
 
 @dataclass(frozen=True, slots=True)
@@ -34,6 +36,10 @@ class Prompter(Protocol):
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool: ...
 
+    def has_answer(self, key: str) -> bool:
+        """Відповідь на це питання задана наперед (файл `--answers`); у розмові з людиною — ніколи."""
+        ...
+
 
 class SettingsFile(Protocol):
     def read(self) -> Mapping[str, str]: ...
@@ -45,6 +51,35 @@ class SettingsFile(Protocol):
 
 class Network(Protocol):
     def lan_addresses(self) -> list[LanAddress]: ...
+
+    def default_route_address(self) -> LanAddress | None:
+        """Адреса інтерфейсу, яким іде типовий маршрут; типового маршруту (мережі) нема → `None`."""
+        ...
+
+
+class SystemInfo(Protocol):
+    def timezone(self) -> str | None:
+        """Назва IANA з системи; визначити не вдалося → `None`."""
+        ...
+
+    def free_gb(self, path: str) -> float:
+        """Вільне місце на диску, де лежить (чи буде лежати) `path`, у ГБ."""
+        ...
+
+
+class StrmFiles(Protocol):
+    def replace_host(self, root: str, old: str, new: str) -> int:
+        """У `.strm` slate (рядок `http://<old>:<порт>/stream?link=…`) міняє `old` на `new`; повертає кількість змінених файлів.
+
+        Чужі `.strm` і адреси з іншим хостом (ім'я замість IP) не чіпає.
+        """
+        ...
+
+
+class ServiceRestart(Protocol):
+    def restart(self) -> None:
+        """Перезапускає працюючі служби slate, щоб вони прочитали нові налаштування."""
+        ...
 
 
 class Folders(Protocol):

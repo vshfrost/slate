@@ -38,7 +38,7 @@ shows/<Назва (Рік)>/Season 01/<Назва> S01E01.strm
 
 | Змінна | Призначення |
 |---|---|
-| `SLATE_STREAM_BASE_URL` | LAN-адреса TorrServer для ТВ і Jellyfin; без неї стрім «не налаштовано» |
+| `SLATE_STREAM_BASE_URL` | LAN-адреса TorrServer для ТВ і Jellyfin; без неї стрім «не налаштовано». `slate setup` пише `http://<LAN IP>:<порт TorrServer>` сам |
 | `SLATE_STRM_HOST_DIR` | compose: тека `.strm` на хості; монтується у worker як `/strm` (`SLATE_STRM_DIR`) |
 | `SLATE_STRM_DIR` | тека `.strm` для процесу worker поза compose |
 | `SLATE_JELLYFIN_URL` | типово `http://127.0.0.1:8096` |
@@ -46,3 +46,19 @@ shows/<Назва (Рік)>/Season 01/<Назва> S01E01.strm
 
 На сервері: теку `SLATE_STRM_HOST_DIR` змонтуй у контейнер Jellyfin окремо й додай на `movies/` та `shows/`
 бібліотеки Movies і Shows.
+
+## Зміна IP сервера
+
+`slate-address.timer` (root; через 2 хв після старту й далі кожні 5 хв) запускає `python -m bootstrap.refresh_address`.
+Служби slate працюють не від root, а `slate.env` належить root, тож оновлює адресу саме цей юніт.
+
+1. IP береться з інтерфейсу типового маршруту (як у `slate setup`). Збігається з `SLATE_LAN_IP` — нічого не робиться.
+2. Інакше пишуться `SLATE_LAN_IP` і `SLATE_LAN_CIDR`. `SLATE_STREAM_BASE_URL` змінюється, лише коли її хост — старий IP сервера;
+   адреса з ім'ям хоста чи чужим IP лишається.
+3. У теці `SLATE_STRM_DIR` міняється хост у файлах `.strm`, чий єдиний рядок — `http://<старий IP>:<порт>/stream?link=…`. Чужі
+   `.strm` (інший шлях чи інший хост) не чіпаються. Порт у файлі лишається.
+4. Нова підмережа → правила ufw для портів Jellyfin і TorrServer додаються й для неї (старі лишаються).
+5. Адресу стрімів змінено → `systemctl try-restart` служб slate, щоб worker узяв нову адресу.
+6. Типового маршруту нема (мережі тимчасово нема) — нічого не змінюється; наступний запуск таймера спробує знову.
+
+Таймер ставить `slate install`; після `slate update` зі старішої версії запусти `slate install` ще раз. Перевірити руками: `sudo systemctl start slate-address.service`.

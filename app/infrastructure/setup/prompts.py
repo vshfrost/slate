@@ -31,6 +31,9 @@ class ConsolePrompter:
         # Ввід без відлуння; прочитане значення нікуди не виводиться.
         return self._read_secret(f"{text} (ввід прихований): ")
 
+    def has_answer(self, key: str) -> bool:
+        return False
+
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
         hint = "Т/н" if default else "т/Н"
         while True:
@@ -64,6 +67,9 @@ class ScriptedPrompter:
 
     def say(self, text: str) -> None:
         self._write(text)
+
+    def has_answer(self, key: str) -> bool:
+        return key in self._answers
 
     def _take(self, key: str) -> str | bool | None:
         answer = self._answers.get(key)

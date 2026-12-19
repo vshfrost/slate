@@ -23,8 +23,14 @@ class UnknownStep(SetupError):
 
 class StepContext:
     def __init__(
-        self, prompter: Prompter, settings: SettingsFile, current: Mapping[str, str]
+        self,
+        prompter: Prompter,
+        settings: SettingsFile,
+        current: Mapping[str, str],
+        *,
+        guided: bool = False,
     ) -> None:
+        self.guided = guided
         self._prompter = prompter
         self._settings = settings
         self._current = dict(current)
@@ -54,6 +60,43 @@ class StepContext:
             if problem is None:
                 return value
             self._prompter.say(problem)
+
+    def _automatic(self, key: str) -> bool:
+        """Загальний прохід сам вибирає значення; лише заздалегідь задана відповідь (`--answers`) важливіша."""
+        return self.guided and not self._prompter.has_answer(key)
+
+    def decide(
+        self,
+        key: str,
+        text: str,
+        automatic: str,
+        validate: Validator | None = None,
+    ) -> str:
+        """Технічне значення без питання: уже задане лишається, інакше `automatic`.
+
+        Окремий крок (`slate setup <крок>`) питає, як і раніше.
+        """
+        if self._automatic(key):
+            return self._current.get(key) or automatic
+        return self.ask(key, text, automatic, validate)
+
+    def agree(self, key: str, text: str, *, automatic: bool) -> bool:
+        """Так чи ні без питання (`automatic`); окремий крок питає."""
+        if self._automatic(key):
+            return automatic
+        return self.confirm(key, text, default=automatic)
+
+    def secret_or_generate(
+        self,
+        key: str,
+        text: str,
+        generate: Callable[[], str],
+        validate: Validator | None = None,
+    ) -> str:
+        """Секрет без питання: заданий лишається, інакше `generate()`; окремий крок питає."""
+        if self._automatic(key) and not self._prompter.has_answer(f"keep:{key}"):
+            return self._current.get(key) or generate()
+        return self.secret(key, text, validate)
 
     def secret(self, key: str, text: str, validate: Validator | None = None) -> str:
         """Секрет вводиться приховано; заданий уже секрет лишається за згодою й не показується.
@@ -88,6 +131,8 @@ class Step:
     keys: tuple[str, ...]
     run: Callable[[StepContext], None]
     secret_keys: tuple[str, ...] = ()
+    # Не йде в загальному проході, лише за назвою: `slate setup <крок>`.
+    manual: bool = False
 
 
 class Setup:
@@ -108,18 +153,23 @@ class Setup:
             chosen = [step for step in self._steps if step.name == only]
             if not chosen:
                 raise UnknownStep(only, self.names())
+        guided = only is None
         for step in chosen:
-            self._run_step(step)
+            if not (guided and step.manual):
+                self._run_step(step, guided=guided)
 
-    def _run_step(self, step: Step) -> None:
+    def _run_step(self, step: Step, *, guided: bool) -> None:
         current = self._settings.read()
         self._prompter.say(f"\n== {step.title} ==")
         if step.keys and all(current.get(key) for key in step.keys):
             for key in step.keys:
                 shown = HIDDEN_MARK if key in step.secret_keys else current[key]
                 self._prompter.say(f"  {key}={shown}")
+            # Загальний прохід уже налаштований крок не чіпає й не питає; переналаштувати — `slate setup <крок>`.
+            if guided and not self._prompter.has_answer(f"keep:{step.name}"):
+                return
             if self._prompter.confirm(
                 f"keep:{step.name}", "Крок уже налаштований. Лишити як є?", default=True
             ):
                 return
-        step.run(StepContext(self._prompter, self._settings, current))
+        step.run(StepContext(self._prompter, self._settings, current, guided=guided))

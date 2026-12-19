@@ -18,6 +18,8 @@ MIGRATE = "slate-migrate.service"
 API = "slate-api.service"
 WORKER = "slate-worker.service"
 TELEGRAM = "slate-telegram.service"
+ADDRESS = "slate-address.service"
+ADDRESS_TIMER = "slate-address.timer"
 
 _CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
 _DEFAULT_CHANNEL: ChatChannel = "notificator"
@@ -48,6 +50,32 @@ RemainAfterExit=yes
 {_SERVICE_COMMON}
 ExecStart={PYTHON} -m bootstrap.migrate
 ExecStart={PYTHON} -m bootstrap.users
+"""
+
+
+def _address_unit() -> str:
+    # Від root: `slate.env` належить root, а служби slate (користувач slate) його змінити не можуть.
+    return f"""[Unit]
+Description=Slate: адреса сервера в адресах стрімів
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart={PYTHON} -m bootstrap.refresh_address
+"""
+
+
+def _address_timer() -> str:
+    return """[Unit]
+Description=Slate: перевіряти, чи не змінився IP сервера
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=5min
+
+[Install]
+WantedBy=timers.target
 """
 
 
@@ -83,13 +111,15 @@ def render_units() -> dict[str, str]:
         TELEGRAM: _long_running_unit(
             "Slate: вхідні повідомлення Telegram", "-m bootstrap.telegram"
         ),
+        ADDRESS: _address_unit(),
+        ADDRESS_TIMER: _address_timer(),
     }
 
 
 def units_to_enable(channel: ChatChannel) -> tuple[str, ...]:
     # Міграції окремо не вмикаємо: їх тягне Requires= від кожного сервісу.
-    units = (API, WORKER)
-    return (*units, TELEGRAM) if channel == "telegram" else units
+    units = (API, WORKER, TELEGRAM) if channel == "telegram" else (API, WORKER)
+    return (*units, ADDRESS_TIMER)
 
 
 def render_env(channel: ChatChannel) -> str:
@@ -133,6 +163,8 @@ class InstallServices:
         host.reload_units()
         enable = units_to_enable(channel)
         host.enable_units(enable)
+        # Таймер адреси легкий і нічого не змінює, доки IP той самий: стартує одразу.
+        host.start_units((ADDRESS_TIMER,))
         if TELEGRAM not in enable:
             host.disable_units((TELEGRAM,))
         return channel
