@@ -43,6 +43,8 @@ class FakeJellyfinServer:
     # Скільки наступних запитів Jellyfin не відповість (мережі нема) і скільки — після перезапуску.
     fail_next: int = 0
     restart_downtime: int = 0
+    # Створення бібліотеки падає (Jellyfin відповідає 500) — збій після стартового майстра.
+    fail_library_creation: bool = False
 
     def add_plugin(self, name: str, plugin_id: str) -> None:
         self.plugins[plugin_id] = {"Name": name, "Id": plugin_id, "Version": "18.0.0.0"}
@@ -129,6 +131,8 @@ class FakeJellyfinServer:
                 ]
             )
         if route == "POST /Library/VirtualFolders":
+            if self.fail_library_creation:
+                raise self._refused(request, 500, "Server Error")
             name = query["name"][0]
             paths = [item["Path"] for item in body["LibraryOptions"]["PathInfos"]]
             self.libraries[name] = {"kind": query["collectionType"][0], "paths": paths}

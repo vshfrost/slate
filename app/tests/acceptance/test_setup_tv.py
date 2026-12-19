@@ -120,6 +120,11 @@ def unavailable(jellyfin: FakeJellyfinServer) -> None:
     jellyfin.down = True
 
 
+@given("Jellyfin не створює бібліотек")
+def no_libraries(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.fail_library_creation = True
+
+
 @given("Jellyfin міняє пароль за старим маршрутом")
 def old_route(jellyfin: FakeJellyfinServer) -> None:
     jellyfin.legacy_password_route = True
@@ -247,6 +252,16 @@ def startup_done(
     assert session.error is None, session.error
     assert jellyfin.startup["admin"] == admin
     assert jellyfin.password_sent_on_create == password
+
+
+@then("майстер зупинився зі збоєм Jellyfin")
+def stopped_on_jellyfin(session: Session) -> None:
+    assert isinstance(session.error, SetupError)
+
+
+@then(parsers.parse('після збою у файлі налаштувань "{key}" дорівнює "{value}"'))
+def env_equals_after_failure(session: Session, key: str, value: str) -> None:
+    assert session.settings.read().get(key) == value
 
 
 @then(parsers.parse('Jellyfin налаштований з мовою "{language}" і країною "{country}"'))
