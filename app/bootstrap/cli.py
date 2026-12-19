@@ -20,6 +20,7 @@ from application.install.services import (
 )
 from application.prowlarr_access.run import ProwlarrDoor
 from application.setup.steps import build_steps
+from application.setup.tv import ShowTv
 from application.setup.wizard import Setup, SetupError, UnknownStep
 from application.update.run import UpdateSlate
 from bootstrap.doctor import build_probes
@@ -30,9 +31,12 @@ from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.jellyfin import JellyfinApi
 from infrastructure.setup.jellyfin_plugins import JellyfinPluginsApi
 from infrastructure.setup.network import IpNetwork
+from infrastructure.setup.pin import random_pin
+from infrastructure.setup.power import LocalPower
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.setup.prowlarr import ProwlarrSetup
 from infrastructure.setup.qbittorrent import LocalQBittorrentProfile, QBittorrentWebApi
+from infrastructure.setup.services import SystemctlLauncher
 from infrastructure.setup.system import LocalSystem
 from infrastructure.setup.telegram import BotApi
 from infrastructure.setup.torrserver import TorrServerWebApi
@@ -110,6 +114,9 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             jellyfin_webhook=JellyfinPluginsApi(),
             new_secret=lambda: secrets.token_urlsafe(_WEBHOOK_SECRET_BYTES),
             new_password=lambda: secrets.token_urlsafe(_PASSWORD_BYTES),
+            new_pin=random_pin,
+            launcher=SystemctlLauncher(),
+            power=LocalPower(),
             system=LocalSystem(),
             legacy=LegacyImporter(settings.read),
         ),
@@ -137,6 +144,21 @@ def _prowlarr(*, close: bool, env_file: str) -> int:
     result = door.close() if close else door.open()
     print(result.text, file=sys.stdout if result.ok else sys.stderr)
     return 0 if result.ok else 1
+
+
+def _tv(env_file: str) -> int:
+    try:
+        ShowTv(
+            EnvFile(Path(env_file)),
+            IpNetwork(),
+            JellyfinApi(),
+            ConsolePrompter(read=input, read_secret=getpass.getpass, write=_print),
+            random_pin,
+        ).execute()
+    except SetupError as error:
+        print(f"Помилка: {error}", file=sys.stderr)  # noqa: T201 — вивід команди
+        return 1
+    return 0
 
 
 def _doctor(env_file: str) -> int:
@@ -179,7 +201,7 @@ def main(argv: list[str] | None = None) -> None:
     )
     setup = commands.add_parser(
         "setup",
-        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, Telegram, Prowlarr, Jellyfin, параметри, імпорт зі старого агента",
+        help="майстер налаштування: мережа, теки, фаєрвол, qBittorrent, TorrServer, Telegram, Prowlarr, Jellyfin, параметри, кришка ноутбука, імпорт зі старого агента, запуск служб",
     )
     setup.add_argument("step", nargs="?", help="пройти лише цей крок")
     setup.add_argument(
@@ -198,6 +220,11 @@ def main(argv: list[str] | None = None) -> None:
     prowlarr.add_argument(
         "--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS
     )
+    tv = commands.add_parser(
+        "tv",
+        help="показати, що ввести на телевізорі (адреса, логін), і за згодою створити новий пароль користувача tv (потрібен root)",
+    )
+    tv.add_argument("--env-file", default=DEFAULT_ENV_FILE, help=argparse.SUPPRESS)
     doctor = commands.add_parser(
         "doctor",
         help="перевірити встановлений slate, його сервіси й зв'язки між ними (потрібен root); нічого не змінює",
@@ -212,6 +239,8 @@ def main(argv: list[str] | None = None) -> None:
         raise SystemExit(_setup(args.step, args.answers, args.env_file))
     if args.command == "prowlarr":
         raise SystemExit(_prowlarr(close=args.close, env_file=args.env_file))
+    if args.command == "tv":
+        raise SystemExit(_tv(args.env_file))
     if args.command == "doctor":
         raise SystemExit(_doctor(args.env_file))
     parser.print_help()

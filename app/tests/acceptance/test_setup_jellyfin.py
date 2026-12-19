@@ -76,6 +76,7 @@ def run_step(session: Session, jellyfin: FakeJellyfinServer, name: str) -> None:
         LocalFolders(),
         UfwFirewall(FakeUfw()),
         jellyfin=JellyfinApi(urlopen=jellyfin.urlopen),
+        new_pin=lambda: "482915",
         service_user=USER,
     )
     try:

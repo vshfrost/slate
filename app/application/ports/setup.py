@@ -17,10 +17,11 @@ class LanAddress:
 
 @dataclass(frozen=True, slots=True)
 class FirewallRule:
-    """Дозволити TCP-порт для локальної мережі `source` (CIDR)."""
+    """Дозволити порт (`tcp` чи `udp`) для локальної мережі `source` (CIDR)."""
 
     source: str
     port: int
+    proto: str = "tcp"
 
 
 class Prompter(Protocol):
@@ -251,6 +252,18 @@ class JellyfinServers(Protocol):
         """Ключ API застосунку `app`: наявний, а якщо нема — новий."""
         ...
 
+    def user_names(self, url: str, token: str) -> set[str]:
+        """Імена всіх користувачів Jellyfin; `token` — сесія адміна чи ключ API."""
+        ...
+
+    def create_user(self, url: str, token: str, name: str, password: str) -> None:
+        """Користувач без прав адміна, якому видно всі бібліотеки."""
+        ...
+
+    def set_user_password(self, url: str, token: str, name: str, password: str) -> None:
+        """Новий пароль користувача (старий перестає діяти). Користувача нема → `SetupError`."""
+        ...
+
 
 class JellyfinPlugins(Protocol):
     """Плагіни Jellyfin за API; `key` — ключ API адміна. Недоступний чи відхилив → `ServiceUnavailable`."""
@@ -302,4 +315,20 @@ class LegacyImport(Protocol):
         self, folder: str, users: Mapping[str, str], waitlist_owner: str | None
     ) -> str:
         """Запускає імпорт (`docs/import.md`), повертає звіт; відмова імпорту → `SetupError`."""
+        ...
+
+
+class ServiceLauncher(Protocol):
+    def restart(self, unit: str) -> str | None:
+        """Перезапускає юніт systemd, щоб він прочитав нові налаштування. Не запустився → причина, інакше `None`."""
+        ...
+
+
+class LidPower(Protocol):
+    """Сон ноутбука при закритті кришки."""
+
+    def has_lid(self) -> bool: ...
+
+    def keep_awake_when_closed(self) -> None:
+        """Закрита кришка не присипляє сервер; налаштування лишається після перезавантаження."""
         ...
