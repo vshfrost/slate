@@ -140,7 +140,8 @@ class _ProwlarrApi:
         )
         try:
             with self._urlopen(request, timeout=self._timeout) as answer:
-                return json.load(answer)
+                raw = answer.read()
+            return json.loads(raw) if raw else None
         except urllib.error.HTTPError as error:
             with error:
                 if error.code == HTTPStatus.UNAUTHORIZED:
@@ -201,8 +202,15 @@ class _ProwlarrApi:
             self._schemas = self._call("GET", "indexer/schema")
         return self._schemas
 
+    def _existing(self) -> list[dict[str, Any]]:
+        existing: list[dict[str, Any]] = self._call("GET", "indexer")
+        return existing
+
+    def _schema(self, name: str) -> dict[str, Any] | None:
+        return next((s for s in self._indexer_schemas() if s["name"] == name), None)
+
     def public_indexers(self) -> list[IndexerOffer]:
-        existing = {i["definitionName"] for i in self._call("GET", "indexer")}
+        existing = {i["definitionName"] for i in self._existing()}
         offers = [
             IndexerOffer(s["name"], s["definitionName"] in existing)
             for s in self._indexer_schemas()
@@ -210,15 +218,47 @@ class _ProwlarrApi:
         ]
         return sorted(offers, key=lambda offer: offer.name.lower())
 
-    def add_indexer(self, name: str, tag: int) -> str | None:
-        template = next(s for s in self._indexer_schemas() if s["name"] == name)
+    def offer(self, name: str) -> IndexerOffer | None:
+        template = self._schema(name)
+        if template is None:
+            return None
+        existing = {i["definitionName"] for i in self._existing()}
+        return IndexerOffer(name, template["definitionName"] in existing)
+
+    def has_indexers(self) -> bool:
+        return bool(self._existing())
+
+    def add_indexer(
+        self,
+        name: str,
+        tag: int,
+        *,
+        username: str | None = None,
+        password: str | None = None,
+    ) -> str | None:
+        template = self._schema(name)
+        if template is None:
+            return f"{name} нема у схемах Prowlarr"
         body = copy.deepcopy(template)
         body.update(enable=True, appProfileId=_APP_PROFILE, tags=[tag])
+        for field in body["fields"]:
+            if field["name"] == "username" and username is not None:
+                field["value"] = username
+            elif field["name"] == "password" and password is not None:
+                field["value"] = password
         try:
             self._call("POST", "indexer", body)
         except _Refused as error:
             return str(error)
         return None
+
+    def remove_indexer(self, name: str) -> None:
+        template = self._schema(name)
+        if template is None:
+            return
+        for indexer in self._existing():
+            if indexer["definitionName"] == template["definitionName"]:
+                self._call("DELETE", f"indexer/{indexer['id']}")
 
 
 def _reason(error: urllib.error.HTTPError) -> str:
