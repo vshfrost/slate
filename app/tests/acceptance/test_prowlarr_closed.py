@@ -176,9 +176,9 @@ def password_long(session: Session, size: int) -> None:
     assert size == MIN_PASSWORD
 
 
-@then(parsers.parse('майстер питав лише "{key}"'))
-def asked_only(session: Session, key: str) -> None:
-    assert set(session.asked) == {key}
+@then(parsers.parse('майстер питав лише "{first}" і "{second}"'))
+def asked_only(session: Session, first: str, second: str) -> None:
+    assert set(session.asked) == {first, second}
 
 
 @then("пароль не потрапив у вивід майстра")

@@ -21,6 +21,9 @@ class Session:
     ran: list[str] = field(default_factory=list)
     # Ключі питань, які майстер поставив людині (з відповіддю чи з типовим значенням).
     asked: list[str] = field(default_factory=list)
+    # Ключі питань, поставлених з прихованим вводом (`ask_secret`) і з видимим (`ask`).
+    hidden: list[str] = field(default_factory=list)
+    visible: list[str] = field(default_factory=list)
     error: Exception | None = None
 
     @property
@@ -28,7 +31,9 @@ class Session:
         return EnvFile(self.env_path)
 
     def prompter(self) -> ScriptedPrompter:
-        return RecordingPrompter(self.answers, self.output.append, self.asked)
+        return RecordingPrompter(
+            self.answers, self.output.append, self.asked, self.hidden, self.visible
+        )
 
 
 class RecordingPrompter(ScriptedPrompter):
@@ -39,16 +44,22 @@ class RecordingPrompter(ScriptedPrompter):
         answers: Mapping[str, str | bool | list[str]],
         write: Callable[[str], None],
         asked: list[str],
+        hidden: list[str] | None = None,
+        visible: list[str] | None = None,
     ) -> None:
         super().__init__(answers, write)
         self._log = asked
+        self._hidden = hidden if hidden is not None else []
+        self._visible = visible if visible is not None else []
 
     def ask(self, key: str, text: str, default: str | None = None) -> str:
         self._log.append(key)
+        self._visible.append(key)
         return super().ask(key, text, default)
 
     def ask_secret(self, key: str, text: str) -> str:
         self._log.append(key)
+        self._hidden.append(key)
         return super().ask_secret(key, text)
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:

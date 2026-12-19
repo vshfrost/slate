@@ -13,10 +13,12 @@ _HOST = "127.0.0.1:9696"
 _PREFIX = "/api/v1/"
 
 
-def schema(name: str, *, privacy: str = "public") -> dict[str, Any]:
-    """Шаблон індексатора з `GET /indexer/schema`, як його віддає Prowlarr."""
+def schema(
+    name: str, *, privacy: str = "public", account: bool = False
+) -> dict[str, Any]:
+    """Шаблон індексатора з `GET /indexer/schema`, як його віддає Prowlarr; `account` — з полями логіна й пароля."""
     slug = name.lower()
-    return {
+    template: dict[str, Any] = {
         "id": 0,
         "name": name,
         "definitionName": slug,
@@ -34,6 +36,12 @@ def schema(name: str, *, privacy: str = "public") -> dict[str, Any]:
             {"name": "baseUrl", "value": f"https://{slug}.example/"},
         ],
     }
+    if account:
+        template["fields"] += [
+            {"name": "username", "value": ""},
+            {"name": "password", "value": ""},
+        ]
+    return template
 
 
 class FakeProwlarrApi:
@@ -45,6 +53,8 @@ class FakeProwlarrApi:
         self.keys_seen: list[str] = []
         self.schemas: list[dict[str, Any]] = []
         self.refusals: dict[str, str] = {}
+        # Дійсні логін і пароль індексаторів з акаунтом: назва → (логін, пароль).
+        self.logins: dict[str, tuple[str, str]] = {}
         self.tags: list[dict[str, Any]] = []
         self.proxies: list[dict[str, Any]] = []
         self.indexers: list[dict[str, Any]] = []
@@ -111,6 +121,8 @@ class FakeProwlarrApi:
                 return self.indexers
             case ("POST", "indexer"):
                 return self._add_indexer(request, body)
+            case ("DELETE", path) if path.startswith("indexer/"):
+                return self._remove_indexer(int(path.removeprefix("indexer/")))
         raise AssertionError(f"неочікуваний запит до Prowlarr: {route}")
 
     def _change_host(self, body: dict[str, Any]) -> dict[str, Any]:
@@ -137,18 +149,36 @@ class FakeProwlarrApi:
         assert template is not None, f"індексатора нема у схемах: {body}"
         # Тіло — схема з увімкненням, профілем і тегами; решта полів лишається як у схемі.
         for field, value in template.items():
-            if field not in {"id", "enable", "appProfileId", "tags"}:
+            if field not in {"id", "enable", "appProfileId", "tags", "fields"}:
                 assert body.get(field) == value, f"поле {field} не за схемою"
+        assert _without_login(body["fields"]) == _without_login(template["fields"])
         assert body["enable"] is True
+        login = _login(body["fields"])
+        if login is not None and self.logins.get(body["name"]) != login:
+            raise self._refused(
+                request,
+                400,
+                [{"propertyName": "", "errorMessage": "Invalid username or password"}],
+            )
         if body["name"] in self.refusals:
             raise self._refused(
                 request,
                 400,
                 [{"propertyName": "", "errorMessage": self.refusals[body["name"]]}],
             )
-        indexer = {**body, "id": len(self.indexers) + 1}
+        indexer = {
+            **body,
+            "id": max((i["id"] for i in self.indexers), default=0) + 1,
+        }
         self.indexers.append(indexer)
         return indexer
+
+    def _remove_indexer(self, indexer_id: int) -> dict[str, Any]:
+        assert any(i["id"] == indexer_id for i in self.indexers), (
+            "такого індексатора нема"
+        )
+        self.indexers = [i for i in self.indexers if i["id"] != indexer_id]
+        return {}
 
     @staticmethod
     def _answer(result: Any) -> io.BytesIO:
@@ -165,3 +195,20 @@ class FakeProwlarrApi:
             Message(),
             io.BytesIO(json.dumps(body).encode()),
         )
+
+
+_LOGIN_FIELDS = {"username", "password"}
+
+
+def _without_login(fields: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    return [f for f in fields if f["name"] not in _LOGIN_FIELDS]
+
+
+def _login(fields: list[dict[str, Any]]) -> tuple[str, str] | None:
+    """Логін і пароль з полів індексатора; полів нема (публічний) → `None`."""
+    values = {
+        f["name"]: f.get("value", "") for f in fields if f["name"] in _LOGIN_FIELDS
+    }
+    if not values:
+        return None
+    return values.get("username", ""), values.get("password", "")
