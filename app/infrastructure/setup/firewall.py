@@ -29,12 +29,12 @@ class UfwFirewall:
         self._run = run
 
     def has_rule(self, rule: FirewallRule) -> bool:
-        """Рядок `ufw status`: `<порт>/tcp  ALLOW  <звідки>` (v6-рядки мають «(v6)» і інше джерело)."""
+        """Рядок `ufw status`: `<порт>/<tcp|udp>  ALLOW  <звідки>` (v6-рядки мають «(v6)» і інше джерело)."""
         for line in self._run(["status"]).splitlines():
             fields = line.split()
             if (
                 len(fields) >= 3  # noqa: PLR2004 — до, дія, звідки
-                and fields[0] == f"{rule.port}/tcp"
+                and fields[0] == f"{rule.port}/{rule.proto}"
                 and fields[1] == "ALLOW"
                 and fields[-1] == rule.source
             ):
@@ -52,6 +52,6 @@ class UfwFirewall:
                 "port",
                 str(rule.port),
                 "proto",
-                "tcp",
+                rule.proto,
             ]
         )
