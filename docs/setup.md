@@ -84,6 +84,10 @@ slate setup folders     # лише один крок, з питаннями; н�
    (типово `http://127.0.0.1:9696`). Ключ нікуди не виводиться. Нема `config.xml` → помилка з порадою запустити Prowlarr.
 2. FlareSolverr (`http://127.0.0.1:8191`) додається проксі `POST /api/v1/indexerProxy` з тегом `flaresolverr`
    (тег і проксі створюються один раз; наявні не дублюються).
+   Prowlarr сам перевіряє FlareSolverr при додаванні, це може йти до 60 с, тому на цей запит майстер чекає до 70 с (решта запитів — 10 с).
+   Prowlarr відмовив (HTTP 400) → помилка «Prowlarr не прийняв FlareSolverr: <причина від Prowlarr>» (без тексту — «HTTP 400»)
+   з порадою `journalctl -u flaresolverr -n 50` і повтором `slate setup prowlarr`, код виходу 1, без Traceback. Ключ API у помилці не показується.
+   Prowlarr не відповів за 70 с → «Prowlarr недоступний», код виходу 1.
 3. Майстер показує короткий список перевірених трекерів з поясненням (`TRACKERS` у `app/application/setup/trackers.py`: NoNaMe Club,
    Knaben, YTS, Nyaa.si, SubsPlease; тексти й порядок затверджені, не міняй без рішення). NoNaMe Club, Knaben і YTS позначені,
    тож досить Enter. Питання `prowlarr:indexers`:

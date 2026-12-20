@@ -24,6 +24,10 @@ _API_KEY = re.compile(r"<ApiKey>\s*([^<\s]+)\s*</ApiKey>")
 _BIND_ADDRESS = re.compile(r"<BindAddress>([^<]*)</BindAddress>")
 LOCAL_URL = "http://127.0.0.1:9696"
 _RESTART_PAUSE = 2.0
+_UNCLEAR = "Prowlarr відхилив індексатор"
+# Prowlarr при підключенні сам перевіряє FlareSolverr (його requestTimeout — 60 с): чекаємо довше.
+_FLARESOLVERR_TIMEOUT = 70.0
+_FLARESOLVERR_ADVICE = "Перевір FlareSolverr: journalctl -u flaresolverr -n 50, потім повтори: slate setup prowlarr"
 
 
 class ProwlarrSetup:
@@ -129,7 +133,9 @@ class _ProwlarrApi:
         self._timeout = timeout
         self._schemas: list[dict[str, Any]] | None = None
 
-    def _call(self, method: str, path: str, body: Any = None) -> Any:
+    def _call(
+        self, method: str, path: str, body: Any = None, *, timeout: float | None = None
+    ) -> Any:
         """Ключ іде лише в заголовку; жодна помилка його не містить."""
         data = None if body is None else json.dumps(body).encode()
         request = urllib.request.Request(  # noqa: S310 — адреса локального Prowlarr
@@ -139,7 +145,7 @@ class _ProwlarrApi:
             headers={"X-Api-Key": self._api_key, "Content-Type": "application/json"},
         )
         try:
-            with self._urlopen(request, timeout=self._timeout) as answer:
+            with self._urlopen(request, timeout=timeout or self._timeout) as answer:
                 raw = answer.read()
             return json.loads(raw) if raw else None
         except urllib.error.HTTPError as error:
@@ -164,21 +170,30 @@ class _ProwlarrApi:
             tag = self._call("POST", "tag", {"label": TAG_LABEL})
         proxies = self._call("GET", "indexerProxy")
         if not any(p.get("implementation") == "FlareSolverr" for p in proxies):
-            self._call(
-                "POST",
-                "indexerProxy",
-                {
-                    "name": "FlareSolverr",
-                    "implementation": "FlareSolverr",
-                    "configContract": "FlareSolverrSettings",
-                    "fields": [
-                        {"name": "host", "value": url},
-                        {"name": "requestTimeout", "value": 60},
-                    ],
-                    "tags": [tag["id"]],
-                },
-            )
+            self._add_flaresolverr(url, tag["id"])
         return int(tag["id"])
+
+    def _add_flaresolverr(self, url: str, tag_id: int) -> None:
+        body = {
+            "name": "FlareSolverr",
+            "implementation": "FlareSolverr",
+            "configContract": "FlareSolverrSettings",
+            "fields": [
+                {"name": "host", "value": url},
+                {"name": "requestTimeout", "value": 60},
+            ],
+            "tags": [tag_id],
+        }
+        try:
+            self._call("POST", "indexerProxy", body, timeout=_FLARESOLVERR_TIMEOUT)
+        except _Refused as error:
+            text = str(error)
+            reason = (
+                "HTTP 400" if text == _UNCLEAR else text.replace(self._api_key, "***")
+            )
+            raise SetupError(
+                f"Prowlarr не прийняв FlareSolverr: {reason}. {_FLARESOLVERR_ADVICE}"
+            ) from None
 
     def set_login(self, username: str, password: str) -> bool:
         config = self._call("GET", "config/host")
@@ -266,11 +281,11 @@ def _reason(error: urllib.error.HTTPError) -> str:
     try:
         answer = json.load(error)
     except OSError, ValueError:
-        return "Prowlarr відхилив індексатор"
+        return _UNCLEAR
     items = answer if isinstance(answer, list) else [answer]
     messages = [
         str(item.get("errorMessage") or item.get("message") or "")
         for item in items
         if isinstance(item, dict)
     ]
-    return "; ".join(m for m in messages if m) or "Prowlarr відхилив індексатор"
+    return "; ".join(m for m in messages if m) or _UNCLEAR
