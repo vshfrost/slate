@@ -173,7 +173,7 @@ slate setup folders     # лише один крок, з питаннями; н�
 налаштовує в Jellyfin руками; адмін-пароль не питається, крок працює ключем API slate.
 
 1. Плагіна `Webhook` нема в `GET /Plugins` → `POST /Packages/Installed/Webhook?assemblyGuid=71552a5a-5c5c-4350-a2ae-ebe451a30173`
-   (каталог Jellyfin) і `POST /System/Restart`; майстер чекає, доки Jellyfin знову відповість (до 2 хв). Плагін уже стоїть —
+   (каталог Jellyfin) і `POST /System/Restart`; майстер чекає, доки Jellyfin знову відповість (до 2 хв): відхилене з'єднання й HTTP 503 («ще піднімається») — це очікування, 401 чи інша відмова зупиняє крок одразу. Не дочекався → «Jellyfin ще не запустився» і питання «Спробувати ще раз?». Плагін уже стоїть —
    ні встановлення, ні перезапуску.
 2. У налаштуваннях плагіна (`/Plugins/<id>/Configuration`) створюється один вебхук `slate`: подія `PlaybackStop`, лише фільми
    й серії, адреса `http://127.0.0.1:<SLATE_API_PORT, типово 8000>/jellyfin/webhook`, заголовок `Authorization: Bearer <секрет>`,
