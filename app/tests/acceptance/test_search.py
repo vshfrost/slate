@@ -747,6 +747,23 @@ def searches(
     portal.call(run_search.execute, job.payload)
 
 
+@when(parsers.parse('людина шукає "{message}" ще раз'))
+def searches_again(
+    portal: BlockingPortal,
+    chat: HandleChatMessage,
+    run_search: RunSearch,
+    new_queue: Callable[[], PostgresJobQueue],
+    message: str,
+) -> None:
+    """У черзі лишилися задачі першого пошуку (перевірка роздач): береться саме задача пошуку."""
+    portal.call(chat.execute, ChatPerson("1002"), message)
+    job = portal.call(new_queue().claim, "test")
+    while job is not None and job.kind != SEARCH_JOB:
+        job = portal.call(new_queue().claim, "test")
+    assert job is not None, "задачі пошуку нема в черзі"
+    portal.call(run_search.execute, job.payload)
+
+
 @given(parsers.parse('людина натискає кнопку "{label}"'))
 @when(parsers.parse('людина натискає кнопку "{label}"'))
 def clicks_button(
