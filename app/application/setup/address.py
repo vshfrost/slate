@@ -9,6 +9,7 @@ from application.ports.setup import (
     LibraryRefresh,
     Network,
     ServiceRestart,
+    ServiceUnavailable,
     SettingsFile,
     StrmFiles,
 )
@@ -22,6 +23,12 @@ from application.setup.steps import (
     replace_url_host,
 )
 from application.setup.wizard import SetupError
+
+# Незавершене оновлення бібліотек Jellyfin ("1"): живе в `slate.env`, тож переживає перезавантаження сервера.
+JELLYFIN_REFRESH_PENDING = "SLATE_JELLYFIN_REFRESH_PENDING"
+_JELLYFIN_URL = "SLATE_JELLYFIN_URL"
+_JELLYFIN_API_KEY = "SLATE_JELLYFIN_API_KEY"
+_DEFAULT_JELLYFIN_URL = "http://127.0.0.1:8096"
 
 
 class RefreshAddress:
@@ -46,10 +53,14 @@ class RefreshAddress:
         self._say = say
 
     def execute(self) -> None:
-        values = self._settings.read()
-        old = values.get(LAN_IP)
-        if not old:
+        if not self._settings.read().get(LAN_IP):
             return  # slate ще не налаштований майстром
+        self._move_address()
+        self._refresh_jellyfin()
+
+    def _move_address(self) -> None:
+        values = self._settings.read()
+        old = values[LAN_IP]
         try:
             found = self._network.default_route_address()
         except SetupError:
@@ -61,7 +72,7 @@ class RefreshAddress:
         if new == old:
             return
         cidr = str(ipaddress.ip_interface(f"{new}/{found.prefix}").network)
-        changes = {LAN_IP: new, LAN_CIDR: cidr}
+        changes = {LAN_IP: new, LAN_CIDR: cidr, JELLYFIN_REFRESH_PENDING: "1"}
         base = values.get(STREAM_BASE_URL)
         moved_base = replace_url_host(base, old, new) if base else None
         if moved_base:
@@ -77,6 +88,29 @@ class RefreshAddress:
         if moved_base:
             self._services.restart()
             self._say("Служби slate перезапущено з новою адресою стрімів.")
+
+    def _refresh_jellyfin(self) -> None:
+        """Jellyfin кешує вміст `.strm`: після нової адреси просимо перечитати бібліотеки, поки він не прийме запит."""
+        values = self._settings.read()
+        if values.get(JELLYFIN_REFRESH_PENDING) != "1":
+            return
+        key = values.get(_JELLYFIN_API_KEY)
+        if not key:
+            self._say(
+                "Без ключа Jellyfin бібліотеки не оновити: запусти `slate setup jellyfin`."
+            )
+            return
+        try:
+            self._jellyfin.refresh(
+                values.get(_JELLYFIN_URL) or _DEFAULT_JELLYFIN_URL, key
+            )
+        except ServiceUnavailable as error:
+            self._say(
+                f"Jellyfin не прийняв оновлення бібліотек: {error}. Повторю за таймером."
+            )
+            return
+        self._settings.update({JELLYFIN_REFRESH_PENDING: "0"})
+        self._say("Jellyfin просять перечитати бібліотеки.")
 
     def _allow(self, cidr: str) -> None:
         settings = self._settings.read()

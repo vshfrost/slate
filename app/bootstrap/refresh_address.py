@@ -8,6 +8,7 @@ from application.setup.address import RefreshAddress
 from application.setup.wizard import SetupError
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
+from infrastructure.setup.jellyfin_refresh import JellyfinLibraryRefresh
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.strm import LocalStrmFiles
 from infrastructure.update.systemd import SystemdServices
@@ -25,6 +26,7 @@ def main(env_file: str = ENV_FILE) -> int:
             LocalStrmFiles(),
             UfwFirewall(),
             SystemdServices(),
+            JellyfinLibraryRefresh(),
             _say,
         ).execute()
     except SetupError as error:
