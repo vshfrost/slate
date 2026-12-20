@@ -100,8 +100,13 @@ class Downloads(Protocol):
         """Вільне місце на диску скачувань, байт; `None` — невідомо."""
         ...
 
-    async def add(self, source: TorrentSource, name: str, category: str) -> None:
-        """Ставить на скачування послідовно, перші й останні шматки першими."""
+    async def add(
+        self, source: TorrentSource, name: str, category: str, folder: str = ""
+    ) -> None:
+        """Ставить на скачування послідовно, перші й останні шматки першими.
+
+        `folder` — підтека теки скачувань (`movies`, `shows`); порожньо — сама тека.
+        """
         ...
 
     async def ready_from_start(self, info_hash: str) -> int | None:

@@ -8,7 +8,7 @@ from application.download import replies
 from application.download.watch import CHECK_EVERY, ready_payload
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.media import TitleCatalog
+from application.ports.media import TitleCatalog, TitleMatch
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.searches import SEARCH_TTL, SearchUnitOfWork
 from application.ports.torrents import (
@@ -25,7 +25,15 @@ from domain.identity.ids import UserId
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 DOWNLOAD_JOB = "download"
+# Підтеки теки скачувань: на них дивляться бібліотеки Jellyfin (`slate setup jellyfin`).
+MOVIES_FOLDER = "movies"
+SHOWS_FOLDER = "shows"
 LOAD_SECONDS = 10.0
+
+
+def download_folder(match: TitleMatch | None) -> str:
+    """Серіал TMDB — `shows`; фільм і невідомий твір — `movies`."""
+    return SHOWS_FOLDER if match is not None and match.kind == "tv" else MOVIES_FOLDER
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -83,7 +91,9 @@ class DownloadRelease:
                 )
                 if self.remux is not None:
                     await self.remux.expect(source.info_hash)
-                await self.downloads.add(source, title, DOWNLOAD_CATEGORY)
+                await self.downloads.add(
+                    source, title, DOWNLOAD_CATEGORY, download_folder(record.match)
+                )
         except TorrentsUnavailable as error:
             await self._say(sent, replies.failed(str(error)))
             return
