@@ -310,7 +310,7 @@ def sees_all(session: Session, jellyfin: FakeJellyfinServer, name: str) -> None:
     assert jellyfin.users[name]["Policy"]["EnableAllFolders"] is True
 
 
-@then(parsers.parse("у Jellyfin є {count:d} бібліотеки"))
+@then(parsers.parse("у Jellyfin є {count:d} бібліотек"))
 def library_count(jellyfin: FakeJellyfinServer, count: int) -> None:
     assert len(jellyfin.libraries) == count
 
