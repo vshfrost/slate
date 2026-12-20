@@ -35,9 +35,9 @@
 {
   "NotificationType": "{{NotificationType}}",
   "ItemType": "{{ItemType}}",
-  "Name": "{{Name}}",
+  "Name": "{{{Name}}}",
   "Year": "{{Year}}",
-  "SeriesName": "{{SeriesName}}",
+  "SeriesName": "{{{SeriesName}}}",
   "SeasonNumber": "{{SeasonNumber}}",
   "EpisodeNumber": "{{EpisodeNumber}}",
   "PlayedToCompletion": "{{PlayedToCompletion}}",

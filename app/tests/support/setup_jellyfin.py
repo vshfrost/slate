@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from email.message import Message
 from typing import Any
 
+from tests.support.webhook_plugin import stored
+
 
 @dataclass
 class FakeJellyfinServer:
@@ -186,7 +188,12 @@ class FakeJellyfinServer:
             raise self._refused(request, 404, "Not Found")
         if method == "GET":
             return self._json(self.plugin_configs[plugin_id])
-        self.plugin_configs[plugin_id] = body
+        options = body.get("GenericOptions")
+        self.plugin_configs[plugin_id] = (
+            {**body, "GenericOptions": [stored(item) for item in options]}
+            if isinstance(options, list)
+            else body
+        )
         self.configuration_writes += 1
         return io.BytesIO(b"")
 

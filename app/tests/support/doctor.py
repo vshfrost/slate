@@ -19,6 +19,7 @@ from typing import Any
 from application.ports.doctor import ProbeFailed
 from application.ports.setup import LanAddress
 from application.setup import webhook
+from tests.support.webhook_plugin import stored
 
 LAN_IP = "192.168.1.10"
 PLUGIN_ID = "plugin-1"
@@ -265,7 +266,9 @@ class World:
             "jellyfin",
             "GET",
             f"{jellyfin}/Plugins/{PLUGIN_ID}/Configuration",
-            lambda _: Reply(body={"GenericOptions": self.webhook_options}),
+            lambda _: Reply(
+                body={"GenericOptions": [stored(o) for o in self.webhook_options]}
+            ),
         )
         self._on(
             "tvmaze",
