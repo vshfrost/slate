@@ -1,5 +1,6 @@
 """Фейки для `slate update`: канал релізів і сервіси; архів збирається по-справжньому."""
 
+import gzip
 import hashlib
 import io
 import tarfile
@@ -30,7 +31,11 @@ def make_archive(version: str) -> bytes:
     """tar.gz зі структурою релізу: `slate-server-<версія>-linux-amd64/{VERSION,install.sh}`."""
     top = f"slate-server-{version}-linux-amd64"
     buffer = io.BytesIO()
-    with tarfile.open(fileobj=buffer, mode="w:gz") as archive:
+    # mtime=0: gzip не пише поточний час у заголовок, архів однієї версії завжди той самий.
+    with (
+        gzip.GzipFile(fileobj=buffer, mode="wb", mtime=0) as gz,
+        tarfile.open(fileobj=gz, mode="w") as archive,
+    ):
         for name, content, mode in (
             ("VERSION", f"{version}\n".encode(), 0o644),
             ("install.sh", INSTALL_SH.encode(), 0o755),
