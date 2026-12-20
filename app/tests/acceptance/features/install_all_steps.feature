@@ -13,6 +13,14 @@
     Коли виконують slate install
     Тоді встановлено пакети "postgresql, ffmpeg, mkvtoolnix, qbittorrent-nox, ufw, jellyfin"
 
+  Сценарій: Для Chrome із FlareSolverr ставляться xvfb і системні бібліотеки
+    Коли виконують slate install
+    Тоді встановлено пакети "xvfb, libdrm2, libwayland-server0, libxcb1"
+
+  Сценарій: Пакети FlareSolverr ставляться до запуску його сервісу
+    Коли виконують slate install
+    Тоді пакети "xvfb, libdrm2, libwayland-server0, libxcb1" поставлено до запуску "flaresolverr.service"
+
   Сценарій: Уже встановлене пропускається
     Дано встановлено пакети "ffmpeg, mkvtoolnix"
     Коли виконують slate install
@@ -27,6 +35,8 @@
     Тоді кожен пакет і кожне завантаження ставилися один раз
     І прогрес другого запуску містить "[11/11] Jellyfin: уже встановлено, пропускаю"
     І прогрес другого запуску містить "[7/11] TorrServer: уже встановлено, пропускаю"
+    І прогрес другого запуску містить "[9/11] FlareSolverr: уже встановлено, пропускаю"
+    І пакет "xvfb" ставився один раз
 
   Сценарій: TorrServer, Prowlarr, FlareSolverr і qbittorrent-nox отримують юніти
     Коли виконують slate install
