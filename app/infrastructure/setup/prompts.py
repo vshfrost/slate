@@ -35,7 +35,7 @@ class ConsolePrompter:
         return False
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
-        hint = "Т/н" if default else "т/Н"
+        hint = "Y/n" if default else "y/N"
         while True:
             answer = self._read(f"{text} [{hint}]: ").strip().lower()
             if not answer:

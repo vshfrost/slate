@@ -5,20 +5,32 @@ from collections.abc import Callable
 from application.ports.setup import JellyfinServers
 
 TV_USER = "tv"
-LOST_HINT = "Загубив? Виконай: slate tv"
+SHOWN_ONCE = "Пароль показаний один раз; загубиш — виконай slate tv ще раз."
+SEPARATOR = "-" * 31
+UNCHANGED_PASSWORD = "той самий, що й раніше; новий дасть slate tv"  # noqa: S105 — текст, не секрет
+HIDDEN_PASSWORD = "******"  # noqa: S105 — зірочки замість невідомого пароля
 
 
-def access_lines(ip: str, port: str, password: str | None) -> list[str]:
-    """Адреси, логін і пароль (лише коли його щойно створено) для застосунку Jellyfin на ТВ."""
-    lines = [
+def address_lines(ip: str, port: str) -> list[str]:
+    """Дві адреси Jellyfin: на самому сервері й на телевізорі."""
+    return [
         f"На цьому комп'ютері: http://localhost:{port}",
         f"На телевізорі: http://{ip}:{port}",
-        f"Логін: {TV_USER}",
     ]
-    if password:
-        lines.append(f"Пароль: {password}")
-    lines.append(LOST_HINT)
-    return lines
+
+
+def setup_block(ip: str, port: str, password: str | None) -> list[str]:
+    """Кінець `slate setup`: два порожні рядки, лінія й дані для входу; `None` — пароль не змінювався."""
+    lines = [
+        "",
+        "",
+        SEPARATOR,
+        *address_lines(ip, port),
+        f"Ім'я користувача: {TV_USER}",
+    ]
+    if password is None:
+        return [*lines, f"Пароль: {UNCHANGED_PASSWORD}"]
+    return [*lines, f"Пароль: {password}", "", SHOWN_ONCE]
 
 
 def ensure_tv(

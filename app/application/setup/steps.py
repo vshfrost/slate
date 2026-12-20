@@ -32,7 +32,7 @@ from application.ports.setup import (
 )
 from application.setup import qbittorrent_conf, webhook
 from application.setup.trackers import add_account_trackers, choose_trackers
-from application.setup.tv_access import access_lines, ensure_tv
+from application.setup.tv_access import ensure_tv, setup_block
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -719,9 +719,9 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
             return
         # Окремий крок підсумку не матиме: пароль показується тут, інакше він загубиться.
         ctx.say(
-            "ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам):"
+            "ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам)."
         )
-        for line in access_lines(
+        for line in setup_block(
             current.get(LAN_IP) or "<IP сервера>", port, tv_password
         ):
             ctx.say(line)
@@ -855,19 +855,20 @@ def _launch_step(
             )
             return
         ctx.say(
-            "Не готово: перевір служби вище. Дані для телевізора вже працюють:"
+            "Не готово: перевір служби вище. Дані для телевізора вже працюють."
             if failed
-            else "✅ Усе готово. На телевізорі відкрий застосунок Jellyfin → «Додати сервер»:"
+            else "✅ Усе готово. На телевізорі відкрий застосунок Jellyfin → «Додати сервер»."
         )
-        port = ctx.current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
-        ip = ctx.current.get(LAN_IP) or "<IP сервера>"
-        for line in access_lines(ip, port, handoff.password):
-            ctx.say(line)
-        handoff.password = None
         if handoff.admin_saved:
             ctx.say(
                 f"Пароль адміна Jellyfin лежить у {ENV_FILE}, ключ {JELLYFIN_ADMIN_SAVED_PASSWORD} (читає лише root)."
             )
+        port = ctx.current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
+        ip = ctx.current.get(LAN_IP) or "<IP сервера>"
+        # Блок з паролем — останній вивід майстра: після нього нічого не друкується.
+        for line in setup_block(ip, port, handoff.password):
+            ctx.say(line)
+        handoff.password = None
 
     def run(ctx: StepContext) -> None:
         show_summary(ctx, start_services(ctx))
