@@ -21,9 +21,15 @@ _FLARESOLVERR_BIN = f"{FLARESOLVERR_DIR}/flaresolverr/flaresolverr"
 
 
 def _unit(
-    description: str, user: str, command: str, *, environment: tuple[str, ...] = ()
+    description: str,
+    user: str,
+    command: str,
+    *,
+    environment: tuple[str, ...] = (),
+    umask: str | None = None,
 ) -> str:
     env = "".join(f"Environment={line}\n" for line in environment)
+    mask = f"UMask={umask}\n" if umask else ""
     return f"""[Unit]
 Description={description}
 After=network-online.target
@@ -33,7 +39,7 @@ Wants=network-online.target
 User={user}
 Group={user}
 WorkingDirectory={STATE_DIR}/{user}
-{env}ExecStart={command}
+{env}{mask}ExecStart={command}
 Restart=on-failure
 RestartSec=5
 
@@ -68,5 +74,7 @@ def render_service_units() -> dict[str, str]:
             "qbittorrent",
             "/usr/bin/qbittorrent-nox --confirm-legal-notice"
             f" --profile={STATE_DIR}/qbittorrent --webui-port={QBITTORRENT_PORT}",
+            # Теки й файли роздач доступні на запис групі: `slate` (авторемукс) входить до неї.
+            umask="0002",
         ),
     }

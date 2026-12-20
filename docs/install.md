@@ -16,7 +16,7 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 | 2 | PostgreSQL, роль і база `slate` | пакет `postgresql` | 5432 | пакет є й у `slate.env` є `SLATE_DATABASE_URL` |
 | 3 | FFmpeg | пакет `ffmpeg` | — | пакет є |
 | 4 | MKVToolNix | пакет `mkvtoolnix` | — | пакет є |
-| 5 | qbittorrent-nox + `qbittorrent-nox.service` | пакет `qbittorrent-nox` | 8080 | пакет і юніт є |
+| 5 | qbittorrent-nox + `qbittorrent-nox.service` (`UMask=0002`); користувач `slate` входить до групи `qbittorrent` | пакет `qbittorrent-nox` | 8080 | пакет є, юніт збігається з очікуваним, `slate` у групі |
 | 6 | ufw (лише пакет; правила додає `slate setup` без питання, ufw не вмикає) | пакет `ufw` | — | пакет є |
 | 7 | TorrServer + `torrserver.service` | GitHub releases YouROK/TorrServer | 8090 | `/opt/slate/services/torrserver/VERSION` = закріплена версія |
 | 8 | Prowlarr + `prowlarr.service` | GitHub releases Prowlarr/Prowlarr | 9696 | так само |
@@ -25,6 +25,8 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 | 11 | Jellyfin | apt-репозиторій `repo.jellyfin.org` (Suites `trixie`) | 8096 | пакет `jellyfin` |
 
 Крок 9 ставить пакети **до** запуску сервісу: Chrome із FlareSolverr запускається через Xvfb і без `libxcb1`, `libdrm2`, `libwayland-server0` не стартує («error while loading shared libraries»), решту бібліотек архів приносить сам; без `fontconfig-config` падає рендерер Chrome («Unable to receive message from renderer»). Пакет не встановився — крок падає до завантаження архіву й юніта, сервіс не запускається, `VERSION` не пишеться; повторний `sudo slate install` продовжує з цього кроку. Нова версія FlareSolverr: перевір `ldd` для `_internal/chrome/chrome` (з `LD_LIBRARY_PATH=_internal`) у чистому `debian:13` і онови список у `app/application/install/steps.py`.
+
+Крок 5: `UMask=0002` робить нові теки й файли qBittorrent доступними на запис його групі (разом із setgid-текою скачувань `2775` це дає `slate` створювати файл поруч і замінювати наявний — так працює авторемукс роздач у власній теці, див. [remux.md](remux.md)). Користувача `slate` додає до групи `usermod -aG qbittorrent slate`: інші його групи не змінюються, повтор нічого не робить. Група додається **до** запуску сервісу; не вдалося — крок падає («не вдалося додати користувача slate до групи qbittorrent…»), юніт не пишеться, повторний `sudo slate install` продовжує з цього кроку. Старий юніт без `UMask` крок теж доробляє. Групи читаються при запуску процесу: після першого `install` перезапусти служби slate (`slate setup` робить це в кроці `launch`). Уже скачані файли не чіпаються. `--slate-only` групи не торкається.
 
 Крок 11 додає ключ `/etc/apt/keyrings/jellyfin.asc` і `/etc/apt/sources.list.d/jellyfin.sources`.
 
