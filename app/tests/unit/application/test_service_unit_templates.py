@@ -68,3 +68,12 @@ def test_qbittorrent_confirms_the_legal_notice_and_listens_on_8080() -> None:
     assert "--confirm-legal-notice" in command
     assert "--webui-port=8080" in command
     assert "--profile=/var/lib/qbittorrent" in command
+
+
+def test_qbittorrent_creates_files_writable_for_its_group() -> None:
+    assert values(unit("qbittorrent-nox.service"), "Service", "UMask") == ["0002"]
+
+
+@pytest.mark.parametrize("name", [n for n in NAMES if n != "qbittorrent-nox.service"])
+def test_other_services_keep_the_default_umask(name: str) -> None:
+    assert values(unit(name), "Service", "UMask") == []

@@ -35,6 +35,16 @@ def user_created(host: FakeHost, name: str) -> None:
     assert name in host.users
 
 
+@then(parsers.parse('користувач "{name}" входить лише до власної групи'))
+def only_own_group(host: FakeHost, name: str) -> None:
+    assert host.groups[name] == {name}
+
+
+@then(parsers.parse('користувача "{name}" ніхто не створював'))
+def user_not_created(host: FakeHost, name: str) -> None:
+    assert name not in host.users
+
+
 @then(parsers.parse('є файли "{names}"'))
 def files_exist(host: FakeHost, names: str) -> None:
     for name in names.split(", "):

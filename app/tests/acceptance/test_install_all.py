@@ -106,6 +106,25 @@ def package_breaks(host: FakeHost, name: str, message: str) -> None:
     host.broken_packages[name] = message
 
 
+@given(parsers.parse('користувач "{name}" уже входить до груп "{names}"'))
+def user_in_groups(host: FakeHost, name: str, names: str) -> None:
+    host.users.add(name)
+    host.groups[name] = set(names.split(", "))
+
+
+@given(parsers.parse('додавання користувача до групи падає з "{message}"'))
+def group_breaks(host: FakeHost, message: str) -> None:
+    host.broken_groups = message
+
+
+@given("qbittorrent поставлено раніше: пакет, користувач і юніт без UMask")
+def old_qbittorrent(host: FakeHost) -> None:
+    host.packages.add("qbittorrent-nox")
+    host.users.update({"slate", "qbittorrent"})
+    host.groups.update({"slate": {"slate"}, "qbittorrent": {"qbittorrent"}})
+    host.files["/etc/systemd/system/qbittorrent-nox.service"] = "[Service]\n"
+
+
 @given(parsers.parse('сервер віддає для "{name}" файл з іншою сумою'))
 def tampered(host: FakeHost, artifacts: dict[str, Artifact], name: str) -> None:
     (artifact,) = (a for a in artifacts.values() if a.name == name)
@@ -170,6 +189,7 @@ def install_again(
     password: str,
 ) -> None:
     host.broken_packages.clear()
+    host.broken_groups = None
     _run(host, outcome, artifacts, password)
 
 
@@ -244,6 +264,35 @@ def file_not_written(host: FakeHost, path: str) -> None:
 @then(parsers.parse('файл "{path}" записано'))
 def file_written(host: FakeHost, path: str) -> None:
     assert path in host.files
+
+
+@then(parsers.parse('користувач "{name}" входить до груп "{names}"'))
+def user_has_groups(host: FakeHost, name: str, names: str) -> None:
+    assert host.groups[name] == set(names.split(", "))
+
+
+@then(parsers.parse('користувача "{user}" додавали до групи "{group}" один раз'))
+def added_once(host: FakeHost, user: str, group: str) -> None:
+    assert host.calls.count(f"group:{user}:{group}") == 1
+
+
+@then(parsers.parse('користувача "{user}" до групи "{group}" не додавали'))
+def not_added(host: FakeHost, user: str, group: str) -> None:
+    assert f"group:{user}:{group}" not in host.calls
+
+
+@then(
+    parsers.parse('користувача "{user}" додано до групи "{group}" до запуску "{unit}"')
+)
+def added_before_start(host: FakeHost, user: str, group: str, unit: str) -> None:
+    assert f"start:{unit}" in host.calls
+    assert f"group:{user}:{group}" in host.calls
+    assert host.calls.index(f"group:{user}:{group}") < host.calls.index(f"start:{unit}")
+
+
+@then(parsers.parse('юніт "{path}" містить рядок "{line}"'))
+def unit_has_line(host: FakeHost, path: str, line: str) -> None:
+    assert line in (host.files[path]).splitlines()
 
 
 @then(parsers.parse('є файли "{names}"'))

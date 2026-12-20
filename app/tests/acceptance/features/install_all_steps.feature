@@ -73,3 +73,33 @@
     Коли виконують slate install
     Тоді встановлення зупинено з повідомленням, що містить "Debian 13"
     І на сервері нічого не змінено
+
+  Сценарій: slate входить до групи qbittorrent
+    Коли виконують slate install
+    Тоді користувач "slate" входить до груп "slate, qbittorrent"
+
+  Сценарій: Інші групи slate не змінюються
+    Дано користувач "slate" уже входить до груп "slate, video"
+    Коли виконують slate install
+    Тоді користувач "slate" входить до груп "slate, video, qbittorrent"
+
+  Сценарій: slate додається до групи до запуску qBittorrent
+    Коли виконують slate install
+    Тоді користувача "slate" додано до групи "qbittorrent" до запуску "qbittorrent-nox.service"
+
+  Сценарій: Юніт qBittorrent створює файли з правами на запис для групи
+    Коли виконують slate install
+    Тоді юніт "/etc/systemd/system/qbittorrent-nox.service" містить рядок "UMask=0002"
+
+  Сценарій: Повторний запуск не додає slate до групи удруге
+    Коли виконують slate install двічі
+    Тоді користувача "slate" додавали до групи "qbittorrent" один раз
+    І користувач "slate" входить до груп "slate, qbittorrent"
+    І прогрес другого запуску містить "[5/11] qbittorrent-nox: уже встановлено, пропускаю"
+
+  Сценарій: Раніше поставлений qBittorrent без UMask і групи доробляється
+    Дано qbittorrent поставлено раніше: пакет, користувач і юніт без UMask
+    Коли виконують slate install
+    Тоді прогрес містить "[5/11] qbittorrent-nox: встановлюю"
+    І користувач "slate" входить до груп "slate, qbittorrent"
+    І юніт "/etc/systemd/system/qbittorrent-nox.service" містить рядок "UMask=0002"
