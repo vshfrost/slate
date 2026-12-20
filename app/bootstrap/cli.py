@@ -11,7 +11,6 @@ from importlib.metadata import version
 from pathlib import Path
 
 from application.doctor.run import Doctor
-from infrastructure.system.terminal_loader import loader_for
 from application.install.run import InstallAll, InstallError
 from application.install.services import (
     ENV_FILE,
@@ -42,6 +41,7 @@ from infrastructure.setup.system import LocalSystem
 from infrastructure.setup.telegram import BotApi
 from infrastructure.setup.torrserver import TorrServerWebApi
 from infrastructure.system.host import LinuxHost
+from infrastructure.system.terminal_loader import loader_for
 from infrastructure.update.github import GitHubReleases, open_url
 from infrastructure.update.local import LocalReleases
 from infrastructure.update.systemd import SystemdServices

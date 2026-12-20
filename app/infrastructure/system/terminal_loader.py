@@ -3,7 +3,7 @@
 import threading
 from typing import TextIO
 
-from application.install.loader import Status
+from application.install.loader import Status, StepLoader
 
 _FRAMES = "⠋⠙⠹⠸⠼⠴⠦⠧⠇⠏"
 _CLEAR_LINE = "\r\x1b[2K"
