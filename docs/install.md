@@ -1,12 +1,20 @@
 # `slate install`
 
-Ставить на Debian 13 (amd64) усе, що потрібно slate, по одному кроку, з прогресом `[3/11] FFmpeg: встановлюю`. Від root, після `install.sh` (див. [release.md](release.md)):
+Ставить на Debian 13 (amd64) усе, що потрібно slate, по одному кроку, з прогресом (`[3/11] FFmpeg`, див. «Вивід»). Від root, після `install.sh` (див. [release.md](release.md)):
 
 ```bash
 sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env
 ```
 
-Готове пропускається («уже встановлено, пропускаю»), тож команду можна запускати щоразу, коли щось пішло не так.
+Готове пропускається, тож команду можна запускати щоразу, коли щось пішло не так.
+
+## Вивід
+
+У терміналі (stdout — tty, `TERM` не `dumb`) поки крок триває, рядок анімується: `⠹ [3/11] FFmpeg`. Коли крок завершився, на його місці лишається один рядок: `[3/11] FFmpeg: готово`, `[3/11] FFmpeg: пропущено` (уже встановлено) або `[6/11] ufw: помилка`. Відсотків і часу до кінця нема.
+
+Крок упав або натиснуто Ctrl+C — анімація зупиняється, рядок лоадера стирається, курсор повертається; текст помилки друкується під рядком «помилка».
+
+Вивід у файл, pipe чи CI — без анімації й керівних символів, звичайні рядки: `[3/11] FFmpeg: встановлюю`, потім `готово`, або `[3/11] FFmpeg: уже встановлено, пропускаю`.
 
 ## Що ставиться
 
@@ -56,4 +64,4 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 ## Перевірка
 
-Тести: `app/tests/unit/application/test_install_plan.py`, `test_service_unit_templates.py`, `test_envfile.py` і BDD `app/tests/acceptance/features/install_all_*.feature` (фейковий `Host`). Справжній `LinuxHost` (apt, systemd, `ss`, завантаження) на чистому Debian 13 у CI не ганяється: перший запуск на сервері перевіряє людина.
+Тести: `app/tests/unit/application/test_install_plan.py`, `test_install_loader.py` (лоадер), `test_service_unit_templates.py`, `test_envfile.py` і BDD `app/tests/acceptance/features/install_all_*.feature` (фейковий `Host`). Справжній `LinuxHost` (apt, systemd, `ss`, завантаження) на чистому Debian 13 у CI не ганяється: перший запуск на сервері перевіряє людина.

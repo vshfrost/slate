@@ -11,6 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from application.doctor.run import Doctor
+from application.install.loader import loader_for
 from application.install.run import InstallAll, InstallError
 from application.install.services import (
     ENV_FILE,
@@ -67,7 +68,10 @@ def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
     else:
         try:
             InstallAll(
-                host, _say, lambda: secrets.token_urlsafe(_PASSWORD_BYTES)
+                host,
+                _say,
+                lambda: secrets.token_urlsafe(_PASSWORD_BYTES),
+                loader=loader_for(sys.stdout, os.environ.get("TERM")),
             ).execute(channel)
         except InstallError as error:
             print(error, file=sys.stderr)  # noqa: T201 — вивід команди
