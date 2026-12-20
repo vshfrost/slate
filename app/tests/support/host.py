@@ -86,6 +86,11 @@ class FakeHost:
             self.calls.append(f"start:{name}")
             self.started.add(name)
 
+    def restart_units(self, names: Sequence[str]) -> None:
+        for name in names:
+            self.calls.append(f"restart:{name}")
+            self.started.add(name)
+
     def file_exists(self, path: str) -> bool:
         return path in self.files
 

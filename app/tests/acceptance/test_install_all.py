@@ -125,6 +125,26 @@ def old_qbittorrent(host: FakeHost) -> None:
     host.files["/etc/systemd/system/qbittorrent-nox.service"] = "[Service]\n"
 
 
+_FLARESOLVERR_OLD = (
+    "xvfb",
+    "libdrm2",
+    "libwayland-server0",
+    "libxcb1",
+    "fontconfig-config",
+)
+
+
+def _flaresolverr_installed(host: FakeHost, packages: tuple[str, ...]) -> None:
+    host.packages.update(packages)
+    host.files["/opt/slate/services/flaresolverr/VERSION"] = VERSION
+    host.users.add("flaresolverr")
+
+
+@given(parsers.parse('FlareSolverr поставлено раніше без пакета "{name}"'))
+def flaresolverr_without(host: FakeHost, name: str) -> None:
+    _flaresolverr_installed(host, tuple(p for p in _FLARESOLVERR_OLD if p != name))
+
+
 @given(parsers.parse('сервер віддає для "{name}" файл з іншою сумою'))
 def tampered(host: FakeHost, artifacts: dict[str, Artifact], name: str) -> None:
     (artifact,) = (a for a in artifacts.values() if a.name == name)
@@ -248,6 +268,25 @@ def packages_before_start(host: FakeHost, names: str, unit: str) -> None:
     for name in names.split(", "):
         assert f"install:{name}" in host.calls, name
         assert host.calls.index(f"install:{name}") < started, name
+
+
+@then(parsers.parse('пакети "{names}" поставлено до перезапуску "{unit}"'))
+def packages_before_restart(host: FakeHost, names: str, unit: str) -> None:
+    assert f"restart:{unit}" in host.calls, unit
+    restarted = host.calls.index(f"restart:{unit}")
+    for name in names.split(", "):
+        assert f"install:{name}" in host.calls, name
+        assert host.calls.index(f"install:{name}") < restarted, name
+
+
+@then(parsers.parse('сервіс "{unit}" перезапущено один раз'))
+def unit_restarted_once(host: FakeHost, unit: str) -> None:
+    assert host.calls.count(f"restart:{unit}") == 1
+
+
+@then(parsers.parse('сервіс "{unit}" не перезапускався'))
+def unit_not_restarted(host: FakeHost, unit: str) -> None:
+    assert f"restart:{unit}" not in host.calls
 
 
 @then(parsers.parse('сервіс "{unit}" не запускався'))
