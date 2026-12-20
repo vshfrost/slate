@@ -10,7 +10,13 @@ from application.setup.steps import (
     JELLYFIN_URL,
     LAN_IP,
 )
-from application.setup.tv_access import TV_USER, access_lines, renew_tv
+from application.setup.tv_access import (
+    HIDDEN_PASSWORD,
+    SHOWN_ONCE,
+    TV_USER,
+    address_lines,
+    renew_tv,
+)
 from application.setup.wizard import SetupError
 
 _NOT_ROOT = "slate tv читає налаштування slate: запусти від root (sudo slate tv)"
@@ -51,7 +57,10 @@ class ShowTv:
             raise SetupError(_NO_ADDRESS)
         exists = TV_USER in self._jellyfin.user_names(url, key)
         port = values.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
-        for line in access_lines(ip, port, None):
+        lines = [*address_lines(ip, port), f"Логін: {TV_USER}"]
+        if exists:
+            lines.append(f"Пароль: {HIDDEN_PASSWORD}")
+        for line in (*lines, "", SHOWN_ONCE, ""):
             self._prompter.say(line)
         question = (
             "Створити новий пароль для tv? Старий перестане діяти"
@@ -62,6 +71,4 @@ class ShowTv:
             self._prompter.say("Пароль tv не змінено.")
             return
         password = renew_tv(self._jellyfin, url, key, self._new_pin)
-        self._prompter.say(
-            f"Новий пароль tv: {password}. Він показаний один раз; загубиш — виконай slate tv ще раз."
-        )
+        self._prompter.say(f"Новий пароль: {password}")
