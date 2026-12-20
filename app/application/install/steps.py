@@ -22,6 +22,9 @@ DATABASE_URL_KEY = "SLATE_DATABASE_URL"
 _PASSWORD = re.compile(r"[A-Za-z0-9_-]+")
 _PSQL = ("runuser", "-u", "postgres", "--", "psql", "-X", "-q")
 _VERSION_FILE = f"{units.SERVICES_DIR}/{{key}}/VERSION"
+# Chrome з архіву FlareSolverr сам несе більшість бібліотек; ці три беруться із системи
+# (визначено `ldd` на чистому debian:13), xvfb потрібен для віртуального екрана.
+_FLARESOLVERR_PACKAGES = ("xvfb", "libdrm2", "libwayland-server0", "libxcb1")
 _JELLYFIN_KEY_FILE = "/etc/apt/keyrings/jellyfin.asc"
 _JELLYFIN_SOURCES = "/etc/apt/sources.list.d/jellyfin.sources"
 _JELLYFIN_SOURCES_TEXT = f"""Types: deb
@@ -104,6 +107,8 @@ class _Service:
     user: str
     unit: str
     port: Port
+    # Пакети Debian, потрібні сервісу; ставляться до його запуску.
+    packages: tuple[str, ...] = ()
 
 
 def _release_step(
@@ -114,8 +119,12 @@ def _release_step(
     service: _Service | None = None,
 ) -> Step:
     marker = _VERSION_FILE.format(key=key)
+    packages = service.packages if service else ()
 
     def run(ctx: StepContext) -> None:
+        # Пакети першими: не встановились — нічого не змінено й сервіс не стартує.
+        if packages:
+            ctx.host.install_packages(packages)
         data = _download(ctx.host, artifact)
         if service:
             _ensure_user(ctx.host, service.user)
@@ -129,7 +138,10 @@ def _release_step(
         key,
         title,
         (service.port,) if service else (),
-        lambda host: host.read_file(marker) == artifact.version,
+        lambda host: (
+            host.read_file(marker) == artifact.version
+            and all(host.package_installed(name) for name in packages)
+        ),
         run,
     )
 
@@ -275,6 +287,7 @@ def build_steps(artifacts: Mapping[str, Artifact] = PINNED) -> tuple[Step, ...]:
                 "flaresolverr",
                 units.FLARESOLVERR,
                 Port(units.FLARESOLVERR_PORT, "FlareSolverr", ("flaresolverr",)),
+                _FLARESOLVERR_PACKAGES,
             ),
         ),
         _release_step(

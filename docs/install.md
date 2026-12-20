@@ -20,9 +20,11 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 | 6 | ufw (лише пакет; правила додає `slate setup` без питання, ufw не вмикає) | пакет `ufw` | — | пакет є |
 | 7 | TorrServer + `torrserver.service` | GitHub releases YouROK/TorrServer | 8090 | `/opt/slate/services/torrserver/VERSION` = закріплена версія |
 | 8 | Prowlarr + `prowlarr.service` | GitHub releases Prowlarr/Prowlarr | 9696 | так само |
-| 9 | FlareSolverr + `flaresolverr.service` | GitHub releases FlareSolverr/FlareSolverr | 8191 | так само |
+| 9 | FlareSolverr + `flaresolverr.service`; перед ним пакети `xvfb`, `libdrm2`, `libwayland-server0`, `libxcb1` | GitHub releases FlareSolverr/FlareSolverr + apt | 8191 | так само, і всі чотири пакети є |
 | 10 | dovi_tool в `/usr/local/bin` | GitHub releases quietvoid/dovi_tool | — | так само |
 | 11 | Jellyfin | apt-репозиторій `repo.jellyfin.org` (Suites `trixie`) | 8096 | пакет `jellyfin` |
+
+Крок 9 ставить пакети **до** запуску сервісу: Chrome із FlareSolverr запускається через Xvfb і без `libxcb1`, `libdrm2`, `libwayland-server0` не стартує («error while loading shared libraries»), решту бібліотек архів приносить сам. Пакет не встановився — крок падає до завантаження архіву й юніта, сервіс не запускається, `VERSION` не пишеться; повторний `sudo slate install` продовжує з цього кроку. Нова версія FlareSolverr: перевір `ldd` для `_internal/chrome/chrome` (з `LD_LIBRARY_PATH=_internal`) у чистому `debian:13` і онови список у `app/application/install/steps.py`.
 
 Крок 11 додає ключ `/etc/apt/keyrings/jellyfin.asc` і `/etc/apt/sources.list.d/jellyfin.sources`.
 
