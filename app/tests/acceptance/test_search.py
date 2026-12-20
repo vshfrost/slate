@@ -25,7 +25,7 @@ from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import Job
-from application.ports.media import TitleMatch, WorkDetails
+from application.ports.media import MovieRuntimes, TitleMatch, WorkDetails
 from application.ports.messenger import (
     Button,
     MessengerUnavailable,
@@ -54,6 +54,7 @@ from domain.jobs.retry import RetryPolicy
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
 from infrastructure.audit.access_log import LoggingAccessLog
+from infrastructure.db.runtimes.repository import StoredMovieRuntimes
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
@@ -444,6 +445,7 @@ def jellyfin_imdb(jellyfin: FakeJellyfinSearch, tmdb_id: int, imdb: str) -> None
 
 
 @given(parsers.parse('Wikidata знає, що фільм "{imdb}" триває {minutes:d} хвилин'))
+@when(parsers.parse('Wikidata знає, що фільм "{imdb}" триває {minutes:d} хвилин'))
 def wikidata_knows(wikidata: FakeWikidata, imdb: str, minutes: int) -> None:
     wikidata.minutes[imdb] = minutes
 
@@ -482,6 +484,7 @@ def _jellyfin_catalog(
     tvmaze: FakeTvmaze,
     *,
     key: str,
+    engine: AsyncEngine | None = None,
 ) -> None:
     def urlopen(request: urllib.request.Request, timeout: float | None = None) -> Any:
         if request.full_url.startswith(WIKIDATA_URL):
@@ -493,11 +496,14 @@ def _jellyfin_catalog(
         return fake.urlopen(request, timeout)
 
     monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    runtimes: MovieRuntimes = WikidataRuntimes(base_url=WIKIDATA_URL, timeout=3)
+    if engine is not None:
+        runtimes = StoredMovieRuntimes(runtimes, engine)
     catalog.real = JellyfinCatalog(
         base_url=BASE_URL,
         api_key=key,
         timeout=1,
-        wikidata=WikidataRuntimes(base_url=WIKIDATA_URL, timeout=3),
+        wikidata=runtimes,
         tvmaze=TvmazeShows(base_url=TVMAZE_URL, timeout=1),
     )
 
@@ -511,6 +517,37 @@ def catalog_is_jellyfin(
     tvmaze: FakeTvmaze,
 ) -> None:
     _jellyfin_catalog(monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY)
+
+
+@pytest.fixture
+def restart_services(
+    monkeypatch: pytest.MonkeyPatch,
+    catalog: FakeCatalog,
+    jellyfin: FakeJellyfinSearch,
+    wikidata: FakeWikidata,
+    tvmaze: FakeTvmaze,
+    engine: AsyncEngine,
+) -> Callable[[], None]:
+    """Нові екземпляри каталогу на тій самій базі: стан у пам'яті процесу втрачено."""
+    return lambda: _jellyfin_catalog(
+        monkeypatch, catalog, jellyfin, wikidata, tvmaze, key=API_KEY, engine=engine
+    )
+
+
+@given("каталог назв — Jellyfin, знайдені тривалості фільмів зберігаються")
+def catalog_is_jellyfin_remembering(restart_services: Callable[[], None]) -> None:
+    restart_services()
+
+
+@when("служби перезапускають")
+def services_restart(restart_services: Callable[[], None]) -> None:
+    restart_services()
+
+
+@given("Wikidata знову відповідає")
+@when("Wikidata знову відповідає")
+def wikidata_answers_again(wikidata: FakeWikidata) -> None:
+    wikidata.silent = False
 
 
 @given("каталог назв — Jellyfin і TVmaze")
