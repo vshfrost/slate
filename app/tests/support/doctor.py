@@ -150,6 +150,9 @@ class World:
     lan: list[str] = field(default_factory=lambda: [LAN_IP])
     env: dict[str, str] = field(default_factory=dict)
     down: set[str] = field(default_factory=set)
+    # Сервіс відповідає помилкою сервера (HTTP 503) і не встигає відповісти.
+    failing: set[str] = field(default_factory=set)
+    slow: set[str] = field(default_factory=set)
     # qBittorrent
     qbit_login: tuple[str, str] = ("slate", SECRETS["SLATE_QBIT_PASSWORD"])
     qbit_free: int = 500 * GIB
@@ -229,6 +232,10 @@ class World:
         def guarded(request: urllib.request.Request) -> Reply:
             if name in self.down:
                 raise urllib.error.URLError(f"refused: {request.full_url}")
+            if name in self.slow:
+                raise TimeoutError("timed out")
+            if name in self.failing:
+                return Reply(status=503)
             return route(request)
 
         return guarded
