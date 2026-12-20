@@ -133,6 +133,9 @@ class LinuxHost:
     def start_units(self, names: Sequence[str]) -> None:
         _run(_SYSTEMCTL, "start", *names)
 
+    def restart_units(self, names: Sequence[str]) -> None:
+        _run(_SYSTEMCTL, "restart", *names)
+
     def file_exists(self, path: str) -> bool:
         return Path(path).exists()
 
