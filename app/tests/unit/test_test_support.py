@@ -1,6 +1,7 @@
 """Тестові допоміжники самі мають працювати так, як обіцяють."""
 
 import socket
+import time
 from collections.abc import Callable
 from datetime import datetime, timedelta
 from pathlib import Path
@@ -12,6 +13,7 @@ from anyio.lowlevel import checkpoint
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.isolation import CoreIsolationError
+from tests.support.slate_update import make_archive
 
 
 def test_clock_rejects_naive_datetime() -> None:
@@ -62,3 +64,15 @@ def test_portal_runs_async_code_under_io_guard(portal: BlockingPortal) -> None:
         return value * 2
 
     assert portal.call(double, 21) == 42
+
+
+def test_archive_is_identical_per_version_at_different_times_and_differs_between_versions(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(time, "time", lambda: 1_000_000_000.0)
+    first = make_archive("0.3.0")
+    monkeypatch.setattr(time, "time", lambda: 1_000_000_007.0)
+    second = make_archive("0.3.0")
+
+    assert first == second
+    assert make_archive("0.4.0") != first
