@@ -11,7 +11,7 @@ from importlib.metadata import version
 from pathlib import Path
 
 from application.doctor.run import Doctor
-from application.install.loader import loader_for
+from infrastructure.system.terminal_loader import loader_for
 from application.install.run import InstallAll, InstallError
 from application.install.services import (
     ENV_FILE,
