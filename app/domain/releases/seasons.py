@@ -10,11 +10,12 @@ _SEASON_WORD = re.compile(
 )
 _OF = r"(?<!\w)(?:з|из|of)(?!\w)|(?<=\d)/(?=\d)"  # «/» лише впритул до цифр: «8/12», не «12 / 2026»
 _EP_WORD = r"(?:сер\w*|эп\w*|ep\w*)?"
+_TOTAL = r"(\d+)(?!\d|[pik]\b)"  # «265/2160p», «1/1080i», «x/4K» — кодек і роздільність, не «з»
 _RANGE_OF = re.compile(
-    rf"(\d+)\s*[-–—]\s*(\d+)\s*{_EP_WORD}\s*(?:{_OF})\s*(\d+)", re.IGNORECASE
+    rf"(\d+)\s*[-–—]\s*(\d+)\s*{_EP_WORD}\s*(?:{_OF})\s*{_TOTAL}", re.IGNORECASE
 )
 _SINGLE_OF = re.compile(
-    rf"(?<![\d-])(\d+)\s*{_EP_WORD}\s*(?:{_OF})\s*(\d+)", re.IGNORECASE
+    rf"(?<![\d-])(\d+)\s*{_EP_WORD}\s*(?:{_OF})\s*{_TOTAL}", re.IGNORECASE
 )
 
 
