@@ -10,7 +10,7 @@ from collections.abc import Sequence
 import pytest
 
 from application.install.artifacts import Artifact
-from application.install.loader import TerminalLoader, loader_for
+from infrastructure.system.terminal_loader import TerminalLoader, loader_for
 from application.install.run import InstallAll, InstallError
 from application.ports.host import ArchiveKind
 from tests.support.host import FakeHost
