@@ -21,3 +21,12 @@ def test_codec_and_resolution_pair_is_not_episodes(title: str) -> None:
 def test_film_with_codec_resolution_and_hdr_tags_is_not_episodes() -> None:
     title = "Ведьмин лес / Wildwood (2026) WEB-DL [H.265/2160p] [4K, HDR10+, DV 8.1, 10-bit]"
     assert title_episodes(title) is None
+
+
+def test_season_with_codec_and_episode_range_gives_seven_of_eight() -> None:
+    title = "Айда! (2026) WEBRip [H.264/1080p] (сезон 1, серии 1-7 из 8)"
+    assert title_episodes(title) == (7, 8)
+
+
+def test_eight_slash_twelve_is_eight_of_twelve() -> None:
+    assert title_episodes("Шоу 8/12") == (8, 12)
