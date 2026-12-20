@@ -24,12 +24,14 @@ _PASSWORD = re.compile(r"[A-Za-z0-9_-]+")
 _PSQL = ("runuser", "-u", "postgres", "--", "psql", "-X", "-q")
 _VERSION_FILE = f"{units.SERVICES_DIR}/{{key}}/VERSION"
 # Chrome з архіву FlareSolverr несе більшість бібліотек сам; із системи потрібні три з них
-# (`ldd` на чистому debian:13), конфіг fontconfig (без нього падає рендерер) і xvfb.
+# (`ldd` на чистому debian:13), `libnss3` (`ldd` його нестачі не показує: Chrome довантажує
+# `libsoftokn3.so` сам), конфіг fontconfig (без нього падає рендерер) і xvfb.
 _FLARESOLVERR_PACKAGES = (
     "xvfb",
     "libdrm2",
     "libwayland-server0",
     "libxcb1",
+    "libnss3",
     "fontconfig-config",
 )
 _JELLYFIN_KEY_FILE = "/etc/apt/keyrings/jellyfin.asc"
@@ -97,13 +99,14 @@ def _ensure_group_member(host: Host, user: str, group: str) -> None:
         ) from error
 
 
-def _start_service(host: Host, unit: str) -> None:
+def _start_service(host: Host, unit: str, *, restart: bool = False) -> None:
     host.write_file(
         f"{UNIT_DIR}/{unit}", units.render_service_units()[unit], mode=UNIT_MODE
     )
     host.reload_units()
     host.enable_units((unit,))
-    host.start_units((unit,))
+    # Уже працюючий сервіс `start` не чіпає: після доставлених пакетів потрібен `restart`.
+    (host.restart_units if restart else host.start_units)((unit,))
 
 
 def _package_step(
@@ -144,11 +147,12 @@ def _release_step(
         if packages:
             ctx.host.install_packages(packages)
         data = _download(ctx.host, artifact)
+        installed_before = ctx.host.read_file(marker) is not None
         if service:
             _ensure_user(ctx.host, service.user)
         ctx.host.unpack(data, dest, archive=artifact.archive)
         if service:
-            _start_service(ctx.host, service.unit)
+            _start_service(ctx.host, service.unit, restart=installed_before)
         # Версія останньою: перерваний крок не вважається готовим.
         ctx.host.write_file(marker, artifact.version, mode=UNIT_MODE)
 

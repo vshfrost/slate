@@ -1,6 +1,7 @@
 """Кроки для features/setup_jellyfin_webhook.feature."""
 
 import base64
+import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -14,6 +15,7 @@ from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.jellyfin_plugins import JellyfinPluginsApi
 from tests.support.setup import FakeNetwork, FakeUfw, Session
 from tests.support.setup_jellyfin import FakeJellyfinServer
+from tests.support.webhook_plugin import OLD_TEMPLATE_B64
 
 scenarios("features/setup_jellyfin_webhook.feature")
 
@@ -93,6 +95,26 @@ def down_for(jellyfin: FakeJellyfinServer, count: int) -> None:
     jellyfin.fail_next = count
 
 
+@given(parsers.parse("після перезапуску Jellyfin {count:d} рази відповідає 503"))
+def restart_503(jellyfin: FakeJellyfinServer, count: int) -> None:
+    jellyfin.restart_script = [503] * count
+
+
+@given("після перезапуску Jellyfin спершу відхиляє з'єднання, потім відповідає 503")
+def restart_refused_then_503(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.restart_script = [None, None, 503, 503]
+
+
+@given("після перезапуску Jellyfin відповідає 503 довше за ліміт спроб")
+def restart_503_forever(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.restart_script = [503] * 1000
+
+
+@given("після перезапуску Jellyfin відповідає 503, а потім 401")
+def restart_503_then_401(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.restart_script = [503, 401]
+
+
 @given(parsers.parse('на питання "{key}" відповідь повтор один раз'))
 def answer_retry_once(session: Session, key: str) -> None:
     session.answers[key] = ["так"]
@@ -121,6 +143,11 @@ def foreign_header(
 ) -> None:
     hook = _hook(jellyfin, name)
     hook["Headers"] = [{"Key": header, "Value": value}]
+
+
+@given(parsers.parse('у плагіні вебхук "{name}" має старий шаблон'))
+def old_template(jellyfin: FakeJellyfinServer, name: str) -> None:
+    _hook(jellyfin, name)["Template"] = OLD_TEMPLATE_B64
 
 
 def _run(session: Session, jellyfin: FakeJellyfinServer, generated: list[str]) -> None:
@@ -253,7 +280,22 @@ def hook_template(
     assert session.error is None, session.error
     template = base64.b64decode(_hook(jellyfin, name)["Template"]).decode()
     for field in fields.split(", "):
-        assert f'"{field}": "{{{{{field}}}}}"' in template
+        pattern = f'"{field}": "' + r"\{{2,3}" + field + r"\}{2,3}" + '"'
+        assert re.search(pattern, template)
+
+
+@then(
+    parsers.parse(
+        'шаблон вебхука "{name}" бере "{first}" і "{second}" у потрійних дужках'
+    )
+)
+def hook_template_triple(
+    session: Session, jellyfin: FakeJellyfinServer, name: str, first: str, second: str
+) -> None:
+    assert session.error is None, session.error
+    template = base64.b64decode(_hook(jellyfin, name)["Template"]).decode()
+    for field in (first, second):
+        assert f'"{field}": "{{{{{{{field}}}}}}}"' in template
 
 
 @then(
@@ -272,6 +314,30 @@ def hook_header(
 def stopped_unavailable(session: Session) -> None:
     assert isinstance(session.error, SetupError)
     assert "Jellyfin не відповідає" in str(session.error)
+
+
+@then("майстер зупинився з поясненням, що Jellyfin ще не запустився")
+def stopped_not_started(session: Session) -> None:
+    assert isinstance(session.error, SetupError)
+    assert "Jellyfin ще не запустився" in str(session.error)
+
+
+@then("майстер зупинився одразу з відмовою Jellyfin HTTP 401")
+def stopped_401(session: Session, jellyfin: FakeJellyfinServer) -> None:
+    assert isinstance(session.error, SetupError)
+    assert "HTTP 401" in str(session.error)
+    assert "ще не запустився" not in str(session.error)
+    assert jellyfin.restart_script == []
+
+
+@then("майстер не пропонував спробувати ще раз")
+def no_retry_offer(session: Session) -> None:
+    assert "retry:webhook" not in session.asked
+
+
+@then("майстер пропонував спробувати ще раз")
+def retry_offered(session: Session) -> None:
+    assert "retry:webhook" in session.asked
 
 
 @then("майстер зупинився з поясненням, що плагін Webhook не вдалося поставити")

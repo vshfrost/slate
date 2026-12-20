@@ -21,8 +21,16 @@ _FIELDS = (
 )
 
 
+# Назви плагін у `{{X}}` HTML-кодує (`&#1044;` замість літер); у `{{{X}}}` віддає як є й сам екранує для JSON.
+_RAW_FIELDS = ("Name", "SeriesName")
+
+
+def _placeholder(field: str) -> str:
+    return f"{{{{{{{field}}}}}}}" if field in _RAW_FIELDS else f"{{{{{field}}}}}"
+
+
 def _template() -> str:
-    lines = ",\n".join(f'  "{field}": "{{{{{field}}}}}"' for field in _FIELDS)
+    lines = ",\n".join(f'  "{field}": "{_placeholder(field)}"' for field in _FIELDS)
     return "{\n" + lines + "\n}"
 
 
@@ -42,7 +50,6 @@ def hook_option(uri: str, secret: str) -> dict[str, Any]:
         "SendAllProperties": False,
         "TrimWhitespace": False,
         "SkipEmptyMessageBody": False,
-        "EnableProgressEvents": False,
         "Headers": [{"Key": "Authorization", "Value": f"Bearer {secret}"}],
         "Template": base64.b64encode(_template().encode()).decode(),
     }

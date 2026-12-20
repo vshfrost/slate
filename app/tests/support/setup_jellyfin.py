@@ -9,6 +9,8 @@ from dataclasses import dataclass, field
 from email.message import Message
 from typing import Any
 
+from tests.support.webhook_plugin import stored
+
 
 @dataclass
 class FakeJellyfinServer:
@@ -43,6 +45,8 @@ class FakeJellyfinServer:
     # Скільки наступних запитів Jellyfin не відповість (мережі нема) і скільки — після перезапуску.
     fail_next: int = 0
     restart_downtime: int = 0
+    # Відповіді після перезапуску по черзі: `None` — з'єднання відхилено, число — HTTP-код. Порожньо — Jellyfin вже працює.
+    restart_script: list[int | None] = field(default_factory=list)
     # Створення бібліотеки падає (Jellyfin відповідає 500) — збій після стартового майстра.
     fail_library_creation: bool = False
 
@@ -89,6 +93,11 @@ class FakeJellyfinServer:
         if self.fail_next > 0:
             self.fail_next -= 1
             raise urllib.error.URLError("мережі нема")
+        if self.restarts and self.restart_script:
+            code = self.restart_script.pop(0)
+            if code is None:
+                raise urllib.error.URLError("з'єднання відхилено")
+            raise self._refused(request, code, "Service Unavailable")
         url = urllib.parse.urlsplit(request.full_url)
         assert url.netloc == self.host, f"не та адреса Jellyfin: {url.netloc}"
         method = request.get_method()
@@ -179,7 +188,12 @@ class FakeJellyfinServer:
             raise self._refused(request, 404, "Not Found")
         if method == "GET":
             return self._json(self.plugin_configs[plugin_id])
-        self.plugin_configs[plugin_id] = body
+        options = body.get("GenericOptions")
+        self.plugin_configs[plugin_id] = (
+            {**body, "GenericOptions": [stored(item) for item in options]}
+            if isinstance(options, list)
+            else body
+        )
         self.configuration_writes += 1
         return io.BytesIO(b"")
 

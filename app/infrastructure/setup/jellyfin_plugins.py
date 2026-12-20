@@ -16,6 +16,7 @@ _CLIENT = 'MediaBrowser Client="slate", Device="slate setup", DeviceId="slate-se
 # GUID пакета в каталозі Jellyfin (репозиторій плагінів за замовчуванням).
 _PACKAGES = {"Webhook": "71552a5a-5c5c-4350-a2ae-ebe451a30173"}
 _RESTART_PAUSE = 2.0
+_STARTING = 503  # Jellyfin відповідає так, поки піднімається
 
 
 class JellyfinPluginsApi:
@@ -62,12 +63,14 @@ class JellyfinPluginsApi:
             # Jellyfin ще кілька секунд відповідає, поки зупиняється: спершу пауза.
             self._sleep(_RESTART_PAUSE)
             try:
-                self._call("GET", url, "/System/Info/Public", key, attempts=1)
+                self._call(
+                    "GET", url, "/System/Info/Public", key, attempts=1, starting=True
+                )
             except ServiceUnavailable:
                 continue
             return
         raise ServiceUnavailable(
-            "Jellyfin не піднявся після перезапуску. Перевір: systemctl status jellyfin"
+            "Jellyfin ще не запустився після перезапуску. Перевір: systemctl status jellyfin"
         )
 
     def configuration(self, url: str, key: str, plugin_id: str) -> dict[str, Any]:
@@ -101,8 +104,12 @@ class JellyfinPluginsApi:
         body: Mapping[str, Any] | None = None,
         rejected: str | None = None,
         attempts: int | None = None,
+        starting: bool = False,
     ) -> bytes:
-        """Лише помилки з'єднання повторюються: сервіс міг щойно стартувати. Ключ — лише в заголовку."""
+        """Лише помилки з'єднання повторюються: сервіс міг щойно стартувати. Ключ — лише в заголовку.
+
+        `starting`: HTTP 503 — Jellyfin ще піднімається, як і відхилене з'єднання; інші відмови зупиняють крок.
+        """
         base = url.rstrip("/")
         address = base + path
         if query:
@@ -124,6 +131,10 @@ class JellyfinPluginsApi:
             except urllib.error.HTTPError as error:
                 with error:
                     code = error.code
+                if starting and code == _STARTING:
+                    if attempt + 1 < tries:
+                        self._sleep(1.0)
+                    continue
                 raise SetupError(
                     f"{rejected or 'Jellyfin відхилив запит'} (HTTP {code}, {path})"
                 ) from None

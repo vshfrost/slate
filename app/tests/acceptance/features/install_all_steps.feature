@@ -15,11 +15,25 @@
 
   Сценарій: Для Chrome із FlareSolverr ставляться xvfb і системні бібліотеки
     Коли виконують slate install
-    Тоді встановлено пакети "xvfb, libdrm2, libwayland-server0, libxcb1, fontconfig-config"
+    Тоді встановлено пакети "xvfb, libdrm2, libwayland-server0, libxcb1, libnss3, fontconfig-config"
 
   Сценарій: Пакети FlareSolverr ставляться до запуску його сервісу
     Коли виконують slate install
-    Тоді пакети "xvfb, libdrm2, libwayland-server0, libxcb1, fontconfig-config" поставлено до запуску "flaresolverr.service"
+    Тоді пакети "xvfb, libdrm2, libwayland-server0, libxcb1, libnss3, fontconfig-config" поставлено до запуску "flaresolverr.service"
+
+  Сценарій: FlareSolverr уже стоїть без libnss3 — повторний запуск доставляє пакет і перезапускає сервіс
+    Дано FlareSolverr поставлено раніше без пакета "libnss3"
+    Коли виконують slate install
+    Тоді прогрес містить "[9/11] FlareSolverr: встановлюю"
+    І встановлено пакети "libnss3"
+    І пакети "libnss3" поставлено до перезапуску "flaresolverr.service"
+    І сервіс "flaresolverr.service" перезапущено один раз
+
+  Сценарій: FlareSolverr і всі його пакети на місці — крок пропускається без перезапуску
+    Коли виконують slate install двічі
+    Тоді прогрес другого запуску містить "[9/11] FlareSolverr: уже встановлено, пропускаю"
+    І пакет "libnss3" ставився один раз
+    І сервіс "flaresolverr.service" не перезапускався
 
   Сценарій: Уже встановлене пропускається
     Дано встановлено пакети "ffmpeg, mkvtoolnix"
