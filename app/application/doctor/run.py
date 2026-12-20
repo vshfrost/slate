@@ -69,6 +69,8 @@ _URL_PASSWORD = re.compile(r"://[^:/@]*:([^@]+)@")
 _URL_HOST = re.compile(r"^[A-Za-z][A-Za-z0-9+.-]*://(?:[^/@]*@)?(\[[^\]]+\]|[^/:?#]+)")
 _CRASH_ADVICE = "повтори slate doctor; не минає — перевір журнал: journalctl -xe"
 _INTERNET_ADVICE = "перевір інтернет і DNS на сервері (наприклад: curl -sI {url})"
+_SLOW_DETAIL = "служба повільна, бітрейт фільмів тимчасово невідомий: {error}"
+_SLOW_ADVICE = "нічого робити не треба: пошук працює, тривалість фільму знайдеться, коли служба відповість; повтори slate doctor пізніше"
 
 
 @dataclass(frozen=True, slots=True)
@@ -404,7 +406,8 @@ class _Checks:
         ]
 
     def _internet(self) -> list[Finding]:
-        findings = []
+        """Wikidata мовчить, а TVmaze відповідає, — Wikidata повільна, а не інтернет зламаний."""
+        results: list[tuple[str, str, str | None]] = []
         for title, base, probe in (
             (
                 "TVmaze",
@@ -420,15 +423,26 @@ class _Checks:
             try:
                 probe(base)
             except ProbeFailed as error:
+                results.append((title, base, str(error)))
+            else:
+                results.append((title, base, None))
+        tvmaze_answers = results[0][2] is None
+        findings = []
+        for title, base, failure in results:
+            if failure is None:
+                findings.append(_ok(title, "відповідає"))
+            elif title == "Wikidata" and tvmaze_answers:
+                findings.append(
+                    _warning(title, _SLOW_DETAIL.format(error=failure), _SLOW_ADVICE)
+                )
+            else:
                 findings.append(
                     _problem(
                         title,
-                        f"не відповідає: {error}",
+                        f"не відповідає: {failure}",
                         _INTERNET_ADVICE.format(url=base),
                     )
                 )
-            else:
-                findings.append(_ok(title, "відповідає"))
         return findings
 
     # --- Telegram ----------------------------------------------------------------
