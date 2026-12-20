@@ -118,6 +118,7 @@ def build_container(settings: Settings) -> Container:
         base_url=str(settings.qbit_url),
         user=settings.qbit_user,
         password=settings.qbit_password.get_secret_value(),
+        save_path=settings.qbit_save_path,
     )
     owned = OwnedLookup(streamer=torrserver, downloads=qbittorrent)
     jellyfin = Jellyfin(

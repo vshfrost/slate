@@ -595,12 +595,15 @@ _LOGIN_PROBLEM = (
     "Логін або пароль не підійшли. Спробуй пароль ще раз; помилився в логіні — перерви (Ctrl+C) "
     "і повтори: slate setup jellyfin"
 )
-# (назва, тип, корінь, підтека): .strm лежать у `movies/` і `shows/` теки .strm (docs/stream.md).
+# (назва, тип, корінь, підтека): .strm лежать у `movies/` і `shows/` теки .strm (docs/stream.md),
+# скачане — у `movies/` і `shows/` теки скачувань (docs/download.md).
 _LIBRARIES = (
     ("Фільми", "movies", MEDIA_DIR, "movies"),
     ("Серіали", "tvshows", MEDIA_DIR, "shows"),
     ("Фільми (.strm)", "movies", STRM_DIR, "movies"),
     ("Серіали (.strm)", "tvshows", STRM_DIR, "shows"),
+    ("Фільми (скачані)", "movies", DOWNLOADS_DIR, "movies"),
+    ("Серіали (скачані)", "tvshows", DOWNLOADS_DIR, "shows"),
 )
 # Назви бібліотек, які створює крок jellyfin; `slate doctor` шукає їх у Jellyfin.
 LIBRARY_NAMES = tuple(name for name, *_ in _LIBRARIES)
@@ -695,7 +698,11 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
         url = f"http://127.0.0.1:{port}"
         token, saved = admin_token(ctx, url)
         group = current.get(QBIT_GROUP) or "qbittorrent"
-        roots = {MEDIA_DIR: media, STRM_DIR: strm}
+        roots = {
+            MEDIA_DIR: media,
+            STRM_DIR: strm,
+            DOWNLOADS_DIR: current.get(DOWNLOADS_DIR) or _DEFAULT_DOWNLOADS,
+        }
         existing = jellyfin.library_names(url, token)
         for name, kind, root, subfolder in _LIBRARIES:
             if name in existing:

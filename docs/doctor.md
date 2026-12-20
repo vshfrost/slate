@@ -44,7 +44,7 @@ sudo slate doctor
 | `Prowlarr` | не відповідає, не приймає ключ, нема `SLATE_PROWLARR_API_KEY` | `slate setup prowlarr` |
 | `Індексатори Prowlarr` | нема жодного ввімкненого (приватні теж рахуються) | `slate setup prowlarr` |
 | `Jellyfin` | не відповідає, ключ недійсний чи без прав адміна, нема `SLATE_JELLYFIN_API_KEY` | `slate setup jellyfin` |
-| `Бібліотеки Jellyfin` | бракує котроїсь із чотирьох бібліотек кроку `jellyfin` (назви в рядку) | `slate setup jellyfin` |
+| `Бібліотеки Jellyfin` | бракує котроїсь із шести бібліотек кроку `jellyfin` (назви в рядку); «Фільми (скачані)» чи «Серіали (скачані)» бракує — Jellyfin не бачить теки скачувань. Перевіряються назви, не теки: бібліотеку з іншою назвою на тій самій теці doctor не зарахує | `slate setup jellyfin` |
 | `Вебхук Jellyfin` | нема плагіна Webhook, нема секрету, запис `slate` у плагіні не збігається з `slate.env` | `slate setup webhook` |
 | `TVmaze`, `Wikidata` | не відповідають (будь-яка відповідь, крім збою сервера, — «ок») | перевірити інтернет і DNS |
 

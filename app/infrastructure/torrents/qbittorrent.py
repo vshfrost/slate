@@ -26,8 +26,11 @@ _FORM = "application/x-www-form-urlencoded"
 
 
 class QBittorrentDownloads:
-    def __init__(self, *, base_url: str, user: str, password: str) -> None:
+    def __init__(
+        self, *, base_url: str, user: str, password: str, save_path: str = ""
+    ) -> None:
         self._base_url = base_url.rstrip("/")
+        self._save_path = save_path.rstrip("/")
         self._user = user
         self._password = password
 
@@ -60,7 +63,9 @@ class QBittorrentDownloads:
         )
         return ready * 100 // len(states)
 
-    async def add(self, source: TorrentSource, name: str, category: str) -> None:
+    async def add(
+        self, source: TorrentSource, name: str, category: str, folder: str = ""
+    ) -> None:
         cookie = await asyncio.to_thread(self._login)
         # Категорія вже є — 409, це не помилка.
         await asyncio.to_thread(
@@ -76,6 +81,8 @@ class QBittorrentDownloads:
             "sequentialDownload": "true",
             "firstLastPiecePrio": "true",
         }
+        if folder and self._save_path:
+            fields["savepath"] = f"{self._save_path}/{folder}"
         if source.content is None:
             body = urlencode({"urls": source.link, **fields}).encode()
             content_type = _FORM

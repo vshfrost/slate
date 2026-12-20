@@ -35,6 +35,7 @@ def configured_folders(session: Session, tmp_path: Path) -> None:
         "SLATE_JELLYFIN_PORT=8096\n"
         f"SLATE_MEDIA_DIR={tmp_path}/media\n"
         f"SLATE_STRM_DIR={tmp_path}/strm\n"
+        f"SLATE_DOWNLOADS_DIR={tmp_path}/downloads\n"
         f"SLATE_QBIT_GROUP={GROUP}\n"
     )
     session.env_path.chmod(0o600)
@@ -128,7 +129,10 @@ def has_library(
     path: str,
 ) -> None:
     assert session.error is None, session.error
-    assert jellyfin.libraries[name] == {"kind": kind, "paths": [f"{tmp_path}/{path}"]}
+    assert jellyfin.libraries.get(name) == {
+        "kind": kind,
+        "paths": [f"{tmp_path}/{path}"],
+    }
     assert (tmp_path / path).is_dir()
 
 
@@ -138,7 +142,21 @@ def one_library(jellyfin: FakeJellyfinServer, name: str) -> None:
         call for call in jellyfin.calls if call == "POST /Library/VirtualFolders"
     ]
     assert list(jellyfin.libraries).count(name) == 1
-    assert len(created) == 3  # додано лише відсутні, «Фільми» вже була
+    assert len(created) == 5  # додано лише відсутні, «Фільми» вже була
+
+
+@then(parsers.parse('у Jellyfin бібліотека "{name}" одна'))
+def library_once(jellyfin: FakeJellyfinServer, name: str) -> None:
+    assert list(jellyfin.libraries).count(name) == 1
+
+
+@then(parsers.parse("у Jellyfin створено рівно {count:d} бібліотек"))
+def libraries_created(jellyfin: FakeJellyfinServer, count: int) -> None:
+    created = [
+        call for call in jellyfin.calls if call == "POST /Library/VirtualFolders"
+    ]
+    assert len(created) == count
+    assert len(jellyfin.libraries) == count
 
 
 @then(parsers.parse('у Jellyfin є ключ API застосунку "{app}"'))
