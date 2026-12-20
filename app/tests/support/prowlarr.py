@@ -53,6 +53,12 @@ class FakeProwlarrApi:
         self.keys_seen: list[str] = []
         self.schemas: list[dict[str, Any]] = []
         self.refusals: dict[str, str] = {}
+        # Відповідь 400 на підключення проксі FlareSolverr: тіло як є; `None` — приймає.
+        self.proxy_refusal: Any = None
+        # Скільки секунд Prowlarr перевіряє FlareSolverr перед відповіддю на `POST indexerProxy`.
+        self.proxy_delay = 0.0
+        # Ліміт очікування, з яким клієнт зробив кожен запит: (метод, шлях) → ліміти.
+        self.timeouts: dict[tuple[str, str], list[float | None]] = {}
         # Дійсні логін і пароль індексаторів з акаунтом: назва → (логін, пароль).
         self.logins: dict[str, tuple[str, str]] = {}
         self.tags: list[dict[str, Any]] = []
@@ -88,6 +94,12 @@ class FakeProwlarrApi:
         if key != self.api_key:
             raise self._refused(request, 401, {"error": "Unauthorized"})
         route = (request.get_method(), url.path.removeprefix(_PREFIX))
+        self.timeouts.setdefault(route, []).append(timeout)
+        if route == ("POST", "indexerProxy"):
+            if self.proxy_refusal is not None:
+                raise self._refused(request, 400, self.proxy_refusal)
+            if timeout is not None and timeout < self.proxy_delay:
+                raise TimeoutError("timed out")
         body: Any = (
             json.loads(request.data) if isinstance(request.data, bytes) else None
         )

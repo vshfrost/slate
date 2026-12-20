@@ -40,3 +40,35 @@
     І запускають крок "prowlarr" ще раз
     Тоді у Prowlarr один проксі FlareSolverr з адресою "http://127.0.0.1:8191"
     І у Prowlarr один тег "flaresolverr"
+
+  Сценарій: Prowlarr відмовив FlareSolverr з поясненням — причина й порада без Traceback
+    Дано Prowlarr відповідає 400 на FlareSolverr: "Unable to connect to FlareSolverr, please check the URL"
+    Коли запускають крок "prowlarr"
+    Тоді майстер зупинився з причиною "Unable to connect to FlareSolverr, please check the URL" і порадою про FlareSolverr
+    І помилка майстра не містить "Traceback"
+    І у файлі налаштувань немає "SLATE_PROWLARR_API_KEY"
+
+  Сценарій: Prowlarr відмовив FlareSolverr без зрозумілого тексту — порада й код HTTP
+    Дано Prowlarr відповідає 400 на FlareSolverr без тексту
+    Коли запускають крок "prowlarr"
+    Тоді майстер зупинився з кодом HTTP 400 і порадою про FlareSolverr
+
+  Сценарій: Причина відмови FlareSolverr із ключем Prowlarr не показує ключ
+    Дано Prowlarr відповідає 400 на FlareSolverr: "Rejected key prowlarr-key-0001"
+    Коли запускають крок "prowlarr"
+    Тоді майстер зупинився з порадою про FlareSolverr
+    І помилка майстра не містить "prowlarr-key-0001"
+
+  Сценарій: Prowlarr підтверджує FlareSolverr через 45 секунд — крок успішний, решта запитів із лімітом 10 секунд
+    Дано на питання "prowlarr:indexers" порожня відповідь
+    І Prowlarr перевіряє FlareSolverr 45 секунд
+    Коли запускають крок "prowlarr"
+    Тоді у Prowlarr один проксі FlareSolverr з адресою "http://127.0.0.1:8191"
+    І запити до Prowlarr, крім підключення FlareSolverr, мали ліміт 10 секунд
+
+  Сценарій: Prowlarr не відповів за ліміт перевірки FlareSolverr — зрозуміла помилка
+    Дано Prowlarr перевіряє FlareSolverr 90 секунд
+    Коли запускають крок "prowlarr"
+    Тоді майстер зупинився з поясненням, що Prowlarr недоступний
+    І підключення FlareSolverr чекало щонайменше 60 секунд
+    І у Prowlarr нема проксі
