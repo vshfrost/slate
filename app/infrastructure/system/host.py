@@ -1,6 +1,7 @@
 """Host для справжнього Linux-сервера: потрібні root і systemd."""
 
 import contextlib
+import grp
 import io
 import os
 import pwd
@@ -16,6 +17,7 @@ from pathlib import Path
 from application.ports.host import ArchiveKind, HostError, ListeningProcess
 
 _USERADD = "/usr/sbin/useradd"
+_USERMOD = "/usr/sbin/usermod"
 _NOLOGIN = "/usr/sbin/nologin"
 _SYSTEMCTL = "systemctl"
 
@@ -72,6 +74,16 @@ class LinuxHost:
             _NOLOGIN,
             name,
         )
+
+    def user_in_group(self, user: str, group: str) -> bool:
+        try:
+            return user in grp.getgrnam(group).gr_mem
+        except KeyError:
+            return False
+
+    def add_user_to_group(self, user: str, group: str) -> None:
+        # `-aG` дописує групу до наявних; без `-a` usermod замінив би всі.
+        _run(_USERMOD, "-aG", group, user)
 
     def read_file(self, path: str) -> str | None:
         try:
