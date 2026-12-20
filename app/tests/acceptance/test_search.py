@@ -1469,6 +1469,11 @@ def qbit_added(downloads: FakeDownloads, link: str, name: str, category: str) ->
     assert downloads.added == [(info_hash_of(link), name, category)]
 
 
+@then(parsers.parse('qBittorrent поклав "{link}" у теку скачувань "{folder}"'))
+def qbit_folder(downloads: FakeDownloads, link: str, folder: str) -> None:
+    assert downloads.folders == {info_hash_of(link): folder}
+
+
 @then("qBittorrent нічого не додавали")
 def qbit_nothing(downloads: FakeDownloads) -> None:
     assert downloads.added == []

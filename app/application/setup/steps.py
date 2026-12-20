@@ -32,7 +32,7 @@ from application.ports.setup import (
 )
 from application.setup import qbittorrent_conf, webhook
 from application.setup.trackers import add_account_trackers, choose_trackers
-from application.setup.tv_access import access_lines, ensure_tv
+from application.setup.tv_access import ensure_tv, setup_block
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -595,12 +595,15 @@ _LOGIN_PROBLEM = (
     "Логін або пароль не підійшли. Спробуй пароль ще раз; помилився в логіні — перерви (Ctrl+C) "
     "і повтори: slate setup jellyfin"
 )
-# (назва, тип, корінь, підтека): .strm лежать у `movies/` і `shows/` теки .strm (docs/stream.md).
+# (назва, тип, корінь, підтека): .strm лежать у `movies/` і `shows/` теки .strm (docs/stream.md),
+# скачане — у `movies/` і `shows/` теки скачувань (docs/download.md).
 _LIBRARIES = (
     ("Фільми", "movies", MEDIA_DIR, "movies"),
     ("Серіали", "tvshows", MEDIA_DIR, "shows"),
     ("Фільми (.strm)", "movies", STRM_DIR, "movies"),
     ("Серіали (.strm)", "tvshows", STRM_DIR, "shows"),
+    ("Фільми (скачані)", "movies", DOWNLOADS_DIR, "movies"),
+    ("Серіали (скачані)", "tvshows", DOWNLOADS_DIR, "shows"),
 )
 # Назви бібліотек, які створює крок jellyfin; `slate doctor` шукає їх у Jellyfin.
 LIBRARY_NAMES = tuple(name for name, *_ in _LIBRARIES)
@@ -695,7 +698,11 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
         url = f"http://127.0.0.1:{port}"
         token, saved = admin_token(ctx, url)
         group = current.get(QBIT_GROUP) or "qbittorrent"
-        roots = {MEDIA_DIR: media, STRM_DIR: strm}
+        roots = {
+            MEDIA_DIR: media,
+            STRM_DIR: strm,
+            DOWNLOADS_DIR: current.get(DOWNLOADS_DIR) or _DEFAULT_DOWNLOADS,
+        }
         existing = jellyfin.library_names(url, token)
         for name, kind, root, subfolder in _LIBRARIES:
             if name in existing:
@@ -719,9 +726,9 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
             return
         # Окремий крок підсумку не матиме: пароль показується тут, інакше він загубиться.
         ctx.say(
-            "ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам):"
+            "ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам)."
         )
-        for line in access_lines(
+        for line in setup_block(
             current.get(LAN_IP) or "<IP сервера>", port, tv_password
         ):
             ctx.say(line)
@@ -855,19 +862,20 @@ def _launch_step(
             )
             return
         ctx.say(
-            "Не готово: перевір служби вище. Дані для телевізора вже працюють:"
+            "Не готово: перевір служби вище. Дані для телевізора вже працюють."
             if failed
-            else "✅ Усе готово. На телевізорі відкрий застосунок Jellyfin → «Додати сервер»:"
+            else "✅ Усе готово. На телевізорі відкрий застосунок Jellyfin → «Додати сервер»."
         )
-        port = ctx.current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
-        ip = ctx.current.get(LAN_IP) or "<IP сервера>"
-        for line in access_lines(ip, port, handoff.password):
-            ctx.say(line)
-        handoff.password = None
         if handoff.admin_saved:
             ctx.say(
                 f"Пароль адміна Jellyfin лежить у {ENV_FILE}, ключ {JELLYFIN_ADMIN_SAVED_PASSWORD} (читає лише root)."
             )
+        port = ctx.current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
+        ip = ctx.current.get(LAN_IP) or "<IP сервера>"
+        # Блок з паролем — останній вивід майстра: після нього нічого не друкується.
+        for line in setup_block(ip, port, handoff.password):
+            ctx.say(line)
+        handoff.password = None
 
     def run(ctx: StepContext) -> None:
         show_summary(ctx, start_services(ctx))

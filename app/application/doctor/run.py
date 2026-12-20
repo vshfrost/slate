@@ -359,7 +359,7 @@ class _Checks:
                 )
             )
         else:
-            findings.append(_ok("Бібліотеки Jellyfin", "усі чотири на місці"))
+            findings.append(_ok("Бібліотеки Jellyfin", "усі шість на місці"))
         return findings + self._webhook(url, key)
 
     def _webhook(self, url: str, key: str) -> list[Finding]:

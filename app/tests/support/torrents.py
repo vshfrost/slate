@@ -122,6 +122,7 @@ class FakeDownloads:
         self.from_start: dict[str, int] = {}
         self.free: int | None = 500 * GB
         self.added: list[tuple[str, str, str]] = []  # hash, назва, категорія
+        self.folders: dict[str, str] = {}  # hash → підтека скачування
         self.removed: list[tuple[str, bool]] = []  # hash, з файлами
         self.down = False
         self.stopped: list[str] = []
@@ -164,9 +165,12 @@ class FakeDownloads:
         self._check()
         return self.free
 
-    async def add(self, source: TorrentSource, name: str, category: str) -> None:
+    async def add(
+        self, source: TorrentSource, name: str, category: str, folder: str = ""
+    ) -> None:
         self._check()
         self.added.append((source.info_hash, name, category))
+        self.folders[source.info_hash] = folder
         # Як qBittorrent з magnet: доки нема метаданих, розмір 0.
         self.put(source.info_hash, name=name, category=category, size=0)
 

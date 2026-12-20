@@ -41,6 +41,7 @@ from infrastructure.setup.system import LocalSystem
 from infrastructure.setup.telegram import BotApi
 from infrastructure.setup.torrserver import TorrServerWebApi
 from infrastructure.system.host import LinuxHost
+from infrastructure.system.terminal_loader import loader_for
 from infrastructure.update.github import GitHubReleases, open_url
 from infrastructure.update.local import LocalReleases
 from infrastructure.update.systemd import SystemdServices
@@ -67,7 +68,10 @@ def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
     else:
         try:
             InstallAll(
-                host, _say, lambda: secrets.token_urlsafe(_PASSWORD_BYTES)
+                host,
+                _say,
+                lambda: secrets.token_urlsafe(_PASSWORD_BYTES),
+                loader=loader_for(sys.stdout, os.environ.get("TERM")),
             ).execute(channel)
         except InstallError as error:
             print(error, file=sys.stderr)  # noqa: T201 — вивід команди

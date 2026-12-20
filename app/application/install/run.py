@@ -3,7 +3,8 @@
 from collections.abc import Callable, Mapping
 
 from application.install.artifacts import PINNED, Artifact
-from application.install.plan import make_plan
+from application.install.loader import StepLoader
+from application.install.plan import PlanItem, make_plan
 from application.install.services import ChatChannel
 from application.install.steps import Step, StepContext, build_steps
 from application.ports.host import Host, HostError
@@ -35,11 +36,13 @@ class InstallAll:
         report: Callable[[str], None],
         new_password: Callable[[], str],
         artifacts: Mapping[str, Artifact] = PINNED,
+        loader: StepLoader | None = None,
     ) -> None:
         self._host = host
         self._report = report
         self._new_password = new_password
         self._artifacts = artifacts
+        self._loader = loader
 
     def execute(self, channel: ChatChannel | None = None) -> None:
         host = self._host
@@ -56,20 +59,40 @@ class InstallAll:
         }
         self._check_ports([step for step in steps if step.key not in done])
         context = StepContext(host, channel, self._artifacts, self._new_password)
-        for item, step in zip(make_plan(steps, done), steps, strict=True):
-            label = f"[{item.number}/{item.total}] {item.title}"
-            if item.action == "skip":
+        loader = self._loader
+        try:
+            for item, step in zip(make_plan(steps, done), steps, strict=True):
+                self._run_step(item, step, context)
+        finally:
+            if loader is not None:
+                loader.close()
+
+    def _run_step(self, item: PlanItem, step: Step, context: StepContext) -> None:
+        loader = self._loader
+        label = f"[{item.number}/{item.total}] {item.title}"
+        if item.action == "skip":
+            if loader is None:
                 self._report(f"{label}: уже встановлено, пропускаю")
-                continue
+            else:
+                loader.finish(label, "пропущено")
+            return
+        if loader is None:
             self._report(f"{label}: встановлюю")
-            try:
-                step.run(context)
-            except HostError as error:
-                raise InstallError(
-                    f"Крок {item.number} з {item.total} «{item.title}» не вдався: {error}.\n"
-                    f"Уже встановлені кроки лишаються. {_RETRY}"
-                ) from error
+        else:
+            loader.begin(label)
+        try:
+            step.run(context)
+        except HostError as error:
+            if loader is not None:
+                loader.finish(label, "помилка")
+            raise InstallError(
+                f"Крок {item.number} з {item.total} «{item.title}» не вдався: {error}.\n"
+                f"Уже встановлені кроки лишаються. {_RETRY}"
+            ) from error
+        if loader is None:
             self._report(f"{label}: готово")
+        else:
+            loader.finish(label, "готово")
 
     def _check_ports(self, pending: list[Step]) -> None:
         """Чужий процес на порту кроку — зупинка до першої зміни на сервері."""

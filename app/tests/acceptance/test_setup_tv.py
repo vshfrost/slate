@@ -164,6 +164,11 @@ def configured(
     jellyfin.add_plain_user(name, password)
 
 
+@given(parsers.parse('людина відповідає на питання "{key}" просто Enter'))
+def answers_enter(session: Session, key: str) -> None:
+    assert key not in session.answers  # без відповіді Enter дає типове значення
+
+
 @given(parsers.parse('сервер зараз має адресу "{address}"'))
 def current_address(command: Command, address: str) -> None:
     command.address = address
@@ -310,7 +315,7 @@ def sees_all(session: Session, jellyfin: FakeJellyfinServer, name: str) -> None:
     assert jellyfin.users[name]["Policy"]["EnableAllFolders"] is True
 
 
-@then(parsers.parse("у Jellyfin є {count:d} бібліотеки"))
+@then(parsers.parse("у Jellyfin є {count:d} бібліотек"))
 def library_count(jellyfin: FakeJellyfinServer, count: int) -> None:
     assert len(jellyfin.libraries) == count
 
@@ -376,6 +381,55 @@ def migrate_first(tv_pass: TvPass, unit: str) -> None:
 
 
 # --- Тоді: slate tv -----------------------------------------------------------------------------
+
+LINE = "-" * 31
+SHOWN_ONCE = "Пароль показаний один раз; загубиш — виконай slate tv ще раз."
+
+
+@then(
+    parsers.parse(
+        'вивід майстра закінчується блоком для телевізора з новим паролем "{pin}"'
+    )
+)
+def ends_with_new_password_block(session: Session, pin: str) -> None:
+    assert session.error is None, session.error
+    assert session.output[-9:] == [
+        "",
+        "",
+        LINE,
+        "На цьому комп'ютері: http://localhost:8096",
+        "На телевізорі: http://192.168.1.20:8096",
+        "Ім'я користувача: tv",
+        f"Пароль: {pin}",
+        "",
+        SHOWN_ONCE,
+    ]
+
+
+@then("вивід майстра закінчується блоком для телевізора з незмінним паролем")
+def ends_with_unchanged_password_block(session: Session) -> None:
+    assert session.error is None, session.error
+    assert session.output[-7:] == [
+        "",
+        "",
+        LINE,
+        "На цьому комп'ютері: http://localhost:8096",
+        "На телевізорі: http://192.168.1.20:8096",
+        "Ім'я користувача: tv",
+        "Пароль: той самий, що й раніше; новий дасть slate tv",
+    ]
+
+
+@then("вивід slate tv точно такий:")
+def tv_output_exact(session: Session, docstring: str) -> None:
+    assert session.error is None, session.error
+    assert session.output == docstring.splitlines()
+
+
+@then(parsers.parse('останній рядок виводу — "{line}"'))
+def last_line(session: Session, line: str) -> None:
+    assert session.error is None, session.error
+    assert session.output[-1] == line
 
 
 @then(parsers.parse('команда зупинилась з одним повідомленням про "{text}"'))

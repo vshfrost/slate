@@ -8,10 +8,12 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from application.ports.setup import FirewallRule
 from application.setup.address import RefreshAddress
 from infrastructure.setup.firewall import UfwFirewall
+from infrastructure.setup.jellyfin_refresh import JellyfinLibraryRefresh
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.strm import LocalStrmFiles
 from tests.support.setup import FakeIp, FakeServices, FakeUfw, Session
 from tests.support.setup_full import FullPass
+from tests.support.setup_jellyfin import FakeJellyfinServer
 
 scenarios("features/setup_address_change.feature")
 
@@ -39,6 +41,13 @@ def services() -> FakeServices:
 @pytest.fixture
 def ufw() -> FakeUfw:
     return FakeUfw()
+
+
+@pytest.fixture
+def jellyfin() -> FakeJellyfinServer:
+    server = FakeJellyfinServer()
+    server.keys["slate"] = "slate-key"
+    return server
 
 
 @given(parsers.parse('адреса сервера "{spec}" видана роутером'))
@@ -92,6 +101,7 @@ def strm_with_text(strm_root: Path, name: str, text: str) -> None:
 
 
 @given(parsers.parse('сервер тепер має адресу "{spec}"'))
+@when(parsers.parse('сервер тепер має адресу "{spec}"'))
 def now_address(now: FakeIp, spec: str) -> None:
     now.interfaces = [("eth0", spec, False)]
     now.default_routes = [("eth0", 100)]
@@ -105,7 +115,11 @@ def network_gone(now: FakeIp) -> None:
 
 @when("slate перевіряє адресу сервера")
 def check_address(
-    session: Session, now: FakeIp, services: FakeServices, ufw: FakeUfw
+    session: Session,
+    now: FakeIp,
+    services: FakeServices,
+    ufw: FakeUfw,
+    jellyfin: FakeJellyfinServer,
 ) -> None:
     RefreshAddress(
         IpNetwork(now),
@@ -113,6 +127,7 @@ def check_address(
         LocalStrmFiles(),
         UfwFirewall(ufw),
         services,
+        JellyfinLibraryRefresh(urlopen=jellyfin.urlopen),
         session.output.append,
     ).execute()
 
@@ -141,3 +156,37 @@ def env_empty(session: Session) -> None:
 def ufw_allowed(ufw: FakeUfw, cidr: str) -> None:
     assert FirewallRule(cidr, 8096) in ufw.rules
     assert FirewallRule(cidr, 8090) in ufw.rules
+
+
+@given("у налаштуваннях є адреса й ключ Jellyfin")
+def jellyfin_settings(session: Session) -> None:
+    env_has(session, "SLATE_JELLYFIN_URL=http://127.0.0.1:8096")
+    env_has(session, "SLATE_JELLYFIN_API_KEY=slate-key")
+
+
+@given("Jellyfin ще запускається")
+def jellyfin_starting(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.down = True
+
+
+@when("Jellyfin вже відповідає")
+def jellyfin_up(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.down = False
+
+
+@when("slate перевіряє адресу сервера знову")
+def check_again(
+    session: Session,
+    now: FakeIp,
+    services: FakeServices,
+    ufw: FakeUfw,
+    jellyfin: FakeJellyfinServer,
+) -> None:
+    check_address(session, now, services, ufw, jellyfin)
+
+
+@then(parsers.parse("Jellyfin просили перечитати бібліотеки {times:d} раз"))
+@then(parsers.parse("Jellyfin просили перечитати бібліотеки {times:d} рази"))
+@then(parsers.parse("Jellyfin просили перечитати бібліотеки {times:d} разів"))
+def refreshed(jellyfin: FakeJellyfinServer, times: int) -> None:
+    assert jellyfin.refreshes == times
