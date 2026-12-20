@@ -310,7 +310,12 @@ def stopped_401(session: Session, jellyfin: FakeJellyfinServer) -> None:
 
 @then("майстер не пропонував спробувати ще раз")
 def no_retry_offer(session: Session) -> None:
-    assert "Спробувати ще раз" not in "\n".join(session.output)
+    assert "retry:webhook" not in session.asked
+
+
+@then("майстер пропонував спробувати ще раз")
+def retry_offered(session: Session) -> None:
+    assert "retry:webhook" in session.asked
 
 
 @then("майстер зупинився з поясненням, що плагін Webhook не вдалося поставити")
