@@ -11,6 +11,7 @@ from application.install.envfile import has_setting, with_setting
 from application.install.services import (
     ENV_FILE,
     ENV_FILE_MODE,
+    SERVICE_USER,
     UNIT_DIR,
     UNIT_MODE,
     ChatChannel,
@@ -83,6 +84,17 @@ def _download(host: Host, artifact: Artifact) -> bytes:
 def _ensure_user(host: Host, user: str) -> None:
     if not host.user_exists(user):
         host.create_system_user(user, home=f"{units.STATE_DIR}/{user}")
+
+
+def _ensure_group_member(host: Host, user: str, group: str) -> None:
+    if host.user_in_group(user, group):
+        return
+    try:
+        host.add_user_to_group(user, group)
+    except HostError as error:
+        raise HostError(
+            f"не вдалося додати користувача {user} до групи {group}: {error}"
+        ) from error
 
 
 def _start_service(host: Host, unit: str) -> None:
@@ -158,6 +170,9 @@ def _qbittorrent_step() -> Step:
     def run(ctx: StepContext) -> None:
         ctx.host.install_packages(("qbittorrent-nox",))
         _ensure_user(ctx.host, "qbittorrent")
+        # `slate` (авторемукс) пише поруч із файлами qBittorrent: потрібна його група.
+        # До запуску сервісу: збій лишає крок неготовим, повтор його продовжує.
+        _ensure_group_member(ctx.host, SERVICE_USER, "qbittorrent")
         _start_service(ctx.host, units.QBITTORRENT)
 
     return Step(
@@ -165,7 +180,10 @@ def _qbittorrent_step() -> Step:
         "qbittorrent-nox",
         (Port(units.QBITTORRENT_PORT, "qbittorrent-nox", ("qbittorrent-nox",)),),
         lambda host: (
-            host.package_installed("qbittorrent-nox") and host.file_exists(unit_path)
+            host.package_installed("qbittorrent-nox")
+            and host.read_file(unit_path)
+            == units.render_service_units()[units.QBITTORRENT]
+            and host.user_in_group(SERVICE_USER, "qbittorrent")
         ),
         run,
     )
