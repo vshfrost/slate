@@ -221,6 +221,31 @@ def nothing_twice(host: FakeHost) -> None:
     assert {call for call, times in counted.items() if times > 1} == set()
 
 
+@then(parsers.parse('пакети "{names}" поставлено до запуску "{unit}"'))
+def packages_before_start(host: FakeHost, names: str, unit: str) -> None:
+    assert f"start:{unit}" in host.calls, unit
+    started = host.calls.index(f"start:{unit}")
+    for name in names.split(", "):
+        assert f"install:{name}" in host.calls, name
+        assert host.calls.index(f"install:{name}") < started, name
+
+
+@then(parsers.parse('сервіс "{unit}" не запускався'))
+def unit_not_started(host: FakeHost, unit: str) -> None:
+    assert f"start:{unit}" not in host.calls
+    assert unit not in host.started
+
+
+@then(parsers.parse('файл "{path}" не записано'))
+def file_not_written(host: FakeHost, path: str) -> None:
+    assert path not in host.files
+
+
+@then(parsers.parse('файл "{path}" записано'))
+def file_written(host: FakeHost, path: str) -> None:
+    assert path in host.files
+
+
 @then(parsers.parse('є файли "{names}"'))
 def files_exist(host: FakeHost, names: str) -> None:
     for name in names.split(", "):
