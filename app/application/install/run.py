@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping
 
 from application.install.artifacts import PINNED, Artifact
+from application.install.loader import StepLoader
 from application.install.plan import make_plan
 from application.install.services import ChatChannel
 from application.install.steps import Step, StepContext, build_steps
@@ -35,11 +36,13 @@ class InstallAll:
         report: Callable[[str], None],
         new_password: Callable[[], str],
         artifacts: Mapping[str, Artifact] = PINNED,
+        loader: StepLoader | None = None,
     ) -> None:
         self._host = host
         self._report = report
         self._new_password = new_password
         self._artifacts = artifacts
+        self._loader = loader
 
     def execute(self, channel: ChatChannel | None = None) -> None:
         host = self._host
