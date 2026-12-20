@@ -6,6 +6,7 @@ from collections.abc import Callable
 from application.ports.setup import (
     Firewall,
     FirewallRule,
+    LibraryRefresh,
     Network,
     ServiceRestart,
     SettingsFile,
@@ -33,6 +34,7 @@ class RefreshAddress:
         strm: StrmFiles,
         firewall: Firewall,
         services: ServiceRestart,
+        jellyfin: LibraryRefresh,
         say: Callable[[str], None],
     ) -> None:
         self._network = network
@@ -40,6 +42,7 @@ class RefreshAddress:
         self._strm = strm
         self._firewall = firewall
         self._services = services
+        self._jellyfin = jellyfin
         self._say = say
 
     def execute(self) -> None:

@@ -37,6 +37,8 @@ class FakeJellyfinServer:
     plugin_configs: dict[str, dict[str, Any]] = field(default_factory=dict)
     install_requests: list[dict[str, str]] = field(default_factory=list)
     configuration_writes: int = 0
+    # Скільки разів Jellyfin попросили перечитати бібліотеки.
+    refreshes: int = 0
     restarts: int = 0
     # Користувачі: ім'я → запис {Id, password, Policy}; адмін теж тут. Новий користувач, як у Jellyfin, бачить усі бібліотеки.
     users: dict[str, dict[str, Any]] = field(default_factory=dict)
@@ -116,6 +118,9 @@ class FakeJellyfinServer:
         self._require_session(request)
         if route == "GET /Plugins":
             return self._json(list(self.plugins.values()))
+        if route == "POST /Library/Refresh":
+            self.refreshes += 1
+            return io.BytesIO(b"")
         if route == "POST /System/Restart":
             self.restarts += 1
             self.plugins.update(self.pending_plugins)
