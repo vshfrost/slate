@@ -16,6 +16,10 @@ class FakeHost:
         self.calls: list[str] = []
         self.packages: set[str] = set()
         self.homes: dict[str, str | None] = {}
+        # Користувач → його групи (власна група з'являється разом із ним).
+        self.groups: dict[str, set[str]] = {}
+        # Текст помилки, з якою додавання користувача до групи падає.
+        self.broken_groups: str | None = None
         self.started: set[str] = set()
         self.listening: dict[int, ListeningProcess] = {}
         self.downloads: dict[str, bytes] = {}
@@ -37,6 +41,16 @@ class FakeHost:
         self.calls.append(f"user:{name}")
         self.users.add(name)
         self.homes[name] = home
+        self.groups[name] = {name}
+
+    def user_in_group(self, user: str, group: str) -> bool:
+        return group in self.groups.get(user, set())
+
+    def add_user_to_group(self, user: str, group: str) -> None:
+        if self.broken_groups is not None:
+            raise HostError(self.broken_groups)
+        self.calls.append(f"group:{user}:{group}")
+        self.groups.setdefault(user, {user}).add(group)
 
     def read_file(self, path: str) -> str | None:
         return self.files.get(path)
