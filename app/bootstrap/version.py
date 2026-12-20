@@ -2,14 +2,21 @@
 
 import re
 import sys
+from importlib import metadata
 
+# Версія в pyproject.toml у репозиторії; `infra/release/bundle.sh` підставляє на її місце тег.
+UNRELEASED = "0.0.0"
 _NUMBER = r"(?:0|[1-9][0-9]*)"
 _TAG = re.compile(rf"v?({_NUMBER}\.{_NUMBER}\.{_NUMBER})(?:-rc({_NUMBER}))?")
 
 
 def installed_version() -> str:
     """Версія встановленого пакета slate; без релізу (код із репозиторію) — `dev`."""
-    raise NotImplementedError
+    try:
+        found = metadata.version("slate")
+    except metadata.PackageNotFoundError:
+        return "dev"
+    return "dev" if found == UNRELEASED else found
 
 
 def version_from_tag(tag: str) -> str:

@@ -98,7 +98,7 @@ notificator `mention {id, name}`. Нема прив'язки чи імені —
 | `SLATE_CHAT_CALLBACK_URL` | адреса `/chat/action`, доступна notificator-у з його мережі |
 | `SLATE_CHAT_BOT` | ім'я бота notificator; порожньо — типовий |
 | `SLATE_BOOTSTRAP_USERS` | початкові користувачі `id:роль,id:роль`, роль `admin` або `user` |
-| `SLATE_VERSION` | версія збірки для `/version`; образ отримує її аргументом `--build-arg SLATE_VERSION=<тег чи sha>` |
+| `SLATE_VERSION` | версія для `/version`; образ Docker отримує її аргументом `--build-arg SLATE_VERSION=<тег чи sha>`. Без неї береться версія встановленого пакета (та сама, що в `slate --version`: після `slate install`, `slate update` і повернення на іншу версію вона змінюється разом із релізом), а код із репозиторію без релізу показує `dev` |
 
 Токени задає лише людина (`infra/.env`, не в git). Різні токени для двох напрямків.
 
