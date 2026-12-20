@@ -7,6 +7,11 @@ _NUMBER = r"(?:0|[1-9][0-9]*)"
 _TAG = re.compile(rf"v?({_NUMBER}\.{_NUMBER}\.{_NUMBER})(?:-rc({_NUMBER}))?")
 
 
+def installed_version() -> str:
+    """Версія встановленого пакета slate; без релізу (код із репозиторію) — `dev`."""
+    raise NotImplementedError
+
+
 def version_from_tag(tag: str) -> str:
     """`v1.2.0` → `1.2.0`, `v1.2.0-rc1` → `1.2.0rc1` (запис версії Python)."""
     match = _TAG.fullmatch(tag)
