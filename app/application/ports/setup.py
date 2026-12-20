@@ -284,6 +284,12 @@ class JellyfinServers(Protocol):
         ...
 
 
+class LibraryRefresh(Protocol):
+    """Просить Jellyfin перечитати бібліотеки; `key` — ключ API. Недоступний чи відхилив → `ServiceUnavailable`."""
+
+    def refresh(self, url: str, key: str) -> None: ...
+
+
 class JellyfinPlugins(Protocol):
     """Плагіни Jellyfin за API; `key` — ключ API адміна. Недоступний чи відхилив → `ServiceUnavailable`."""
 
