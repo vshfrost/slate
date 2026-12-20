@@ -10,9 +10,9 @@ from collections.abc import Sequence
 import pytest
 
 from application.install.artifacts import Artifact
-from infrastructure.system.terminal_loader import TerminalLoader, loader_for
 from application.install.run import InstallAll, InstallError
 from application.ports.host import ArchiveKind
+from infrastructure.system.terminal_loader import TerminalLoader, loader_for
 from tests.support.host import FakeHost
 
 VERSION = "1.0-test"
