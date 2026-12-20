@@ -1,6 +1,7 @@
 """Кроки для features/setup_jellyfin_webhook.feature."""
 
 import base64
+import re
 from collections.abc import Callable, Iterator
 from typing import Any
 
@@ -14,6 +15,7 @@ from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.jellyfin_plugins import JellyfinPluginsApi
 from tests.support.setup import FakeNetwork, FakeUfw, Session
 from tests.support.setup_jellyfin import FakeJellyfinServer
+from tests.support.webhook_plugin import OLD_TEMPLATE_B64
 
 scenarios("features/setup_jellyfin_webhook.feature")
 
@@ -121,6 +123,11 @@ def foreign_header(
 ) -> None:
     hook = _hook(jellyfin, name)
     hook["Headers"] = [{"Key": header, "Value": value}]
+
+
+@given(parsers.parse('у плагіні вебхук "{name}" має старий шаблон'))
+def old_template(jellyfin: FakeJellyfinServer, name: str) -> None:
+    _hook(jellyfin, name)["Template"] = OLD_TEMPLATE_B64
 
 
 def _run(session: Session, jellyfin: FakeJellyfinServer, generated: list[str]) -> None:
@@ -253,7 +260,22 @@ def hook_template(
     assert session.error is None, session.error
     template = base64.b64decode(_hook(jellyfin, name)["Template"]).decode()
     for field in fields.split(", "):
-        assert f'"{field}": "{{{{{field}}}}}"' in template
+        pattern = f'"{field}": "' + r"\{{2,3}" + field + r"\}{2,3}" + '"'
+        assert re.search(pattern, template)
+
+
+@then(
+    parsers.parse(
+        'шаблон вебхука "{name}" бере "{first}" і "{second}" у потрійних дужках'
+    )
+)
+def hook_template_triple(
+    session: Session, jellyfin: FakeJellyfinServer, name: str, first: str, second: str
+) -> None:
+    assert session.error is None, session.error
+    template = base64.b64decode(_hook(jellyfin, name)["Template"]).decode()
+    for field in (first, second):
+        assert f'"{field}": "{{{{{{{field}}}}}}}"' in template
 
 
 @then(

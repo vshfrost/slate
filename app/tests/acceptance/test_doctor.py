@@ -16,6 +16,7 @@ from tests.support.doctor import (
     parse_output,
 )
 from tests.support.setup import FakeNetwork
+from tests.support.webhook_plugin import OLD_TEMPLATE_B64
 
 scenarios("features/doctor_services.feature")
 scenarios("features/doctor_telegram_stream.feature")
@@ -173,6 +174,24 @@ def webhook_other_secret(world: World) -> None:
     world.webhook_options = [option]
 
 
+@given("запис slate у плагіні Webhook веде на іншу адресу")
+@when("запис slate у плагіні Webhook веде на іншу адресу")
+def webhook_other_uri(world: World) -> None:
+    world.webhook_options[0]["WebhookUri"] = "http://127.0.0.1:9999/jellyfin/webhook"
+
+
+@given("запис slate у плагіні Webhook слухає іншу подію")
+@when("запис slate у плагіні Webhook слухає іншу подію")
+def webhook_other_event(world: World) -> None:
+    world.webhook_options[0]["NotificationTypes"] = ["ItemAdded"]
+
+
+@given("запис slate у плагіні Webhook має старий шаблон")
+@when("запис slate у плагіні Webhook має старий шаблон")
+def webhook_old_template(world: World) -> None:
+    world.webhook_options[0]["Template"] = OLD_TEMPLATE_B64
+
+
 @given("у плагіні Webhook нема запису slate")
 def webhook_no_record(world: World) -> None:
     world.webhook_options = []
@@ -268,6 +287,7 @@ def no_env_file(world: World) -> None:
 
 
 @when("запускають slate doctor")
+@when("запускають slate doctor ще раз")
 def run_doctor(world: World) -> None:
     world.write_env()
     world.env_before = world.env_path.read_bytes() if world.env_path.exists() else None

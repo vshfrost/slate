@@ -10,9 +10,12 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.played.record import PlaybackEvent, RecordPlayback
+from application.setup import webhook
 from domain.shared.errors import InvalidValue
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.http.jellyfin import WebhookBody
 from tests.support.ids import SequentialIds
+from tests.support.webhook_plugin import render
 
 scenarios("features/played_log.feature")
 
@@ -58,6 +61,68 @@ def movie_finished(
         at=_at(at),
     )
     _send(portal, record, event)
+
+
+def _plugin_sends(
+    portal: BlockingPortal, record: RecordPlayback, values: dict[str, str]
+) -> None:
+    """Тіло, яке зібрав би плагін за шаблоном slate, проходить той самий розбір, що й у `POST /jellyfin/webhook`."""
+    template = str(webhook.hook_option("http://127.0.0.1:8000/x", "s" * 16)["Template"])
+    body = WebhookBody.model_validate_json(render(template, values))
+    _send(portal, record, body.event())
+
+
+@when(
+    parsers.parse('плагін за шаблоном slate надсилає фільм «{title}» {year:d} "{at}"')
+)
+def plugin_movie(
+    portal: BlockingPortal, record: RecordPlayback, title: str, year: int, at: str
+) -> None:
+    _plugin_sends(
+        portal,
+        record,
+        {
+            "NotificationType": "PlaybackStop",
+            "ItemType": "Movie",
+            "Name": title,
+            "Year": str(year),
+            "SeriesName": "",
+            "SeasonNumber": "",
+            "EpisodeNumber": "",
+            "PlayedToCompletion": "True",
+            "UtcTimestamp": f"{at.replace(' ', 'T')}:00.0000000Z",
+        },
+    )
+
+
+@when(
+    parsers.parse(
+        'плагін за шаблоном slate надсилає серію {episode:d} сезону {season:d} серіалу «{series}» "{at}"'
+    )
+)
+def plugin_episode(
+    portal: BlockingPortal,
+    record: RecordPlayback,
+    episode: int,
+    season: int,
+    series: str,
+    at: str,
+) -> None:
+    _plugin_sends(
+        portal,
+        record,
+        {
+            "NotificationType": "PlaybackStop",
+            "ItemType": "Episode",
+            "Name": "Серія",
+            "Year": "",
+            "SeriesName": series,
+            "SeasonNumber": str(season),
+            "EpisodeNumber": str(episode),
+            "PlayedToCompletion": "True",
+            "UtcTimestamp": f"{at.replace(' ', 'T')}:00.0000000Z",
+        },
+    )
 
 
 @when(parsers.parse('фільм "{title}" {year:d} зупинили не до кінця "{at}"'))
