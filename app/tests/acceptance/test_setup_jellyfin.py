@@ -145,6 +145,11 @@ def one_library(jellyfin: FakeJellyfinServer, name: str) -> None:
     assert len(created) == 5  # додано лише відсутні, «Фільми» вже була
 
 
+@then(parsers.parse('у Jellyfin бібліотека "{name}" одна'))
+def library_once(jellyfin: FakeJellyfinServer, name: str) -> None:
+    assert list(jellyfin.libraries).count(name) == 1
+
+
 @then(parsers.parse("у Jellyfin створено рівно {count:d} бібліотек"))
 def libraries_created(jellyfin: FakeJellyfinServer, count: int) -> None:
     created = [
