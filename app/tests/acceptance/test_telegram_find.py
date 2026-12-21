@@ -1,5 +1,7 @@
 """Кроки для features/telegram_find: запитання «Що шукати?» через процес getUpdates."""
 
+import io
+import json
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
@@ -24,7 +26,10 @@ from tests.support.telegram import register_person, telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.updates import TOKEN, Bot, click, message
 
-scenarios("features/telegram_find.feature")
+scenarios(
+    "features/telegram_find.feature",
+    "features/telegram_find_button.feature",
+)
 
 _IDS = {
     "1001": "00000000-0000-0000-0000-000000000042",
@@ -96,6 +101,7 @@ def replies_own(bot: Bot, sender: int, body: str) -> None:
 
 
 @given("процес перезапустився")
+@when("процес перезапустився")
 def restarted(bot: Bot) -> None:
     bot.close()
     bot.containers.clear()
@@ -318,3 +324,94 @@ def writes_to_notificator(
 @then(parsers.parse('в notificator надіслано "{body}"'))
 def sent_to_notificator(notificator: FakeMessenger, body: str) -> None:
     assert notificator.sent[-1].text == body, notificator.sent
+
+
+# --- кнопка «🔎 Знайти»
+
+_FIND = "🔎 Знайти"
+# Без `selective`: клавіатуру бачать усі учасники групи.
+_KEYBOARD = {
+    "keyboard": [[{"text": _FIND}]],
+    "is_persistent": True,
+    "resize_keyboard": True,
+}
+
+
+@when("процес забирає нові оновлення")
+def runs_idle(bot: Bot) -> None:
+    bot.run()
+
+
+@then("останнє повідомлення бота показує кнопку «🔎 Знайти» всім")
+def last_has_button(bot: Bot) -> None:
+    assert bot.api.delivered, "бот нічого не надіслав"
+    body = bot.api.delivered[-1][1]
+    assert body.get("reply_markup") == _KEYBOARD, body
+
+
+@then("кожне повідомлення бота показує кнопку «🔎 Знайти» всім")
+def all_have_button(bot: Bot) -> None:
+    markups = [body.get("reply_markup") for _, body in bot.api.delivered]
+    assert markups == [_KEYBOARD, _KEYBOARD], bot.sent()
+
+
+@when(
+    parsers.parse(
+        'notificator отримує від людини "{chat_user_id}" повідомлення '
+        '"{first}", "{second}" і "{third}"'
+    ),
+    target_fixture="notified",
+)
+def notificator_receives(
+    monkeypatch: pytest.MonkeyPatch,
+    portal: BlockingPortal,
+    database_url: str,
+    chat_user_id: str,
+    first: str,
+    second: str,
+    third: str,
+) -> list[dict[str, Any]]:
+    """Справжній адаптер notificator; підмінено лише HTTP."""
+    bodies: list[dict[str, Any]] = []
+
+    def urlopen(request: urllib.request.Request, timeout: float) -> io.BytesIO:
+        assert isinstance(request.data, bytes)
+        bodies.append(json.loads(request.data))
+        return io.BytesIO(b'{"id": "n1"}')
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    container = build_container(
+        Settings(
+            database_url=database_url,
+            chat_channel="notificator",
+            chat_token="chat-token-for-bdd-0001",  # noqa: S106 — тестовий, не секрет
+            notificator_url="http://notificator:8781",
+            notificator_token="client-token-for-bdd-0002",  # noqa: S106 — тестовий, не секрет
+            chat_callback_url="http://app:8000/chat/action",
+        )
+    )
+
+    async def run() -> None:
+        try:
+            for body in (first, second, third):
+                await container.handle_chat_message.execute(
+                    ChatPerson(chat_user_id), body
+                )
+        finally:
+            await container.engine.dispose()
+
+    portal.call(run)
+    return bodies
+
+
+@then(
+    parsers.parse(
+        "notificator прийняв {count:d} повідомлення без кнопки під полем вводу"
+    )
+)
+def notified_without_button(notified: list[dict[str, Any]], count: int) -> None:
+    assert len(notified) == count, notified
+    assert not [
+        body for body in notified if _FIND in json.dumps(body, ensure_ascii=False)
+    ]
+    assert not [body for body in notified if {"keyboard", "reply_markup"} & set(body)]
