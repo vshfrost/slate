@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { downloadedMp4, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, torrserver, uniqueMarker, USER_ID } from "../support/stack";
+import {
+  downloadedMp4, hasButton, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+} from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -38,8 +40,11 @@ test("«Скачати» качає послідовно, /downloads показ�
   const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  await telegram.press(USER_ID, await shown(/^send/, release), "⬇️ Скачати");
-  await shown(/^editMessage/, "⬇️ качаю");
+  const card = async () => (await calls(/^send/, release)).filter((call) => hasButton(call, "⬇️ Скачати"));
+  await expect.poll(async () => (await card()).length, wait).toBeGreaterThan(0);
+  await telegram.press(USER_ID, (await card()).at(-1)!, "⬇️ Скачати");
+  // Лише своє скачування: правка попереднього тесту може дійти вже після reset.
+  await expect.poll(async () => (await calls(/^editMessage/, "⬇️ качаю")).filter((c) => text(c.body).includes(id)).length, wait).toBeGreaterThan(0);
 
   const [form] = (await qbittorrent.state()).added;
   expect(form).toMatchObject({ category: "slate", sequentialDownload: "true", firstLastPiecePrio: "true", rename: name });
@@ -76,10 +81,10 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
   const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  const card = async () => (await calls(/^send/, release)).filter((call) => (call.body["reply_markup"]?.inline_keyboard ?? []).flat().some((button: { text: string }) => button.text.includes("⬇️ Скачати")));
+  const card = async () => (await calls(/^send/, release)).filter((call) => hasButton(call, "⬇️ Скачати"));
   await expect.poll(async () => (await card()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await card()).at(-1)!, "⬇️ Скачати");
-  await shown(/^editMessage/, "⬇️ качаю");
+  await expect.poll(async () => (await calls(/^editMessage/, "⬇️ качаю")).filter((c) => text(c.body).includes(id)).length, wait).toBeGreaterThan(0);
 
   putDownload("fakes/slow.mp4", file);
   expect(downloadedMp4(file).moovFirst).toBe(false);

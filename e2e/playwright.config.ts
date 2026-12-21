@@ -12,6 +12,8 @@ export default defineConfig({
   workers: 1,
   forbidOnly: Boolean(process.env["CI"]),
   retries: 0,
+  // Окремий крок чекає до 30 с: тайм-аут тесту з кількох кроків більший, щоб падав саме крок і було видно який.
+  timeout: 120_000,
   reporter: process.env["CI"] ? [["list"], ["html", { open: "never" }]] : "list",
   use: { baseURL: API_URL },
 });

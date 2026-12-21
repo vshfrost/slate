@@ -267,6 +267,8 @@ def enqueue_search_checks(
 
 @then(parsers.parse("виконуються рівно {count:d} перевірки роздач"))
 def search_checks_running(workers: Workers, gated: Gated, count: int) -> None:
+    workers.until(lambda: gated.started.count("search_check") >= count, 10)
+    # Зайві, якби воркер їх брав, встигли б початися.
     workers.until(lambda: gated.started.count("search_check") > count, 2)
     assert gated.started.count("search_check") == count
 

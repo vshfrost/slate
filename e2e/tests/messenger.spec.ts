@@ -37,10 +37,9 @@ print(json.dumps({"id": sent.id}))
 `),
   );
   expect(run.ok, run.output).toBe(true);
-  await expect
-    .poll(async () => (await telegram.calls()).find((c) => c.method === "sendMessage" && String(c.body["text"]).includes(marker)))
-    .toBeTruthy();
-  const call = (await telegram.calls()).find((c) => c.method === "sendMessage")!;
+  const mine = async () => (await telegram.calls()).find((c) => c.method === "sendMessage" && String(c.body["text"]).includes(marker));
+  await expect.poll(mine).toBeTruthy();
+  const call = (await mine())!;
   expect(String(call.body["text"])).toContain("Заголовок");
   expect(call.body["reply_markup"].inline_keyboard[0][0].text).toBe("Версія");
 });
@@ -94,8 +93,9 @@ await messenger.send(OutgoingMessage(title="Постер", text="${marker}", ima
 `),
   );
   expect(run.ok, run.output).toBe(true);
-  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto")).toBeTruthy();
-  const call = (await telegram.calls()).find((c) => c.method === "sendPhoto")!;
+  const mine = async () => (await telegram.calls()).find((c) => c.method === "sendPhoto" && String(c.body["caption"]).includes(marker));
+  await expect.poll(mine).toBeTruthy();
+  const call = (await mine())!;
   expect(call.body["photo"]).toBe(POSTER);
   expect(String(call.body["caption"])).toContain(marker);
 });

@@ -2,7 +2,9 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID } from "../support/stack";
+import {
+  hasButton, PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+} from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -54,16 +56,19 @@ test("неповний серіал оновлюється: нова розда�
   const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  await expect.poll(async () => (await calls(/^send/, "S01 2021")).length, wait).toBe(1);
-  await telegram.press(USER_ID, (await calls(/^send/, "S01 2021"))[0]!, "▶️ Стрім");
-  await expect.poll(async () => (await calls(/^editMessage/, "📺 серіал неповний (2 з 10)")).length, wait).toBeGreaterThan(0);
+  /** Повідомлення саме цього серіалу: видачу сумнівного збігу відрізняє від картки кнопка. */
+  const own = async (method: RegExp, fragment: string) => (await calls(method, fragment)).filter((call) => text(call.body).includes(id));
+  const card = async () => (await own(/^send/, "S01 2021")).filter((call) => hasButton(call, "▶️ Стрім"));
+  await expect.poll(async () => (await card()).length, wait).toBe(1);
+  await telegram.press(USER_ID, (await card())[0]!, "▶️ Стрім");
+  await expect.poll(async () => (await own(/^editMessage/, "📺 серіал неповний (2 з 10)")).length, wait).toBeGreaterThan(0);
 
   await torrserver.view(oldHash, 1);
   await prowlarr.torrent(id, second);
   const scan = runInApp(SCAN);
   expect(scan.ok, scan.output).toBe(true);
 
-  await expect.poll(async () => (await calls(/^send/, "📺 +1 нові серії (тепер 3 з 10)")).length, wait).toBe(1);
+  await expect.poll(async () => (await own(/^send/, "📺 +1 нові серії (тепер 3 з 10)")).length, wait).toBe(1);
   const titles = await torrserver.titles();
   expect(titles[newHash]).toMatch(/^🆕 \+1 · /);
   await expect.poll(async () => (await torrserver.titles())[oldHash], wait).toBeUndefined();
