@@ -2,6 +2,7 @@
 
 from application.chat.commands import available_commands
 from application.ports.messenger import OutgoingMessage
+from domain.identity.ids import UserId
 
 
 def no_access() -> OutgoingMessage:
@@ -27,6 +28,10 @@ def unknown_command() -> OutgoingMessage:
 
 def find_hint() -> OutgoingMessage:
     return OutgoingMessage(title="🔎 Пошук", text="Напиши назву: /find дюна 2")
+
+
+def find_question(user_id: UserId) -> OutgoingMessage:
+    return OutgoingMessage(title="🔎 Пошук", text="Що шукати?", mention=user_id)
 
 
 def unknown_action() -> OutgoingMessage:

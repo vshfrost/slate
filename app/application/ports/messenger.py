@@ -52,3 +52,14 @@ class Messenger(Protocol):
     async def send(self, message: OutgoingMessage) -> SentMessage: ...
 
     async def edit(self, sent: SentMessage, change: MessageEdit) -> None: ...
+
+
+class Questioner(Protocol):
+    """Канал, що вміє спитати людину й упізнати її відповідь."""
+
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        """Запитання з полем відповіді лише для `message.mention`; `reply_to` — повідомлення цієї людини.
+
+        Повертає id, на який пошлеться відповідь.
+        """
+        ...

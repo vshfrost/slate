@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from infrastructure.db.chat_messages.repository import SqlAlchemyChatMessageRepository
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.played.repository import SqlAlchemyPlayedRepository
+from infrastructure.db.questions.repository import SqlAlchemyQuestionRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
 from infrastructure.db.series.repository import SqlAlchemySeriesRepository
@@ -45,6 +46,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def update_offsets(self) -> SqlAlchemyUpdateOffsetRepository:
         return SqlAlchemyUpdateOffsetRepository(self.session)
+
+    @property
+    def questions(self) -> SqlAlchemyQuestionRepository:
+        return SqlAlchemyQuestionRepository(self.session)
 
     @property
     def searches(self) -> SqlAlchemySearchRepository:

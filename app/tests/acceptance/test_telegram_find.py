@@ -1,0 +1,320 @@
+"""Кроки для features/telegram_find: запитання «Що шукати?» через процес getUpdates."""
+
+import urllib.request
+from collections.abc import Iterator
+from dataclasses import replace
+from typing import Any
+
+import pytest
+from anyio.from_thread import BlockingPortal
+from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from application.chat.use_cases import ChatPerson
+from application.search.owned import OwnedLookup
+from application.search.start import SEARCH_JOB, StartSearch
+from bootstrap.container import build_container
+from bootstrap.settings import Settings
+from tests.support.bot_api import FakeBotApi
+from tests.support.clock import FakeClock
+from tests.support.messenger import FakeMessenger
+from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.telegram import register_person, telegram_people
+from tests.support.torrents import FakeDownloads, FakeStreamer
+from tests.support.updates import TOKEN, Bot, click, message
+
+scenarios("features/telegram_find.feature")
+
+_IDS = {
+    "1001": "00000000-0000-0000-0000-000000000042",
+    "2002": "00000000-0000-0000-0000-000000000043",
+}
+
+
+@pytest.fixture
+def bot(
+    monkeypatch: pytest.MonkeyPatch, portal: BlockingPortal, database_url: str
+) -> Iterator[Bot]:
+    api = FakeBotApi(TOKEN)
+    monkeypatch.setattr(urllib.request, "urlopen", api.urlopen)
+    bot = Bot(portal=portal, database_url=database_url, api=api)
+    yield bot
+    bot.close()
+
+
+@given(parsers.parse('людина "{chat_user_id}" з імʼям "{name}" вже є в базі'))
+@given(parsers.parse('в базі є ще людина "{chat_user_id}" з імʼям "{name}"'))
+def known_person(
+    portal: BlockingPortal, engine: AsyncEngine, chat_user_id: str, name: str
+) -> None:
+    register_person(portal, engine, chat_user_id, _IDS[chat_user_id], name)
+
+
+def queue_message(
+    bot: Bot, sender: int, body: str, *, reply_to: int | None = None
+) -> int:
+    """Ставить повідомлення в чергу Telegram; повертає його message_id."""
+    update_id = 10 + len(bot.api.updates)
+    name = {1001: "Оля", 2002: "Іван", 3003: "Нова"}[sender]
+    bot.api.updates.append(
+        message(update_id, body, sender=sender, first_name=name, reply_to=reply_to)
+    )
+    return update_id
+
+
+def questions(bot: Bot) -> list[tuple[int, dict[str, Any]]]:
+    return [
+        (message_id, body)
+        for message_id, body in bot.api.delivered
+        if body.get("reply_markup", {}).get("force_reply")
+    ]
+
+
+def question_for(bot: Bot, sender: int) -> int:
+    found = [
+        message_id
+        for message_id, body in questions(bot)
+        if f"tg://user?id={sender}" in body["text"]
+    ]
+    assert found, f"запитання з полем відповіді нема: {bot.sent()}"
+    return found[-1]
+
+
+@given(parsers.parse('людина {sender:d} написала боту "{body}"'))
+@when(parsers.parse('людина {sender:d} пише боту "{body}"'))
+def writes(bot: Bot, sender: int, body: str) -> None:
+    queue_message(bot, sender, body)
+    bot.run()
+
+
+@given(parsers.parse('людина {sender:d} відповіла на запитання "{body}"'))
+@when(parsers.parse('людина {sender:d} відповідає на запитання "{body}"'))
+def replies_own(bot: Bot, sender: int, body: str) -> None:
+    queue_message(bot, sender, body, reply_to=question_for(bot, sender))
+    bot.run()
+
+
+@given("процес перезапустився")
+def restarted(bot: Bot) -> None:
+    bot.close()
+    bot.containers.clear()
+
+
+@then(
+    parsers.parse(
+        'бот спитав "{question}" з полем відповіді для людини {sender:d} "{name}"'
+    )
+)
+def asked(bot: Bot, question: str, sender: int, name: str) -> None:
+    assert len(questions(bot)) == 1, bot.sent()
+    ((_, body),) = questions(bot)
+    assert len(bot.sent()) == 1, bot.sent()
+    assert body["text"].startswith(f'<a href="tg://user?id={sender}">{name}</a>\n')
+    assert body["text"].endswith(f"\n\n{question}")
+    assert body["reply_markup"] == {"force_reply": True, "selective": True}
+    # Відповідь на повідомлення з командою: так `selective` діє й без згадки.
+    assert body["reply_parameters"]["message_id"] == bot.api.updates[-1]["update_id"]
+
+
+def acknowledgements(bot: Bot, query: str) -> int:
+    return sum(body.endswith(f"Зрозумів, шукаю {query}") for body in bot.sent())
+
+
+@then(parsers.parse('бот підтвердив пошук "{query}"'))
+def acknowledged(bot: Bot, query: str) -> None:
+    assert acknowledgements(bot, query) == 1, bot.sent()
+
+
+def search_jobs(portal: BlockingPortal, engine: AsyncEngine) -> int:
+    async def count() -> int:
+        async with engine.connect() as conn:
+            query = text("SELECT count(*) FROM jobs WHERE kind = 'search'")
+            return await conn.scalar(query) or 0
+
+    return portal.call(count)
+
+
+@then(parsers.parse("пошуків у черзі {count:d}"))
+def searches_queued(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    assert search_jobs(portal, engine) == count
+
+
+@given(
+    parsers.parse(
+        'людина {first:d} і людина {second:d} одночасно написали боту "{body}"'
+    )
+)
+def both_write(bot: Bot, first: int, second: int, body: str) -> None:
+    queue_message(bot, first, body)
+    queue_message(bot, second, body)
+    bot.run()
+
+
+@when(
+    parsers.parse('людина {sender:d} відповідає на запитання людини {asker:d} "{body}"')
+)
+def replies_to_other(bot: Bot, sender: int, asker: int, body: str) -> None:
+    queue_message(bot, sender, body, reply_to=question_for(bot, asker))
+    bot.run()
+
+
+@then("бот нічого не додав після запитання")
+def nothing_after_question(bot: Bot) -> None:
+    assert len(bot.sent()) == 1, bot.sent()
+
+
+@then(parsers.parse("в базі людей {count:d}"))
+def people(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    assert len(telegram_people(portal, engine)) == count
+
+
+@when("воркер виконує пошуки")
+def run_searches(bot: Bot, portal: BlockingPortal, clock: FakeClock) -> None:
+    container = bot.container()
+    run_search = replace(
+        container.run_search,
+        index=FakeIndex(),
+        catalog=FakeCatalog(),
+        owned=OwnedLookup(streamer=FakeStreamer(clock), downloads=FakeDownloads()),
+    )
+
+    async def run() -> None:
+        while (job := await container.job_queue.claim("test")) is not None:
+            if job.kind == SEARCH_JOB:
+                await run_search.execute(job.payload)
+
+    portal.call(run)
+
+
+@then(parsers.parse('людина {sender:d} отримала результат пошуку "{query}"'))
+def got_result(bot: Bot, sender: int, query: str) -> None:
+    found = [
+        body
+        for body in bot.sent()
+        if body.startswith(f'<a href="tg://user?id={sender}">')
+        and f"<b>🔎 {query}</b>" in body
+    ]
+    assert len(found) == 1, bot.sent()
+
+
+@then("бот мовчить")
+def silent(bot: Bot) -> None:
+    assert bot.sent() == []
+
+
+@when(
+    parsers.parse('людина {sender:d} відповідає на останнє повідомлення бота "{body}"')
+)
+def replies_to_last(bot: Bot, sender: int, body: str) -> None:
+    queue_message(bot, sender, body, reply_to=bot.api.delivered[-1][0])
+    bot.run()
+
+
+@then("бот нічого не додав після версії")
+def nothing_after_version(bot: Bot) -> None:
+    assert len(bot.sent()) == 1, bot.sent()
+    assert "slate 1.2.3-test" in bot.sent()[0]
+
+
+# --- нотатка
+
+
+@given(parsers.parse('людина {sender:d} додала переглянутий фільм "{title}" {year:d}'))
+def watched_film(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    sender: int,
+    title: str,
+    year: int,
+) -> None:
+    async def insert() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO played (id, key, kind, title, year, played_at, added_by) "
+                    "VALUES (:id, 'film', 'movie', :title, :year, now(), :user)"
+                ),
+                {
+                    "id": "00000000-0000-0000-0000-0000000000aa",
+                    "title": title,
+                    "year": year,
+                    "user": _IDS[str(sender)],
+                },
+            )
+
+    portal.call(insert)
+
+
+@given(parsers.parse("людина {sender:d} натиснула «📝» у /watched"))
+def presses_note(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "/watched")
+    bot.run()
+    rows = bot.api.delivered[-1][1]["reply_markup"]["inline_keyboard"]
+    (button,) = [b for row in rows for b in row if b["text"] == "📝 1"]
+    update_id = 10 + len(bot.api.updates)
+    bot.api.updates.append(click(update_id, button["callback_data"], sender=sender))
+    bot.run()
+
+
+@then(parsers.parse('бот відповів "{reply}"'))
+def replied(bot: Bot, reply: str) -> None:
+    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
+
+
+@then(parsers.parse('останнім лишилось повідомлення "{reply}"'))
+def still_last(bot: Bot, reply: str) -> None:
+    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
+
+
+# --- notificator
+
+
+@pytest.fixture
+def notificator() -> FakeMessenger:
+    return FakeMessenger()
+
+
+@when(parsers.parse('людина "{chat_user_id}" пише в notificator "{body}"'))
+def writes_to_notificator(
+    portal: BlockingPortal,
+    database_url: str,
+    notificator: FakeMessenger,
+    chat_user_id: str,
+    body: str,
+) -> None:
+    """Зібраний застосунок з каналом notificator; підмінено лише відправку."""
+    container = build_container(
+        Settings(
+            database_url=database_url,
+            chat_channel="notificator",
+            chat_token="chat-token-for-bdd-0001",  # noqa: S106 — тестовий, не секрет
+            notificator_url="http://notificator:8781",
+            notificator_token="client-token-for-bdd-0002",  # noqa: S106 — тестовий, не секрет
+            chat_callback_url="http://app:8000/chat/action",
+        )
+    )
+    use_case = container.handle_chat_message
+    handle = replace(
+        use_case,
+        messenger=notificator,
+        start_search=StartSearch(
+            messenger=notificator,
+            queue=container.job_queue,
+            ids=use_case.ids,
+            clock=container.clock,
+        ),
+    )
+
+    async def run() -> None:
+        try:
+            await handle.execute(ChatPerson(chat_user_id), body)
+        finally:
+            await container.engine.dispose()
+
+    portal.call(run)
+
+
+@then(parsers.parse('в notificator надіслано "{body}"'))
+def sent_to_notificator(notificator: FakeMessenger, body: str) -> None:
+    assert notificator.sent[-1].text == body, notificator.sent

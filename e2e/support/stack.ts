@@ -44,10 +44,10 @@ export const telegram = {
   async reset(): Promise<void> {
     await fetch(`${FAKE_TELEGRAM_URL}/__requests`, { method: "DELETE" });
   },
-  async say(userId: number, text: string, name?: string): Promise<void> {
+  async say(userId: number, text: string, name?: string, replyTo?: number): Promise<void> {
     const response = await fetch(`${FAKE_TELEGRAM_URL}/__say`, {
       method: "POST",
-      body: JSON.stringify({ user_id: userId, name, text }),
+      body: JSON.stringify({ user_id: userId, name, text, reply_to: replyTo }),
     });
     if (!response.ok) throw new Error(`fake telegram: ${response.status}`);
   },

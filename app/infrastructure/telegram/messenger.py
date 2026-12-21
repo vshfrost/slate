@@ -98,6 +98,25 @@ class TelegramMessenger:
         await self._save(key, state)
         return SentMessage(id=key)
 
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        """`ForceReply`; `selective` відкриває поле відповіді згаданому й автору `reply_to`."""
+        rendered = _render(
+            {
+                "title": message.title,
+                "text": message.text,
+                "mention": await self._mention(message.mention),
+            }
+        )
+        body = _html(rendered) | {
+            "reply_markup": {"force_reply": True, "selective": True}
+        }
+        if reply_to is not None:
+            body["reply_parameters"] = {
+                "message_id": int(reply_to),
+                "allow_sending_without_reply": True,
+            }
+        return str(await self._post_message("sendMessage", body))
+
     async def edit(self, sent: SentMessage, change: MessageEdit) -> None:
         async with self._unit_of_work() as tx:
             stored = await tx.chat_messages.state(sent.id)

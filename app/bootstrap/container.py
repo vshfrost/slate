@@ -10,6 +10,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.add import DownloadRelease
 from application.download.progress import DownloadsList
@@ -209,6 +210,7 @@ def build_container(settings: Settings) -> Container:
             series_list=series_list,
             watched_notes=watched_notes,
             log_view=log_list,
+            find_question=build_find_question(messenger, unit_of_work, clock),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -384,6 +386,15 @@ def build_messenger(
         users=unit_of_work,
         bot=settings.chat_bot,
     )
+
+
+def build_find_question(
+    messenger: Messenger, unit_of_work: UnitOfWorkFactory, clock: Clock
+) -> FindQuestion | None:
+    """Питати вміє лише свій бот Telegram."""
+    if not isinstance(messenger, TelegramMessenger):
+        return None
+    return FindQuestion(uow=unit_of_work, questioner=messenger, clock=clock)
 
 
 def series_crons(settings: Settings) -> tuple[CronSchedule, ...]:

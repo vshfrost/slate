@@ -17,7 +17,7 @@ test("стек із каналом telegram: чат читає процес slat
   expect(inbound.status).toBe(404);
 });
 
-test("пошук текстом → «шукаю» → результат новим повідомленням з кнопками", async () => {
+test("/find → «Що шукати?» → відповідь → результат новим повідомленням з кнопками", async () => {
   const query = uniqueMarker("дюна");
   await catalog.title({ query, id: 693134, title: query, poster_path: "/dune.jpg", runtime: 166 });
   await prowlarr.releases(query, [{
@@ -25,7 +25,10 @@ test("пошук текстом → «шукаю» → результат нов
     categories: [{ id: 2000 }], magnetUrl: `magnet:?xt=urn:btih:${"a".repeat(40)}`,
   }]);
 
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, "/find");
+  const question = async () => (await telegram.calls()).find((c) => c.body["reply_markup"]?.force_reply);
+  await expect.poll(question).toBeTruthy();
+  await telegram.say(USER_ID, query, undefined, (await question())!.message_id);
 
   await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
   await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
