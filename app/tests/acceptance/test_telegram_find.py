@@ -1,0 +1,130 @@
+"""Кроки для features/telegram_find: запитання «Що шукати?» через процес getUpdates."""
+
+import urllib.request
+from collections.abc import Iterator
+from typing import Any
+
+import pytest
+from anyio.from_thread import BlockingPortal
+from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
+
+from tests.support.bot_api import FakeBotApi
+from tests.support.telegram import register_person
+from tests.support.updates import TOKEN, Bot, message
+
+scenarios("features/telegram_find.feature")
+
+_IDS = {
+    "1001": "00000000-0000-0000-0000-000000000042",
+    "2002": "00000000-0000-0000-0000-000000000043",
+}
+
+
+@pytest.fixture
+def bot(
+    monkeypatch: pytest.MonkeyPatch, portal: BlockingPortal, database_url: str
+) -> Iterator[Bot]:
+    api = FakeBotApi(TOKEN)
+    monkeypatch.setattr(urllib.request, "urlopen", api.urlopen)
+    bot = Bot(portal=portal, database_url=database_url, api=api)
+    yield bot
+    bot.close()
+
+
+@given(parsers.parse('людина "{chat_user_id}" з імʼям "{name}" вже є в базі'))
+@given(parsers.parse('в базі є ще людина "{chat_user_id}" з імʼям "{name}"'))
+def known_person(
+    portal: BlockingPortal, engine: AsyncEngine, chat_user_id: str, name: str
+) -> None:
+    register_person(portal, engine, chat_user_id, _IDS[chat_user_id], name)
+
+
+def queue_message(
+    bot: Bot, sender: int, body: str, *, reply_to: int | None = None
+) -> int:
+    """Ставить повідомлення в чергу Telegram; повертає його message_id."""
+    update_id = 10 + len(bot.api.updates)
+    name = {1001: "Оля", 2002: "Іван", 3003: "Нова"}[sender]
+    bot.api.updates.append(
+        message(update_id, body, sender=sender, first_name=name, reply_to=reply_to)
+    )
+    return update_id
+
+
+def questions(bot: Bot) -> list[tuple[int, dict[str, Any]]]:
+    return [
+        (message_id, body)
+        for message_id, body in bot.api.delivered
+        if body.get("reply_markup", {}).get("force_reply")
+    ]
+
+
+def question_for(bot: Bot, sender: int) -> int:
+    found = [
+        message_id
+        for message_id, body in questions(bot)
+        if f"tg://user?id={sender}" in body["text"]
+    ]
+    assert found, f"запитання з полем відповіді нема: {bot.sent()}"
+    return found[-1]
+
+
+@given(parsers.parse('людина {sender:d} написала боту "{body}"'))
+@when(parsers.parse('людина {sender:d} пише боту "{body}"'))
+def writes(bot: Bot, sender: int, body: str) -> None:
+    queue_message(bot, sender, body)
+    bot.run()
+
+
+@given(parsers.parse('людина {sender:d} відповіла на запитання "{body}"'))
+@when(parsers.parse('людина {sender:d} відповідає на запитання "{body}"'))
+def replies_own(bot: Bot, sender: int, body: str) -> None:
+    queue_message(bot, sender, body, reply_to=question_for(bot, sender))
+    bot.run()
+
+
+@given("процес перезапустився")
+def restarted(bot: Bot) -> None:
+    bot.close()
+    bot.containers.clear()
+
+
+@then(
+    parsers.parse(
+        'бот спитав "{question}" з полем відповіді для людини {sender:d} "{name}"'
+    )
+)
+def asked(bot: Bot, question: str, sender: int, name: str) -> None:
+    assert len(questions(bot)) == 1, bot.sent()
+    ((_, body),) = questions(bot)
+    assert len(bot.sent()) == 1, bot.sent()
+    assert body["text"].startswith(f'<a href="tg://user?id={sender}">{name}</a>\n')
+    assert body["text"].endswith(f"\n\n{question}")
+    assert body["reply_markup"] == {"force_reply": True, "selective": True}
+    # Відповідь на повідомлення з командою: так `selective` діє й без згадки.
+    assert body["reply_parameters"]["message_id"] == bot.api.updates[-1]["update_id"]
+
+
+def acknowledgements(bot: Bot, query: str) -> int:
+    return sum(body.endswith(f"Зрозумів, шукаю {query}") for body in bot.sent())
+
+
+@then(parsers.parse('бот підтвердив пошук "{query}"'))
+def acknowledged(bot: Bot, query: str) -> None:
+    assert acknowledgements(bot, query) == 1, bot.sent()
+
+
+def search_jobs(portal: BlockingPortal, engine: AsyncEngine) -> int:
+    async def count() -> int:
+        async with engine.connect() as conn:
+            query = text("SELECT count(*) FROM jobs WHERE kind = 'search'")
+            return await conn.scalar(query) or 0
+
+    return portal.call(count)
+
+
+@then(parsers.parse("пошуків у черзі {count:d}"))
+def searches_queued(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    assert search_jobs(portal, engine) == count
