@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
+from domain.search.relevance import Work
 from domain.search.releases import FoundRelease
 
 
@@ -56,6 +57,10 @@ class TitleCatalog(Protocol):
     async def details(self, match: TitleMatch) -> WorkDetails: ...
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...
+
+    async def facts(self, match: TitleMatch) -> Work:
+        """Назви всіма мовами, рік і сезони твору — для відбору роздач."""
+        ...
 
     async def newest_season(self, tmdb_id: int) -> int:
         """Найновіший сезон серіалу, зокрема анонсований; спецвипуски не рахуються."""

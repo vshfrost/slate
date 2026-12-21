@@ -19,6 +19,7 @@ from domain.search.catalog_pick import (
     poster_url,
     release_year,
 )
+from domain.search.relevance import Work
 from infrastructure.media.http import RequestFailed, post_json
 from infrastructure.media.tvmaze import TvmazeShow, TvmazeShows
 
@@ -81,6 +82,9 @@ class JellyfinCatalog:
             if dated is None
             else release_year(dated.production_year, dated.premiere_date),
         )
+
+    async def facts(self, match: TitleMatch) -> Work:
+        raise NotImplementedError
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
         if match.kind == "movie":

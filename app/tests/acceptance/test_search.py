@@ -103,6 +103,7 @@ scenarios(
     "features/series_register.feature",
     "features/search_author.feature",
     "features/server_profile.feature",
+    "features/search_films.feature",
 )
 
 GB = 1024**3
@@ -425,6 +426,18 @@ def jellyfin_knows(
             poster=poster,
         )
     )
+
+
+@given(
+    parsers.parse(
+        'у Jellyfin твір {tmdb_id:d} російською "{ru}", а мовою оригіналу "{original}"'
+    )
+)
+def jellyfin_other_names(
+    jellyfin: FakeJellyfinSearch, tmdb_id: int, ru: str, original: str
+) -> None:
+    # Мови "xx" нема в TMDB — тоді Jellyfin віддає оригінальну назву.
+    _jellyfin_work(jellyfin, tmdb_id).names.update(ru=ru, xx=original)
 
 
 @given("Jellyfin не відповідає на пошук назв")
