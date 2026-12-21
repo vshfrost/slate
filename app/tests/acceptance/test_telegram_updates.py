@@ -30,6 +30,7 @@ scenarios(
     "features/telegram_inbound.feature",
     "features/telegram_buttons.feature",
     "features/telegram_offset.feature",
+    "features/telegram_menu.feature",
 )
 
 
@@ -156,6 +157,41 @@ def sent_text(bot: Bot, body: str) -> None:
 @given("Telegram раз не відповідає на getMe")
 def get_me_fails(bot: Bot) -> None:
     bot.api.answer("getMe", network_error())
+
+
+# --- меню
+
+
+@given("Telegram відмовляє в реєстрації меню з причиною, де є токен")
+def menu_refused(bot: Bot) -> None:
+    bot.api.answer(
+        "setMyCommands", refusal(400, f"Bad Request: BOT_COMMAND_INVALID {TOKEN}")
+    )
+
+
+@given("реєстрація меню раз падає по мережі")
+def menu_unreachable(bot: Bot) -> None:
+    bot.api.answer("setMyCommands", network_error())
+
+
+@then("меню зареєстровано один раз з командами:")
+def menu_registered(bot: Bot, datatable: list[list[str]]) -> None:
+    expected = [{"command": c, "description": d} for c, d in datatable[1:]]
+    assert bot.api.bodies("setMyCommands") == [{"commands": expected}]
+
+
+@then(parsers.parse("реєстрацій меню було {count:d}"))
+def menu_attempts(bot: Bot, count: int) -> None:
+    assert len(bot.api.bodies("setMyCommands")) == count
+
+
+@then("обидва запуски надіслали те саме меню без повторів")
+def menu_not_duplicated(bot: Bot) -> None:
+    bodies = bot.api.bodies("setMyCommands")
+    assert len(bodies) == 2, bodies
+    assert bodies[0] == bodies[1]
+    names = [command["command"] for command in bodies[0]["commands"]]
+    assert names and len(names) == len(set(names)), names
 
 
 # --- кнопки
