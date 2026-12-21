@@ -36,7 +36,7 @@ test("/find → «Що шукати?» → відповідь → результ
   const acknowledged = calls.findIndex((c) => String(c.body["text"]).includes(`Зрозумів, шукаю ${query}`));
   const result = calls.findIndex((c) => c.method === "sendPhoto");
   expect(result).toBeGreaterThan(acknowledged);
-  expect(String(calls[result]!.body["caption"])).toContain("20 ГБ");
+  expect(String(calls[result]!.body["caption"])).toContain("Українською");
   const labels = calls[result]!.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
   expect(labels).toEqual(["1"]);
   // Підтвердження лишається як було: результат його не переписує.

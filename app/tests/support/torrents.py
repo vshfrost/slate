@@ -212,6 +212,8 @@ class FakeProbe:
         self.failing = False
         self.duration = 9600.0  # с
         self.audio_language: str | None = "ukr"  # None — доріжка без мови
+        # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
+        self.audio_languages: dict[str, tuple[str, ...]] = {}
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
 
     async def probe(self, url: str, within: float) -> ProbeData:
@@ -228,6 +230,10 @@ class FakeProbe:
                 }
             ]
         )
+        languages = next(
+            (v for h, v in self.audio_languages.items() if h in url),
+            (self.audio_language,),
+        )
         streams = [
             stream(
                 "video",
@@ -235,18 +241,17 @@ class FakeProbe:
                 "av1" if any(h in url for h in self.av1) else self.video_codec,
                 side_data_list=side,
             ),
-            stream(
-                "audio",
-                1,
-                "eac3",
-                tags={"title": "Дубляж"}
-                | (
-                    {}
-                    if self.audio_language is None
-                    else {"language": self.audio_language}
-                ),
+            *(
+                stream(
+                    "audio",
+                    1 + n,
+                    "eac3",
+                    tags={"title": "Дубляж"}
+                    | ({} if language is None else {"language": language}),
+                )
+                for n, language in enumerate(languages)
             ),
-            stream("subtitle", 2, "subrip", tags={"language": "eng"}),
+            stream("subtitle", 1 + len(languages), "subrip", tags={"language": "eng"}),
         ]
         return ProbeData(
             info={"streams": streams, "format": {"duration": str(self.duration)}},

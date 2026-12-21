@@ -55,10 +55,10 @@ test("назва в чаті → підтвердження → результа
   expect(photo.body["photo"]).toBe("https://image.tmdb.org/t/p/w500/dune.jpg");
   const result = String(photo.body["caption"]);
   expect(result).toContain("трейлери: 1");
-  expect(result).toContain("🟢 стрім");
-  expect(result).toContain("20 ГБ");
+  expect(result).toContain("Українською");
+  expect(result).toContain("▶️ стрім");
   const labels = photo.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
-  expect(labels).toEqual(["1", "2"]);
+  expect(labels).toEqual(["1", "Інші варіанти"]);
   expect(await acknowledgementEdits(query)).toEqual([]);
 
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
@@ -104,6 +104,6 @@ test("Jellyfin відповідає 500 → пошук триває, у чаті
   await prowlarr.releases(query, [release("Film 2024 1080p WEB-DL", "d")]);
   await telegram.say(USER_ID, query);
   await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Каталог не відповідає");
-  expect((await sent()).join()).toContain("20 ГБ");
+  expect((await sent()).join()).toContain("Українською");
   expectNoSecrets(logs());
 });

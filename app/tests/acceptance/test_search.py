@@ -56,6 +56,7 @@ from application.stream.measure import MEASURE_JOB, MeasureSpeed
 from application.stream.run import STREAM_JOB, StreamRelease
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
+from domain.identity.access import Action
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
@@ -121,6 +122,9 @@ scenarios(
     "features/search_checked.feature",
     "features/search_unchecked.feature",
     "features/search_resume.feature",
+    "features/search_by_language.feature",
+    "features/search_view.feature",
+    "features/search_other_options.feature",
     "features/stream_files.feature",
     "features/download_files.feature",
 )
@@ -885,8 +889,23 @@ def clicks_button(
     messenger: FakeMessenger,
     label: str,
 ) -> None:
-    button = next(b for b in _buttons(messenger) if b.text == label)
+    button = next((b for b in _buttons(messenger) if b.text == label), None)
+    assert button is not None, f"кнопки {label!r} нема"
     data = {"action": button.action.value, **button.args}
+    portal.call(clicks.execute, ChatPerson("1002"), data)
+
+
+@given(parsers.parse("людина відкриває картку роздачі {number:d}"))
+@when(parsers.parse("людина відкриває картку роздачі {number:d}"))
+def opens_card(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    number: int,
+) -> None:
+    """Картка за номером у списку роздач: з будь-якого вигляду результату."""
+    search = _buttons(messenger)[0].args["search"]
+    data = {"action": Action.PICK.value, "search": search, "n": number}
     portal.call(clicks.execute, ChatPerson("1002"), data)
 
 
@@ -908,6 +927,22 @@ def stored(portal: BlockingPortal, engine: AsyncEngine, links: str) -> None:
 @then(parsers.parse('результат містить "{fragment}"'))
 def result_has(messenger: FakeMessenger, fragment: str) -> None:
     assert fragment in _result_now(messenger)
+
+
+@then(parsers.parse("результат такий:"))
+def result_is(messenger: FakeMessenger, docstring: str) -> None:
+    assert _result_now(messenger) == docstring
+
+
+@then(parsers.re(r"групи результату: (?P<names>.+)$"))
+def result_groups(messenger: FakeMessenger, names: str) -> None:
+    lines = _result_now(messenger).split("\n\n")[0:]
+    groups = [
+        block.split("\n")[0]
+        for block in lines
+        if block[:1].isalpha() and not block.startswith(("трейлери", "Нічого"))
+    ]
+    assert groups == _quoted(names)
 
 
 @then(parsers.parse('результат не містить "{fragment}"'))
@@ -968,6 +1003,13 @@ def result_is_new(messenger: FakeMessenger, title: str, image: str) -> None:
     message = messenger.sent[1]
     assert (message.title, message.image) == (title, image)
     assert messenger.edits == []
+
+
+@then(parsers.parse('результат прийшов новим повідомленням "{title}" без картинки'))
+def result_is_new_without_image(messenger: FakeMessenger, title: str) -> None:
+    assert len(messenger.sent) == 2
+    message = messenger.sent[1]
+    assert (message.title, message.image) == (title, None)
 
 
 @then("підтвердження не правили")
@@ -1304,6 +1346,11 @@ def file_season(
 @given(parsers.parse('у файлі мова аудіодоріжки "{language}"'))
 def file_language(probe: FakeProbe, language: str) -> None:
     probe.audio_language = language
+
+
+@given(parsers.parse('у файлі роздачі "{link}" мови аудіодоріжок: {languages}'))
+def release_languages(probe: FakeProbe, link: str, languages: str) -> None:
+    probe.audio_languages[info_hash_of(link)] = tuple(_quoted(languages))
 
 
 @given("у файлі аудіодоріжка без мови")
