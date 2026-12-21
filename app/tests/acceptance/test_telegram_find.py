@@ -2,6 +2,7 @@
 
 import urllib.request
 from collections.abc import Iterator
+from dataclasses import replace
 from typing import Any
 
 import pytest
@@ -10,8 +11,13 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.search.owned import OwnedLookup
+from application.search.start import SEARCH_JOB
 from tests.support.bot_api import FakeBotApi
-from tests.support.telegram import register_person
+from tests.support.clock import FakeClock
+from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.telegram import register_person, telegram_people
+from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.updates import TOKEN, Bot, message
 
 scenarios("features/telegram_find.feature")
@@ -128,3 +134,63 @@ def search_jobs(portal: BlockingPortal, engine: AsyncEngine) -> int:
 @then(parsers.parse("пошуків у черзі {count:d}"))
 def searches_queued(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
     assert search_jobs(portal, engine) == count
+
+
+@given(
+    parsers.parse(
+        'людина {first:d} і людина {second:d} одночасно написали боту "{body}"'
+    )
+)
+def both_write(bot: Bot, first: int, second: int, body: str) -> None:
+    queue_message(bot, first, body)
+    queue_message(bot, second, body)
+    bot.run()
+
+
+@when(
+    parsers.parse(
+        'людина {sender:d} відповідає на запитання людини {asker:d} "{body}"'
+    )
+)
+def replies_to_other(bot: Bot, sender: int, asker: int, body: str) -> None:
+    queue_message(bot, sender, body, reply_to=question_for(bot, asker))
+    bot.run()
+
+
+@then("бот нічого не додав після запитання")
+def nothing_after_question(bot: Bot) -> None:
+    assert len(bot.sent()) == 1, bot.sent()
+
+
+@then(parsers.parse("в базі людей {count:d}"))
+def people(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    assert len(telegram_people(portal, engine)) == count
+
+
+@when("воркер виконує пошуки")
+def run_searches(bot: Bot, portal: BlockingPortal, clock: FakeClock) -> None:
+    container = bot.container()
+    run_search = replace(
+        container.run_search,
+        index=FakeIndex(),
+        catalog=FakeCatalog(),
+        owned=OwnedLookup(streamer=FakeStreamer(clock), downloads=FakeDownloads()),
+    )
+
+    async def run() -> None:
+        while (job := await container.job_queue.claim("test")) is not None:
+            if job.kind == SEARCH_JOB:
+                await run_search.execute(job.payload)
+
+    portal.call(run)
+
+
+@then(parsers.parse('людина {sender:d} отримала результат пошуку "{query}"'))
+def got_result(bot: Bot, sender: int, query: str) -> None:
+    found = [
+        body
+        for body in bot.sent()
+        if body.startswith(f'<a href="tg://user?id={sender}">')
+        and f"<b>🔎 {query}</b>" in body
+    ]
+    assert len(found) == 1, bot.sent()
