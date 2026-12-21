@@ -2,10 +2,12 @@
 
 import ipaddress
 import re
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
+from application.chat.commands import FIND_BUTTON
 from application.install.service_units import QBITTORRENT_PORT
 from application.install.services import API, ENV_FILE, MIGRATE, TELEGRAM, WORKER
 from application.ports.setup import (
@@ -223,15 +225,12 @@ _FLARESOLVERR_URL = "http://127.0.0.1:8191"
 
 
 _GROUP_ATTEMPTS = 3
-_PRIVACY_REMINDER = (
-    "⚠️ У бота ввімкнений privacy mode: він не бачить звичайних повідомлень групи. "
-    "Вимкни його: @BotFather → /mybots → твій бот → Bot Settings → Group Privacy → Turn off "
-    "(після цього вилучи бота з групи й додай знову) — або зроби бота адміном групи."
-)
+_NOT_A_COMMAND = "Це не команда: групу я впізнаю лише за нею. Надішли в групу {command}"
 _SILENCE_HINT = (
-    "Повідомлення не дійшло. Перевір: бот доданий у групу; privacy mode вимкнений (@BotFather → Group Privacy) "
-    "або бот — адмін групи; ти пишеш саме в групу, а не боту в особисті; у бота нема webhook."
+    "Команда не дійшла. Перевір: бот доданий у групу; ти пишеш саме в групу, а не боту в особисті; "
+    "команда — {command}; у бота нема webhook."
 )
+_BUTTON_TEXT = f"Бот налаштований. Щоб шукати, натисни «{FIND_BUTTON}» під полем вводу."
 
 
 def _positive_int(message: str) -> Validator:
@@ -399,7 +398,30 @@ def _torrserver_step(api: TorrServerApi) -> Step:
     )
 
 
-def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
+@contextmanager
+def _sole_reader(ctx: StepContext, launcher: ServiceLauncher | None) -> Iterator[None]:
+    """Оновлення бота читає хтось один: працюючу службу на час пошуку групи зупиняє майстер."""
+    if launcher is None or not launcher.is_active(TELEGRAM):
+        yield
+        return
+    launcher.stop(TELEGRAM)
+    ctx.say(f"{TELEGRAM} зупинена, поки шукаю групу.")
+    try:
+        yield
+    finally:
+        problem = launcher.restart(TELEGRAM)
+        ctx.say(
+            f"{TELEGRAM} запущена знову."
+            if problem is None
+            else f"{TELEGRAM} не запустилася ({problem}). Причина: journalctl -u {TELEGRAM} -n 50"
+        )
+
+
+def _telegram_step(
+    telegram: TelegramBots,
+    group_wait_seconds: float,
+    launcher: ServiceLauncher | None,
+) -> Step:
     def run(ctx: StepContext) -> None:
         found: list[BotInfo] = []
 
@@ -414,32 +436,50 @@ def _telegram_step(telegram: TelegramBots, group_wait_seconds: float) -> Step:
         ctx.save({TELEGRAM_BOT_TOKEN: token})
         bot = found[0]
         ctx.say(f"Бот @{bot.username} знайдено.")
-        if not bot.sees_group_messages:
-            ctx.say(_PRIVACY_REMINDER)
-        ctx.say(
-            "Додай бота в групу й напиши там будь-що — я запам'ятаю групу, а автора зроблю admin."
-        )
-        for _ in range(_GROUP_ATTEMPTS):
-            message = telegram.wait_for_group_message(token, group_wait_seconds)
-            if message is not None:
-                break
-            ctx.say(_SILENCE_HINT)
-        else:
-            raise SetupError(
-                "Повідомлення з групи не прийшло. Перевір пункти вище й повтори: slate setup telegram"
+        # З іменем бота команда доходить і з увімкненим Group Privacy. `/version` нічого не починає,
+        # якщо служба згодом прочитає її ще раз.
+        command = f"/version@{bot.username}"
+        with _sole_reader(ctx, launcher):
+            ctx.say(
+                f"Додай бота в групу й надішли там команду {command} — "
+                "я запам'ятаю групу, а автора зроблю admin."
             )
-        ctx.save(
-            {
-                CHAT_CHANNEL: "telegram",
-                TELEGRAM_CHAT_ID: message.chat_id,
-                BOOTSTRAP_USERS: _with_admin(
-                    ctx.current.get(BOOTSTRAP_USERS, ""), message.author_id
-                ),
-            }
-        )
+            for _ in range(_GROUP_ATTEMPTS):
+                message = telegram.wait_for_group_command(
+                    token,
+                    group_wait_seconds,
+                    lambda: ctx.say(_NOT_A_COMMAND.format(command=command)),
+                )
+                if message is not None:
+                    break
+                ctx.say(_SILENCE_HINT.format(command=command))
+            else:
+                raise SetupError(
+                    "Команда з групи не прийшла. Перевір пункти вище й повтори: slate setup telegram"
+                )
+            ctx.save(
+                {
+                    CHAT_CHANNEL: "telegram",
+                    TELEGRAM_CHAT_ID: message.chat_id,
+                    BOOTSTRAP_USERS: _with_admin(
+                        ctx.current.get(BOOTSTRAP_USERS, ""), message.author_id
+                    ),
+                }
+            )
         ctx.say(
             f"Група {message.chat_id} записана, {message.author_name} (id {message.author_id}) — admin."
         )
+        try:
+            telegram.show_button(token, message.chat_id, _BUTTON_TEXT, FIND_BUTTON)
+        except SetupError as error:
+            ctx.say(
+                f"⚠️ Кнопку «{FIND_BUTTON}» показати не вдалося: {error}. "
+                "Вона з'явиться з першою відповіддю бота."
+            )
+        if not ctx.guided:
+            ctx.say(
+                "Щоб усі служби взяли нові налаштування, виконай: slate setup launch"
+            )
 
     return Step(
         "telegram",
@@ -1014,7 +1054,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     if torrserver is not None:
         steps.append(_torrserver_step(torrserver))
     if telegram is not None:
-        steps.append(_telegram_step(telegram, group_wait_seconds))
+        steps.append(_telegram_step(telegram, group_wait_seconds, launcher))
     if prowlarr is not None:
         steps.append(
             _prowlarr_step(prowlarr, firewall, new_password or _no_password_generator)
