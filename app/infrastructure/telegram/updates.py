@@ -14,6 +14,7 @@ from datetime import timedelta
 from http import HTTPStatus
 from typing import Any, Protocol
 
+from application.chat.commands import command_menu
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.ports.chat_messages import ChatMessagesUnitOfWork
 from application.ports.chat_updates import UpdateOffset, UpdateOffsetsUnitOfWork
@@ -32,10 +33,14 @@ HANDLE_ATTEMPTS = 5
 # сховала б нові. Самі оновлення він тримає лише добу.
 OFFSET_TTL = timedelta(days=7)
 STALE_BUTTON = "Кнопка застаріла"
-_COMMAND_AT_BOT = re.compile(r"^(/\w+)@\w+(?=\s|$)", re.ASCII)  # як у notificator
+_COMMAND_AT_BOT = re.compile(r"^(/\w+)@(\w+)(?=\s|$)", re.ASCII)
 
 
 class UpdatesUnitOfWork(ChatMessagesUnitOfWork, UpdateOffsetsUnitOfWork, Protocol): ...
+
+
+class _BotNameUnknown(Exception):
+    """getMe не віддав імʼя бота: чия команда з `@`, ще невідомо."""
 
 
 class _Retry(Exception):
@@ -53,6 +58,7 @@ class TelegramUpdates:
     sleep: Callable[[float], Awaitable[None]]
     # update_id і скільки разів не вдалось його обробити.
     _failed: tuple[int, int] = field(default=(0, 0), init=False)
+    _bot_name: str = field(default="", init=False)
 
     @property
     def _bot_id(self) -> str:
@@ -61,7 +67,10 @@ class TelegramUpdates:
     async def run(self, stop: asyncio.Event) -> None:
         """Працює до `stop`; оновлення, що обробляється, дочекується."""
         failures = 0
+        menu_pending = True
         while not stop.is_set():
+            if menu_pending:
+                menu_pending = not await _unless(stop, self._register_menu())
             ok = False
             try:
                 ok = await self._poll(stop)
@@ -75,6 +84,25 @@ class TelegramUpdates:
                 pause = min(2**failures, MAX_PAUSE_SECONDS)
                 failures += 1
                 await _unless(stop, _wait(self.sleep(pause)))
+
+    async def _register_menu(self) -> bool:
+        """Меню «/» з описами; Telegram замінює список цілком. `False` — не відповів, спробуємо ще."""
+        commands = [
+            {"command": name, "description": description}
+            for name, description in command_menu()
+        ]
+        try:
+            status, answer = await self._call(
+                "setMyCommands",
+                {"commands": commands},
+                wait_seconds=ANSWER_TIMEOUT_SECONDS,
+            )
+        except MessengerUnavailable:
+            return False  # уже в лозі
+        if status != HTTPStatus.OK:
+            reason = str(answer.get("description")).replace(self.token, "…")
+            logger.warning("Telegram setMyCommands: HTTP %d: %s", status, reason)
+        return True
 
     async def _poll(self, stop: asyncio.Event) -> bool:
         """Один getUpdates і обробка пачки; `False` — Telegram не віддав оновлень через збій."""
@@ -147,8 +175,30 @@ class TelegramUpdates:
         text = message.get("text")
         if not self._ours(message) or person is None:
             return
-        if isinstance(text, str) and text.strip():
-            await self.handle_message.execute(person, _COMMAND_AT_BOT.sub(r"\1", text))
+        if not isinstance(text, str) or not text.strip():
+            return
+        if (command := _COMMAND_AT_BOT.match(text)) is not None:
+            if command[2].lower() != await self._username():
+                return  # команда іншому боту
+            text = command[1] + text[command.end() :]
+        await self.handle_message.execute(person, text)
+
+    async def _username(self) -> str:
+        """Імʼя цього бота малими літерами; питаємо раз, коли вперше знадобиться."""
+        if not self._bot_name:
+            try:
+                status, answer = await self._call(
+                    "getMe", {}, wait_seconds=ANSWER_TIMEOUT_SECONDS
+                )
+            except MessengerUnavailable:
+                # Не «відповідь не пройшла»: дії ще не було, оновлення треба повторити.
+                raise _BotNameUnknown from None
+            bot = answer.get("result")
+            name = bot.get("username") if isinstance(bot, dict) else None
+            if status != HTTPStatus.OK or not isinstance(name, str) or not name:
+                raise _BotNameUnknown
+            self._bot_name = name.lower()
+        return self._bot_name
 
     async def _click(self, query: dict[str, Any]) -> None:
         person = _person(query.get("from"))

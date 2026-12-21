@@ -25,6 +25,10 @@ def unknown_command() -> OutgoingMessage:
     )
 
 
+def find_hint() -> OutgoingMessage:
+    return OutgoingMessage(title="🔎 Пошук", text="Напиши назву: /find дюна 2")
+
+
 def unknown_action() -> OutgoingMessage:
     return OutgoingMessage(
         title="Невідома дія",
