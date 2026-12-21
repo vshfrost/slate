@@ -135,6 +135,23 @@ def replies(bot: Bot, sender: int, title: str, body: str) -> None:
     writes_message(bot, sender, body, reply_to=question_about(bot, title))
 
 
+@given(parsers.parse('людина {sender:d} написала боту "{body}"'))
+@when(parsers.parse('людина {sender:d} пише боту "{body}"'))
+def writes(bot: Bot, sender: int, body: str) -> None:
+    writes_message(bot, sender, body)
+
+
+@when(parsers.parse('людина {sender:d} відповідає на запитання "{question}" "{body}"'))
+def replies_to_question(bot: Bot, sender: int, question: str, body: str) -> None:
+    writes_message(bot, sender, body, reply_to=question_about(bot, question))
+
+
+@then("бот нічого не додав після запитання")
+def nothing_after_question(bot: Bot) -> None:
+    assert len(questions(bot)) == 1, bot.sent()
+    assert bot.api.delivered[-1][0] == questions(bot)[0][0], bot.sent()
+
+
 @given("процес перезапустився")
 def restarted(bot: Bot) -> None:
     bot.close()
