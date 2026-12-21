@@ -11,14 +11,18 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.use_cases import ChatPerson
 from application.search.owned import OwnedLookup
-from application.search.start import SEARCH_JOB
+from application.search.start import SEARCH_JOB, StartSearch
+from bootstrap.container import build_container
+from bootstrap.settings import Settings
 from tests.support.bot_api import FakeBotApi
 from tests.support.clock import FakeClock
+from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.telegram import register_person, telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
-from tests.support.updates import TOKEN, Bot, message
+from tests.support.updates import TOKEN, Bot, click, message
 
 scenarios("features/telegram_find.feature")
 
@@ -148,9 +152,7 @@ def both_write(bot: Bot, first: int, second: int, body: str) -> None:
 
 
 @when(
-    parsers.parse(
-        'людина {sender:d} відповідає на запитання людини {asker:d} "{body}"'
-    )
+    parsers.parse('людина {sender:d} відповідає на запитання людини {asker:d} "{body}"')
 )
 def replies_to_other(bot: Bot, sender: int, asker: int, body: str) -> None:
     queue_message(bot, sender, body, reply_to=question_for(bot, asker))
@@ -194,3 +196,125 @@ def got_result(bot: Bot, sender: int, query: str) -> None:
         and f"<b>🔎 {query}</b>" in body
     ]
     assert len(found) == 1, bot.sent()
+
+
+@then("бот мовчить")
+def silent(bot: Bot) -> None:
+    assert bot.sent() == []
+
+
+@when(
+    parsers.parse('людина {sender:d} відповідає на останнє повідомлення бота "{body}"')
+)
+def replies_to_last(bot: Bot, sender: int, body: str) -> None:
+    queue_message(bot, sender, body, reply_to=bot.api.delivered[-1][0])
+    bot.run()
+
+
+@then("бот нічого не додав після версії")
+def nothing_after_version(bot: Bot) -> None:
+    assert len(bot.sent()) == 1, bot.sent()
+    assert "slate 1.2.3-test" in bot.sent()[0]
+
+
+# --- нотатка
+
+
+@given(parsers.parse('людина {sender:d} додала переглянутий фільм "{title}" {year:d}'))
+def watched_film(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    sender: int,
+    title: str,
+    year: int,
+) -> None:
+    async def insert() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO played (id, key, kind, title, year, played_at, added_by) "
+                    "VALUES (:id, 'film', 'movie', :title, :year, now(), :user)"
+                ),
+                {
+                    "id": "00000000-0000-0000-0000-0000000000aa",
+                    "title": title,
+                    "year": year,
+                    "user": _IDS[str(sender)],
+                },
+            )
+
+    portal.call(insert)
+
+
+@given(parsers.parse("людина {sender:d} натиснула «📝» у /watched"))
+def presses_note(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "/watched")
+    bot.run()
+    rows = bot.api.delivered[-1][1]["reply_markup"]["inline_keyboard"]
+    (button,) = [b for row in rows for b in row if b["text"] == "📝 1"]
+    update_id = 10 + len(bot.api.updates)
+    bot.api.updates.append(click(update_id, button["callback_data"], sender=sender))
+    bot.run()
+
+
+@then(parsers.parse('бот відповів "{reply}"'))
+def replied(bot: Bot, reply: str) -> None:
+    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
+
+
+@then(parsers.parse('останнім лишилось повідомлення "{reply}"'))
+def still_last(bot: Bot, reply: str) -> None:
+    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
+
+
+# --- notificator
+
+
+@pytest.fixture
+def notificator() -> FakeMessenger:
+    return FakeMessenger()
+
+
+@when(parsers.parse('людина "{chat_user_id}" пише в notificator "{body}"'))
+def writes_to_notificator(
+    portal: BlockingPortal,
+    database_url: str,
+    notificator: FakeMessenger,
+    chat_user_id: str,
+    body: str,
+) -> None:
+    """Зібраний застосунок з каналом notificator; підмінено лише відправку."""
+    container = build_container(
+        Settings(
+            database_url=database_url,
+            chat_channel="notificator",
+            chat_token="chat-token-for-bdd-0001",  # noqa: S106 — тестовий, не секрет
+            notificator_url="http://notificator:8781",
+            notificator_token="client-token-for-bdd-0002",  # noqa: S106 — тестовий, не секрет
+            chat_callback_url="http://app:8000/chat/action",
+        )
+    )
+    use_case = container.handle_chat_message
+    handle = replace(
+        use_case,
+        messenger=notificator,
+        start_search=StartSearch(
+            messenger=notificator,
+            queue=container.job_queue,
+            ids=use_case.ids,
+            clock=container.clock,
+        ),
+    )
+
+    async def run() -> None:
+        try:
+            await handle.execute(ChatPerson(chat_user_id), body)
+        finally:
+            await container.engine.dispose()
+
+    portal.call(run)
+
+
+@then(parsers.parse('в notificator надіслано "{body}"'))
+def sent_to_notificator(notificator: FakeMessenger, body: str) -> None:
+    assert notificator.sent[-1].text == body, notificator.sent
