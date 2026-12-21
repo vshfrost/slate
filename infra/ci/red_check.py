@@ -6,10 +6,13 @@
 
 1. Червона точка — останній `test:` коміт перед першим не-`test:` комітом у
    merge-base..HEAD (merge-коміти ігноруються).
+   Усе, що порівнюється з базою (вибір модулів, «нові» тести), рахується від бази червоної
+   точки — merge-base базової гілки і червоної точки, тобто від `main`, від якого гілка
+   відгалузилась. Злиття свіжого `main` у гілку після червоного коміту цю базу не зсуває.
 2. На червоній точці в тимчасовому git worktree запускається pytest в `app/` лише для
-   тестових модулів PR: `test_*.py` під `app/tests/`, додані чи змінені в merge-base..червона точка,
+   тестових модулів PR: `test_*.py` під `app/tests/`, додані чи змінені у діапазоні база червоної точки..червона точка,
    і модулі, що посилаються на додані чи змінені `.feature`.
-3. Нові тести (є на червоній точці, нема на merge-base) мусять впасти з AssertionError або
+3. Нові тести (є на червоній точці, нема на базі червоної точки) мусять впасти з AssertionError або
    NotImplementedError; будь-який вибраний тест, що впав з іншим типом, або новий тест, що
    пройшов, — провал.
 
@@ -211,16 +214,17 @@ def main() -> int:
         say("red-check: no test: commits перед першим не-test: комітом PR — перевіряти нічого")
         return 0
     red, subject = found
+    red_base = git(root, "merge-base", base_ref, red).strip()
     say(f"red-check: червона точка {red[:7]} {subject}")
 
-    modules = select_modules(root, merge_base, red)
+    modules = select_modules(root, red_base, red)
     if not modules:
         say("red-check: немає тестових модулів app/tests/ у змінах до червоної точки — перевіряти нічого")
         return 0
     say("red-check: тестові модулі PR: " + ", ".join(modules))
 
     pytest_cmd = shlex.split(os.environ.get("RED_CHECK_PYTEST") or "uv run pytest")
-    known = base_keys(root, merge_base, modules, pytest_cmd)
+    known = base_keys(root, red_base, modules, pytest_cmd)
     report = run_red(root, red, modules, pytest_cmd)
     if report is None:
         return 1
