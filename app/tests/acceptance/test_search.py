@@ -1084,6 +1084,7 @@ async def _claim(queue: PostgresJobQueue, kind: str) -> Job:
 
 
 @given("виклики перевірок пошуку забуто")
+@when("виклики перевірок пошуку забуто")
 def forget_search_checks(streamer: FakeStreamer, probe: FakeProbe) -> None:
     """Далі сценарій дивиться лише на те, що зробили дії після пошуку."""
     for calls in (streamer.added, streamer.removed, streamer.preloaded):
@@ -1321,7 +1322,13 @@ def stored_runtime(
     assert portal.call(read) == [minutes]
 
 
+@given("у файлі нема тривалості")
+def file_without_duration(probe: FakeProbe) -> None:
+    probe.duration = 0.0
+
+
 @given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+@when(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
 def measured_speed(streamer: FakeStreamer, mbps: int) -> None:
     streamer.speeds = [float(mbps)]
 
@@ -2213,7 +2220,10 @@ def checked_per_search(
     portal: BlockingPortal, engine: AsyncEngine, count: int, checked: int
 ) -> None:
     rows = _rows(portal, engine, "SELECT data FROM searches")
-    found = [sum(bool(r["check"]) for r in data["rows"]) for (data,) in rows]
+    found = [
+        sum(bool(r["check"]) for r in cast(dict[str, Any], data)["rows"])
+        for (data,) in rows
+    ]
     assert found == [checked] * count
 
 
