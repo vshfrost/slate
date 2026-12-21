@@ -527,7 +527,11 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
-            downloads=downloads, messenger=messenger, clock=clock, listing=listing
+            queue=queue,
+            downloads=downloads,
+            messenger=messenger,
+            clock=clock,
+            listing=listing,
         ),
         now_clicks=NowClicks(
             streamer=streamer,

@@ -1,6 +1,8 @@
 """Кроки для features/download_progress.feature і download_remove.feature."""
 
+from collections.abc import Mapping
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -10,12 +12,17 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.progress import REFRESH_JOB, DownloadsList
-from application.download.remove import DownloadClicks
+from application.download.remove import (
+    DOWNLOAD_REMOVE_JOB,
+    DownloadClicks,
+    RemoveDownload,
+)
 from application.download.watch import READY_JOB, WatchDownload, ready_payload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobHandler
 from application.now.remove import NowClicks
 from application.now.show import NowList
+from application.ports.job_queue import JsonValue
 from application.ports.messenger import Button
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -25,6 +32,7 @@ from domain.identity.user import ChatUserId
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.downloads import FilesystemDownloadsFolder
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
@@ -127,7 +135,11 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
-            downloads=downloads, messenger=messenger, clock=clock, listing=listing
+            queue=queue,
+            downloads=downloads,
+            messenger=messenger,
+            clock=clock,
+            listing=listing,
         ),
         now_clicks=NowClicks(
             streamer=streamer,
@@ -149,6 +161,15 @@ def clicks(
         version="test",
         ids=SequentialIds(start=600),
     )
+
+
+@pytest.fixture
+def disk(tmp_path: Path) -> Path:
+    """Тека скачувань, як її бачить worker; `media` поруч — фільми людини."""
+    root = tmp_path / "downloads"
+    for folder in (root / "movies", root / "shows", tmp_path / "media" / "movies"):
+        folder.mkdir(parents=True)
+    return root
 
 
 @given(parsers.parse('в базі є людина чату "{chat_user_id}"'))
@@ -410,3 +431,51 @@ def removed(downloads: FakeDownloads, name: str, how: str) -> None:
 @then(parsers.parse('останнє повідомлення каже "{fragment}"'))
 def last_says(messenger: FakeMessenger, fragment: str) -> None:
     assert fragment in messenger.sent[-1].text
+
+
+@when("воркер видаляє скачане")
+def removes_download(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+    disk: Path,
+) -> None:
+    async def handle(payload: Mapping[str, JsonValue]) -> None:
+        await RemoveDownload(
+            downloads=downloads,
+            folder=FilesystemDownloadsFolder(str(disk)),
+            messenger=messenger,
+            media_server=media_server,
+            queue=queue,
+            clock=clock,
+        ).execute(payload)
+
+    _run_due(portal, queue, DOWNLOAD_REMOVE_JOB, handle)
+
+
+def _jobs(portal: BlockingPortal, engine: AsyncEngine, kind: str) -> int:
+    return len(_pending(portal, engine, kind))
+
+
+@then("задачі видалення скачаного нема")
+def no_removal_job(
+    portal: BlockingPortal, engine: AsyncEngine, downloads: FakeDownloads
+) -> None:
+    assert downloads.removed, "торент не прибрано"
+    assert _jobs(portal, engine, DOWNLOAD_REMOVE_JOB) == 0
+
+
+@then(parsers.parse("Jellyfin перечитав бібліотеки {count:d} раз"))
+def reread(media_server: FakeMediaServer, count: int) -> None:
+    assert media_server.refreshes == count
+
+
+@then(parsers.parse('у тому самому повідомленні про видалення "{fragment}"'))
+def removal_says(messenger: FakeMessenger, fragment: str) -> None:
+    assert messenger.edits, "редагування нема"
+    sent, change = messenger.edits[-1]
+    assert sent.id == f"m{len(messenger.sent)}"
+    assert fragment in (change.text or "")

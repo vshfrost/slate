@@ -1,6 +1,7 @@
 """Фейки TorrServer, qBittorrent і ffprobe для BDD: віддають задане й запамʼятовують виклики."""
 
 from datetime import timedelta
+from pathlib import Path
 from typing import Any
 
 from application.ports.probe import ProbeData, ProbeFailed
@@ -130,6 +131,7 @@ class FakeDownloads:
         self.removed: list[tuple[str, bool]] = []  # hash, з файлами
         self.down = False
         self.stopped: list[str] = []
+        self.files: dict[str, list[Path]] = {}  # hash → файли на диску
 
     def put(
         self,
@@ -190,6 +192,16 @@ class FakeDownloads:
         self._check()
         self.removed.append((info_hash, with_files))
         self.items.pop(info_hash, None)
+        if with_files:
+            for file in self.files.pop(info_hash, []):
+                file.unlink()
+                # Як qBittorrent: спорожнілі теки торента зникають, `movies/` і `shows/` лишаються.
+                folder = file.parent
+                while folder.name not in ("movies", "shows") and not any(
+                    folder.iterdir()
+                ):
+                    folder.rmdir()
+                    folder = folder.parent
 
     def _check(self) -> None:
         if self.down:

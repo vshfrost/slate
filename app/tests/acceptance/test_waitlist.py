@@ -141,6 +141,7 @@ class World:
                 ),
             ),
             download_clicks=DownloadClicks(
+                queue=self.queue,
                 downloads=self.downloads,
                 messenger=self.messenger,
                 clock=self.clock,

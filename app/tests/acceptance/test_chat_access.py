@@ -135,6 +135,7 @@ def click_use_case(
             waiting=add_to_waitlist(uow, messenger, clock, SequentialIds(start=900)),
         ),
         download_clicks=DownloadClicks(
+            queue=queue,
             downloads=FakeDownloads(),
             messenger=messenger,
             clock=clock,

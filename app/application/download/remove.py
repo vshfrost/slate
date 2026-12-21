@@ -7,11 +7,14 @@ from datetime import timedelta
 from application.download import replies
 from application.download.progress import DownloadsList
 from application.ports.clock import Clock
+from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.library import DownloadsFolder, MediaServer
 from application.ports.messenger import Messenger
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from domain.identity.access import Action
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
+DOWNLOAD_REMOVE_JOB = "download_remove"
 CONFIRM_FOR = timedelta(minutes=10)  # старе «Так» не видаляє
 
 
@@ -21,6 +24,7 @@ class DownloadClicks:
     messenger: Messenger
     clock: Clock
     listing: DownloadsList
+    queue: JobQueue | None = None
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
@@ -72,3 +76,16 @@ class DownloadClicks:
 
     async def _say(self, text: str) -> None:
         await self.messenger.send(replies.message(text))
+
+
+@dataclass(frozen=True, kw_only=True)
+class RemoveDownload:
+    downloads: Downloads
+    folder: DownloadsFolder | None
+    messenger: Messenger
+    media_server: MediaServer
+    queue: JobQueue
+    clock: Clock
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError
