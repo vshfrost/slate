@@ -99,6 +99,8 @@ def message_use_case(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
             messenger=messenger,
+            queue=queue,
+            clock=clock,
         ),
         waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
@@ -146,7 +148,11 @@ def click_use_case(
             queue=queue,
             clock=clock,
             listing=NowList(
-                streamer=streamer, downloads=FakeDownloads(), messenger=messenger
+                streamer=streamer,
+                downloads=FakeDownloads(),
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, SequentialIds(start=800)),

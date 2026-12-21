@@ -1,9 +1,13 @@
 """`/now`: що зараз на стрімі (TorrServer) й качається (qBittorrent)."""
 
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from application.now import replies
+from application.ports.clock import Clock
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger
+from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import (
     Downloads,
     DownloadTorrent,
@@ -12,12 +16,21 @@ from application.ports.torrents import (
 )
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 
+NOW_WATCH_JOB = "now_watch"  # перший крок оновлення: ставить кожен `/now`
+NOW_REFRESH_JOB = "now_refresh"
+
 
 @dataclass(frozen=True, kw_only=True)
 class NowList:
     streamer: TorrentStreamer
     downloads: Downloads
     messenger: Messenger
+    queue: JobQueue | None = None
+    clock: Clock | None = None
+    remuxes: Callable[[], RemuxUnitOfWork] | None = None
+
+    async def refresh(self, payload: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError
 
     async def show(self) -> None:
         """Недоступне джерело не ховає друге: замість його рядків — попередження."""

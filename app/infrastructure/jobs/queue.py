@@ -89,6 +89,9 @@ class PostgresJobQueue:
             )
         return JobId(job_id)
 
+    async def newest(self, kind: str) -> Mapping[str, JsonValue] | None:
+        raise NotImplementedError
+
     async def claim(self, worker: str) -> Job | None:
         async with self._engine.begin() as conn:
             row = (
