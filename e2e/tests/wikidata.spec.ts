@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { PROWLARR_API_KEY, prowlarr, telegram, catalog, uniqueMarker, USER_ID, wikidata } from "../support/stack";
+import { PROWLARR_API_KEY, prowlarr, telegram, catalog, newTmdbId, uniqueMarker, USER_ID, wikidata } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -24,7 +24,7 @@ const resultCaption = async () => {
 
 test("тривалість фільму з Wikidata за IMDb-id: порада рахує бітрейт, запит несе User-Agent slate", async () => {
   const query = uniqueMarker("дюна");
-  const id = 1_160_419 + Math.floor(Math.random() * 1000) * 10_000_000;
+  const id = newTmdbId();
   await catalog.title({ query, id, title: query, poster_path: "/dune.jpg", runtime: 155 });
   await prowlarr.releases(query, [remux("w1")]);
 
@@ -39,7 +39,7 @@ test("тривалість фільму з Wikidata за IMDb-id: порада �
 
 test("Wikidata мовчить: результат приходить, порада — з перевіреного файлу", async () => {
   const query = uniqueMarker("дюна");
-  const id = 1_160_419 + Math.floor(Math.random() * 1000) * 10_000_000;
+  const id = newTmdbId();
   await catalog.title({ query, id, title: query, poster_path: "/dune.jpg" });
   await wikidata.silent(id);
   await prowlarr.releases(query, [remux("w2")]);

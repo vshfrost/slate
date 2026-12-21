@@ -1,4 +1,8 @@
-"""Назва й якість обраної роздачі — спільні для стріму та скачування."""
+"""Назва, якість і звірка файлів обраної роздачі — спільні для стріму та скачування."""
+
+from collections.abc import Sequence
+from contextlib import suppress
+from dataclasses import replace
 
 from application.ports.media import CatalogUnavailable, TitleCatalog, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
@@ -7,7 +11,11 @@ from domain.releases.library import library_name, release_year
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import SEASON, title_episodes
 from domain.releases.stream_title import StreamRow, WorkNames, build_title
+from domain.search.file_names import Chosen, FilesVerdict, check_files
 from domain.search.releases import other_language
+
+_SHOWN = 3  # файлів у поясненні відмови
+_NAME = 100
 
 
 def release_title(row: SearchRow, names: WorkNames, year: int | None) -> str:
@@ -67,3 +75,37 @@ def is_series(release: str) -> bool:
 def history_quality(row: SearchRow) -> str:
     named = parse_release(row.title, row.indexer)
     return search_replies.quality(row.res, row.hdr, named.source)
+
+
+async def verify_files(
+    catalog: TitleCatalog,
+    record: SearchRecord,
+    row: SearchRow,
+    paths: Sequence[str],
+    current_year: int,
+) -> FilesVerdict:
+    """Звіряє назви файлів із вибраним твором; каталог мовчить — із запитом і роздачею."""
+    work = None
+    if record.match is not None:
+        with suppress(CatalogUnavailable):
+            work = await catalog.facts(record.match)
+    chosen = Chosen(query=record.query, release=row.title, work=work, doubt=row.doubt)
+    return check_files(paths, chosen, current_year=current_year)
+
+
+def files_refusal(verdict: FilesVerdict) -> str:
+    """Чому роздачу не додано; порожньо — файли не суперечать вибору."""
+    if verdict.outcome == "other_title":
+        what = "у файлах інше, ніж вибрано"
+    elif verdict.outcome == "other_season":
+        what = "у файлах інший сезон"
+    else:
+        return ""
+    shown = ", ".join(f"«{name[:_NAME]}»" for name in verdict.found[:_SHOWN])
+    more = len(verdict.found) - _SHOWN
+    return f"{what}: {shown}" + (f" та ще {more}" if more > 0 else "")
+
+
+def named_by_files(row: SearchRow, verdict: FilesVerdict) -> SearchRow:
+    """Файли нічого не кажуть — назву беремо з роздачі, як при сумнівному збігу."""
+    return replace(row, doubt=True) if verdict.outcome == "silent" else row

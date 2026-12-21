@@ -35,8 +35,8 @@ test("серіал — по .strm на кожну серію в теці сез�
   const id = uniqueMarker("series").replaceAll("-", "");
   const hash = newHash();
   await torrserver.files(hash, [
-    { id: 1, path: "Show/Show.S01E01.mkv", length: 1000 },
-    { id: 2, path: "Show/Show.S01E02.mkv", length: 1000 },
+    { id: 1, path: `Show/${id}.S01E01.mkv`, length: 1000 },
+    { id: 2, path: `Show/${id}.S01E02.mkv`, length: 1000 },
   ]);
 
   await stream({ title: id, ua: `Серіал ${id}`, release: `${id} S01 2021 1080p WEB-DL Ukr`, hash });

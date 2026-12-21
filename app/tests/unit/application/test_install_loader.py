@@ -155,7 +155,10 @@ def test_closed_background_loader_writes_nothing_more() -> None:
     stream = TtyStream()
     loader = TerminalLoader(stream, interval=0.005)
     loader.begin("[1/11] Крок")
-    time.sleep(0.05)
+    # Чекаємо другий кадр: на завантаженій машині потік анімації може стартувати не одразу.
+    deadline = time.monotonic() + 5
+    while len(set(_frames(stream.getvalue()))) < 2 and time.monotonic() < deadline:
+        time.sleep(0.005)
     assert len(set(_frames(stream.getvalue()))) > 1
     loader.close()
     settled = len(stream.getvalue())
