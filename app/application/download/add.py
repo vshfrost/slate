@@ -20,7 +20,12 @@ from application.ports.torrents import (
 from application.ports.viewing import View, ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from application.search import replies as search_replies
-from application.stream.naming import history_quality, release_names, release_title
+from application.stream.naming import (
+    history_quality,
+    is_series,
+    release_names,
+    release_title,
+)
 from domain.identity.ids import UserId
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
@@ -33,7 +38,11 @@ LOAD_SECONDS = 10.0
 
 def download_folder(match: TitleMatch | None) -> str:
     """Серіал TMDB — `shows`; фільм і невідомий твір — `movies`."""
-    return SHOWS_FOLDER if match is not None and match.kind == "tv" else MOVIES_FOLDER
+    return SHOWS_FOLDER if _is_tv(match) else MOVIES_FOLDER
+
+
+def _is_tv(match: TitleMatch | None) -> bool:
+    return match is not None and match.kind == "tv"
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -110,6 +119,7 @@ class DownloadRelease:
                     watched_at=self.clock.now(),
                     downloaded=True,
                     size=row.size,
+                    series=_is_tv(record.match) or is_series(row.title),
                 )
             )
             await tx.commit()

@@ -353,3 +353,39 @@ def played_has(
 @then(parsers.parse("в таблиці views лишилось {count:d} записи"))
 def views_left(portal: BlockingPortal, scratch_url: str, count: int) -> None:
     assert _rows(portal, scratch_url, "SELECT count(*) FROM views") == [(count,)]
+
+
+@given(
+    parsers.re(
+        r'в старій схемі є переглянутий "(?P<title>[^"]*)" з нотаткою "(?P<note>[^"]*)" '
+        r'на "(?P<at>[^"]*)"'
+    )
+)
+def old_played(
+    portal: BlockingPortal, scratch_url: str, title: str, note: str, at: str
+) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO played (id, key, kind, title, played_at, note) "
+                    "VALUES (gen_random_uuid(), :title, 'movie', :title, "
+                    "CAST(:at AS timestamptz), :note)"
+                ),
+                {"title": title, "at": f"{at}+00", "note": note},
+            )
+
+    _on_scratch(portal, scratch_url, work)
+
+
+@then(parsers.parse("в таблиці played {count:d} запис без того, хто додав"))
+def played_without_author(portal: BlockingPortal, scratch_url: str, count: int) -> None:
+    columns = _rows(
+        portal,
+        scratch_url,
+        "SELECT column_name FROM information_schema.columns "
+        "WHERE table_name = 'played' AND column_name = 'added_by'",
+    )
+    assert columns == [("added_by",)], "у played нема колонки added_by"
+    sql = "SELECT count(*), count(added_by) FROM played"
+    assert _rows(portal, scratch_url, sql) == [(count, 0)]

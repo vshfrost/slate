@@ -44,10 +44,8 @@ def test_history_is_open_to_user() -> None:
     assert allowed(Role.USER, Action.WATCHED)
 
 
-@pytest.mark.parametrize("action", [Action.NOTE])
-def test_notes_and_manual_records_are_for_admin_only(action: Action) -> None:
-    assert not allowed(Role.USER, action)
-    assert allowed(Role.ADMIN, action)
+def test_notes_are_not_limited_by_role() -> None:
+    assert allowed(Role.USER, Action.NOTE)
 
 
 def test_log_journal_is_open_to_user() -> None:
