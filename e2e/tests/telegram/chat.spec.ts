@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  newUserId, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+  hasButton, newUserId, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../../support/stack";
 
 test.beforeEach(async () => {
@@ -14,9 +14,11 @@ const text = (body: Record<string, any>) => String(body["caption"] ?? body["text
 const calls = async (method: RegExp, fragment: string) =>
   (await telegram.calls()).filter((call) => method.test(call.method) && text(call.body).includes(fragment));
 const wait = { timeout: 30_000 };
-const shown = async (method: RegExp, fragment: string) => {
-  await expect.poll(async () => (await calls(method, fragment)).length, wait).toBeGreaterThan(0);
-  return (await calls(method, fragment)).at(-1)!;
+/** Останнє повідомлення з `fragment`, що годиться: чуже чи без потрібної кнопки пропускається. */
+const shown = async (method: RegExp, fragment: string, fits: (call: TelegramCall) => boolean = () => true) => {
+  const found = async () => (await calls(method, fragment)).filter(fits);
+  await expect.poll(async () => (await found()).length, wait).toBeGreaterThan(0);
+  return (await found()).at(-1)!;
 };
 
 /** Одна роздача в Prowlarr і назва в каталозі; повертає назву, за якою її шукати. */
@@ -40,11 +42,12 @@ test("натискання кнопок доходить до сценарію: 
   const hash = newHash();
   const { query, release } = await work(hash);
 
+  const own = (call: TelegramCall) => text(call.body).includes(query);
   await telegram.say(USER_ID, `/find ${query}`);
-  await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1"), "1");
-  await telegram.press(USER_ID, await shown(/^send/, release), "▶️ Стрім");
+  await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1", own), "1");
+  await telegram.press(USER_ID, await shown(/^send/, release, (call) => hasButton(call, "▶️ Стрім")), "▶️ Стрім");
 
-  await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin");
+  await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", own);
   expect(Object.keys(strmFiles())).toContain(`movies/${query} (2021)/${query} (2021).strm`);
   expect((await torrserver.requests()).find((r) => r.hash === hash && r.action === "add" && r.save)).toBeTruthy();
   // Обидва натискання підтверджені Telegram без «Кнопка застаріла».
@@ -60,6 +63,6 @@ test("перше повідомлення нової людини реєстру
   await telegram.say(userId, `/find ${query}`, "Олена");
 
   await shown(/^send/, "Вітаю, Олена!");
-  const result = await shown(/^send/, "Сторінка 1");
+  const result = await shown(/^send/, "Сторінка 1", (call) => text(call.body).includes(query));
   expect(text(result.body).startsWith(`<a href="tg://user?id=${userId}">Олена</a>\n`)).toBe(true);
 });

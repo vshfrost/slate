@@ -15,9 +15,11 @@ const calls = async (method: RegExp, fragment: string) =>
   (await telegram.calls()).filter((call) => method.test(call.method) && text(call).includes(fragment));
 const wait = { timeout: 30_000 };
 
-async function message(method: RegExp, fragment: string): Promise<TelegramCall> {
-  await expect.poll(async () => (await calls(method, fragment)).length, wait).toBeGreaterThan(0);
-  return (await calls(method, fragment)).at(-1)!;
+/** Останнє повідомлення з `fragment`, а коли задано `own` — лише те, де є і він. */
+async function message(method: RegExp, fragment: string, own = ""): Promise<TelegramCall> {
+  const found = async () => (await calls(method, fragment)).filter((call) => text(call).includes(own));
+  await expect.poll(async () => (await found()).length, wait).toBeGreaterThan(0);
+  return (await found()).at(-1)!;
 }
 
 /** Те саме, що робить розклад о 09:00 і 18:00: задача перевірки листа в черзі. */
@@ -51,7 +53,7 @@ test("«Чекати» → перевірка за розкладом → «ст
   ]);
 
   await telegram.say(USER_ID, id);
-  const empty = await message(/^send/, "Нема якісної роздачі");
+  const empty = await message(/^send/, "Нема якісної роздачі", id);
   await telegram.press(USER_ID, empty, "⏳ Чекати");
   await message(/^send/, `Додано в лист очікування: Серіал ${id} (2024), сезон 2`);
 
@@ -63,7 +65,7 @@ test("«Чекати» → перевірка за розкладом → «ст
   const offer = await message(/^send/, `Серіал ${id} (2024), сезон 2: зʼявилась роздача`);
 
   await telegram.press(USER_ID, offer, "⭐ стрімити");
-  await message(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin");
+  await message(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", id);
   expect(Object.keys(strmFiles())).toContain(`shows/${id} (2024)/Season 02/${id} S02E01.strm`);
 
   await telegram.say(USER_ID, "/wait");

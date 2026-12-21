@@ -43,6 +43,10 @@ export const uniqueMarker = (prefix: string) =>
 
 export type TelegramCall = { method: string; body: Record<string, any>; message_id?: number };
 
+/** Чи є під повідомленням кнопка `label`: так картку роздачі не сплутати з видачею, де є та сама назва. */
+export const hasButton = (call: TelegramCall, label: string): boolean =>
+  (call.body["reply_markup"]?.inline_keyboard ?? []).flat().some((button: { text: string }) => button.text === label);
+
 /** Фейковий Telegram (e2e/fakes/fake-telegram.mjs): людина пише в чат, тест читає відповіді notificator. */
 export const telegram = {
   async reset(): Promise<void> {

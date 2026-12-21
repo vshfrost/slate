@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  PROWLARR_API_KEY, prowlarr, qbittorrent, serviceLog, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+  hasButton, PROWLARR_API_KEY, prowlarr, qbittorrent, serviceLog, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -40,8 +40,9 @@ test("⭐ перевіряється сама, картка й «Перевір�
   await expect.poll(async () => (await found("✅ стрім ок")).length, wait).toBeGreaterThan(0);
 
   await telegram.press(USER_ID, (await found("✅ стрім ок")).at(-1)!, "1");
-  await expect.poll(async () => (await calls(/^send/, title)).length, wait).toBe(1);
-  const [card] = await calls(/^send/, title);
+  const cards = async () => (await calls(/^send/, title)).filter((call) => hasButton(call, "🔎 Перевірити"));
+  await expect.poll(async () => (await cards()).length, wait).toBe(1);
+  const [card] = await cards();
   expect(text(card!.body)).toContain("Роздільність: 1080p");
 
   await telegram.press(USER_ID, card!, "🔎 Перевірити");
