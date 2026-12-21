@@ -31,6 +31,8 @@ export const ADMIN_ID = 1001;
 export const USER_ID = 1002;
 /** Id людини, якої в базі ще нема: стек живе між прогонами, тож щоразу новий. */
 export const newUserId = () => randomInt(1_000_000, 1_000_000_000);
+/** Id твору, якого ще не було (за ним кешується тривалість): вище за id з hash (28 біт), у межах int32. */
+export const newTmdbId = () => randomInt(300_000_000, 2_000_000_000);
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
@@ -110,6 +112,8 @@ export const wikidata = {
 
 /** Фейкові TorrServer і qBittorrent (e2e/fakes/). */
 export const torrserver = {
+  /** Прибирає торенти, позначки й журнал викликів. */
+  reset: async (): Promise<void> => void (await fetch(`${FAKE_TORRSERVER_URL}/__requests`, { method: "DELETE" })),
   requests: async (): Promise<{ action: string; hash: string; title: string; save: boolean }[]> =>
     (await control(`${FAKE_TORRSERVER_URL}/__requests`)).requests,
   files: (hash: string, files: { id: number; path: string; length: number }[]) =>
@@ -150,7 +154,8 @@ const composeArgs = [
 
 /** Лог сервісу стека (запускається з каталогу e2e/). */
 export function serviceLog(service: "app" | "worker" | "notificator" | "telegram"): string {
-  return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8" });
+  // Лог росте весь прогін: типовий буфер execFileSync — 1 МіБ, понад нього виклик падає.
+  return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
 /** Назви запущених сервісів стека. */

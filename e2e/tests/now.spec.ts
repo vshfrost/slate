@@ -8,6 +8,8 @@ import {
 
 test.beforeEach(async () => {
   await telegram.reset();
+  // /now показує всі стріми стека й понад 15 рядків ділить на сторінки: чужі прибираємо, щоб свій був на першій.
+  await torrserver.reset();
 });
 
 const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
@@ -44,7 +46,7 @@ test("/now показує стрім, а «🗑» після «Так» приб
 
   await telegram.say(USER_ID, "/now");
   const list = await shown(/^send/, `▶️ Фільм ${id}`);
-  // Інші тести стека теж лишають стріми: номер беремо з рядка свого.
+  // Номер беремо з рядка свого стріму.
   const number = new RegExp(`(\\d+)\\. ▶️ Фільм ${id}`).exec(text(list.body))![1];
   await telegram.press(USER_ID, list, `🗑 ${number}`);
   const question = await shown(/^send/, "Прибрати зі стріму");

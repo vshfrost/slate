@@ -84,6 +84,8 @@ test("/find з назвою в чаті шукає назву без самої 
   await telegram.say(USER_ID, `/find ${query}`);
 
   await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
+  // Пошук триває й далі: дочікуємось результату, щоб він не прийшов у чат наступного тесту.
+  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Нічого не знайдено.");
 });
 
 test("Prowlarr відповідає 500 → зрозуміле повідомлення, без ключів і адрес", async () => {
