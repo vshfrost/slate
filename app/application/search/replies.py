@@ -5,6 +5,7 @@
 
 from typing import TYPE_CHECKING
 
+from application.chat.commands import FIND_BUTTON
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow
 from domain.identity.access import Action
@@ -42,7 +43,12 @@ def short(query: str) -> str:
 
 
 def accepted(query: str) -> OutgoingMessage:
-    return OutgoingMessage(title=ACCEPTED_TITLE, text=f"Зрозумів, шукаю {short(query)}")
+    # Після відповіді на «Що шукати?» саме це повідомлення повертає кнопку, прибрану запитанням.
+    return OutgoingMessage(
+        title=ACCEPTED_TITLE,
+        text=f"Зрозумів, шукаю {short(query)}",
+        keyboard_button=FIND_BUTTON,
+    )
 
 
 def search_failed(query: str, reason: str) -> OutgoingMessage:
@@ -66,7 +72,7 @@ def release_card(record: SearchRecord, number: int, row: SearchRow) -> OutgoingM
         f"Вага: {size_text(row.size)}",
         f"Сідери: {seeders}",
         "Українська доріжка: 🇺🇦" if row.ua else "",
-        f"Порада: {row.advice}",
+        f"Порада: {row.advice}" if _checked(row) else "",
         row.owned,
         f"Перевірка: {row.check}" if row.check else "",
         row.dv_note,
@@ -114,6 +120,11 @@ _VERDICT = {
 
 def short_verdict(verdict: Verdict) -> str:
     return _SHORT_VERDICT[verdict]
+
+
+def _checked(row: SearchRow) -> bool:
+    """Чи прочитано файл: лише такій роздачі можна вірити як придатній."""
+    return row.check not in ("", _SHORT_VERDICT[Verdict.UNKNOWN])
 
 
 def dv_note(named: ParsedRelease, found: str, *, was: str, now: str) -> str:
@@ -216,7 +227,11 @@ def _line(row: SearchRow, *, advice: bool = True) -> str:
     seeders = "?" if row.seeders < 0 else str(row.seeders)
     parts = [_quality(row), size_text(row.size)]
     if advice:
-        parts += [f"👤{seeders}", "🇺🇦" if row.ua else "", row.owned or row.advice]
+        parts += [f"👤{seeders}", "🇺🇦" if row.ua else ""]
+        if _checked(row):
+            parts.append(row.owned or row.advice)
+        else:
+            parts += [row.owned, _SHORT_VERDICT[Verdict.UNKNOWN]]
     return " · ".join(part for part in parts if part)
 
 
@@ -233,13 +248,16 @@ def _has_quality(record: SearchRecord, star: SearchRow | None) -> bool:
     судимо лише за роздільністю й джерелом, щоб не казати «нема» через брак даних каталогу."""
     if record.rated:
         return is_quality(star)
-    return any(is_quality(r) and not r.advice.startswith("🔴") for r in record.rows)
+    return any(
+        _checked(r) and is_quality(r) and not r.advice.startswith("🔴")
+        for r in record.rows
+    )
 
 
 def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     """Текст і кнопки сторінки `page` (з 1)."""
     rows = record.rows
-    star, disc = best_picks(rows)
+    star, disc = best_picks([row for row in rows if _checked(row)])
     picks = [
         (icon, rows.index(pick) + 1, pick)
         for icon, pick in (("⭐", star), ("📀", disc))

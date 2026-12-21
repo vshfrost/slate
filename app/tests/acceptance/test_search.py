@@ -1,6 +1,7 @@
 """Кроки для features/search_*.feature."""
 
 import asyncio
+import contextlib
 import logging
 import time as time_module
 import urllib.request
@@ -38,16 +39,17 @@ from application.ports.probe import ProbeData
 from application.ports.searches import SearchRow
 from application.ports.torrents import DownloadTorrent, TorrentSource
 from application.search.check import (
-    AUTO_CHECK_JOB,
     CHECK_JOB,
     CHECK_TITLE,
-    AutoCheck,
+    SEARCH_CHECK_JOB,
+    SEARCH_DELIVER_JOB,
     CheckFile,
     RunCheck,
+    SearchCheck,
 )
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
-from application.search.run import RunSearch
+from application.search.run import DeliverSearch, RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
 from application.series.register import RegisterSeries
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
@@ -116,6 +118,9 @@ scenarios(
     "features/search_series_filter.feature",
     "features/search_doubt.feature",
     "features/parallel_releases.feature",
+    "features/search_checked.feature",
+    "features/search_unchecked.feature",
+    "features/search_resume.feature",
     "features/stream_files.feature",
     "features/download_files.feature",
 )
@@ -213,14 +218,67 @@ def run_check(
     return RunCheck(uow=uow, messenger=messenger, check_file=check_file, clock=clock)
 
 
+class SearchJobs:
+    """Задачі перевірки роздач і надсилання результату: бере з черги й виконує, як воркер."""
+
+    def __init__(
+        self,
+        portal: BlockingPortal,
+        engine: AsyncEngine,
+        clock: FakeClock,
+        check: SearchCheck,
+        deliver: DeliverSearch,
+    ) -> None:
+        self.portal = portal
+        self.check = check
+        self.deliver = deliver
+        self.checks = PostgresJobQueue(engine, clock, only=(SEARCH_CHECK_JOB,))
+        self.deliveries = PostgresJobQueue(engine, clock, only=(SEARCH_DELIVER_JOB,))
+        self.search: Job | None = None  # остання виконана задача пошуку
+
+    async def claim_check(self) -> Job:
+        job = await self.checks.claim("test")
+        assert job is not None, "задачі перевірки роздачі нема в черзі"
+        return job
+
+    async def run_check(self, job: Job) -> None:
+        await self.check.execute(job.payload)
+        await self.checks.complete(job.id, attempt=job.attempts)
+
+    async def check_all(self) -> None:
+        while (job := await self.checks.claim("test")) is not None:
+            await self.run_check(job)
+
+    async def deliver_all(self) -> None:
+        while (job := await self.deliveries.claim("test")) is not None:
+            await self.deliver.execute(job.payload)
+            await self.deliveries.complete(job.id, attempt=job.attempts)
+
+    def finish(self) -> None:
+        """Усі перевірки, що чекають, і надсилання результату."""
+        self.portal.call(self.check_all)
+        self.portal.call(self.deliver_all)
+
+
 @pytest.fixture
-def auto_check(
+def jobs(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     check_file: CheckFile,
     clock: FakeClock,
-) -> AutoCheck:
-    return AutoCheck(uow=uow, messenger=messenger, check_file=check_file, clock=clock)
+    queue: PostgresJobQueue,
+) -> SearchJobs:
+    check = SearchCheck(
+        uow=uow,
+        messenger=messenger,
+        check_file=check_file,
+        clock=clock,
+        queue=queue,
+    )
+    deliver = DeliverSearch(uow=uow, messenger=messenger)
+    return SearchJobs(portal, engine, clock, check, deliver)
 
 
 @pytest.fixture(autouse=True)
@@ -259,6 +317,8 @@ def chat(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
             messenger=messenger,
+            queue=queue,
+            clock=clock,
         ),
         waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
@@ -306,7 +366,11 @@ def clicks(
             queue=queue,
             clock=clock,
             listing=NowList(
-                streamer=streamer, downloads=downloads, messenger=messenger
+                streamer=streamer,
+                downloads=downloads,
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, ids),
@@ -783,6 +847,7 @@ def searches(
     chat: HandleChatMessage,
     run_search: RunSearch,
     queue: PostgresJobQueue,
+    jobs: SearchJobs,
     message: str,
 ) -> None:
     portal.call(chat.execute, ChatPerson("1002"), message)
@@ -790,6 +855,7 @@ def searches(
     assert job is not None, "задачі пошуку нема в черзі"
     assert job.kind == SEARCH_JOB
     portal.call(run_search.execute, job.payload)
+    jobs.finish()
 
 
 @when(parsers.parse('людина шукає "{message}" ще раз'))
@@ -798,6 +864,7 @@ def searches_again(
     chat: HandleChatMessage,
     run_search: RunSearch,
     new_queue: Callable[[], PostgresJobQueue],
+    jobs: SearchJobs,
     message: str,
 ) -> None:
     """У черзі лишилися задачі першого пошуку (перевірка роздач): береться саме задача пошуку."""
@@ -807,6 +874,7 @@ def searches_again(
         job = portal.call(new_queue().claim, "test")
     assert job is not None, "задачі пошуку нема в черзі"
     portal.call(run_search.execute, job.payload)
+    jobs.finish()
 
 
 @given(parsers.parse('людина натискає кнопку "{label}"'))
@@ -961,11 +1029,15 @@ def search_failed_for_good(
 
 @when("воркер виконує ту саму задачу пошуку двічі")
 def runs_search_twice(
-    portal: BlockingPortal, run_search: RunSearch, queue: PostgresJobQueue
+    portal: BlockingPortal,
+    run_search: RunSearch,
+    queue: PostgresJobQueue,
+    jobs: SearchJobs,
 ) -> None:
     job = portal.call(_claim, queue, SEARCH_JOB)
     portal.call(run_search.execute, job.payload)
     portal.call(run_search.execute, job.payload)
+    jobs.finish()
 
 
 @when("канал не приймає результат, а повтор задачі вдається")
@@ -974,13 +1046,17 @@ def runs_search_after_outage(
     run_search: RunSearch,
     queue: PostgresJobQueue,
     messenger: FakeMessenger,
+    jobs: SearchJobs,
 ) -> None:
     job = portal.call(_claim, queue, SEARCH_JOB)
+    portal.call(run_search.execute, job.payload)
+    portal.call(jobs.check_all)
+    delivery = portal.call(_claim, jobs.deliveries, SEARCH_DELIVER_JOB)
     messenger.unavailable = True
     with pytest.raises(MessengerUnavailable):
-        portal.call(run_search.execute, job.payload)
+        portal.call(jobs.deliver.execute, delivery.payload)
     messenger.unavailable = False
-    portal.call(run_search.execute, job.payload)
+    portal.call(jobs.deliver.execute, delivery.payload)
 
 
 @then(parsers.parse("результат разом із заголовком не довший за {limit:d} символів"))
@@ -1015,17 +1091,14 @@ async def _claim(queue: PostgresJobQueue, kind: str) -> Job:
     raise AssertionError(f"задачі {kind} нема в черзі")
 
 
-@given("автоперевірку пропущено")
-def skip_auto_check(portal: BlockingPortal, queue: PostgresJobQueue) -> None:
-    portal.call(_claim, queue, AUTO_CHECK_JOB)
-
-
-@when("воркер виконує автоперевірку")
-def run_auto_check(
-    portal: BlockingPortal, auto_check: AutoCheck, queue: PostgresJobQueue
-) -> None:
-    job = portal.call(_claim, queue, AUTO_CHECK_JOB)
-    portal.call(auto_check.execute, job.payload)
+@given("виклики перевірок пошуку забуто")
+@when("виклики перевірок пошуку забуто")
+def forget_search_checks(streamer: FakeStreamer, probe: FakeProbe) -> None:
+    """Далі сценарій дивиться лише на те, що зробили дії після пошуку."""
+    for calls in (streamer.added, streamer.removed, streamer.preloaded):
+        calls.clear()
+    streamer.speed_waits.clear()
+    probe.calls.clear()
 
 
 def _last_keyboard(messenger: FakeMessenger) -> list[Button]:
@@ -1257,7 +1330,13 @@ def stored_runtime(
     assert portal.call(read) == [minutes]
 
 
+@given("у файлі нема тривалості")
+def file_without_duration(probe: FakeProbe) -> None:
+    probe.duration = 0.0
+
+
 @given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+@when(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
 def measured_speed(streamer: FakeStreamer, mbps: int) -> None:
     streamer.speeds = [float(mbps)]
 
@@ -1775,10 +1854,14 @@ def series_rows(messenger: FakeMessenger, count: int, fragment: str) -> None:
 
 @when("воркер виконує пошук")
 def runs_search(
-    portal: BlockingPortal, run_search: RunSearch, queue: PostgresJobQueue
+    portal: BlockingPortal,
+    run_search: RunSearch,
+    queue: PostgresJobQueue,
+    jobs: SearchJobs,
 ) -> None:
     job = portal.call(_claim, queue, SEARCH_JOB)
     portal.call(run_search.execute, job.payload)
+    jobs.finish()
 
 
 @then(parsers.re(r"автори збережених пошуків: (?P<people>.+)$"))
@@ -2095,3 +2178,215 @@ def both_written(tmp_path: Path) -> None:
 def history_kind(portal: BlockingPortal, engine: AsyncEngine, what: str) -> None:
     rows = _rows(portal, engine, "SELECT to_jsonb(v)->'series' FROM views v")
     assert [tuple(row) for row in rows] == [(what == "серіал",)]
+
+
+# --- Результат після перевірок (features/search_checked, unchecked, resume) ---
+
+
+@when("виконано лише задачу пошуку")
+def runs_search_only(
+    portal: BlockingPortal,
+    run_search: RunSearch,
+    engine: AsyncEngine,
+    clock: FakeClock,
+    jobs: SearchJobs,
+) -> None:
+    searches_queue = PostgresJobQueue(engine, clock, only=(SEARCH_JOB,))
+    jobs.search = portal.call(_claim, searches_queue, SEARCH_JOB)
+    portal.call(run_search.execute, jobs.search.payload)
+
+
+@when("задачу пошуку виконують ще раз")
+def reruns_search(
+    portal: BlockingPortal, run_search: RunSearch, jobs: SearchJobs
+) -> None:
+    assert jobs.search is not None
+    portal.call(run_search.execute, jobs.search.payload)
+
+
+@then(parsers.parse('у чаті лише «шукаю» для "{query}"'))
+def only_searching(messenger: FakeMessenger, query: str) -> None:
+    assert [m.text for m in messenger.sent] == [f"Зрозумів, шукаю {query}"]
+    assert messenger.edits == []
+
+
+@then(parsers.parse("задач перевірки роздач у черзі: {count:d}"))
+def checks_queued(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    rows = _rows(
+        portal,
+        engine,
+        "SELECT id FROM jobs WHERE kind = 'search_check' AND state = 'queued'",
+    )
+    assert len(rows) == count
+
+
+@when(parsers.parse("воркер перевіряє роздач: {count:d}"))
+def checks_some(portal: BlockingPortal, jobs: SearchJobs, count: int) -> None:
+    for _ in range(count):
+        portal.call(jobs.run_check, portal.call(jobs.claim_check))
+
+
+@when("воркер перевіряє всі роздачі")
+def checks_all(jobs: SearchJobs) -> None:
+    jobs.finish()
+
+
+@when("воркер надсилає результат")
+def delivers(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    portal.call(jobs.deliver_all)
+
+
+@then("результат надіслано один раз")
+def delivered_once(messenger: FakeMessenger) -> None:
+    results = [
+        m for m in messenger.sent if m.title.startswith("🔎 ") and m.title != ACK_TITLE
+    ]
+    assert len(results) == 1
+
+
+@then(parsers.re(r"перевірено по черзі: (?P<links>.+)$"))
+def checked_in_order(streamer: FakeStreamer, links: str) -> None:
+    assert streamer.added == [info_hash_of(link) for link in _quoted(links)]
+
+
+@then(parsers.parse("у кожному з {count:d} пошуків перевірено роздач: {checked:d}"))
+def checked_per_search(
+    portal: BlockingPortal, engine: AsyncEngine, count: int, checked: int
+) -> None:
+    rows = _rows(portal, engine, "SELECT data FROM searches")
+    found = [
+        sum(bool(r["check"]) for r in cast(dict[str, Any], data)["rows"])
+        for (data,) in rows
+    ]
+    assert found == [checked] * count
+
+
+@given(parsers.parse('роздача "{link}" мертва'))
+def dead_release(streamer: FakeStreamer, link: str) -> None:
+    streamer.dead_links.add(link)
+
+
+@given(parsers.parse('перевірка файлу роздачі "{link}" падає з несподіваною помилкою'))
+def probe_crashes(probe: FakeProbe, link: str) -> None:
+    original = probe.probe
+
+    async def crashes(url: str, within: float) -> ProbeData:
+        if info_hash_of(link) in url:
+            raise RuntimeError("несподіваний збій перевірки")
+        return await original(url, within)
+
+    probe.probe = crashes  # type: ignore[method-assign]
+
+
+@given("тривалість твору за TMDB невідома")
+def runtime_unknown(catalog: FakeCatalog) -> None:
+    catalog.runtime = None
+
+
+@then(parsers.parse('останнє повідомлення не містить "{fragment}"'))
+def last_has_not(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment not in messenger.sent[-1].text
+
+
+@when("першу перевірку роздачі виконують двічі")
+def check_job_twice(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    job = portal.call(jobs.claim_check)
+    portal.call(jobs.check.execute, job.payload)
+    portal.call(jobs.check.execute, job.payload)
+
+
+@when("дві останні перевірки закінчуються одночасно")
+def checks_finish_together(
+    portal: BlockingPortal, jobs: SearchJobs, probe: FakeProbe
+) -> None:
+    first = portal.call(jobs.claim_check)
+    second = portal.call(jobs.claim_check)
+    original = probe.probe
+
+    async def both() -> None:
+        together = asyncio.Barrier(2)
+
+        async def waits(url: str, within: float) -> ProbeData:
+            await together.wait()
+            return await original(url, within)
+
+        probe.probe = waits  # type: ignore[method-assign]
+        async with asyncio.timeout(10):
+            await asyncio.gather(jobs.run_check(first), jobs.run_check(second))
+
+    portal.call(both)
+
+
+@then(parsers.parse("задач надсилання результату поставлено: {count:d}"))
+def deliveries_queued(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    rows = _rows(portal, engine, "SELECT id FROM jobs WHERE kind = 'search_deliver'")
+    assert len(rows) == count
+
+
+@when("задачу надсилання результату виконують двічі")
+def delivery_twice(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    job = portal.call(_claim, jobs.deliveries, SEARCH_DELIVER_JOB)
+    portal.call(jobs.deliver.execute, job.payload)
+    portal.call(jobs.deliver.execute, job.payload)
+
+
+def _stall_first_probe(
+    portal: BlockingPortal, probe: FakeProbe, held: Held
+) -> asyncio.Event:
+    """Перший ffprobe стоїть, доки `held.gate` не відкриють; подія — він дійшов."""
+    original = probe.probe
+    stalled: list[str] = []
+
+    async def new_event() -> asyncio.Event:
+        return asyncio.Event()
+
+    reached = portal.call(new_event)
+    held.gate = portal.call(new_event)
+
+    async def stalls_first(url: str, within: float) -> ProbeData:
+        if not stalled:
+            stalled.append(url)
+            assert held.gate is not None
+            reached.set()
+            await held.gate.wait()
+        return await original(url, within)
+
+    probe.probe = stalls_first  # type: ignore[method-assign]
+    return reached
+
+
+@when("воркер зупиняють посеред перевірки роздачі")
+def stopped_mid_check(
+    portal: BlockingPortal, jobs: SearchJobs, probe: FakeProbe, held: Held
+) -> None:
+    job = portal.call(jobs.claim_check)
+    reached = _stall_first_probe(portal, probe, held)
+
+    async def stop() -> None:
+        running = asyncio.create_task(jobs.check.execute(job.payload))
+        async with asyncio.timeout(10):
+            await reached.wait()
+        running.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await running
+        # Як воркер: перервану задачу повертає в чергу.
+        await jobs.checks.requeue(job.id, attempt=job.attempts)
+
+    portal.call(stop)
+
+
+@when("перевірка першого пошуку триває, а перевірка другого проходить повністю")
+def two_searches_check(
+    portal: BlockingPortal, jobs: SearchJobs, probe: FakeProbe, held: Held
+) -> None:
+    first = portal.call(jobs.claim_check)
+    second = portal.call(jobs.claim_check)
+    reached = _stall_first_probe(portal, probe, held)
+    held.future = portal.start_task_soon(jobs.run_check, first)
+    portal.call(reached.wait)
+    portal.call(jobs.run_check, second)
+
+
+@when("перевірка першого пошуку закінчується")
+def first_search_check_finishes(portal: BlockingPortal, held: Held) -> None:
+    _finish(portal, held)

@@ -88,6 +88,8 @@ def chat(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
             messenger=messenger,
+            queue=queue,
+            clock=clock,
         ),
         watched_list=parts.listing,
         watched_notes=parts.notes,
@@ -137,7 +139,11 @@ def clicks(
             queue=queue,
             clock=clock,
             listing=NowList(
-                streamer=streamer, downloads=downloads, messenger=messenger
+                streamer=streamer,
+                downloads=downloads,
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, SequentialIds(start=800)),

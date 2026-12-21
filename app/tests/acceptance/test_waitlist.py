@@ -218,6 +218,8 @@ class World:
             streamer=self.streamer,
             downloads=self.downloads,
             messenger=self.messenger,
+            queue=self.queue,
+            clock=self.clock,
         )
 
 

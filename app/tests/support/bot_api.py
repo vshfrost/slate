@@ -18,6 +18,8 @@ class FakeBotApi:
         self.calls: list[tuple[str, dict[str, Any]]] = []
         self._queued: defaultdict[str, list[Answer]] = defaultdict(list)
         self._message_id = 0
+        # Прийняті повідомлення бота: (message_id, тіло запиту).
+        self.delivered: list[tuple[int, dict[str, Any]]] = []
         # Черга оновлень для getUpdates; `on_idle` — коли віддавати вже нічого.
         self.updates: list[dict[str, Any]] = []
         self.on_idle: Callable[[], None] = lambda: None
@@ -60,6 +62,7 @@ class FakeBotApi:
             status, payload = 200, {"ok": True, "result": True}
         else:
             self._message_id += 1
+            self.delivered.append((self._message_id, body))
             status, payload = (
                 200,
                 {"ok": True, "result": {"message_id": self._message_id}},

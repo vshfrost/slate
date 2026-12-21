@@ -84,19 +84,41 @@ class TelegramMessenger:
         await self._save(key, state, buttons)
         rendered = _render(state)
         fits = _visible_length(rendered) <= CAPTION_LIMIT
+        markup = _markup(keyboard)
+        if not keyboard and message.keyboard_button is not None:
+            markup = _reply_keyboard(message.keyboard_button)
         if message.image is not None:
             photo: dict[str, Any] = {"photo": message.image}
             if fits:
-                photo |= _caption(rendered) | _markup(keyboard)
+                photo |= _caption(rendered) | markup
             try:
                 state["photo_id"] = await self._post_message("sendPhoto", photo)
                 state["image"] = message.image
             except _PictureRefused:
                 logger.warning("Telegram не взяв картинку: повідомлення йде без неї")
         if state["photo_id"] is None or not fits:
-            state["text_id"] = await self._send_text(rendered, keyboard)
+            state["text_id"] = await self._send_text(rendered, markup)
         await self._save(key, state)
         return SentMessage(id=key)
+
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        """`ForceReply`; `selective` відкриває поле відповіді згаданому й автору `reply_to`."""
+        rendered = _render(
+            {
+                "title": message.title,
+                "text": message.text,
+                "mention": await self._mention(message.mention),
+            }
+        )
+        body = _html(rendered) | {
+            "reply_markup": {"force_reply": True, "selective": True}
+        }
+        if reply_to is not None:
+            body["reply_parameters"] = {
+                "message_id": int(reply_to),
+                "allow_sending_without_reply": True,
+            }
+        return str(await self._post_message("sendMessage", body))
 
     async def edit(self, sent: SentMessage, change: MessageEdit) -> None:
         async with self._unit_of_work() as tx:
@@ -147,7 +169,7 @@ class TelegramMessenger:
         fits = _visible_length(rendered) <= CAPTION_LIMIT
         if not fits:
             # Спершу текст окремо, тоді підпис прибирається: інакше його можна загубити.
-            new["text_id"] = await self._send_text(rendered, keyboard)
+            new["text_id"] = await self._send_text(rendered, _markup(keyboard))
             # Текст уже в чаті: повтор після збою не має слати його вдруге.
             await self._save(key, {**new, "image": old["image"]})
         if image_changed:
@@ -173,10 +195,8 @@ class TelegramMessenger:
             | _markup(state["buttons"]),
         )
 
-    async def _send_text(self, rendered: str, keyboard: list[Any]) -> int:
-        return await self._post_message(
-            "sendMessage", _html(rendered) | _markup(keyboard)
-        )
+    async def _send_text(self, rendered: str, markup: dict[str, Any]) -> int:
+        return await self._post_message("sendMessage", _html(rendered) | markup)
 
     async def _post_message(self, method: str, body: dict[str, Any]) -> int:
         result = await self._call(method, body)
@@ -291,6 +311,17 @@ def _html(rendered: str) -> dict[str, Any]:
 
 def _markup(keyboard: list[Any]) -> dict[str, Any]:
     return {"reply_markup": {"inline_keyboard": keyboard}} if keyboard else {}
+
+
+def _reply_keyboard(button: str) -> dict[str, Any]:
+    """Постійна клавіатура з одним рядком; без `selective` — для всіх учасників групи."""
+    return {
+        "reply_markup": {
+            "keyboard": [[{"text": button}]],
+            "is_persistent": True,
+            "resize_keyboard": True,
+        }
+    }
 
 
 def _retry_after(answer: Mapping[str, Any]) -> float:

@@ -33,15 +33,18 @@ class NowClicks:
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
+        page = data.get("p", 1)
         if action is Action.NOW:
-            await self.listing.show()
+            await self.listing.show(page if type(page) is int else 1)
             return True
         info_hash, until = data.get("h"), data.get("until")
-        if not isinstance(info_hash, str) or not info_hash:
+        if not isinstance(info_hash, str) or not info_hash or type(page) is not int:
             return False
         now = int(self.clock.now().timestamp())
         if action is Action.DROP:
-            await self._ask(info_hash, until=now + int(CONFIRM_FOR.total_seconds()))
+            await self._ask(
+                info_hash, until=now + int(CONFIRM_FOR.total_seconds()), page=page
+            )
             return True
         if type(until) is not int:
             return False
@@ -54,7 +57,7 @@ class NowClicks:
         )
         return True
 
-    async def _ask(self, info_hash: str, *, until: int) -> None:
+    async def _ask(self, info_hash: str, *, until: int, page: int) -> None:
         try:
             title = (await self.streamer.listed()).get(info_hash)
         except TorrentsUnavailable:
@@ -64,7 +67,7 @@ class NowClicks:
             await self.messenger.send(replies.message(replies.GONE))
             return
         await self.messenger.send(
-            replies.confirm(info_hash, title or info_hash, until=until)
+            replies.confirm(info_hash, title or info_hash, until=until, page=page)
         )
 
 

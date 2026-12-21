@@ -20,8 +20,13 @@ from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.now.remove import STREAM_REMOVE_JOB
+from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
 from application.remux.run import REMUX_JOB
-from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
+from application.search.check import (
+    CHECK_JOB,
+    SEARCH_CHECK_JOB,
+    SEARCH_DELIVER_JOB,
+)
 from application.search.start import SEARCH_JOB
 from application.series.check import (
     SERIES_CHECK_JOB,
@@ -70,13 +75,16 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         **({REMUX_JOB: remux.execute} if remux else {}),
         SEARCH_JOB: container.run_search.execute,
         CHECK_JOB: container.run_check.execute,
-        AUTO_CHECK_JOB: container.auto_check.execute,
+        SEARCH_CHECK_JOB: container.search_check.execute,
+        SEARCH_DELIVER_JOB: container.deliver_search.execute,
         STREAM_JOB: container.stream_release.execute,
         MEASURE_JOB: container.measure_speed.execute,
         DOWNLOAD_JOB: container.download_release.execute,
         READY_JOB: container.watch_download.execute,
         REFRESH_JOB: container.downloads_list.refresh,
         STREAM_REMOVE_JOB: container.remove_stream.execute,
+        NOW_WATCH_JOB: container.now_list.refresh,
+        NOW_REFRESH_JOB: container.now_list.refresh,
         WAIT_SCAN_JOB: container.scan_waitlist.execute,
         WAIT_CHECK_JOB: container.check_waiting.execute,
         SERIES_SCAN_JOB: container.scan_series.execute,
@@ -103,7 +111,9 @@ class Worker:
         # Ремукс триває довго, тому йде окремою смугою: решта черги його не чекає.
         self._processor = JobProcessor(
             queue=PostgresJobQueue(
-                container.engine, container.clock, skip=(REMUX_JOB,)
+                container.engine,
+                container.clock,
+                skip=(REMUX_JOB, SEARCH_CHECK_JOB),
             ),
             handlers=handlers,
             retry=retry,
@@ -125,6 +135,18 @@ class Worker:
             ),
         )
         self._has_lane = bool(remux_handlers)
+        # Перевірок у пошуку сотні: вони мають свої місця, щоб решта задач їх не чекала.
+        check_handlers = {k: v for k, v in handlers.items() if k == SEARCH_CHECK_JOB}
+        self._checks = JobProcessor(
+            queue=PostgresJobQueue(
+                container.engine, container.clock, only=(SEARCH_CHECK_JOB,)
+            ),
+            handlers=check_handlers,
+            retry=retry,
+            clock=container.clock,
+            worker_id=worker_id,
+        )
+        self._has_checks = bool(check_handlers)
         self._scheduler = Scheduler(
             queue=container.job_queue,
             clock=container.clock,
@@ -149,6 +171,26 @@ class Worker:
                         stop=stop,
                     )
                 )
+                if self._has_checks:
+                    tasks.create_task(
+                        run_worker(
+                            processor=self._checks,
+                            # Розклад веде головний цикл.
+                            scheduler=Scheduler(
+                                queue=self._container.job_queue,
+                                clock=self._container.clock,
+                                zone=ZoneInfo(self._container.settings.timezone),
+                                entries=(),
+                                grace=timedelta(),
+                            ),
+                            signal=PostgresJobSignal(self._container.engine),
+                            pace=Pace(
+                                poll_interval=self._poll_interval,
+                                concurrency=self._concurrency,
+                            ),
+                            stop=stop,
+                        )
+                    )
                 if self._has_lane:
                     tasks.create_task(
                         run_lane(

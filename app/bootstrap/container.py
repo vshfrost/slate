@@ -5,11 +5,13 @@
 """
 
 import asyncio
+import logging
 from dataclasses import dataclass, replace
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.add import DownloadRelease
 from application.download.progress import DownloadsList
@@ -20,12 +22,12 @@ from application.now.show import NowList
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
-from application.ports.messenger import Messenger
+from application.ports.messenger import Messenger, Questioner
 from application.remux.run import AutoRemux
-from application.search.check import AutoCheck, CheckFile, RunCheck
+from application.search.check import CheckFile, RunCheck, SearchCheck
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
-from application.search.run import RunSearch
+from application.search.run import DeliverSearch, RunSearch
 from application.search.start import StartSearch
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
@@ -63,6 +65,8 @@ from infrastructure.telegram.messenger import TelegramMessenger
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True, slots=True)
 class Container:
@@ -78,12 +82,14 @@ class Container:
     handle_chat_click: HandleChatClick
     run_search: RunSearch
     run_check: RunCheck
-    auto_check: AutoCheck
+    search_check: SearchCheck
+    deliver_search: DeliverSearch
     stream_release: StreamRelease
     measure_speed: MeasureSpeed
     download_release: DownloadRelease
     watch_download: WatchDownload
     downloads_list: DownloadsList
+    now_list: NowList
     remove_stream: RemoveStream
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
     scan_waitlist: ScanWaitlist
@@ -160,7 +166,14 @@ def build_container(settings: Settings) -> Container:
         space_bytes=download_limit_bytes,
         temporary=temporary_torrents,
     )
-    now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
+    now_list = NowList(
+        streamer=torrserver,
+        downloads=qbittorrent,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        remuxes=unit_of_work if settings.downloads_dir else None,
+    )
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
     fulfil_wait = FulfilWait(uow=unit_of_work)
     run_search = RunSearch(
@@ -183,7 +196,12 @@ def build_container(settings: Settings) -> Container:
     watched_list = WatchedList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
-    watched_notes = WatchedNotes(uow=unit_of_work, messenger=messenger, clock=clock)
+    watched_notes = WatchedNotes(
+        uow=unit_of_work,
+        messenger=messenger,
+        clock=clock,
+        questioner=_questioner(messenger),
+    )
     log_list = LogList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
@@ -211,6 +229,7 @@ def build_container(settings: Settings) -> Container:
             series_list=series_list,
             watched_notes=watched_notes,
             log_view=log_list,
+            find_question=build_find_question(messenger, unit_of_work, clock),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -273,12 +292,15 @@ def build_container(settings: Settings) -> Container:
             check_file=check_file,
             clock=clock,
         ),
-        auto_check=AutoCheck(
+        search_check=SearchCheck(
             uow=unit_of_work,
             messenger=messenger,
             check_file=check_file,
             clock=clock,
+            queue=queue,
+            crashed=lambda error: logger.warning("Перевірка роздачі впала: %s", error),
         ),
+        deliver_search=DeliverSearch(uow=unit_of_work, messenger=messenger),
         stream_release=StreamRelease(
             searches=unit_of_work,
             viewing=unit_of_work,
@@ -325,6 +347,7 @@ def build_container(settings: Settings) -> Container:
             remux=auto_remux,
         ),
         downloads_list=downloads_list,
+        now_list=now_list,
         remove_stream=RemoveStream(
             streamer=torrserver,
             library=library,
@@ -387,6 +410,20 @@ def build_messenger(
         users=unit_of_work,
         bot=settings.chat_bot,
     )
+
+
+def build_find_question(
+    messenger: Messenger, unit_of_work: UnitOfWorkFactory, clock: Clock
+) -> FindQuestion | None:
+    questioner = _questioner(messenger)
+    if questioner is None:
+        return None
+    return FindQuestion(uow=unit_of_work, questioner=questioner, clock=clock)
+
+
+def _questioner(messenger: Messenger) -> Questioner | None:
+    """Питати вміє лише свій бот Telegram."""
+    return messenger if isinstance(messenger, TelegramMessenger) else None
 
 
 def series_crons(settings: Settings) -> tuple[CronSchedule, ...]:

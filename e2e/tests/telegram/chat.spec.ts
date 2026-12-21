@@ -40,7 +40,7 @@ test("натискання кнопок доходить до сценарію: 
   const hash = newHash();
   const { query, release } = await work(hash);
 
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
   await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1"), "1");
   await telegram.press(USER_ID, await shown(/^send/, release), "▶️ Стрім");
 
@@ -57,7 +57,7 @@ test("перше повідомлення нової людини реєстру
   const userId = newUserId();
   const { query } = await work(newHash());
 
-  await telegram.say(userId, query, "Олена");
+  await telegram.say(userId, `/find ${query}`, "Олена");
 
   await shown(/^send/, "Вітаю, Олена!");
   const result = await shown(/^send/, "Сторінка 1");
