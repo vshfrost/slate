@@ -26,6 +26,7 @@ from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import OutgoingMessage
 from application.ports.searches import SearchRecord
+from application.ports.torrents import TorrentFile
 from application.ports.waitlist import WaitEntry
 from application.search.check import CheckFile
 from application.search.clicks import SearchClicks
@@ -71,6 +72,7 @@ scenarios(
     "features/wait_list.feature",
     "features/wait_check.feature",
     "features/wait_buttons.feature",
+    "features/wait_files.feature",
 )
 
 GB = 1024**3
@@ -698,6 +700,18 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             fulfilled=fulfilled,
         ).execute
     portal.call(run, jobs[0].payload)
+
+
+@when(parsers.parse('у роздачах листа лежить файл "{path}"'))
+def listed_file(world: World, path: str) -> None:
+    world.streamer.file_list = [TorrentFile(1, GB, path)]
+
+
+@then("з листа нічого не додано")
+def nothing_added(world: World) -> None:
+    assert world.downloads.added == []
+    assert world.streamer.torrents == {}
+    assert not list((world.root / "strm").rglob("*.strm"))
 
 
 @then("з листа нічого не замовлено")

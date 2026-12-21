@@ -116,6 +116,8 @@ scenarios(
     "features/search_series_filter.feature",
     "features/search_doubt.feature",
     "features/parallel_releases.feature",
+    "features/stream_files.feature",
+    "features/download_files.feature",
 )
 
 GB = 1024**3
@@ -1546,6 +1548,11 @@ def history_row(
         "FROM views v JOIN telegram_users u ON u.user_id = v.user_id",
     )
     assert rows == [(person, title, quality, tracker, clock.now())]
+
+
+@then("у списку стеження за серіалами порожньо")
+def no_watches(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert _rows(portal, engine, "SELECT 1 FROM series_watches") == []
 
 
 @then("історія порожня")
