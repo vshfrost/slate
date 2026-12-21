@@ -73,6 +73,8 @@ _LATIN = [
         "a,b,v,g,g,d,e,e,zh,z,i,i,i,y,k,l,m,n,o,p,r,s,t,u,f,kh,ts,ch,sh,sch,,,y,e,yu,ya,yo",
     )
 ]
+_INITIALS_FROM = 3  # слів у назві, з яких пишуть ініціали
+_GLUED_PART = re.compile(r"(?<=[^\W\d_]{3})(?=[2-9]\b)")  # «Dune2»
 _CYRILLIC = re.compile(r"[а-яіїєґё]", _I)
 
 
@@ -109,6 +111,7 @@ def _title(segment: str, *, film: bool) -> _Title | None:
     if _NUMBERED.match(text):
         return None
     text = " ".join(text.replace(".", " ").replace("_", " ").split())
+    text = _GLUED_PART.sub(" ", text)
     marks = [m.start() for m in (_SEASON_MARK.search(text),) if m]
     if film and (quality := _QUALITY.search(text)):
         marks.append(quality.start())
@@ -156,9 +159,12 @@ def _cyrillic(text: str) -> bool | None:
 
 
 def _spellings(names: Iterable[str]) -> tuple[str, ...]:
-    """Назви твору так, як їх пишуть у файлах: без артикля, лише підзаголовок, латиницею."""
+    """Назви твору так, як їх пишуть у файлах: без артикля, підзаголовок, ініціали, латиницею."""
     found: list[str] = []
     for name in names:
+        words = re.findall(r"\w+", name)
+        if len(words) >= _INITIALS_FROM:
+            found.append("".join(word[0] for word in words))  # «TLOU»
         for text in (name, *_SUBTITLE.split(name)[1:]):
             bare = _ARTICLE.sub("", text)
             found.append(bare)
