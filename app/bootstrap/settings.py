@@ -12,6 +12,7 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
+from bootstrap.version import installed_version
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
@@ -84,8 +85,9 @@ class Settings(BaseSettings):
     # Слот розкладу, що минув давніше, не наздоганяємо.
     schedule_grace_seconds: float = Field(default=600, gt=0)
 
-    # Версія збірки для `/version`; образ отримує її аргументом збірки SLATE_VERSION.
-    version: str = Field(default="dev", min_length=1, max_length=64)
+    # Версія для `/version`: образ Docker задає її аргументом збірки SLATE_VERSION, інакше це
+    # встановлений реліз, а код без релізу — `dev`.
+    version: str = Field(default_factory=installed_version, min_length=1, max_length=64)
 
     # Стеля всіх скачувань slate разом і ваги одного для поради «не влізе» (docs/download.md).
     download_limit_gb: int = Field(default=70, gt=0)
