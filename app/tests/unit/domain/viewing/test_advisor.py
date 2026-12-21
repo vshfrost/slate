@@ -168,9 +168,9 @@ def test_few_seeders_beat_unknown_runtime() -> None:
     assert verdict(runtime_min=None, seeders=1).advice == "🔴 не брати (мало сідерів)"
 
 
-def test_few_data_that_does_not_fit_is_red_does_not_fit() -> None:
+def test_unknown_runtime_that_does_not_fit_is_not_called_does_not_fit() -> None:
     got = verdict(runtime_min=None, space_bytes=50 * GB)
-    assert got.advice == "🔴 не брати (не влізе)"
+    assert got.advice == "🔵 мало даних"
 
 
 def test_file_size_is_used_for_the_bitrate_instead_of_episodes() -> None:

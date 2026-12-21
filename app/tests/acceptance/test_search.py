@@ -97,6 +97,7 @@ scenarios(
     "features/file_check.feature",
     "features/file_advice.feature",
     "features/file_speed.feature",
+    "features/file_unknown.feature",
     "features/auto_check.feature",
     "features/stream_torrserver.feature",
     "features/stream_library.feature",
