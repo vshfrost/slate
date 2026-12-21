@@ -28,7 +28,12 @@ class DownloadClicks:
             await self.listing.show()
             return True
         info_hash, files, until = data.get("h"), data.get("files"), data.get("until")
-        if not isinstance(info_hash, str) or not info_hash:
+        page = data.get("p")  # є, якщо прийшли з `/now`
+        if (
+            not isinstance(info_hash, str)
+            or not info_hash
+            or not isinstance(page, int | None)
+        ):
             return False
         if action is not Action.ITEM and (
             type(files) is not int or files not in (0, 1)
@@ -39,7 +44,7 @@ class DownloadClicks:
             if type(until) is not int:
                 return False
             if now >= until:
-                await self._say(replies.STALE)
+                await self._say(replies.STALE if page is None else replies.STALE_NOW)
                 return True
         try:
             # Категорію перевіряємо на кожному кроці: чужий торент не чіпаємо.
@@ -54,13 +59,14 @@ class DownloadClicks:
             if torrent is None:
                 await self._say(replies.GONE)
             elif action is Action.ITEM:
-                await self.messenger.send(replies.item(torrent))
+                await self.messenger.send(replies.item(torrent, page=page))
             elif type(files) is int and action is Action.REMOVE:
                 await self.messenger.send(
                     replies.confirm(
                         torrent,
                         files=files,
                         until=now + int(CONFIRM_FOR.total_seconds()),
+                        page=page,
                     )
                 )
             elif type(files) is int:

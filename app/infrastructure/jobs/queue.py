@@ -8,7 +8,7 @@ import logging
 from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 
-from sqlalchemy import text, update
+from sqlalchemy import select, text, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -90,7 +90,15 @@ class PostgresJobQueue:
         return JobId(job_id)
 
     async def newest(self, kind: str) -> Mapping[str, JsonValue] | None:
-        raise NotImplementedError
+        statement = (
+            select(JobRow.payload)
+            .where(JobRow.kind == kind)
+            .order_by(JobRow.created_at.desc(), JobRow.id.desc())
+            .limit(1)
+        )
+        async with self._engine.connect() as conn:
+            payload: Mapping[str, JsonValue] | None = await conn.scalar(statement)
+        return payload
 
     async def claim(self, worker: str) -> Job | None:
         async with self._engine.begin() as conn:
