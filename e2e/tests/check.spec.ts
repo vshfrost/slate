@@ -69,6 +69,10 @@ test("magnet-роздача перевіряється без збереженн
   await expect.poll(async () => (await found("✅ стрім ок")).length, wait).toBeGreaterThan(0);
   expect(text((await found("✅ стрім ок")).at(-1)!.body)).toContain("✅ качається 42%");
   const mine = (await torrserver.requests()).filter((r) => r.hash === hash);
-  expect(mine.map((r) => r.action)).toEqual(["add", "stat", "rem"]);
+  // Замір швидкості: прогрів буфера й запити стану — між списком файлів і прибиранням.
+  const actions = mine.map((r) => r.action);
+  expect(actions).toContain("preload");
+  expect(actions).toContain("get");
+  expect(actions.filter((a) => a !== "preload" && a !== "get")).toEqual(["add", "stat", "rem"]);
   expect(mine[0]!.save).toBe(false);
 });

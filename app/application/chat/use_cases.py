@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from application.chat import replies
-from application.chat.commands import parse_command
+from application.chat.commands import command_argument, parse_command
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
@@ -148,6 +148,8 @@ class HandleChatMessage(_ChatUseCase):
             await self.messenger.send(replies.unknown_command())
         elif not await self._permitted(user, action):
             return
+        elif action is Action.SEARCH:
+            await self._find(user, command_argument(text))
         elif action is Action.DOWNLOADS:
             await self.downloads_list.show()
         elif action is Action.NOW:
@@ -164,6 +166,12 @@ class HandleChatMessage(_ChatUseCase):
             await self.log_view.show()
         else:
             await self.messenger.send(self._reply_to(action))
+
+    async def _find(self, user: User, query: str) -> None:
+        if query:
+            await self.start_search.execute(query, user.id)
+        else:
+            await self.messenger.send(replies.find_hint())
 
 
 @dataclass(frozen=True, kw_only=True)

@@ -77,6 +77,14 @@ test("назва в чаті → підтвердження → результа
   expect(logs()).not.toContain(query);
 });
 
+test("/find з назвою в чаті шукає назву без самої команди", async () => {
+  const query = uniqueMarker("знайди");
+
+  await telegram.say(USER_ID, `/find ${query}`);
+
+  await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
+});
+
 test("Prowlarr відповідає 500 → зрозуміле повідомлення, без ключів і адрес", async () => {
   const query = uniqueMarker("збій");
   await prowlarr.fail(query, 500);

@@ -79,7 +79,9 @@ WantedBy=timers.target
 """
 
 
-def _long_running_unit(description: str, command: str, *, environment: str = "") -> str:
+def _long_running_unit(
+    description: str, command: str, *, environment: str = "", service: str = ""
+) -> str:
     return f"""[Unit]
 Description={description}
 Requires={MIGRATE}
@@ -90,7 +92,7 @@ After={MIGRATE}
 ExecStart={PYTHON} {command}
 Restart=on-failure
 RestartSec=5
-
+{service}
 [Install]
 WantedBy=multi-user.target
 """
@@ -107,7 +109,12 @@ def render_units() -> dict[str, str]:
             # Значення з файлу налаштувань перекривають ці типові.
             environment="Environment=SLATE_API_HOST=127.0.0.1 SLATE_API_PORT=8000\n",
         ),
-        WORKER: _long_running_unit("Slate: воркер задач", "-m bootstrap.worker"),
+        WORKER: _long_running_unit(
+            "Slate: воркер задач",
+            "-m bootstrap.worker",
+            # Сигнал зупинки — лише воркеру: ffprobe задач, які він ще доробляє, не вбиваємо.
+            service="KillMode=mixed\n",
+        ),
         TELEGRAM: _long_running_unit(
             "Slate: вхідні повідомлення Telegram", "-m bootstrap.telegram"
         ),

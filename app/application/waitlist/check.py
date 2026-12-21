@@ -39,8 +39,8 @@ from domain.waitlist.wait_picks import (
 WAIT_SCAN_JOB = "wait_scan"
 WAIT_CHECK_JOB = "wait_check"
 WAIT_CRON = CronSchedule.parse("0 9,18 * * *")
-# Воркер виконує задачі по одній, а перевірка триває хвилини: між тайтлами лишаємо
-# місце, щоб пошук із чату не стояв за всім листом.
+# Перевірка триває хвилини й навантажує трекери й TorrServer: тайтли йдуть із паузою,
+# щоб лист не зайняв усі місця воркера.
 SPACING = timedelta(minutes=5)
 
 _VERDICTS: Mapping[Verdict, FileVerdict] = {

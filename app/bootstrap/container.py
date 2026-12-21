@@ -154,6 +154,9 @@ def build_container(settings: Settings) -> Container:
         owned=owned,
         clock=clock,
         chain=chain,
+        advisor=advisor,
+        space_bytes=download_limit_bytes,
+        cleanup=asyncio.Lock(),
     )
     now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
@@ -308,6 +311,7 @@ def build_container(settings: Settings) -> Container:
             limit_bytes=download_limit_bytes,
             remux=auto_remux,
             fulfilled=fulfil_wait,
+            turn=asyncio.Lock(),
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,

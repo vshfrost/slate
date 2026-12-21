@@ -40,7 +40,7 @@ from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
 from infrastructure.jobs.lane import ExclusiveLane
 from infrastructure.jobs.queue import PostgresJobQueue
-from infrastructure.jobs.runner import run_lane, run_worker
+from infrastructure.jobs.runner import Pace, run_lane, run_worker
 from infrastructure.jobs.signal import PostgresJobSignal
 
 logger = logging.getLogger(__name__)
@@ -92,6 +92,7 @@ class Worker:
         settings = container.settings
         self._container = container
         self._poll_interval = timedelta(seconds=settings.worker_poll_seconds)
+        self._concurrency = settings.worker_concurrency
         retry = RetryPolicy(
             max_attempts=settings.job_max_attempts,
             base_delay=timedelta(seconds=settings.job_retry_base_seconds),
@@ -141,7 +142,10 @@ class Worker:
                         processor=self._processor,
                         scheduler=self._scheduler,
                         signal=PostgresJobSignal(self._container.engine),
-                        poll_interval=self._poll_interval,
+                        pace=Pace(
+                            poll_interval=self._poll_interval,
+                            concurrency=self._concurrency,
+                        ),
                         stop=stop,
                     )
                 )

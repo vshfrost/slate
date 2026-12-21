@@ -187,6 +187,8 @@ class World:
                 owned=self.owned,
                 clock=self.clock,
                 chain=chain,
+                advisor=load_advisor_config({}),
+                space_bytes=70 * GB,
             ),
             messenger=self.messenger,
             ids=self.ids,

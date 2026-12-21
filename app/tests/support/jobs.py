@@ -1,6 +1,7 @@
 """Допоміжне для BDD черги: читання стану задач прямо з бази та обробники-фейки."""
 
-from collections.abc import Mapping
+import asyncio
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import datetime
 
@@ -43,3 +44,44 @@ class Handlers:
         self.calls.append(payload)
         if self.always_fail or len(self.calls) <= self.failures:
             raise RuntimeError("зовнішній сервіс недоступний")
+
+
+class Gated:
+    """Обробники, які стоять, доки тест не відпустить; пам'ятають, хто почав і хто скінчив."""
+
+    def __init__(self) -> None:
+        self.started: list[str] = []
+        self.finished: list[str] = []
+        self.gate = asyncio.Event()
+
+    def held(self, kind: str) -> Callable[[Mapping[str, JsonValue]], Awaitable[None]]:
+        async def handle(payload: Mapping[str, JsonValue]) -> None:
+            self.started.append(kind)
+            await self.gate.wait()
+            self.finished.append(kind)
+
+        return handle
+
+    def quick(self, kind: str) -> Callable[[Mapping[str, JsonValue]], Awaitable[None]]:
+        async def handle(payload: Mapping[str, JsonValue]) -> None:
+            self.started.append(kind)
+            self.finished.append(kind)
+
+        return handle
+
+    def broken(self, kind: str) -> Callable[[Mapping[str, JsonValue]], Awaitable[None]]:
+        async def handle(payload: Mapping[str, JsonValue]) -> None:
+            self.started.append(kind)
+            raise RuntimeError("зовнішній сервіс недоступний")
+
+        return handle
+
+    def brief(
+        self, kind: str, seconds: float
+    ) -> Callable[[Mapping[str, JsonValue]], Awaitable[None]]:
+        async def handle(payload: Mapping[str, JsonValue]) -> None:
+            self.started.append(kind)
+            await asyncio.sleep(seconds)
+            self.finished.append(kind)
+
+        return handle

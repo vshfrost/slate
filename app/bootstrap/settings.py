@@ -75,11 +75,13 @@ class Settings(BaseSettings):
 
     # Воркер: як часто звіряти чергу, якщо сповіщень нема.
     worker_poll_seconds: float = Field(default=5, gt=0)
+    # Скільки задач воркер виконує одночасно; авторемукс — окремою смугою понад це число.
+    worker_concurrency: int = Field(default=4, ge=1)
     job_max_attempts: int = Field(default=5, ge=1)
     job_retry_base_seconds: float = Field(default=30, gt=0)
     job_retry_max_seconds: float = Field(default=3600, gt=0)
-    # Задача, захоплена давніше, вважається покинутою воркером, що впав.
-    job_abandoned_after_seconds: float = Field(default=900, gt=0)
+    # Воркер, що працює над задачею, поновлює захоплення; без поновлення стільки часу вона покинута.
+    job_abandoned_after_seconds: float = Field(default=60, gt=0)
     # Коли перевіряти неповні серіали, за `timezone`: `09:00,18:00`.
     series_check_times: Annotated[tuple[time, ...], NoDecode] = (time(9), time(18))
     # Слот розкладу, що минув давніше, не наздоганяємо.
@@ -214,6 +216,7 @@ class Settings(BaseSettings):
         "download_limit_gb",
         "tv_dolby_vision",
         "tv_max_mbps",
+        "worker_concurrency",
         mode="before",
     )
     @classmethod

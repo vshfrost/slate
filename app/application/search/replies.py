@@ -11,6 +11,7 @@ from domain.identity.access import Action
 from domain.releases.file_check import Track, Verdict
 from domain.releases.quality_sort import best_picks, is_quality
 from domain.releases.release_parse import ParsedRelease
+from domain.viewing.advisor import bitrate_mbps
 
 PAGE_SIZE = 8
 ROW_BUTTONS = 3  # notificator: не більше 3 кнопок у рядку
@@ -125,9 +126,12 @@ def dv_note(named: ParsedRelease, found: str, *, was: str, now: str) -> str:
     return f"Dolby Vision: {title}, у файлі {found}; екран покаже {now}{before}"
 
 
-def _tracks(prefix: str, tracks: tuple[Track, ...]) -> str:
+def _tracks(prefix: str, tracks: tuple[Track, ...], *, spoken: bool = True) -> str:
+    """`spoken` — доріжка з мовою (звук, субтитри): без тега вона «мова невідома»."""
     items = "; ".join(
-        f"#{t.index} {t.codec} {t.language}" + (f" «{t.title}»" if t.title else "")
+        f"#{t.index} {t.codec} "
+        + ("мова невідома" if spoken and t.language == "und" else t.language)
+        + (f" «{t.title}»" if t.title else "")
         for t in tracks
     )
     return f"{prefix}: {items}" if items else ""
@@ -135,6 +139,22 @@ def _tracks(prefix: str, tracks: tuple[Track, ...]) -> str:
 
 def _cut(text: str) -> str:
     return text if len(text) <= MAX_REPORT else text[: MAX_REPORT - 1] + "…"
+
+
+def _number(value: float) -> str:
+    return f"{value:.1f}".removesuffix(".0").replace(".", ",")
+
+
+def _duration_line(check: FileCheck) -> str:
+    """«Тривалість: 2 год 45 хв · бітрейт 25,4 Мбіт/с» за перевіреним файлом."""
+    seconds = check.analysis.duration
+    if not seconds:
+        return ""
+    hours, minutes = divmod(round(seconds / 60), 60)
+    length = f"{hours} год {minutes} хв" if hours else f"{minutes} хв"
+    bitrate = bitrate_mbps(check.file_bytes or 0, seconds / 60)
+    rate = "" if bitrate is None else f" · бітрейт {_number(bitrate)} Мбіт/с"
+    return f"Тривалість: {length}{rate}"
 
 
 def check_report(row: SearchRow, check: FileCheck) -> str:
@@ -150,9 +170,13 @@ def check_report(row: SearchRow, check: FileCheck) -> str:
             _VERDICT[analysis.verdict],
             *(f"• {problem}" for problem in analysis.problems),
             row.dv_note or f"Екран покаже: {row.hdr}",
+            _duration_line(check),
+            ""
+            if check.measured_mbps is None
+            else f"Виміряна швидкість: {_number(check.measured_mbps)} Мбіт/с",
             f"Порада: {row.advice}",
             row.owned,
-            _tracks("Відео", analysis.video),
+            _tracks("Відео", analysis.video, spoken=False),
             _tracks("Аудіо", analysis.audio),
             _tracks("Субтитри", analysis.subtitles),
         ]

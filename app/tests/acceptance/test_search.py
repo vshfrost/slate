@@ -1,13 +1,16 @@
 """Кроки для features/search_*.feature."""
 
+import asyncio
 import logging
+import time as time_module
 import urllib.request
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
+from concurrent.futures import Future
 from dataclasses import dataclass, replace
 from datetime import time, timedelta
 from pathlib import Path
 from typing import Any, cast
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -31,6 +34,9 @@ from application.ports.messenger import (
     MessengerUnavailable,
     OutgoingMessage,
 )
+from application.ports.probe import ProbeData
+from application.ports.searches import SearchRow
+from application.ports.torrents import DownloadTorrent, TorrentSource
 from application.search.check import (
     AUTO_CHECK_JOB,
     CHECK_JOB,
@@ -95,6 +101,9 @@ scenarios(
     "features/search_failures.feature",
     "features/release_card.feature",
     "features/file_check.feature",
+    "features/file_advice.feature",
+    "features/file_speed.feature",
+    "features/file_unknown.feature",
     "features/auto_check.feature",
     "features/stream_torrserver.feature",
     "features/stream_library.feature",
@@ -106,6 +115,7 @@ scenarios(
     "features/search_films.feature",
     "features/search_series_filter.feature",
     "features/search_doubt.feature",
+    "features/parallel_releases.feature",
 )
 
 GB = 1024**3
@@ -1180,6 +1190,92 @@ def probed_biggest(probe: FakeProbe, limit: int) -> None:
     assert 0 < timeout <= limit
 
 
+# --- Порада з файлу ---
+
+
+@given(
+    parsers.parse(
+        "у файлі найбільше відео {gigabytes} ГБ тривалістю {minutes:d} хвилин"
+    )
+)
+def file_size_and_duration(
+    streamer: FakeStreamer, probe: FakeProbe, gigabytes: str, minutes: int
+) -> None:
+    size = int(float(gigabytes.replace(",", ".")) * GB)
+    streamer.file_list = [TorrentFile(2, size, "Film/film.mkv")]
+    probe.duration = minutes * 60.0
+
+
+@given(
+    parsers.parse(
+        "у файлі сезон з {count:d} серій по {gigabytes:d} ГБ, "
+        "серія триває {minutes:d} хвилин"
+    )
+)
+def file_season(
+    streamer: FakeStreamer,
+    probe: FakeProbe,
+    count: int,
+    gigabytes: int,
+    minutes: int,
+) -> None:
+    streamer.file_list = [
+        TorrentFile(n, gigabytes * GB, f"Show/S01E{n:02}.mkv")
+        for n in range(1, count + 1)
+    ]
+    probe.duration = minutes * 60.0
+
+
+@given(parsers.parse('у файлі мова аудіодоріжки "{language}"'))
+def file_language(probe: FakeProbe, language: str) -> None:
+    probe.audio_language = language
+
+
+@given("у файлі аудіодоріжка без мови")
+def file_without_language(probe: FakeProbe) -> None:
+    probe.audio_language = None
+
+
+@then(parsers.re(r"рядок роздачі (?P<number>\d+) (?P<mark>з|без) 🇺🇦"))
+def row_ua(messenger: FakeMessenger, number: str, mark: str) -> None:
+    lines = _result_now(messenger).splitlines()
+    line = next(x for x in lines if x.startswith(f"{number}. "))
+    assert ("🇺🇦" in line) == (mark == "з"), line
+
+
+@then(parsers.parse('збережена тривалість фільму "{imdb}" — {minutes:d} хвилин'))
+def stored_runtime(
+    portal: BlockingPortal, engine: AsyncEngine, imdb: str, minutes: int
+) -> None:
+    async def read() -> list[int]:
+        async with engine.connect() as conn:
+            query = text("SELECT minutes FROM movie_runtimes WHERE imdb_id = :imdb")
+            return list((await conn.execute(query, {"imdb": imdb})).scalars())
+
+    assert portal.call(read) == [minutes]
+
+
+@given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+def measured_speed(streamer: FakeStreamer, mbps: int) -> None:
+    streamer.speeds = [float(mbps)]
+
+
+@given(parsers.parse("TorrServer віддає список файлів за {seconds:d} секунд"))
+def slow_files(streamer: FakeStreamer, seconds: int) -> None:
+    streamer.files_delay = float(seconds)
+
+
+@then(
+    parsers.parse("замір і ffprobe разом зі списком файлів не довше {limit:d} секунд")
+)
+def check_fits(streamer: FakeStreamer, probe: FakeProbe, limit: int) -> None:
+    left = limit - streamer.files_delay
+    assert len(streamer.speed_waits) == 1
+    assert 0 < streamer.speed_waits[0] <= left
+    assert len(probe.calls) == 1
+    assert 0 < probe.calls[0][1] <= left
+
+
 # --- «▶️ Стрім» ---
 
 STREAM_BASE = "http://tv.lan:8090"
@@ -1765,6 +1861,206 @@ def message_tags(
 ) -> None:
     found = [m for m in messenger.sent if m.title == title]
     assert _tagged(portal, engine, found) == [person]
+
+
+# --- Одночасні задачі (features/parallel_releases.feature) ---
+
+
+class Held:
+    """Перевірка, що стоїть на ffprobe: торент уже доданий, висновку ще нема."""
+
+    def __init__(self) -> None:
+        self.gate: asyncio.Event | None = None
+        self.future: Future[None] | None = None
+
+
+@pytest.fixture
+def held(portal: BlockingPortal) -> Iterator[Held]:
+    state = Held()
+    yield state
+    _finish(portal, state)
+
+
+def _finish(portal: BlockingPortal, held: Held) -> None:
+    async def release() -> None:
+        if held.gate is not None:
+            held.gate.set()
+
+    portal.call(release)
+    if held.future is not None:
+        held.future.result(timeout=10)
+
+
+@given("перевірка роздачі триває")
+def check_in_progress(
+    portal: BlockingPortal,
+    check_file: CheckFile,
+    probe: FakeProbe,
+    held: Held,
+) -> None:
+    original = probe.probe
+    stalled: list[str] = []
+
+    async def stalls_first(url: str, within: float) -> ProbeData:
+        if not stalled:
+            stalled.append(url)
+            assert held.gate is not None
+            reached.set()
+            await held.gate.wait()
+        return await original(url, within)
+
+    async def new_event() -> asyncio.Event:
+        return asyncio.Event()
+
+    reached = portal.call(new_event)
+    held.gate = portal.call(new_event)
+    probe.probe = stalls_first  # type: ignore[method-assign]
+    held.future = portal.start_task_soon(_check_once, check_file)
+    portal.call(reached.wait)
+
+
+async def _check_once(check_file: CheckFile) -> None:
+    await check_file.execute(_checked_row())
+
+
+def _checked_row() -> SearchRow:
+    return SearchRow(
+        title="Дюна 2021 2160p WEB-DL DV Ukr",
+        link="web",
+        indexer="Toloka",
+        size=20 * GB,
+        seeders=100,
+        res="2160p",
+        source="WEB-DL",
+        hdr="DV",
+        ua=True,
+        advice="",
+    )
+
+
+@given("перевірка додає ту саму роздачу за мить до стріму")
+def check_sneaks_in(streamer: FakeStreamer) -> None:
+    original = streamer.add
+    sneaked = False
+
+    async def add(
+        source: TorrentSource, title: str, within: float, *, keep: bool = False
+    ) -> None:
+        nonlocal sneaked
+        if not sneaked:
+            sneaked = True
+            await original(source, CHECK_TITLE, within)
+        await original(source, title, within, keep=keep)
+
+    streamer.add = add  # type: ignore[method-assign]
+
+
+@when("перевірка роздачі закінчується")
+def check_finishes(portal: BlockingPortal, held: Held) -> None:
+    _finish(portal, held)
+
+
+@when("друга перевірка тієї самої роздачі проходить повністю")
+def second_check(portal: BlockingPortal, check_file: CheckFile) -> None:
+    portal.call(_check_once, check_file)
+
+
+@then(parsers.parse('торент роздачі "{link}" ще є в TorrServer'))
+def still_there(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) in streamer.torrents
+
+
+@when("дві роздачі по 20 ГБ ставлять на скачування одночасно")
+def two_downloads(
+    portal: BlockingPortal,
+    server: Container,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    clicks: HandleChatClick,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+) -> None:
+    card = next(m for m in reversed(messenger.sent) if m.buttons)
+    button = next(b for row in card.buttons for b in row if b.text == "⬇️ Скачати")
+    _click(portal, clicks, button)
+    job = portal.call(_claim, queue, DOWNLOAD_JOB)
+    release = replace(
+        server.download_release,
+        searches=uow,
+        viewing=uow,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        catalog=catalog,
+        streamer=streamer,
+        downloads=downloads,
+        remux=None,
+        fulfilled=None,
+    )
+    listing = downloads.torrents
+
+    async def slow_listing() -> list[DownloadTorrent]:
+        found = await listing()
+        await asyncio.sleep(0.1)  # відповідь qBittorrent іде мережею
+        return found
+
+    downloads.torrents = slow_listing  # type: ignore[method-assign]
+    load = streamer.load
+    links = iter(("web", "web-2"))
+
+    async def load_other(link: str, within: float) -> TorrentSource:
+        return await load(next(links), within)
+
+    streamer.load = load_other  # type: ignore[method-assign]
+
+    async def both() -> None:
+        other = {**job.payload, "view_id": uuid4().hex}
+        await asyncio.gather(release.execute(job.payload), release.execute(other))
+
+    portal.call(both)
+
+
+@then("qBittorrent отримав лише одну з них")
+def only_one_added(downloads: FakeDownloads) -> None:
+    assert len(downloads.added) == 1
+
+
+@when("два стріми одночасно пишуть .strm у нову теку серіалу")
+def two_writes(
+    portal: BlockingPortal, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, held: Held
+) -> None:
+    root = tmp_path / "library"
+    root.mkdir()
+    library = FilesystemStrmLibrary(str(root))
+    is_dir = Path.is_dir
+
+    def slow_is_dir(path: Path) -> bool:
+        found = is_dir(path)
+        if path.name == "Show":
+            time_module.sleep(0.2)  # обидва записи встигають не знайти теку
+        return found
+
+    monkeypatch.setattr(Path, "is_dir", slow_is_dir)
+
+    async def both() -> list[BaseException | None]:
+        return list(
+            await asyncio.gather(
+                library.write([(("shows", "Show", "a.strm"), "a")]),
+                library.write([(("shows", "Show", "b.strm"), "b")]),
+                return_exceptions=True,
+            )
+        )
+
+    portal.call(both)
+
+
+@then("обидва файли .strm записано")
+def both_written(tmp_path: Path) -> None:
+    folder = tmp_path / "library" / "shows" / "Show"
+    assert sorted(p.name for p in folder.glob("*.strm")) == ["a.strm", "b.strm"]
 
 
 @then(parsers.re(r"в історії додано (?P<what>фільм|серіал)$"))
