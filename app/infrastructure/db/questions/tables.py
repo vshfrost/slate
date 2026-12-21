@@ -16,3 +16,4 @@ class QuestionRow(Base):
     id: Mapped[str] = mapped_column(String(64), primary_key=True)
     user_id: Mapped[UUID]
     asked_at: Mapped[datetime] = mapped_column(DateTime(timezone=True))
+    view_id: Mapped[UUID | None]  # лише в запитанні про нотатку

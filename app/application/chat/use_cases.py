@@ -6,6 +6,7 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from application.chat import replies
 from application.chat.commands import command_argument, parse_command
@@ -165,23 +166,26 @@ class HandleChatMessage(_ChatUseCase):
         text: str,
         reply_to: str | None,
     ) -> None:
-        """Розмова в групі: бот озивається лише на відповідь на своє запитання й на нотатку."""
+        """Розмова в групі: бот озивається лише на відповідь на своє запитання."""
         user = await self._sender(person, register=False)
-        if user is None or not text.strip():
+        if user is None or not text.strip() or reply_to is None:
             return
-        if reply_to is not None and await question.claim(reply_to, user.id):
+        if await question.claim(reply_to, user.id):
             await self._search(user, text)
-        else:
-            await self._note(user, text)
+        elif view_id := await self.watched_notes.claim_reply(reply_to, user.id):
+            await self._write_note(user, view_id, text)
 
     async def _note(self, user: User, text: str) -> bool:
         """`False` — нотатки від людини не чекаємо."""
         view_id = await self.watched_notes.claim(user.id)
         if view_id is None:
             return False
+        await self._write_note(user, view_id, text)
+        return True
+
+    async def _write_note(self, user: User, view_id: UUID, text: str) -> None:
         if await self._permitted(user, Action.NOTE):
             await self.watched_notes.write(user.id, view_id, text)
-        return True
 
     async def _search(self, user: User, query: str) -> None:
         if await self._permitted(user, Action.SEARCH):
