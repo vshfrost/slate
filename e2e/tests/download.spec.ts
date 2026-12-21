@@ -2,7 +2,7 @@ import { createHash } from "node:crypto";
 
 import { expect, test } from "@playwright/test";
 
-import { downloadedMp4, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, uniqueMarker, USER_ID } from "../support/stack";
+import { downloadedMp4, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, torrserver, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -32,6 +32,7 @@ test("«Скачати» качає послідовно, /downloads показ�
     magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
   }]);
   const name = `Фільм ${id} / ${id} · 2021 · 1080p · WEB-DL · UA`;
+  await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1000 }]);
 
   await telegram.say(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));

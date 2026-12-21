@@ -34,6 +34,7 @@ from application.series.register import RegisterSeries
 from application.series.show import SeriesList
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
+from application.temporary_torrents import TemporaryTorrents
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.check import CheckWaiting, ScanWaitlist
 from application.waitlist.clicks import WaitClicks
@@ -154,6 +155,7 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             dv_convert=settings.remux_dv_convert,
         )
+    temporary_torrents = TemporaryTorrents(asyncio.Lock())
     check_file = CheckFile(
         streamer=torrserver,
         probe=Ffprobe(),
@@ -162,7 +164,7 @@ def build_container(settings: Settings) -> Container:
         chain=chain,
         advisor=advisor,
         space_bytes=download_limit_bytes,
-        cleanup=asyncio.Lock(),
+        temporary=temporary_torrents,
     )
     now_list = NowList(
         streamer=torrserver,
@@ -331,6 +333,7 @@ def build_container(settings: Settings) -> Container:
             streamer=torrserver,
             downloads=qbittorrent,
             limit_bytes=download_limit_bytes,
+            temporary=temporary_torrents,
             remux=auto_remux,
             fulfilled=fulfil_wait,
             turn=asyncio.Lock(),

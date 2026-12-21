@@ -29,6 +29,7 @@ test("/now показує стрім, а «🗑» після «Так» приб
     title: release, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3, categories: [{ id: 2000 }],
     magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
   }]);
+  await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1000 }]);
   const file = `movies/${id} (2021)/${id} (2021).strm`;
   await telegram.say(USER_ID, id);
   await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1"), "1");

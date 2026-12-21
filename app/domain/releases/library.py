@@ -108,6 +108,23 @@ def _folder(name: str, year: int | None) -> str:
     return f"{safe_segment(name)} ({year})" if year else safe_segment(name)
 
 
+def feature_files(files: Sequence[TorrentFile]) -> list[TorrentFile]:
+    """Відеофайли самого твору: без семплів, трейлерів і бонусів."""
+    found = []
+    for file in _videos(files):
+        *folders, file_name = file.path.split("/")
+        # Перша тека — назва самого торента: у ній «Extras» може бути назвою серіалу.
+        if not any(_EXTRA.search(part) for part in (*folders[1:], file_name)):
+            found.append(file)
+    return found
+
+
+def episode_season(file_name: str) -> int | None:
+    """Сезон із «S02E01» чи «2x01» у назві файлу."""
+    named = _SXXEXX.search(file_name) or _NXNN.search(file_name)
+    return int(named[1]) if named else None
+
+
 def movie_entries(
     name: str, year: int | None, files: Sequence[TorrentFile]
 ) -> tuple[StrmEntry, ...]:
@@ -143,11 +160,7 @@ def series_entries(
     """По `.strm` на серію. Семпли, трейлери, бонуси й файли без номера пропускаються."""
     found: dict[tuple[int, int], TorrentFile] = {}
     # Найбільший перший: з двох файлів однієї серії лишається він.
-    for file in sorted(_videos(files), key=lambda f: -f.length):
-        *folders, file_name = file.path.split("/")
-        # Перша тека — назва самого торента: у ній «Extras» може бути назвою серіалу.
-        if any(_EXTRA.search(part) for part in (*folders[1:], file_name)):
-            continue
+    for file in sorted(feature_files(files), key=lambda f: -f.length):
         episode = _episode(file.path, release_title)
         if episode is not None:
             found.setdefault(episode, file)
