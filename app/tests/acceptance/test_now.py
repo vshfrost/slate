@@ -38,6 +38,7 @@ scenarios(
     "features/now_list.feature",
     "features/now_refresh.feature",
     "features/now_download_remove.feature",
+    "features/now_numbers.feature",
 )
 
 GB = 1024**3
