@@ -37,6 +37,7 @@ from tests.support.watched import watched as watched_parts
 scenarios(
     "features/now_list.feature",
     "features/now_refresh.feature",
+    "features/now_download_remove.feature",
 )
 
 GB = 1024**3
