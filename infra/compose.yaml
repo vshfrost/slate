@@ -109,6 +109,8 @@ services:
       SLATE_DOWNLOAD_LIMIT_GB: ${SLATE_DOWNLOAD_LIMIT_GB:-}
       SLATE_TV_DOLBY_VISION: ${SLATE_TV_DOLBY_VISION:-}
       SLATE_TV_MAX_MBPS: ${SLATE_TV_MAX_MBPS:-}
+      # Скільки задач одночасно (docs/architecture.md); порожньо — 4.
+      SLATE_WORKER_CONCURRENCY: ${SLATE_WORKER_CONCURRENCY:-}
       # Неповні серіали (docs/series.md): час перевірки й зона, за якою він.
       SLATE_SERIES_CHECK_TIMES: ${SLATE_SERIES_CHECK_TIMES:-}
       SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}

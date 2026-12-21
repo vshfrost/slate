@@ -6,6 +6,7 @@ from dataclasses import dataclass, replace
 from datetime import tzinfo
 from uuid import UUID
 
+from application.keep_torrent import keep_torrent
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import (
@@ -24,6 +25,7 @@ from application.ports.torrents import (
 from application.series import replies
 from domain.jobs.cron import CronSchedule
 from domain.releases.library import StrmEntry, series_entries, stream_line
+from domain.releases.ownership import CHECK_TITLE
 from domain.series.updates import (
     dead_since,
     episodes_of,
@@ -144,7 +146,7 @@ class CheckSeries:
         title = listed[old]
         written = False
         try:
-            await self.streamer.add(source, title, ADD_SECONDS, keep=True)
+            await keep_torrent(self.streamer, source, title, ADD_SECONDS)
             entries = await self._entries(watch, new)
             if not entries:
                 # Топік віддав щось без серій: стару роздачу не чіпаємо, `checked_at` не рухаємо.
@@ -161,7 +163,8 @@ class CheckSeries:
             )
             written = True
         finally:
-            if not written and new not in listed:
+            # Торент, що лежав від перевірки, ми вже взяли собі: теж прибираємо.
+            if not written and listed.get(new) in (None, CHECK_TITLE):
                 with contextlib.suppress(TorrentsUnavailable):
                     await self.streamer.remove(new)
 

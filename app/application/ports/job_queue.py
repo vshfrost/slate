@@ -1,6 +1,6 @@
 """Порт черги задач: постановка, захоплення воркером, підсумок, відновлення після збою."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Collection, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from enum import StrEnum
@@ -59,10 +59,28 @@ class JobQueue(Protocol):
         """`retry_at` — коли повторити; `None` — задача остаточно `failed`. Чужу спробу не чіпає."""
         ...
 
+    async def keep_alive(self, job_id: JobId, *, attempt: int) -> None:
+        """Спроба `attempt` ще працює: захоплення рахується заново від цієї миті.
+
+        Збою не кидає: наступне поновлення спробує знову.
+        """
+        ...
+
+    async def requeue(self, job_id: JobId, *, attempt: int) -> None:
+        """Перервану зупинкою спробу `attempt` повертає в чергу; вона не рахується."""
+        ...
+
     async def release_abandoned(
-        self, *, older_than: timedelta, max_attempts: int
+        self,
+        *,
+        older_than: timedelta,
+        max_attempts: int,
+        keep: Collection[JobId] = (),
     ) -> int:
-        """Задачі, захоплені давніше за `older_than`: назад у чергу, а за вичерпаних спроб — `failed`."""
+        """Задачі, захоплені давніше за `older_than`: назад у чергу, а за вичерпаних спроб — `failed`.
+
+        `keep` — задачі, які виконує сам викликач: їх не чіпає.
+        """
         ...
 
 

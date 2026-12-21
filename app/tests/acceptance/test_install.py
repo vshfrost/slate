@@ -139,3 +139,8 @@ def nothing_duplicated(
     assert state(host) == after_first_run[0]
     assert host.calls.count("user:slate") == 1
     assert sum(call == f"write:{ENV_FILE}" for call in host.calls) == 1
+
+
+@then(parsers.parse('юніт воркера містить рядок "{line}"'))
+def worker_unit_line(host: FakeHost, line: str) -> None:
+    assert line in host.files["/etc/systemd/system/slate-worker.service"].splitlines()

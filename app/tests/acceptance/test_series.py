@@ -22,6 +22,7 @@ from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.media import TitleMatch
 from application.ports.searches import SearchRecord, SearchRow
+from application.search.check import CHECK_TITLE
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
@@ -627,3 +628,42 @@ def series_shows(portal: BlockingPortal, uow: UnitOfWorkFactory, fragment: str) 
     portal.call(lambda: series_list(uow, messenger).show(admin=False))
     assert messenger.sent, "списку нема"
     assert fragment in messenger.sent[-1].text
+
+
+@pytest.fixture
+def dropped() -> list[str]:
+    """Роздачі, які перевірка прибрала, коли скінчилась."""
+    return []
+
+
+@given(
+    parsers.parse(
+        'нову роздачу "{name}" саме перевіряють, і перевірка закінчується посеред заміни'
+    )
+)
+def being_checked(
+    streamer: FakeStreamer, world: World, name: str, dropped: list[str]
+) -> None:
+    new = streamer.topics[world.shows[name].url]
+    streamer.torrents[new] = CHECK_TITLE
+    files = streamer.files
+    dropped.clear()
+
+    async def check_ends(info_hash: str, within: float) -> list[TorrentFile]:
+        # Перевірка прибирає лише торент, що досі під її назвою.
+        if info_hash == new and streamer.torrents.get(new) == CHECK_TITLE:
+            await streamer.remove(new)
+            dropped.append(new)
+        return await files(info_hash, within)
+
+    streamer.files = check_ends  # type: ignore[method-assign]
+
+
+@then(parsers.parse('нова роздача "{name}" збережена в TorrServer'))
+def new_kept(
+    streamer: FakeStreamer, world: World, name: str, dropped: list[str]
+) -> None:
+    new = streamer.topics[world.shows[name].url]
+    assert new in streamer.kept
+    assert new in streamer.torrents
+    assert not dropped, "перевірка прибрала роздачу посеред заміни"
