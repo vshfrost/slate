@@ -2,6 +2,7 @@
 
 import shutil
 from dataclasses import dataclass
+from datetime import timedelta
 from pathlib import Path
 
 import pytest
@@ -14,6 +15,7 @@ from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMe
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.library_refresh import LIBRARY_REFRESH_JOB
 from application.now.remove import STREAM_REMOVE_JOB, NowClicks, RemoveStream
 from application.now.show import NowList
 from application.ports.messenger import Button
@@ -251,6 +253,7 @@ def removes(
     messenger: FakeMessenger,
     media_server: FakeMediaServer,
     library: Library,
+    clock: FakeClock,
 ) -> None:
     job = portal.call(queue.claim, "test")
     assert job is not None, "задачі прибирання нема"
@@ -262,6 +265,8 @@ def removes(
         else None,
         messenger=messenger,
         media_server=media_server,
+        queue=queue,
+        clock=clock,
     )
     portal.call(use_case.execute, job.payload)
 
@@ -334,3 +339,16 @@ def edited(messenger: FakeMessenger, fragment: str) -> None:
 @then(parsers.parse('файл "{path}" є'))
 def has_file(library: Library, path: str) -> None:
     assert (library.root / path).is_file()
+
+
+@then(parsers.parse("повтор оновлення стріму заплановано через {seconds:d} секунд"))
+def retry_planned(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, seconds: int
+) -> None:
+    async def planned() -> list[object]:
+        async with engine.connect() as conn:
+            query = text("SELECT run_at FROM jobs WHERE kind = :kind")
+            found = await conn.execute(query, {"kind": LIBRARY_REFRESH_JOB})
+            return [row[0] for row in found]
+
+    assert portal.call(planned) == [clock.now() + timedelta(seconds=seconds)]

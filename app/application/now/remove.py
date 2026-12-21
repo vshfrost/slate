@@ -74,6 +74,8 @@ class RemoveStream:
     library: StrmLibrary | None  # None — теку `.strm` не задано
     messenger: Messenger
     media_server: MediaServer
+    queue: JobQueue | None = None
+    clock: Clock | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Спершу `.strm`, потім торент: без доступу до теки торент лишається. Повтор безпечний."""

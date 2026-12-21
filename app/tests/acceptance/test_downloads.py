@@ -20,9 +20,11 @@ from application.download.remove import (
 from application.download.watch import READY_JOB, WatchDownload, ready_payload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobHandler
+from application.library_refresh import LIBRARY_REFRESH_JOB, RefreshLibraries
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import JsonValue
+from application.ports.library import MediaServerUnavailable
 from application.ports.messenger import Button
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -498,3 +500,45 @@ def disk_files(disk: Path, paths: str) -> None:
 @then("у фільмах людини нічого не зʼявилось")
 def human_untouched(disk: Path) -> None:
     assert [p for p in (disk.parent / "media").rglob("*") if p.is_file()] == []
+
+
+@then(parsers.parse('у повідомленні про видалення нема "{fragment}"'))
+def removal_silent(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment not in (messenger.edits[-1][1].text or "")
+
+
+@then(parsers.parse("повтор оновлення Jellyfin заплановано через {seconds:d} секунд"))
+def retry_planned(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, seconds: int
+) -> None:
+    expected = [clock.now() + timedelta(seconds=seconds)]
+    assert _pending(portal, engine, LIBRARY_REFRESH_JOB) == expected
+
+
+@when("Jellyfin знову відповідає")
+def jellyfin_back(media_server: FakeMediaServer) -> None:
+    media_server.down = False
+
+
+@when("воркер повторює оновлення Jellyfin")
+def retries_refresh(
+    portal: BlockingPortal, queue: PostgresJobQueue, media_server: FakeMediaServer
+) -> None:
+    handler = RefreshLibraries(media_server=media_server).execute
+    _run_due(portal, queue, LIBRARY_REFRESH_JOB, handler)
+
+
+@then("повтор оновлення Jellyfin кидає збій")
+def retry_fails(
+    portal: BlockingPortal, queue: PostgresJobQueue, media_server: FakeMediaServer
+) -> None:
+    job = portal.call(queue.claim, "test")
+    assert job is not None, "задачі повтору нема"
+    assert job.kind == LIBRARY_REFRESH_JOB
+    with pytest.raises(MediaServerUnavailable):
+        portal.call(RefreshLibraries(media_server=media_server).execute, job.payload)
+
+
+@then("у теці скачувань нема жодного файлу")
+def disk_empty(disk: Path) -> None:
+    assert [p for p in disk.rglob("*") if p.is_file()] == []
