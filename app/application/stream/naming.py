@@ -31,12 +31,16 @@ async def release_names(
 ) -> tuple[WorkNames, int | None]:
     """Назви двома мовами й рік.
 
-    Каталог знайшов твір за запитом, а не за обраною роздачею: якщо тип чи рік фільму
+    Каталог знайшов твір за запитом, а не за обраною роздачею: якщо збіг сумнівний чи тип або рік фільму
     не збігаються, назву й рік беремо з роздачі, щоб вона не лягла в чужу теку.
     """
     match = record.match
     released = release_year(row.title)
-    if match is not None and not (match.kind == "movie" and is_series(row.title)):
+    if (
+        match is not None
+        and not row.doubt
+        and not (match.kind == "movie" and is_series(row.title))
+    ):
         try:
             work = await catalog.details(match)
         except CatalogUnavailable:

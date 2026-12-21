@@ -8,6 +8,7 @@ from application.ports.media import (
     WorkDetails,
 )
 from domain.search.releases import FoundRelease
+from domain.search.relevance import Work
 
 
 class FakeIndex:
@@ -36,6 +37,7 @@ class FakeCatalog:
         self.episodes: int | None = None
         self.work = WorkDetails()
         self.season = 1  # найновіший сезон серіалу
+        self.seasons: set[int] = set()  # сезони серіалу; порожньо — невідомо
         self.down = False
         # Справжній каталог (адаптер проти фейкового сервісу) на місці фейка; доти все задає тест.
         self.real: TitleCatalog | None = None
@@ -77,3 +79,17 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.season
+
+    async def facts(self, match: TitleMatch) -> Work:
+        if self.real is not None:
+            return await self.real.facts(match)
+        if self.down:
+            raise CatalogUnavailable("Каталог не відповідає")
+        asked = [name for (name, _), found in self.matches.items() if found == match]
+        names = (*asked, match.title, self.work.ua, self.work.en)
+        return Work(
+            kind=match.kind,
+            names=tuple(dict.fromkeys(name for name in names if name)),
+            year=self.work.year,
+            seasons=frozenset(self.seasons),
+        )

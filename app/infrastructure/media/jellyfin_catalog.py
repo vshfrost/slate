@@ -5,6 +5,7 @@
 """
 
 import asyncio
+from contextlib import suppress
 from typing import Any, Literal
 
 from application.ports.media import (
@@ -19,12 +20,15 @@ from domain.search.catalog_pick import (
     poster_url,
     release_year,
 )
+from domain.search.relevance import Work
 from infrastructure.media.http import RequestFailed, post_json
 from infrastructure.media.tvmaze import TvmazeShow, TvmazeShows
 
 Kind = Literal["movie", "tv"]
 PATHS: dict[Kind, str] = {"movie": "Movie", "tv": "Series"}
 NO_ITEM = "00000000-0000-0000-0000-000000000000"
+# Назви для відбору роздач. Мови «xx» в TMDB нема, тож на неї приходить оригінальна назва.
+NAME_LANGUAGES = ("uk", "ru", "en", "xx")
 
 
 class JellyfinCatalog:
@@ -80,6 +84,27 @@ class JellyfinCatalog:
             year=None
             if dated is None
             else release_year(dated.production_year, dated.premiere_date),
+        )
+
+    async def facts(self, match: TitleMatch) -> Work:
+        names = [match.title]
+        year = None
+        for language in NAME_LANGUAGES:
+            title = await self._by_id(match.kind, match.tmdb_id, language)
+            if title is None:
+                continue
+            names.append(title.name)
+            year = year or release_year(title.production_year, title.premiere_date)
+        seasons: frozenset[int] = frozenset()
+        if match.kind == "tv":
+            # TVmaze мовчить — сезони невідомі, за ними нічого не відсіюємо.
+            with suppress(CatalogUnavailable):
+                seasons = frozenset(await self._seasons(match.tmdb_id))
+        return Work(
+            kind=match.kind,
+            names=tuple(dict.fromkeys(names)),
+            year=year,
+            seasons=seasons,
         )
 
     async def runtime_min(self, match: TitleMatch) -> int | None:

@@ -12,7 +12,7 @@
     І Prowlarr за запитом "Дюна" віддає 2 роздач
     Коли людина шукає "Дюна"
     Тоді Prowlarr спитано про "Дюна", "Dune"
-    І Jellyfin спитано: "Movie uk Дюна", "Series uk Дюна", "Movie en id 438631"
+    І Jellyfin спитано: "Movie uk Дюна", "Series uk Дюна", "Movie en id 438631", "Movie uk id 438631", "Movie ru id 438631", "Movie en id 438631", "Movie xx id 438631"
     І результат прийшов новим повідомленням "🔎 Дюна" з картинкою "https://image.tmdb.org/t/p/w500/dune.jpg"
     І у збереженому пошуку id TMDB 438631
 
@@ -21,7 +21,7 @@
     І Prowlarr за запитом "The Last of Us" віддає 2 роздач
     Коли людина шукає "The Last of Us"
     Тоді Prowlarr спитано про "The Last of Us", "Останні з нас"
-    І Jellyfin спитано: "Movie en The Last of Us", "Series en The Last of Us", "Series uk id 100088"
+    І Jellyfin спитано: "Movie en The Last of Us", "Series en The Last of Us", "Series uk id 100088", "Series uk id 100088", "Series ru id 100088", "Series en id 100088", "Series xx id 100088"
     І у збереженому пошуку id TMDB 100088
 
   Сценарій: Jellyfin не відповідає — пошук лише назвою з чату з приміткою

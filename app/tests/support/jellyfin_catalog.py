@@ -67,7 +67,7 @@ class FakeJellyfinSearch:
     @staticmethod
     def _result(work: Work, language: str) -> dict[str, Any]:
         return {
-            "Name": work.names[language],
+            "Name": work.names.get(language, work.names["en"]),
             "ProductionYear": work.year,
             "PremiereDate": work.premiere or None,
             "ImageUrl": f"https://image.tmdb.org/t/p/original{work.poster}",

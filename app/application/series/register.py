@@ -48,7 +48,8 @@ class RegisterSeries:
         entries = season_entries(found, season)
         ids = {entry.file_id for entry in entries}
         paths = [f.path for f in streamed.files if f.id in ids]
-        total = await self._season_total(record, season)
+        # Сумнівна роздача може бути іншим серіалом: кількість серій з каталогу їй не годиться.
+        total = None if row.doubt else await self._season_total(record, season)
         # 5000 — серіальна категорія Prowlarr: що це серіал, уже вирішено.
         series = analyze_series(row.title, 5000, paths, lambda _, __: total)
         watch = None

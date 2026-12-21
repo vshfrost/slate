@@ -1,6 +1,6 @@
 """Тексти пошуку. Підпис фото в Telegram — до 1024 символів, тож рядки короткі.
 
-Посилань тут нема. У видачі нема й назв роздач — вони лише на картці та у висновку перевірки.
+Посилань тут нема. Назву роздачі видача показує лише при сумнівному збігу; повна — на картці та у висновку перевірки.
 """
 
 from typing import TYPE_CHECKING
@@ -17,6 +17,8 @@ PAGE_SIZE = 8
 ROW_BUTTONS = 3  # notificator: не більше 3 кнопок у рядку
 MAX_QUERY = 100
 MAX_REPORT = 3500  # повідомлення Telegram — до 4096 символів разом із заголовком
+MAX_CAPTION = 950  # підпис фото з заголовком; ліміт Telegram 1024
+MIN_NAME = 20  # коротше назва роздачі вже нічого не каже
 ACCEPTED_TITLE = "🔎 Пошук"
 
 _RES = {"2160p": "4K", "1080p": "1080p", "720p": "720p"}
@@ -218,6 +220,14 @@ def _line(row: SearchRow, *, advice: bool = True) -> str:
     return " · ".join(part for part in parts if part)
 
 
+def _joined(blocks: tuple[list[str], ...]) -> str:
+    return "\n\n".join("\n".join(block) for block in blocks if block)
+
+
+def _name(title: str, width: int) -> str:
+    return title if len(title) <= width else title[: width - 1] + "…"
+
+
 def _has_quality(record: SearchRecord, star: SearchRow | None) -> bool:
     """Якісна роздача — це ⭐ не нижче порога. Коли порада не має з чого рахувати (нема тривалості),
     судимо лише за роздільністю й джерелом, щоб не казати «нема» через брак даних каталогу."""
@@ -246,7 +256,9 @@ def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     head += [f"№{n}: {pick.dv_note}" for _, n, pick in picks if pick.dv_note]
     quality = _has_quality(record, star)
     if not rows:
-        head.append("Нічого не знайдено.")
+        head.append(
+            "Не знайшов потрібного." if record.dropped else "Нічого не знайдено."
+        )
     if not quality:
         head.append("Нема якісної роздачі.")
 
@@ -262,7 +274,17 @@ def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     tail = [" · ".join(footer), *(f"⚠️ {note}" for note in record.notes)]
 
     blocks = (head, body, [line for line in tail if line])
-    text = "\n\n".join("\n".join(block) for block in blocks if block)
+    text = _joined(blocks)
+    doubtful = sum(row.doubt for _, row in shown)
+    if doubtful:
+        # Місце, що лишилось у підписі, ділимо між назвами сумнівних роздач.
+        room = MAX_CAPTION - len(results_title(record.query)) - len(text)
+        width = max(MIN_NAME, room // doubtful - 1)
+        body = [
+            f"{line}\n{_name(row.title, width)}" if row.doubt else line
+            for line, (_, row) in zip(body, shown, strict=True)
+        ]
+        text = _joined((head, body, blocks[2]))
     return text, _keyboard(record, page, [n for n, _ in shown], quality)
 
 

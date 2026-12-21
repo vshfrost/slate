@@ -112,6 +112,9 @@ scenarios(
     "features/series_register.feature",
     "features/search_author.feature",
     "features/server_profile.feature",
+    "features/search_films.feature",
+    "features/search_series_filter.feature",
+    "features/search_doubt.feature",
     "features/parallel_releases.feature",
 )
 
@@ -437,6 +440,18 @@ def jellyfin_knows(
     )
 
 
+@given(
+    parsers.parse(
+        'у Jellyfin твір {tmdb_id:d} російською "{ru}", а мовою оригіналу "{original}"'
+    )
+)
+def jellyfin_other_names(
+    jellyfin: FakeJellyfinSearch, tmdb_id: int, ru: str, original: str
+) -> None:
+    # Мови "xx" нема в TMDB — тоді Jellyfin віддає оригінальну назву.
+    _jellyfin_work(jellyfin, tmdb_id).names.update(ru=ru, xx=original)
+
+
 @given("Jellyfin не відповідає на пошук назв")
 def jellyfin_search_down(jellyfin: FakeJellyfinSearch) -> None:
     jellyfin.down = True
@@ -729,6 +744,24 @@ def prowlarr_many(index: FakeIndex, query: str, count: int) -> None:
             link=f"l{n}",
             seeders=1000 - n,
             size=20 * GB,
+        )
+        for n in range(count)
+    ]
+
+
+@given(
+    parsers.parse(
+        'Prowlarr за запитом "{query}" віддає {count:d} роздач з довгими назвами'
+    )
+)
+def prowlarr_long_names(index: FakeIndex, query: str, count: int) -> None:
+    index.releases[query] = [
+        FoundRelease(
+            title=f"Дуже довга назва {'роздачі ' * 20}v{n}",
+            indexer="Toloka",
+            link=f"long{n}",
+            size=10 * GB,
+            seeders=100 - n,
         )
         for n in range(count)
     ]
