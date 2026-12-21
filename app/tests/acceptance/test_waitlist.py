@@ -702,6 +702,7 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
     portal.call(run, jobs[0].payload)
 
 
+@given(parsers.parse('у роздачах листа лежить файл "{path}"'))
 @when(parsers.parse('у роздачах листа лежить файл "{path}"'))
 def listed_file(world: World, path: str) -> None:
     world.streamer.file_list = [TorrentFile(1, GB, path)]

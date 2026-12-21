@@ -46,8 +46,8 @@ test("«Чекати» → перевірка за розкладом → «ст
     seasons: [{ season_number: 0, episode_count: 3 }, { season_number: 2, episode_count: 2 }],
   });
   await torrserver.files(hash, [
-    { id: 1, path: "Show/Show.S02E01.mkv", length: 1000 },
-    { id: 2, path: "Show/Show.S02E02.mkv", length: 1000 },
+    { id: 1, path: `Show/${id}.S02E01.mkv`, length: 1000 },
+    { id: 2, path: `Show/${id}.S02E02.mkv`, length: 1000 },
   ]);
 
   await telegram.say(USER_ID, id);

@@ -1384,6 +1384,15 @@ def torrent_files(streamer: FakeStreamer, datatable: list[list[str]]) -> None:
     ]
 
 
+@given(parsers.parse('файл фільму в роздачі "{link}" названо "{name}"'))
+def film_file(streamer: FakeStreamer, link: str, name: str) -> None:
+    streamer.files_by_hash[info_hash_of(link)] = [
+        TorrentFile(1, 5_000, "Film/info.nfo"),
+        TorrentFile(2, 20 * 1024**3, f"Film/{name}"),
+        TorrentFile(3, 100, "Film/subs.srt"),
+    ]
+
+
 @given("тека .strm зникла")
 def library_gone(stream_setup: StreamSetup) -> None:
     stream_setup.root.rmdir()
@@ -1729,6 +1738,18 @@ def has_torrent_link(index: FakeIndex, streamer: FakeStreamer, link: str) -> Non
 @given(parsers.parse("за TMDB у сезоні {count:d} серій"))
 def season_has(catalog: FakeCatalog, count: int) -> None:
     catalog.episodes = count
+
+
+@given(
+    parsers.parse('у роздачі серії "{show}" сезону {season:d} з {first:d} по {last:d}')
+)
+def release_episodes_of(
+    streamer: FakeStreamer, show: str, season: int, first: int, last: int
+) -> None:
+    streamer.file_list = [
+        TorrentFile(n, 900 * 1024**2, f"{show}/{show}.S{season:02d}E{n:02d}.mkv")
+        for n in range(first, last + 1)
+    ]
 
 
 @given(parsers.parse("у роздачі серії з {first:d} по {last:d}"))

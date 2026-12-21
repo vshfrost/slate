@@ -159,9 +159,15 @@ def test_without_catalog_the_release_names_count() -> None:
 
 
 def test_without_catalog_another_title_is_still_refused() -> None:
-    verdict = check("Black Clover S02E12.mkv", work=None)
+    verdict = check(
+        "Black Clover S02E12.mkv", work=None, release="Дюна / Dune (2021) 1080p"
+    )
 
     assert verdict.outcome == "other_title"
+
+
+def test_without_catalog_a_name_in_another_alphabet_says_nothing() -> None:
+    assert check("Dune.2021.mkv", work=None).outcome == "silent"
 
 
 def test_doubtful_release_is_checked_against_its_own_names_too() -> None:

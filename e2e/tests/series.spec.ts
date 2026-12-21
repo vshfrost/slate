@@ -36,7 +36,7 @@ test("неповний серіал оновлюється: нова розда�
   const id = uniqueMarker("show").replaceAll("-", "");
   const [first, second] = [`${id}-v1`, `${id}-v2`];
   const [oldHash, newHash] = [hashOf(first), hashOf(second)];
-  const episode = (n: number, fileId: number) => ({ id: fileId, path: `Show/Show.S01E0${n}.mkv`, length: 1000 });
+  const episode = (n: number, fileId: number) => ({ id: fileId, path: `Show/${id}.S01E0${n}.mkv`, length: 1000 });
   await torrserver.files(oldHash, [episode(1, 1), episode(2, 2)]);
   await torrserver.files(newHash, [episode(1, 4), episode(2, 5), episode(3, 6)]);
   await catalog.title({
