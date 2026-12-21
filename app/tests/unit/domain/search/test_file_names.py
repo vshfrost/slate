@@ -150,6 +150,17 @@ def test_usual_spellings_of_the_name_match(work: Work, path: str) -> None:
     assert check(path, work=work, query=work.names[0]).outcome == "match"
 
 
+@pytest.mark.parametrize(
+    ("work", "path"),
+    [
+        (Work(kind="tv", names=("The Last of Us",)), "TLOU.S01E01.mkv"),
+        (Work(kind="movie", names=("Dune: Part Two",), year=2024), "Dune2.2024.mkv"),
+    ],
+)
+def test_short_and_glued_names_match(work: Work, path: str) -> None:
+    assert check(path, work=work, query=work.names[0]).outcome == "match"
+
+
 def test_without_catalog_the_release_names_count() -> None:
     verdict = check(
         "Dune.2021.mkv", work=None, release="Дюна / Dune (2021) 1080p WEB-DL"
