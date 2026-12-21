@@ -29,6 +29,10 @@ class OutgoingMessage:
     buttons: tuple[tuple[Button, ...], ...] = ()
     image: str | None = None
     mention: UserId | None = None
+    # Кнопка під полем вводу в усіх учасників; натискання надсилає боту її текст. Канал без такої
+    # клавіатури (notificator) поле ігнорує, під `buttons` її теж нема. Telegram не дає редагувати
+    # повідомлення з нею: став лише там, де правок не буде.
+    keyboard_button: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

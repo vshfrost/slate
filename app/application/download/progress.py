@@ -1,9 +1,10 @@
 """`/downloads`: список скачувань, що сам оновлюється."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
+from application.chat.commands import FIND_BUTTON
 from application.download import replies
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
@@ -36,7 +37,11 @@ class DownloadsList:
         try:
             message, active = await self._render()
         except TorrentsUnavailable:
-            await self.messenger.send(replies.message(replies.UNAVAILABLE))
+            await self.messenger.send(
+                replace(
+                    replies.message(replies.UNAVAILABLE), keyboard_button=FIND_BUTTON
+                )
+            )
             return
         sent = await self.messenger.send(message)
         if active:
