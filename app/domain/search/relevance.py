@@ -111,7 +111,8 @@ def _name(text: str) -> _Name | None:
     return _Name(words, part) if words else None
 
 
-def _seasons(text: str) -> frozenset[int]:
+def named_seasons(text: str) -> frozenset[int]:
+    """Сезони, названі в тексті: «S02», «1-3 сезон»."""
     found: set[int] = set()
     for pattern in _SEASONS:
         for match in pattern.finditer(text):
@@ -144,13 +145,20 @@ def _spaced(release: str) -> str:
     return _LEADING_TAGS.sub("", release).strip()
 
 
-def _aliases(release: str, current_year: int) -> list[_Name]:
+def title_variants(release: str, current_year: int) -> list[str]:
+    """Назви твору з назви роздачі: «Паразити / Parasite (2019)» → обидві."""
+    release = _spaced(release)
     inside = [a or b for a, b in _BRACKETS.findall(release)]
     outside = release
     while _BRACKETS.search(outside):
         outside = _BRACKETS.sub(" / ", outside)
     segments = [s for text in (outside, *inside) for s in _ALIASES.split(text)]
-    return [n for s in segments if (n := _name(_cut(s, current_year))) is not None]
+    return [cut for s in segments if (cut := _cut(s, current_year).strip(" .-_,:"))]
+
+
+def _aliases(release: str, current_year: int) -> list[_Name]:
+    variants = title_variants(release, current_year)
+    return [n for text in variants if (n := _name(text)) is not None]
 
 
 def _fits_year(release: str, expected: int, current_year: int) -> bool:
@@ -207,9 +215,9 @@ def _by_name(
 def judge(release: str, *, query: str, work: Work | None, current_year: int) -> Fit:
     """`other` — роздача іншого твору чи сезону; `doubt` — збіг сумнівний."""
     title, query_year = split_year(query, current_year)
-    wanted_seasons = _seasons(title)
+    wanted_seasons = named_seasons(title)
     release = _spaced(release)
-    seasons = _seasons(release)
+    seasons = named_seasons(release)
     asked = _name(_cut(title, current_year))
     known = [n for text in work.names if (n := _name(text)) is not None] if work else []
     # Певні у творі: запит дослівно його називає й не суперечить йому роком.

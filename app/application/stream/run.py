@@ -33,14 +33,18 @@ from application.series.register import RegisterSeries, StreamedSeries
 from application.stream import replies
 from application.stream.measure import measure_payload
 from application.stream.naming import (
+    files_refusal,
     history_quality,
     is_series,
+    named_by_files,
     release_names,
     release_title,
+    verify_files,
 )
 from domain.identity.ids import UserId
 from domain.releases.library import (
     StrmEntry,
+    feature_files,
     library_name,
     movie_entries,
     safe_segment,
@@ -49,6 +53,7 @@ from domain.releases.library import (
 )
 from domain.releases.ownership import CHECK_TITLE
 from domain.releases.stream_title import WorkNames
+from domain.search.file_names import FilesVerdict
 
 STREAM_JOB = "stream"
 LOAD_SECONDS = 10.0
@@ -158,13 +163,25 @@ class StreamRelease:
             info_hash = source.info_hash
             names, year = await release_names(self.catalog, record, row)
             title = release_title(row, names, year)
+            series = (
+                record.match is not None and record.match.kind == "tv"
+            ) or is_series(row.title)
             existing = present.get(info_hash)
             if existing is None or existing == CHECK_TITLE:
                 ours = info_hash
+            else:
+                # Торент людини: звіряємо, ще нічого в ньому не чіпаючи.
+                await self._files(info_hash, record, row, series)
             await keep_torrent(self.streamer, source, title, ADD_SECONDS)
-            files, entries, series = await self._entries(
-                info_hash, record, row, names, year
-            )
+            files, verdict = await self._files(info_hash, record, row, series)
+            named = named_by_files(row, verdict)
+            if named != row:
+                added_as = title
+                names, year = await release_names(self.catalog, record, named)
+                title = release_title(named, names, year)
+                if ours or existing == added_as:
+                    await self.streamer.rename(info_hash, title)
+            entries = self._entries(files, row, names, year, series)
             await self.streamer.preload(info_hash, entries[0].file_id)
             await library.write(
                 [
@@ -199,26 +216,40 @@ class StreamRelease:
             await self._say(sent, replies.failed(reason, left_behind=left_behind))
         return result
 
-    async def _entries(
-        self,
-        info_hash: str,
-        record: SearchRecord,
-        row: SearchRow,
-        names: WorkNames,
-        year: int | None,
-    ) -> tuple[list[TorrentFile], tuple[StrmEntry, ...], bool]:
-        """Файли торента, `.strm` з них і чи це серіал."""
+    async def _files(
+        self, info_hash: str, record: SearchRecord, row: SearchRow, series: bool
+    ) -> tuple[list[TorrentFile], FilesVerdict]:
+        """Файли торента, які не суперечать вибраному твору."""
         files = await self.streamer.files(info_hash, FILES_LIMIT.total_seconds())
         if not files:
             raise _Failed(replies.NO_FILES)
-        name = library_name(names, row.title)
-        series = (record.match is not None and record.match.kind == "tv") or is_series(
-            row.title
+        videos = feature_files(files)
+        if videos and not series:
+            videos = [max(videos, key=lambda f: f.length)]  # лише він піде в `.strm`
+        verdict = await verify_files(
+            self.catalog,
+            record,
+            row,
+            [f.path for f in videos],
+            self.clock.now().year,
         )
+        if refusal := files_refusal(verdict):
+            raise _Failed(refusal)
+        return files, verdict
+
+    def _entries(
+        self,
+        files: list[TorrentFile],
+        row: SearchRow,
+        names: WorkNames,
+        year: int | None,
+        series: bool,
+    ) -> tuple[StrmEntry, ...]:
+        name = library_name(names, row.title)
         if series:
             entries = series_entries(name, year, files, row.title)
         else:
             entries = movie_entries(name, year, files)
         if not entries:
             raise _Failed(replies.NO_EPISODES if series else replies.NO_VIDEO)
-        return files, entries, series
+        return entries
