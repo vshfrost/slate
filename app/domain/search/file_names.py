@@ -148,6 +148,13 @@ def _seasons(path: str) -> frozenset[int]:
     return found - {0}
 
 
+def _cyrillic(text: str) -> bool | None:
+    """Абетка назви; `None` — у ній самі цифри."""
+    if not any(char.isalpha() for char in text):
+        return None
+    return _CYRILLIC.search(text) is not None
+
+
 def _spellings(names: Iterable[str]) -> tuple[str, ...]:
     """Назви твору так, як їх пишуть у файлах: без артикля, лише підзаголовок, латиницею."""
     found: list[str] = []
@@ -177,12 +184,16 @@ def check_files(
     # Сезони звіряються окремо: тут лише назва й рік.
     known = Work(kind="movie" if film else "tv", names=_spellings(names), year=year)
     expected_year = query_year or year
+    # Без каталогу перекладу не знаємо: «Dune» проти «Дюна» — не «явно інше».
+    alphabets = None if work else {_cyrillic(n) for n in [*names, chosen.query]}
 
     named: list[_Title] = []
     fits = False
     for path in paths:
         read = _read(path, film=film)
-        if read is None:
+        if read is None or (
+            alphabets is not None and _cyrillic(read.text) not in alphabets
+        ):
             continue
         named.append(read)
         text = read.text
