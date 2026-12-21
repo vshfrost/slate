@@ -23,7 +23,7 @@ from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.telegram import register_person, telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
-from tests.support.updates import TOKEN, Bot, click, message
+from tests.support.updates import TOKEN, Bot, message
 
 scenarios("features/telegram_find.feature")
 
@@ -218,56 +218,6 @@ def replies_to_last(bot: Bot, sender: int, body: str) -> None:
 def nothing_after_version(bot: Bot) -> None:
     assert len(bot.sent()) == 1, bot.sent()
     assert "slate 1.2.3-test" in bot.sent()[0]
-
-
-# --- нотатка
-
-
-@given(parsers.parse('людина {sender:d} додала переглянутий фільм "{title}" {year:d}'))
-def watched_film(
-    portal: BlockingPortal,
-    engine: AsyncEngine,
-    sender: int,
-    title: str,
-    year: int,
-) -> None:
-    async def insert() -> None:
-        async with engine.begin() as conn:
-            await conn.execute(
-                text(
-                    "INSERT INTO played (id, key, kind, title, year, played_at, added_by) "
-                    "VALUES (:id, 'film', 'movie', :title, :year, now(), :user)"
-                ),
-                {
-                    "id": "00000000-0000-0000-0000-0000000000aa",
-                    "title": title,
-                    "year": year,
-                    "user": _IDS[str(sender)],
-                },
-            )
-
-    portal.call(insert)
-
-
-@given(parsers.parse("людина {sender:d} натиснула «📝» у /watched"))
-def presses_note(bot: Bot, sender: int) -> None:
-    queue_message(bot, sender, "/watched")
-    bot.run()
-    rows = bot.api.delivered[-1][1]["reply_markup"]["inline_keyboard"]
-    (button,) = [b for row in rows for b in row if b["text"] == "📝 1"]
-    update_id = 10 + len(bot.api.updates)
-    bot.api.updates.append(click(update_id, button["callback_data"], sender=sender))
-    bot.run()
-
-
-@then(parsers.parse('бот відповів "{reply}"'))
-def replied(bot: Bot, reply: str) -> None:
-    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
-
-
-@then(parsers.parse('останнім лишилось повідомлення "{reply}"'))
-def still_last(bot: Bot, reply: str) -> None:
-    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
 
 
 # --- notificator
