@@ -18,7 +18,8 @@ const wait = { timeout: 30_000 };
 async function search(releases: unknown[]) {
   const query = uniqueMarker("перевірка");
   await catalog.title({ query, id: 1, title: query, runtime: 100 });
-  await prowlarr.releases(query, releases);
+  // Роздачу з чужою назвою пошук відсіює, тож назва твору стоїть першою.
+  await prowlarr.releases(query, releases.map((r) => ({ ...r, title: `${query} / ${r.title}` })));
   await telegram.say(USER_ID, query);
   // Правки результату саме цього пошуку: notificator може донести правку попереднього тесту вже після reset.
   const results = async (fragment: string) =>

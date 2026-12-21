@@ -7,8 +7,8 @@ from application.ports.media import (
     TitleMatch,
     WorkDetails,
 )
-from domain.search.relevance import Work
 from domain.search.releases import FoundRelease
+from domain.search.relevance import Work
 
 
 class FakeIndex:

@@ -3,8 +3,8 @@
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
-from domain.search.relevance import Work
 from domain.search.releases import FoundRelease
+from domain.search.relevance import Work
 
 
 class IndexUnavailable(Exception):

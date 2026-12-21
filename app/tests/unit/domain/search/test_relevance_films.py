@@ -67,9 +67,7 @@ def test_release_without_year_matches_by_name() -> None:
         ("Dune II 2024 1080p", "match"),
     ],
 )
-def test_part_written_differently_is_the_same_part(
-    release: str, expected: Fit
-) -> None:
+def test_part_written_differently_is_the_same_part(release: str, expected: Fit) -> None:
     assert fit(release, DUNE_TWO, "Дюна 2") == expected
 
 

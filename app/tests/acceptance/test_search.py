@@ -105,6 +105,7 @@ scenarios(
     "features/server_profile.feature",
     "features/search_films.feature",
     "features/search_series_filter.feature",
+    "features/search_doubt.feature",
 )
 
 GB = 1024**3
@@ -733,6 +734,24 @@ def prowlarr_many(index: FakeIndex, query: str, count: int) -> None:
             link=f"l{n}",
             seeders=1000 - n,
             size=20 * GB,
+        )
+        for n in range(count)
+    ]
+
+
+@given(
+    parsers.parse(
+        'Prowlarr за запитом "{query}" віддає {count:d} роздач з довгими назвами'
+    )
+)
+def prowlarr_long_names(index: FakeIndex, query: str, count: int) -> None:
+    index.releases[query] = [
+        FoundRelease(
+            title=f"Дуже довга назва {'роздачі ' * 20}v{n}",
+            indexer="Toloka",
+            link=f"long{n}",
+            size=10 * GB,
+            seeders=100 - n,
         )
         for n in range(count)
     ]
