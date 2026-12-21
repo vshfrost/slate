@@ -15,6 +15,7 @@ UNAVAILABLE = "❌ qBittorrent не відповідає"
 FOREIGN = "❌ не додано: роздача вже є в qBittorrent поза slate"
 UNKNOWN_SIZE = "❌ не додано: розмір роздачі невідомий, ліміт не перевірити"
 GONE = "Цього скачування вже нема."
+REMOVING = "🧹 видаляю…"
 STALE = "Підтвердження застаріло, відкрий /downloads ще раз."
 SHOWN = 15  # notificator: до 5 рядків по 3 кнопки
 _PER_ROW = 3
@@ -154,9 +155,10 @@ def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMess
     )
 
 
-def removed(name: str, *, files: int) -> str:
+def removed(name: str, *, files: int, refreshed: bool = True) -> str:
     if files:
-        return f"🧹 видалено з файлами: {name}"
+        note = "" if refreshed else "\nJellyfin не відповідає: картка зникне пізніше"
+        return f"🧹 видалено з файлами: {name}{note}"
     return f"🧹 торент прибрано, файли лишились: {name}"
 
 

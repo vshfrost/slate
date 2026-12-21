@@ -2,7 +2,9 @@
 
 `/now` — одне повідомлення: усі торенти TorrServer і скачування категорії `slate` (`application/now/show.py`).
 «🗑 N» біля стріму → «Так» → задача `stream_remove` (`application/now/remove.py`): `.strm` цього торента →
-торент → оновлення бібліотек Jellyfin. Скачування прибирають у `/downloads` ([download.md](download.md)).
+торент → оновлення бібліотек Jellyfin (не відповів — повторить задача `library_refresh`).
+Перед видаленням `.strm` у `movies/` чи `shows/` лишається мітка `.slate-keep`, щоб зникла й картка останнього стріму
+([download.md](download.md)). Скачування прибирають у `/downloads` ([download.md](download.md)).
 
 ## Обмеження, які легко порушити
 

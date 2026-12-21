@@ -77,7 +77,7 @@ def removed(title: str, *, refreshed: bool, torrent_left: bool) -> str:
     else:
         text = f"🗑 прибрано зі стріму: {_name(title)}"
     if not refreshed:
-        text += "\nJellyfin не відповідає: зникне після його наступного сканування"
+        text += "\nJellyfin не відповідає: картка зникне пізніше"
     return text
 
 

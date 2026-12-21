@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
+from application.library_refresh import refresh_or_later
 from application.now import replies
 from application.now.show import NowList
 from application.ports.clock import Clock
@@ -11,7 +12,6 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import (
     LibraryUnavailable,
     MediaServer,
-    MediaServerUnavailable,
     StrmLibrary,
 )
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
@@ -74,8 +74,8 @@ class RemoveStream:
     library: StrmLibrary | None  # None — теку `.strm` не задано
     messenger: Messenger
     media_server: MediaServer
-    queue: JobQueue | None = None
-    clock: Clock | None = None
+    queue: JobQueue
+    clock: Clock
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Спершу `.strm`, потім торент: без доступу до теки торент лишається. Повтор безпечний."""
@@ -106,11 +106,7 @@ class RemoveStream:
         if title is None and not files:
             await self._say(sent, replies.GONE)
             return
-        refreshed = True
-        try:
-            await self.media_server.refresh()
-        except MediaServerUnavailable:
-            refreshed = False
+        refreshed = await refresh_or_later(self.media_server, self.queue, self.clock)
         await self._say(
             sent,
             replies.removed(

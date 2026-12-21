@@ -13,8 +13,9 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.add import DownloadRelease
 from application.download.progress import DownloadsList
-from application.download.remove import DownloadClicks
+from application.download.remove import DownloadClicks, RemoveDownload
 from application.download.watch import WatchDownload
+from application.library_refresh import RefreshLibraries
 from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
 from application.played.record import RecordPlayback
@@ -52,6 +53,7 @@ from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.ids import UuidGenerator
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.prowlarr import ProwlarrIndex
@@ -84,6 +86,8 @@ class Container:
     watch_download: WatchDownload
     downloads_list: DownloadsList
     remove_stream: RemoveStream
+    remove_download: RemoveDownload
+    refresh_libraries: RefreshLibraries
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
     scan_waitlist: ScanWaitlist
     check_waiting: CheckWaiting
@@ -242,6 +246,7 @@ def build_container(settings: Settings) -> Container:
                 listing=waitlist,
             ),
             download_clicks=DownloadClicks(
+                queue=queue,
                 downloads=qbittorrent,
                 messenger=messenger,
                 clock=clock,
@@ -327,7 +332,20 @@ def build_container(settings: Settings) -> Container:
             library=library,
             messenger=messenger,
             media_server=jellyfin,
+            queue=queue,
+            clock=clock,
         ),
+        remove_download=RemoveDownload(
+            downloads=qbittorrent,
+            folder=FilesystemDownloadsFolder(settings.downloads_dir)
+            if settings.downloads_dir
+            else None,
+            messenger=messenger,
+            media_server=jellyfin,
+            queue=queue,
+            clock=clock,
+        ),
+        refresh_libraries=RefreshLibraries(media_server=jellyfin),
         auto_remux=auto_remux,
         scan_waitlist=ScanWaitlist(
             uow=unit_of_work,

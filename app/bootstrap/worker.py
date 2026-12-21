@@ -16,9 +16,11 @@ from zoneinfo import ZoneInfo
 
 from application.download.add import DOWNLOAD_JOB
 from application.download.progress import REFRESH_JOB
+from application.download.remove import DOWNLOAD_REMOVE_JOB
 from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
+from application.library_refresh import LIBRARY_REFRESH_JOB
 from application.now.remove import STREAM_REMOVE_JOB
 from application.remux.run import REMUX_JOB
 from application.search.check import AUTO_CHECK_JOB, CHECK_JOB
@@ -77,6 +79,8 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         READY_JOB: container.watch_download.execute,
         REFRESH_JOB: container.downloads_list.refresh,
         STREAM_REMOVE_JOB: container.remove_stream.execute,
+        DOWNLOAD_REMOVE_JOB: container.remove_download.execute,
+        LIBRARY_REFRESH_JOB: container.refresh_libraries.execute,
         WAIT_SCAN_JOB: container.scan_waitlist.execute,
         WAIT_CHECK_JOB: container.check_waiting.execute,
         SERIES_SCAN_JOB: container.scan_series.execute,

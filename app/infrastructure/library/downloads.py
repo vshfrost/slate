@@ -1,9 +1,19 @@
-"""Тека скачувань на диску."""
+"""Тека скачувань на диску, як її бачить worker."""
+
+import asyncio
+from pathlib import Path
+
+from application.download.add import MOVIES_FOLDER, SHOWS_FOLDER
+from infrastructure.library.marker import keep_scanned
 
 
 class FilesystemDownloadsFolder:
     def __init__(self, root: str) -> None:
-        raise NotImplementedError
+        self._root = Path(root)
 
     async def keep_scanned(self) -> None:
-        raise NotImplementedError
+        await asyncio.to_thread(self._keep_scanned)
+
+    def _keep_scanned(self) -> None:
+        for name in (MOVIES_FOLDER, SHOWS_FOLDER):
+            keep_scanned(self._root / name)
