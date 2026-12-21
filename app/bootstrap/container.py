@@ -22,7 +22,7 @@ from application.now.show import NowList
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
-from application.ports.messenger import Messenger
+from application.ports.messenger import Messenger, Questioner
 from application.remux.run import AutoRemux
 from application.search.check import CheckFile, RunCheck, SearchCheck
 from application.search.clicks import SearchClicks
@@ -194,7 +194,12 @@ def build_container(settings: Settings) -> Container:
     watched_list = WatchedList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
-    watched_notes = WatchedNotes(uow=unit_of_work, messenger=messenger, clock=clock)
+    watched_notes = WatchedNotes(
+        uow=unit_of_work,
+        messenger=messenger,
+        clock=clock,
+        questioner=_questioner(messenger),
+    )
     log_list = LogList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
@@ -407,10 +412,15 @@ def build_messenger(
 def build_find_question(
     messenger: Messenger, unit_of_work: UnitOfWorkFactory, clock: Clock
 ) -> FindQuestion | None:
-    """Питати вміє лише свій бот Telegram."""
-    if not isinstance(messenger, TelegramMessenger):
+    questioner = _questioner(messenger)
+    if questioner is None:
         return None
-    return FindQuestion(uow=unit_of_work, questioner=messenger, clock=clock)
+    return FindQuestion(uow=unit_of_work, questioner=questioner, clock=clock)
+
+
+def _questioner(messenger: Messenger) -> Questioner | None:
+    """Питати вміє лише свій бот Telegram."""
+    return messenger if isinstance(messenger, TelegramMessenger) else None
 
 
 def series_crons(settings: Settings) -> tuple[CronSchedule, ...]:
