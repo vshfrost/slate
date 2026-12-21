@@ -30,6 +30,7 @@ from domain.search.releases import (
     other_language,
     split_year,
 )
+from domain.search.relevance import Fit, judge
 from domain.series.series_check import analyze_series
 from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 
@@ -45,6 +46,7 @@ CATALOG_DOWN = "Каталог не відповідає: шукав лише т
 @dataclass(frozen=True, slots=True)
 class _Ranked(RankedRow):
     found: FoundRelease
+    doubt: bool
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -55,6 +57,7 @@ class Found:
     rated: bool
     trailers: int
     notes: tuple[str, ...]
+    dropped: int = 0  # роздачі інших творів і сезонів
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -123,6 +126,7 @@ class RunSearch:
             rated=found.rated,
             trailers=found.trailers,
             notes=found.notes,
+            dropped=found.dropped,
             match=match,
             user_id=user_id,
         )
@@ -173,10 +177,20 @@ class RunSearch:
                 notes.append(NO_SECOND_LANGUAGE)
 
         releases, trailers = merge_releases(releases)
+        fits, catalog_down = await self._judge(releases, query, match, catalog_down)
+        wanted = [
+            (r, fit) for r, fit in zip(releases, fits, strict=True) if fit != "other"
+        ]
         ranked = sort_by_quality(
             [
-                _Ranked(parse_release(r.title, r.indexer), r.seeders, r.size, r)
-                for r in releases
+                _Ranked(
+                    parse_release(r.title, r.indexer),
+                    r.seeders,
+                    r.size,
+                    r,
+                    fit == "doubt",
+                )
+                for r, fit in wanted
             ],
             self.chain,
         )[:MAX_ROWS]
@@ -198,7 +212,32 @@ class RunSearch:
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
+            dropped=len(releases) - len(wanted),
         )
+
+    async def _judge(
+        self,
+        releases: Sequence[FoundRelease],
+        query: str,
+        match: TitleMatch | None,
+        catalog_down: bool,
+    ) -> tuple[list[Fit], bool]:
+        """Який із роздач той твір; (вердикти, чи каталог мовчить).
+
+        Каталог мовчить — нічого не відсіюємо, але жоден збіг не певний.
+        """
+        work = None
+        if match is not None and releases and not catalog_down:
+            try:
+                work = await self.catalog.facts(match)
+            except CatalogUnavailable:
+                catalog_down = True
+        if catalog_down:
+            return ["doubt"] * len(releases), True
+        year = self.clock.now().year
+        return [
+            judge(r.title, query=query, work=work, current_year=year) for r in releases
+        ], False
 
     async def _season_episodes(
         self, match: TitleMatch, ranked: Sequence[_Ranked]
@@ -263,6 +302,7 @@ class RunSearch:
             torrent_url=found.torrent_url,
             owned=owned.label(info_hash),
             leechers=found.leechers,
+            doubt=ranked.doubt,
         )
 
 

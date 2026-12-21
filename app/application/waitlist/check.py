@@ -151,7 +151,11 @@ class CheckWaiting:
             entry,
             offer.id.hex,
             [icon for icon, _ in decision.offers],
-            [pick_line(p, icon, names, self.chain) for icon, p in decision.offers],
+            [
+                # Сумнівну роздачу називаємо як є, а не твором із листа.
+                pick_line(p, icon, None if rows[int(p.id)].doubt else names, self.chain)
+                for icon, p in decision.offers
+            ],
         )
         try:
             await self.messenger.send(replace(offered, mention=entry.user_id))

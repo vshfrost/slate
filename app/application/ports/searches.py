@@ -32,6 +32,7 @@ class SearchRow:
     dv_note: str = ""  # профіль Dolby Vision у файлі інший, ніж у назві
     leechers: int = 0
     torrent_url: str = ""  # для оновлення серіалу; у чат не йде
+    doubt: bool = False  # не певно, що це той твір: показуємо назву роздачі
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -48,6 +49,7 @@ class SearchRecord:
     page: int = 1  # відкрита сторінка: оновлення повідомлення її не перегортає
     match: TitleMatch | None = None  # твір TMDB, за яким шукали
     user_id: UserId | None = None  # хто шукав; None — записаний до появи авторів
+    dropped: int = 0  # скільки роздач відсіяно як чужі
 
 
 class SearchRepository(Protocol):
