@@ -12,6 +12,7 @@ TITLE = "📜 Переглянуте"
 LOG_TITLE = "🧾 Журнал додавань"
 EMPTY = "Ще нічого не переглянуто."
 GONE = "Цього запису вже нема."
+NOT_AUTHOR = "Нотатку може залишити лише той, хто додав"
 PAGE_SIZE = 20
 _GROUP = 10
 # notificator: до 5 рядків по 3 кнопки; під номерами лишаємо рядок гортання.
@@ -63,9 +64,7 @@ def _rows(buttons: list[Button]) -> Keyboard:
     )
 
 
-def keyboard(
-    page: Page, message_id: str, *, admin: bool, group: int | None = None
-) -> Keyboard:
+def keyboard(page: Page, message_id: str, *, group: int | None = None) -> Keyboard:
     """`group` — відкрита десятка номерів, коли всі кнопки нотаток не вміщуються."""
     first = page.first
     here: Mapping[str, str | int] = {"p": page.number, "m": message_id}
@@ -73,13 +72,13 @@ def keyboard(
         Button(f"📝 {number}", Action.NOTE, {"v": entry.id.hex})
         for number, entry in enumerate(page.entries, first)
     ]
-    if admin and group is not None and len(notes) > _DIRECT:
+    if group is not None and len(notes) > _DIRECT:
         chosen = notes[group * _GROUP : (group + 1) * _GROUP]
         return (*_rows(chosen), (Button("↩️", Action.WATCHED, here),))
     rows: Keyboard = ()
-    if admin and len(notes) <= _DIRECT:
+    if len(notes) <= _DIRECT:
         rows = _rows(notes)
-    elif admin:
+    else:
         rows = _rows(
             [
                 Button(

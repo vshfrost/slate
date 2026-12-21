@@ -22,3 +22,4 @@ class PlayedRow(Base):
     last_episode: Mapped[int | None]
     played_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    added_by: Mapped[UUID | None]

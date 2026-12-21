@@ -5,8 +5,9 @@ from dataclasses import dataclass, replace
 from datetime import datetime
 
 from application.ports.ids import IdGenerator
-from application.ports.played import Played, PlayedUnitOfWork
+from application.ports.played import Played, WatchedUnitOfWork
 from domain.shared.errors import InvalidValue
+from domain.viewing.authorship import author
 
 STOPPED = "PlaybackStop"
 
@@ -28,7 +29,7 @@ class PlaybackEvent:
 
 @dataclass(frozen=True, kw_only=True)
 class RecordPlayback:
-    uow: Callable[[], PlayedUnitOfWork]
+    uow: Callable[[], WatchedUnitOfWork]
     ids: IdGenerator
 
     async def execute(self, event: PlaybackEvent) -> None:
@@ -47,6 +48,12 @@ class RecordPlayback:
         key = f"movie|{title}|{event.year or ''}|{at.isoformat()}"
         async with self.uow() as tx:
             if await tx.played.find(key) is None:
+                added_by = author(
+                    await tx.viewing.additions(until=at),
+                    title=title,
+                    year=event.year,
+                    season=None,
+                )
                 await tx.played.add(
                     Played(
                         id=self.ids.new(),
@@ -57,6 +64,7 @@ class RecordPlayback:
                         season=None,
                         last_episode=None,
                         played_at=at,
+                        added_by=added_by,
                     )
                 )
                 await tx.commit()
@@ -71,6 +79,12 @@ class RecordPlayback:
         key = f"season|{series}|{event.season}"
         async with self.uow() as tx:
             found = await tx.played.find(key)
+            added_by = author(
+                await tx.viewing.additions(until=at),
+                title=series,
+                year=event.year,
+                season=event.season,
+            )
             if found is None:
                 await tx.played.add(
                     Played(
@@ -82,12 +96,18 @@ class RecordPlayback:
                         season=event.season,
                         last_episode=event.episode,
                         played_at=at,
+                        added_by=added_by,
                     )
                 )
             elif at > found.played_at:
                 # Повтор тієї самої події й запізніла давніша не міняють нічого.
                 await tx.played.update(
-                    replace(found, last_episode=event.episode, played_at=at)
+                    replace(
+                        found,
+                        last_episode=event.episode,
+                        played_at=at,
+                        added_by=added_by,
+                    )
                 )
             else:
                 return

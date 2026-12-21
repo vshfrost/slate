@@ -8,6 +8,7 @@ from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
+from domain.viewing.authorship import Addition
 from domain.viewing.speed_calibration import SpeedSample
 
 
@@ -47,6 +48,10 @@ class ViewingRepository(Protocol):
 
     async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
         """Усі додавання, найновіші першими."""
+        ...
+
+    async def additions(self, *, until: datetime) -> list[Addition]:
+        """Усе, що додали не пізніше за `until`."""
         ...
 
     async def await_note(

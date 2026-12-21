@@ -25,7 +25,6 @@ class WatchedClicks:
         data: Mapping[str, object],
         *,
         user_id: UserId,
-        admin: bool,
     ) -> bool:
         """`False` — дані кнопки хибні."""
         if action is Action.NOTE and "v" in data:
@@ -50,7 +49,6 @@ class WatchedClicks:
             await self.listing.turn(
                 page,
                 message_id,
-                admin=admin,
                 group=group if isinstance(group, int) else None,
             )
         return True
