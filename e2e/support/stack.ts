@@ -34,8 +34,12 @@ export const newUserId = () => randomInt(1_000_000, 1_000_000_000);
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-/** Неповторний рядок для тексту, який не має потрапити в лог. */
-export const uniqueMarker = (prefix: string) => `${prefix}-${randomUUID()}`;
+/**
+ * Неповторний рядок без цифр: для тексту, якого не має бути в лозі, і для назв творів та файлів.
+ * Цифри випадкового UUID застосунок читає як рік чи номер частини («…bbc4» → частина 4) і відсіює роздачу.
+ */
+export const uniqueMarker = (prefix: string) =>
+  `${prefix}-${randomUUID().replaceAll("-", "").replace(/\d/g, (digit) => "ghijklmnop"[Number(digit)]!)}`;
 
 export type TelegramCall = { method: string; body: Record<string, any>; message_id?: number };
 
