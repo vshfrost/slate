@@ -8,6 +8,7 @@ from application.setup.wizard import Setup, SetupError
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.telegram import BotApi
+from tests.support.bot_api import refusal
 from tests.support.setup import FakeNetwork, FakeUfw, Session
 from tests.support.setup_services import (
     Arrival,
@@ -256,3 +257,31 @@ def stopped_webhook(session: Session) -> None:
 def service_restarted(launcher: FakeLauncher) -> None:
     assert launcher.stopped == ["slate-telegram.service"]
     assert launcher.restarted == ["slate-telegram.service"]
+
+
+@given("Telegram не приймає повідомлень бота в групу")
+def send_refused(telegram: FakeTelegram) -> None:
+    telegram.api.answer(
+        "sendMessage", refusal(403, "Forbidden: not enough rights to send")
+    )
+
+
+@then(
+    parsers.parse(
+        "бот надіслав у групу {chat:d} повідомлення з кнопкою «🔎 Знайти» для всіх"
+    )
+)
+def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
+    assert session.error is None, session.error
+    sent = telegram.api.bodies("sendMessage")
+    assert [str(body["chat_id"]) for body in sent] == [str(chat)]
+    assert sent[0]["reply_markup"] == {
+        "keyboard": [[{"text": "🔎 Знайти"}]],
+        "is_persistent": True,
+        "resize_keyboard": True,
+    }
+
+
+@then("бот нічого не надіслав у групу")
+def nothing_sent(telegram: FakeTelegram) -> None:
+    assert telegram.api.bodies("sendMessage") == []
