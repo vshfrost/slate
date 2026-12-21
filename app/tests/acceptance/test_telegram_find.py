@@ -18,6 +18,8 @@ from application.search.owned import OwnedLookup
 from application.search.start import SEARCH_JOB, StartSearch
 from bootstrap.container import build_container
 from bootstrap.settings import Settings
+from domain.identity.access import ACTION_ROLES, Action
+from domain.identity.role import Role
 from tests.support.bot_api import FakeBotApi
 from tests.support.clock import FakeClock
 from tests.support.messenger import FakeMessenger
@@ -337,6 +339,7 @@ _KEYBOARD = {
 }
 
 
+@given("процес забрав нові оновлення")
 @when("процес забирає нові оновлення")
 def runs_idle(bot: Bot) -> None:
     bot.run()
@@ -415,3 +418,60 @@ def notified_without_button(notified: list[dict[str, Any]], count: int) -> None:
         body for body in notified if _FIND in json.dumps(body, ensure_ascii=False)
     ]
     assert not [body for body in notified if {"keyboard", "reply_markup"} & set(body)]
+
+
+# Повідомлення бота з клавіатурою: натискання приходить відповіддю на нього.
+_KEYBOARD_MESSAGE = 900
+
+
+@given(parsers.parse("людина {sender:d} натиснула «🔎 Знайти»"))
+@when(parsers.parse("людина {sender:d} натискає «🔎 Знайти»"))
+def presses_find(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, _FIND, reply_to=_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@given(
+    parsers.parse(
+        "людина {first:d} і людина {second:d} одночасно натиснули «🔎 Знайти»"
+    )
+)
+def both_press(bot: Bot, first: int, second: int) -> None:
+    queue_message(bot, first, _FIND, reply_to=_KEYBOARD_MESSAGE)
+    queue_message(bot, second, _FIND, reply_to=_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@then("бот спитав двічі")
+def asked_twice(bot: Bot) -> None:
+    assert len(questions(bot)) == 2, bot.sent()
+    assert len(bot.sent()) == 2, bot.sent()
+
+
+@given("пошук дозволено лише admin")
+def search_for_admins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "application.chat.use_cases.ACTION_ROLES",
+        {**ACTION_ROLES, Action.SEARCH: Role.ADMIN},
+    )
+
+
+@then("бот двічі відповів відмовою без запитання")
+def refused_twice(bot: Bot) -> None:
+    assert len(bot.sent()) == 2, bot.sent()
+    assert all(
+        body.endswith("\n\nУ тебе немає доступу до цієї дії.") for body in bot.sent()
+    ), bot.sent()
+    assert questions(bot) == []
+
+
+@then(parsers.parse('останнє запитання "{question}" для людини {sender:d}'))
+def last_question(bot: Bot, question: str, sender: int) -> None:
+    body = bot.api.delivered[-1][1]
+    assert body["text"].endswith(f"\n\n{question}"), bot.sent()
+    assert f"tg://user?id={sender}" in body["text"]
+
+
+@then("нотатку не записано")
+def note_not_written(bot: Bot) -> None:
+    assert not [body for body in bot.sent() if "нотатку записано" in body], bot.sent()
