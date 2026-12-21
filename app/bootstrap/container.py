@@ -108,7 +108,7 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
-    catalog = build_catalog(settings)
+    catalog = build_catalog(settings, engine)
     torrserver = TorrServer(
         base_url=str(settings.torrserver_url),
         prowlarr_url=str(settings.prowlarr_url),

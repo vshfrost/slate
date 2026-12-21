@@ -65,7 +65,7 @@ async def _import(
     try:
         use_case = ImportLegacy(
             uow=unit_of_work_factory(engine),
-            catalog=build_catalog(settings),
+            catalog=build_catalog(settings, engine),
             zone=ZoneInfo(settings.timezone),
         )
         return await use_case.execute(data, users, waitlist_owner)

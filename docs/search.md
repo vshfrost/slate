@@ -40,6 +40,9 @@
 3. Запит несе `User-Agent: slate/1 (https://github.com/vshfrost/slate)` — Wikidata вимагає назву клієнта. Не змінюй його на загальний.
 4. Wikidata не знає тривалості, відповіла помилкою чи не вклалась у `SLATE_WIKIDATA_TIMEOUT_SECONDS` (3 с) — тривалість
    «невідома», порада за роздільністю; приміток у результат це не додає, пошук не чекає довше.
+5. Знайдену тривалість `StoredMovieRuntimes` (`infrastructure/db/runtimes/`) пише в таблицю `movie_runtimes` (IMDb-id → хвилини):
+   повторний пошук цього фільму, і після перезапуску служб, Wikidata не питає. Збій чи «не знаю» нічого не пишуть —
+   наступний пошук питає знову. `slate doctor` називає повільну Wikidata попередженням ([doctor.md](doctor.md)).
 
 ## Серіали (TVmaze)
 

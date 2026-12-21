@@ -121,6 +121,16 @@ def service_down(world: World, name: str) -> None:
     world.down.add(name)
 
 
+@given(parsers.parse('сервіс "{name}" не встигає відповісти'))
+def service_slow(world: World, name: str) -> None:
+    world.slow.add(name)
+
+
+@given(parsers.parse('сервіс "{name}" відповідає помилкою сервера'))
+def service_failing(world: World, name: str) -> None:
+    world.failing.add(name)
+
+
 @given("усі сервіси не відповідають")
 def everything_down(world: World) -> None:
     world.down.update(ADDRESS)
@@ -320,6 +330,11 @@ def line_level_advice(world: World, title: str, level: str, advice: str) -> None
     assert len(entry.advice) == 1, world.output
     assert entry.advice[0].startswith("що зробити:"), world.output
     assert advice in entry.advice[0], world.output
+
+
+@then(parsers.parse('у пораді рядка "{title}" нема "{text}"'))
+def advice_lacks(world: World, title: str, text: str) -> None:
+    assert not any(text in line for line in _find(world, title).advice), world.output
 
 
 @then(parsers.parse('у рядку "{title}" є "{text}"'))
