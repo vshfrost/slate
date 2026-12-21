@@ -54,7 +54,9 @@ class FakeBotApi:
             if not pending:
                 self.on_idle()
             status, payload = 200, {"ok": True, "result": pending}
-        elif method == "answerCallbackQuery":
+        elif method == "getMe":
+            status, payload = 200, {"ok": True, "result": {"username": "slate_bot"}}
+        elif method in ("answerCallbackQuery", "setMyCommands"):
             status, payload = 200, {"ok": True, "result": True}
         else:
             self._message_id += 1

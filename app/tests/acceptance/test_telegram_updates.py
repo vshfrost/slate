@@ -147,6 +147,17 @@ def welcomed(bot: Bot, name: str) -> None:
     assert version.endswith(f"slate {VERSION}")
 
 
+@then(parsers.parse('бот надіслав повідомлення з текстом "{body}"'))
+def sent_text(bot: Bot, body: str) -> None:
+    (sent,) = bot.sent()
+    assert sent.endswith(f"\n\n{body}"), sent
+
+
+@given("Telegram раз не відповідає на getMe")
+def get_me_fails(bot: Bot) -> None:
+    bot.api.answer("getMe", network_error())
+
+
 # --- кнопки
 
 
