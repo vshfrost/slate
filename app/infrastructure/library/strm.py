@@ -18,12 +18,16 @@ _NOT_REMOVED = "не вдалося прибрати .strm з теки бібл�
 class FilesystemStrmLibrary:
     def __init__(self, root: str) -> None:
         self._root = Path(root)
+        # По одному: задачі йдуть одночасно, а теки в них спільні.
+        self._turn = asyncio.Lock()
 
     async def write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
-        await asyncio.to_thread(self._write, files)
+        async with self._turn:
+            await asyncio.to_thread(self._write, files)
 
     async def remove(self, info_hash: str) -> int:
-        return await asyncio.to_thread(self._remove, info_hash)
+        async with self._turn:
+            return await asyncio.to_thread(self._remove, info_hash)
 
     def _remove(self, info_hash: str) -> int:
         # Без примонтованої теки `.strm` лишилися б, а Jellyfin показував би мертвий запис.

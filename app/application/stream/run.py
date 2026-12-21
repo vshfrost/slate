@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 from uuid import UUID
 
+from application.keep_torrent import keep_torrent
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import (
@@ -157,12 +158,9 @@ class StreamRelease:
             names, year = await release_names(self.catalog, record, row)
             title = release_title(row, names, year)
             existing = present.get(info_hash)
-            if existing == CHECK_TITLE:
-                # Лишок перевірки: повторне додавання не змінило б назву.
-                await self.streamer.remove(info_hash)
             if existing is None or existing == CHECK_TITLE:
                 ours = info_hash
-            await self.streamer.add(source, title, ADD_SECONDS, keep=True)
+            await keep_torrent(self.streamer, source, title, ADD_SECONDS)
             files, entries, series = await self._entries(
                 info_hash, record, row, names, year
             )

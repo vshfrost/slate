@@ -4,17 +4,21 @@
 тому ключ унікальності зайнятий назавжди (розклад спирається на це).
 """
 
+import logging
 from collections.abc import Collection, Mapping
 from datetime import datetime, timedelta
 
 from sqlalchemy import text, update
 from sqlalchemy.dialects.postgresql import insert
+from sqlalchemy.exc import SQLAlchemyError
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.ports.clock import Clock
 from application.ports.job_queue import Job, JobState, JsonValue
 from domain.jobs.ids import JobId
 from infrastructure.db.jobs.tables import JobRow
+
+logger = logging.getLogger(__name__)
 
 CHANNEL = "slate_jobs"
 ABANDONED_REASON = "воркер перестав відповідати"
@@ -132,14 +136,34 @@ class PostgresJobQueue:
                 last_error=error,
             )
 
+    async def keep_alive(self, job_id: JobId, *, attempt: int) -> None:
+        try:
+            await self._update_claimed(job_id, attempt, locked_at=self._clock.now())
+        except SQLAlchemyError, OSError:
+            logger.warning("Не вдалося поновити захоплення задачі", exc_info=True)
+
+    async def requeue(self, job_id: JobId, *, attempt: int) -> None:
+        await self._finish(
+            job_id,
+            attempt,
+            state=JobState.QUEUED,
+            run_at=self._clock.now(),
+            attempts=attempt - 1,
+        )
+
     async def release_abandoned(
-        self, *, older_than: timedelta, max_attempts: int
+        self,
+        *,
+        older_than: timedelta,
+        max_attempts: int,
+        keep: Collection[JobId] = (),
     ) -> int:
         now = self._clock.now()
         abandoned = (
             JobRow.state == JobState.RUNNING,
             JobRow.locked_at <= now - older_than,
             JobRow.kind.not_in(self._skip),
+            JobRow.id.not_in([job_id.value for job_id in keep]),
             *((JobRow.kind.in_(self._only),) if self._only else ()),
         )
         exhausted = update(JobRow).where(*abandoned, JobRow.attempts >= max_attempts)
@@ -155,6 +179,13 @@ class PostgresJobQueue:
         return failed.rowcount + requeued.rowcount
 
     async def _finish(self, job_id: JobId, attempt: int, **values: object) -> None:
+        await self._update_claimed(
+            job_id, attempt, **{"locked_by": None, "locked_at": None, **values}
+        )
+
+    async def _update_claimed(
+        self, job_id: JobId, attempt: int, **values: object
+    ) -> None:
         # Номер спроби — «токен» захоплення: після тайм-ауту задачу могла взяти інша спроба,
         # і підсумок запізнілого воркера не має її перезаписати.
         statement = (
@@ -164,7 +195,7 @@ class PostgresJobQueue:
                 JobRow.state == JobState.RUNNING,
                 JobRow.attempts == attempt,
             )
-            .values(locked_by=None, locked_at=None, **values)
+            .values(**values)
         )
         async with self._engine.begin() as conn:
             await conn.execute(statement)

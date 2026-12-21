@@ -1,7 +1,9 @@
 """Перевірка файлу роздачі: тимчасовий торент у TorrServer → ffprobe найбільшого файлу → вердикт."""
 
+from collections import Counter
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from contextlib import AbstractAsyncContextManager, nullcontext
+from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import cast
 from uuid import UUID
@@ -51,6 +53,10 @@ class CheckFile:
     owned: OwnedLookup
     clock: Clock
     chain: ChainConfig
+    # Замок на додавання й прибирання тимчасового торента; перевірки йдуть одночасно.
+    cleanup: AbstractAsyncContextManager[object] = field(default_factory=nullcontext)
+    # Скільки перевірок зараз тримають торент: останню з них прибирає.
+    _holders: Counter[str] = field(default_factory=Counter, init=False)
 
     async def execute(self, row: SearchRow) -> FileCheck:
         """Торент, якого в TorrServer не було, прибирається — і після збою."""
@@ -74,12 +80,15 @@ class CheckFile:
             source = await self.streamer.load(row.link, left())
             info_hash = source.info_hash
             owned = snapshot.label(info_hash)
-            title = present.get(info_hash)
-            if title is None:
-                ours = info_hash  # ще до add: збій після прийняття теж прибираємо
-                await self.streamer.add(source, CHECK_TITLE, left())
-            elif title == CHECK_TITLE:
-                ours = info_hash  # лишився від перерваної перевірки
+            async with self.cleanup:
+                # Свіжий список: поки читали .torrent, інша задача могла додати чи прибрати.
+                title = (await self.streamer.listed()).get(info_hash)
+                if title is None or title == CHECK_TITLE:
+                    # CHECK_TITLE — торент іншої перевірки чи лишок перерваної.
+                    ours = info_hash  # ще до add: збій після прийняття теж прибираємо
+                    self._holders[ours] += 1
+                if title is None:
+                    await self.streamer.add(source, CHECK_TITLE, left())
             added = bool(ours)
             analysis, reason = await self._analyze(info_hash, left), ""
         except (TorrentsUnavailable, ProbeFailed, _Failed) as error:
@@ -87,7 +96,7 @@ class CheckFile:
         finally:
             if ours:
                 try:
-                    await self.streamer.remove(ours)
+                    await self._release(ours)
                 except TorrentsUnavailable:
                     left_behind = added
         return FileCheck(
@@ -97,6 +106,17 @@ class CheckFile:
             owned=owned,
             left_behind=left_behind,
         )
+
+    async def _release(self, info_hash: str) -> None:
+        """Прибирає тимчасовий торент, коли він нікому не потрібен і досі тимчасовий."""
+        async with self.cleanup:
+            self._holders[info_hash] -= 1
+            if self._holders[info_hash] > 0:
+                return
+            del self._holders[info_hash]
+            # Стрім чи серіал могли тим часом узяти його під своєю назвою.
+            if (await self.streamer.listed()).get(info_hash) == CHECK_TITLE:
+                await self.streamer.remove(info_hash)
 
     async def _analyze(self, info_hash: str, left: Callable[[], float]) -> FileAnalysis:
         files = await self.streamer.files(info_hash, left())
