@@ -5,6 +5,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from email.message import Message
 from typing import Any
@@ -26,6 +27,8 @@ class FakeTelegram:
     sees_group_messages: bool = True
     username: str = "slate_home_bot"
     webhook: bool = False
+    # Чи читає оновлення ще хтось (служба slate-telegram): тоді `getUpdates` відповідає 409.
+    other_reader: Callable[[], bool] = lambda: False
     now: float = 0.0
     arrivals: list[Arrival] = field(default_factory=list)
     api: FakeBotApi = field(init=False)
@@ -66,6 +69,10 @@ class FakeTelegram:
             assert isinstance(request.data, bytes)
             body = json.loads(request.data)
             wait = float(body.get("timeout", 0))
+            if self.other_reader():
+                raise self._refused(
+                    request, 409, "Conflict: terminated by other getUpdates request"
+                )
             if self.webhook:
                 raise self._refused(
                     request,
@@ -110,6 +117,7 @@ def group_message(
     first_name: str,
     chat_type: str = "supergroup",
     is_bot: bool = False,
+    text: str = "/version@slate_home_bot",
 ) -> dict[str, Any]:
     return {
         "update_id": update_id,
@@ -118,6 +126,18 @@ def group_message(
             "date": 1,
             "chat": {"id": chat_id, "type": chat_type},
             "from": {"id": author_id, "is_bot": is_bot, "first_name": first_name},
-            "text": "привіт",
+            "text": text,
         },
     }
+
+
+def bot_added(
+    update_id: int, *, chat_id: int, author_id: int, first_name: str
+) -> dict[str, Any]:
+    """Службове повідомлення «людина додала бота в групу»: тексту в нього нема."""
+    update = group_message(
+        update_id, chat_id=chat_id, author_id=author_id, first_name=first_name
+    )
+    del update["message"]["text"]
+    update["message"]["new_chat_members"] = [{"id": 1, "is_bot": True}]
+    return update

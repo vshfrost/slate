@@ -20,10 +20,22 @@ class FakeLauncher:
 
     restarted: list[str] = field(default_factory=list)
     failing: dict[str, str] = field(default_factory=dict)
+    active: set[str] = field(default_factory=set)
+    stopped: list[str] = field(default_factory=list)
 
     def restart(self, unit: str) -> str | None:
         self.restarted.append(unit)
-        return self.failing.get(unit)
+        problem = self.failing.get(unit)
+        if problem is None:
+            self.active.add(unit)
+        return problem
+
+    def is_active(self, unit: str) -> bool:
+        return unit in self.active
+
+    def stop(self, unit: str) -> None:
+        self.stopped.append(unit)
+        self.active.discard(unit)
 
 
 def sequence(values: list[str]) -> Callable[[], str]:

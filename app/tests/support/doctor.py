@@ -181,7 +181,7 @@ class World:
     webhook_options: list[dict[str, Any]] = field(default_factory=list)
     # Telegram
     bot_token: str = SECRETS["SLATE_TELEGRAM_BOT_TOKEN"]
-    bot_sees_all: bool = True
+    bot_sees_all: bool = False
     bot_status: str | None = "member"
     # Підсумок запуску
     output: str = ""

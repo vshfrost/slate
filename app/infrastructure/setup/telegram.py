@@ -1,4 +1,4 @@
-"""Telegram Bot API для майстра: `getMe` і пошук групи за першим повідомленням.
+"""Telegram Bot API для майстра: `getMe`, пошук групи за командою в ній і кнопка в цій групі.
 
 Токен стоїть в адресі запиту, тому ні адреса, ні текст винятків не потрапляють у помилки.
 """
@@ -15,6 +15,7 @@ from typing import Any
 
 from application.ports.setup import BotInfo, GroupMessage
 from application.setup.wizard import SetupError
+from infrastructure.telegram.keyboard import reply_keyboard
 
 API_URL = "https://api.telegram.org"
 POLL_SECONDS = 25  # довжина одного довгого опиту getUpdates
@@ -43,13 +44,15 @@ class BotApi:
         me = answer.get("result")
         if not isinstance(me, dict):
             raise SetupError("Telegram відповів без даних бота")
-        return BotInfo(
-            username=str(me.get("username") or ""),
-            sees_group_messages=bool(me.get("can_read_all_group_messages")),
-        )
+        return BotInfo(username=str(me.get("username") or ""))
 
-    def wait_for_group_message(
-        self, token: str, wait_seconds: float
+    def show_button(self, token: str, chat_id: str, text: str, button: str) -> None:
+        body = {"chat_id": chat_id, "text": text, **reply_keyboard(button)}
+        status, _ = self._call(token, "sendMessage", body, 10.0)
+        self._expect_ok(status, "sendMessage")
+
+    def wait_for_group_command(
+        self, token: str, wait_seconds: float, on_text: Callable[[], None]
     ) -> GroupMessage | None:
         if self._offset is None:
             self._drain(token)
@@ -57,8 +60,13 @@ class BotApi:
         while (remaining := deadline - self._monotonic()) > 0:
             poll = min(remaining, POLL_SECONDS)
             for update in self._updates(token, math.ceil(poll)):
-                if found := _group_message(update):
-                    return found
+                if (found := _group_message(update)) is None:
+                    continue
+                message, text = found
+                if text.startswith("/"):
+                    return message
+                if text:
+                    on_text()
         return None
 
     def _drain(self, token: str) -> None:
@@ -122,7 +130,8 @@ class BotApi:
         return int(status), answer if isinstance(answer, dict) else {}
 
 
-def _group_message(update: dict[str, Any]) -> GroupMessage | None:
+def _group_message(update: dict[str, Any]) -> tuple[GroupMessage, str] | None:
+    """Повідомлення людини в групі та його текст; у службових і без тексту він порожній."""
     message = update.get("message")
     if not isinstance(message, dict):
         return None
@@ -141,8 +150,11 @@ def _group_message(update: dict[str, Any]) -> GroupMessage | None:
         for part in (sender.get("first_name"), sender.get("last_name"))
         if part
     )
-    return GroupMessage(
-        chat_id=str(chat["id"]),
-        author_id=str(sender["id"]),
-        author_name=name or str(sender.get("username") or sender["id"]),
+    return (
+        GroupMessage(
+            chat_id=str(chat["id"]),
+            author_id=str(sender["id"]),
+            author_name=name or str(sender.get("username") or sender["id"]),
+        ),
+        str(message.get("text") or ""),
     )

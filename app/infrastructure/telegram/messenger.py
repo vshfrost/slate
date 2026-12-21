@@ -28,6 +28,7 @@ from application.ports.messenger import (
 from application.ports.users import IdentityUnitOfWork
 from domain.identity.ids import UserId
 from infrastructure.telegram.api import request
+from infrastructure.telegram.keyboard import reply_keyboard
 
 logger = logging.getLogger(__name__)
 
@@ -86,7 +87,7 @@ class TelegramMessenger:
         fits = _visible_length(rendered) <= CAPTION_LIMIT
         markup = _markup(keyboard)
         if not keyboard and message.keyboard_button is not None:
-            markup = _reply_keyboard(message.keyboard_button)
+            markup = reply_keyboard(message.keyboard_button)
         if message.image is not None:
             photo: dict[str, Any] = {"photo": message.image}
             if fits:
@@ -311,17 +312,6 @@ def _html(rendered: str) -> dict[str, Any]:
 
 def _markup(keyboard: list[Any]) -> dict[str, Any]:
     return {"reply_markup": {"inline_keyboard": keyboard}} if keyboard else {}
-
-
-def _reply_keyboard(button: str) -> dict[str, Any]:
-    """Постійна клавіатура з одним рядком; без `selective` — для всіх учасників групи."""
-    return {
-        "reply_markup": {
-            "keyboard": [[{"text": button}]],
-            "is_persistent": True,
-            "resize_keyboard": True,
-        }
-    }
 
 
 def _retry_after(answer: Mapping[str, Any]) -> float:
