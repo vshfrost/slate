@@ -104,6 +104,7 @@ scenarios(
     "features/search_author.feature",
     "features/server_profile.feature",
     "features/search_films.feature",
+    "features/search_series_filter.feature",
 )
 
 GB = 1024**3
