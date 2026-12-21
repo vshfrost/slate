@@ -12,6 +12,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson
+from application.search.check import SEARCH_DELIVER_JOB
 from application.search.owned import OwnedLookup
 from application.search.start import SEARCH_JOB, StartSearch
 from bootstrap.container import build_container
@@ -183,6 +184,8 @@ def run_searches(bot: Bot, portal: BlockingPortal, clock: FakeClock) -> None:
         while (job := await container.job_queue.claim("test")) is not None:
             if job.kind == SEARCH_JOB:
                 await run_search.execute(job.payload)
+            elif job.kind == SEARCH_DELIVER_JOB:
+                await container.deliver_search.execute(job.payload)
 
     portal.call(run)
 
