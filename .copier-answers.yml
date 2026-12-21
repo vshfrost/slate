@@ -1,5 +1,5 @@
 # Згенеровано copier з hexpy-boilerplate. Не редагуй руками: його читає `copier update`.
-_commit: v0.2.1
+_commit: v0.2.1-3-g6542e97
 _src_path: git@github.com:vshfrost/hexpy-boilerplate.git
 api_port: 8000
 base_path: /slate
