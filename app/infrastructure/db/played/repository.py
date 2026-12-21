@@ -8,6 +8,7 @@ from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.played import Played
+from domain.identity.ids import UserId
 from infrastructure.db.played.tables import PlayedRow
 
 
@@ -20,12 +21,12 @@ class SqlAlchemyPlayedRepository:
         return None if row is None else _played(row)
 
     async def add(self, played: Played) -> None:
-        self._session.add(PlayedRow(**asdict(played)))
+        self._session.add(PlayedRow(**_values(played)))
         await self._session.flush()
 
     async def update(self, played: Played) -> None:
         await self._session.execute(
-            update(PlayedRow).where(PlayedRow.id == played.id).values(**asdict(played))
+            update(PlayedRow).where(PlayedRow.id == played.id).values(**_values(played))
         )
 
     async def get(self, played_id: UUID) -> Played | None:
@@ -41,10 +42,19 @@ class SqlAlchemyPlayedRepository:
         )
         return [_played(row) for row in rows]
 
-    async def set_note(self, played_id: UUID, note: str) -> None:
-        await self._session.execute(
-            update(PlayedRow).where(PlayedRow.id == played_id).values(note=note)
+    async def set_note(self, played_id: UUID, note: str, *, author: UserId) -> bool:
+        written = await self._session.execute(
+            update(PlayedRow)
+            .where(PlayedRow.id == played_id, PlayedRow.added_by == author.value)
+            .values(note=note)
+            .returning(PlayedRow.id)
         )
+        return written.first() is not None
+
+
+def _values(played: Played) -> dict[str, object]:
+    added_by = None if played.added_by is None else played.added_by.value
+    return {**asdict(played), "added_by": added_by}
 
 
 def _played(row: PlayedRow) -> Played:
@@ -58,4 +68,5 @@ def _played(row: PlayedRow) -> Played:
         last_episode=row.last_episode,
         played_at=row.played_at,
         note=row.note,
+        added_by=None if row.added_by is None else UserId(row.added_by),
     )

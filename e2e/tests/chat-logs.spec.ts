@@ -11,7 +11,7 @@ test.beforeEach(async () => {
 test("відмова за роллю лишає подію в лозі, а її текст — ні", async ({ request }) => {
   const marker = uniqueMarker("denied-text");
   const response = await request.post("/chat/action", {
-    data: { data: { action: "note", v: marker }, user: { id: USER_ID, name: "Denied Name" }, chat: CHAT_ID, message_id: 11 },
+    data: { data: { action: "unwatch", v: marker }, user: { id: USER_ID, name: "Denied Name" }, chat: CHAT_ID, message_id: 11 },
     headers: bearer(CHAT_TOKEN),
   });
   expect(response.status()).toBe(204);

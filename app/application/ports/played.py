@@ -7,6 +7,7 @@ from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
 from application.ports.viewing import ViewingUnitOfWork
+from domain.identity.ids import UserId
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -22,6 +23,7 @@ class Played:
     last_episode: int | None
     played_at: datetime
     note: str = ""
+    added_by: UserId | None = None  # хто додав роздачу; None — невідомо
 
 
 class PlayedRepository(Protocol):
@@ -37,7 +39,9 @@ class PlayedRepository(Protocol):
         """Найновіші першими."""
         ...
 
-    async def set_note(self, played_id: UUID, note: str) -> None: ...
+    async def set_note(self, played_id: UUID, note: str, *, author: UserId) -> bool:
+        """`False` — запис додала не ця людина, нічого не записано."""
+        ...
 
 
 class PlayedUnitOfWork(UnitOfWork, Protocol):

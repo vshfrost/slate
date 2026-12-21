@@ -15,16 +15,16 @@ class WatchedList:
     messenger: Messenger
     zone: ZoneInfo
 
-    async def show(self, *, admin: bool) -> None:
+    async def show(self) -> None:
         """Нове повідомлення. Кнопки несуть його id, тож зʼявляються редагуванням."""
         page = await self._page(1)
         text = replies.listing(page, self.zone)
         sent = await self.messenger.send(replies.message(text))
-        if buttons := replies.keyboard(page, sent.id, admin=admin):
+        if buttons := replies.keyboard(page, sent.id):
             await self.messenger.edit(sent, MessageEdit(buttons=buttons))
 
     async def turn(
-        self, number: int, message_id: str, *, admin: bool, group: int | None = None
+        self, number: int, message_id: str, *, group: int | None = None
     ) -> None:
         """Гортає (чи відкриває десятку номерів нотаток) у тому самому повідомленні."""
         page = await self._page(number)
@@ -32,7 +32,7 @@ class WatchedList:
             SentMessage(message_id),
             MessageEdit(
                 text=replies.listing(page, self.zone),
-                buttons=replies.keyboard(page, message_id, admin=admin, group=group),
+                buttons=replies.keyboard(page, message_id, group=group),
             ),
         )
 

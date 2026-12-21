@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.viewing import JournalEntry, View
 from domain.identity.ids import UserId
+from domain.viewing.authorship import Addition
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
@@ -33,6 +34,7 @@ class SqlAlchemyViewingRepository:
                 downloaded=view.downloaded,
                 size=view.size,
                 note=view.note,
+                series=view.series,
             )
             .on_conflict_do_nothing()
             .returning(ViewRow.id)
@@ -58,6 +60,20 @@ class SqlAlchemyViewingRepository:
                 role=role or "",
             )
             for view, name, role in rows
+        ]
+
+    async def additions(self, *, until: datetime) -> list[Addition]:
+        rows = await self._session.scalars(
+            select(ViewRow).where(ViewRow.watched_at <= until)
+        )
+        return [
+            Addition(
+                user_id=UserId(row.user_id),
+                title=row.title,
+                series=row.series,
+                added_at=row.watched_at,
+            )
+            for row in rows
         ]
 
     async def await_note(

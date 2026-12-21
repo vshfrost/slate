@@ -115,6 +115,7 @@ class StreamRelease:
                     tracker=row.indexer,
                     info_hash=added.info_hash,
                     watched_at=now,
+                    series=added.series is not None,
                 )
             )
             await tx.commit()

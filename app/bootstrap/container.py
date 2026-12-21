@@ -154,6 +154,8 @@ def build_container(settings: Settings) -> Container:
         owned=owned,
         clock=clock,
         chain=chain,
+        advisor=advisor,
+        space_bytes=download_limit_bytes,
         cleanup=asyncio.Lock(),
     )
     now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)

@@ -34,6 +34,8 @@ class FakeStreamer:
         self.preloaded: list[tuple[str, int]] = []
         self.file_list: list[TorrentFile] | None = None
         self.speeds: list[float] = []  # Мбіт/с: по одному на замір, далі нулі
+        self.speed_waits: list[float] = []  # скільки секунд просили міряти
+        self.files_delay = 0.0  # с, за які TorrServer віддає список файлів
         self.topics: dict[str, str] = {}  # .torrent-лінк → hash, який віддає зараз
         self.dead_links: set[str] = set()
         self.files_by_hash: dict[str, list[TorrentFile]] = {}
@@ -69,6 +71,7 @@ class FakeStreamer:
         if self.no_files:
             self._clock.advance(timedelta(seconds=within))
             return []
+        self._clock.advance(timedelta(seconds=self.files_delay))
         if info_hash in self.files_by_hash:
             return list(self.files_by_hash[info_hash])
         if self.file_list is not None:
@@ -98,6 +101,7 @@ class FakeStreamer:
         self._check()
         if info_hash not in self.torrents:
             return None
+        self.speed_waits.append(within)
         self._clock.advance(timedelta(seconds=within))
         return self.speeds.pop(0) if self.speeds else 0.0
 
@@ -206,6 +210,8 @@ class FakeProbe:
         self.moov_at_end = False
         self.interleave_gap: int | None = None
         self.failing = False
+        self.duration = 9600.0  # с
+        self.audio_language: str | None = "ukr"  # None — доріжка без мови
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
 
     async def probe(self, url: str, within: float) -> ProbeData:
@@ -229,11 +235,21 @@ class FakeProbe:
                 "av1" if any(h in url for h in self.av1) else self.video_codec,
                 side_data_list=side,
             ),
-            stream("audio", 1, "eac3", tags={"language": "ukr", "title": "Дубляж"}),
+            stream(
+                "audio",
+                1,
+                "eac3",
+                tags={"title": "Дубляж"}
+                | (
+                    {}
+                    if self.audio_language is None
+                    else {"language": self.audio_language}
+                ),
+            ),
             stream("subtitle", 2, "subrip", tags={"language": "eng"}),
         ]
         return ProbeData(
-            info={"streams": streams, "format": {"duration": "9600.0"}},
+            info={"streams": streams, "format": {"duration": str(self.duration)}},
             moov_at_end=self.moov_at_end,
             interleave_gap=self.interleave_gap,
         )

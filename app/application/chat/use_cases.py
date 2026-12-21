@@ -8,7 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from application.chat import replies
-from application.chat.commands import parse_command
+from application.chat.commands import command_argument, parse_command
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
@@ -103,9 +103,6 @@ class _ChatUseCase:
         await self.messenger.send(replies.no_access())
         return False
 
-    def _takes_notes(self, user: User) -> bool:
-        return allowed(user.role, Action.NOTE, self.policy)
-
     async def _perform(self, user: User, action: Action) -> None:
         if await self._permitted(user, action):
             await self.messenger.send(self._reply_to(action))
@@ -141,7 +138,7 @@ class HandleChatMessage(_ChatUseCase):
             await self.messenger.send(replies.unknown_command())
         elif (view_id := await self.watched_notes.claim(user.id)) is not None:
             if await self._permitted(user, Action.NOTE):
-                await self.watched_notes.write(view_id, text)
+                await self.watched_notes.write(user.id, view_id, text)
         elif await self._permitted(user, Action.SEARCH):
             await self.start_search.execute(text, user.id)
 
@@ -151,6 +148,8 @@ class HandleChatMessage(_ChatUseCase):
             await self.messenger.send(replies.unknown_command())
         elif not await self._permitted(user, action):
             return
+        elif action is Action.SEARCH:
+            await self._find(user, command_argument(text))
         elif action is Action.DOWNLOADS:
             await self.downloads_list.show()
         elif action is Action.NOW:
@@ -158,7 +157,7 @@ class HandleChatMessage(_ChatUseCase):
         elif action is Action.WAIT:
             await self.waitlist.show()
         elif action is Action.WATCHED:
-            await self.watched_list.show(admin=self._takes_notes(user))
+            await self.watched_list.show()
         elif action is Action.SERIES:
             await self.series_list.show(
                 admin=allowed(user.role, Action.UNWATCH, self.policy)
@@ -167,6 +166,12 @@ class HandleChatMessage(_ChatUseCase):
             await self.log_view.show()
         else:
             await self.messenger.send(self._reply_to(action))
+
+    async def _find(self, user: User, query: str) -> None:
+        if query:
+            await self.start_search.execute(query, user.id)
+        else:
+            await self.messenger.send(replies.find_hint())
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -205,9 +210,7 @@ class HandleChatClick(_ChatUseCase):
             return await self.wait_clicks.execute(action, data, user.id)
         if action is Action.UNWATCH:
             return await self.series_list.unwatch(data)
-        return await self.watched_clicks.execute(
-            action, data, user_id=user.id, admin=self._takes_notes(user)
-        )
+        return await self.watched_clicks.execute(action, data, user_id=user.id)
 
 
 _SEARCH_BUTTONS = frozenset(

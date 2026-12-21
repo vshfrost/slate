@@ -101,6 +101,9 @@ scenarios(
     "features/search_failures.feature",
     "features/release_card.feature",
     "features/file_check.feature",
+    "features/file_advice.feature",
+    "features/file_speed.feature",
+    "features/file_unknown.feature",
     "features/auto_check.feature",
     "features/stream_torrserver.feature",
     "features/stream_library.feature",
@@ -1154,6 +1157,92 @@ def probed_biggest(probe: FakeProbe, limit: int) -> None:
     assert 0 < timeout <= limit
 
 
+# --- Порада з файлу ---
+
+
+@given(
+    parsers.parse(
+        "у файлі найбільше відео {gigabytes} ГБ тривалістю {minutes:d} хвилин"
+    )
+)
+def file_size_and_duration(
+    streamer: FakeStreamer, probe: FakeProbe, gigabytes: str, minutes: int
+) -> None:
+    size = int(float(gigabytes.replace(",", ".")) * GB)
+    streamer.file_list = [TorrentFile(2, size, "Film/film.mkv")]
+    probe.duration = minutes * 60.0
+
+
+@given(
+    parsers.parse(
+        "у файлі сезон з {count:d} серій по {gigabytes:d} ГБ, "
+        "серія триває {minutes:d} хвилин"
+    )
+)
+def file_season(
+    streamer: FakeStreamer,
+    probe: FakeProbe,
+    count: int,
+    gigabytes: int,
+    minutes: int,
+) -> None:
+    streamer.file_list = [
+        TorrentFile(n, gigabytes * GB, f"Show/S01E{n:02}.mkv")
+        for n in range(1, count + 1)
+    ]
+    probe.duration = minutes * 60.0
+
+
+@given(parsers.parse('у файлі мова аудіодоріжки "{language}"'))
+def file_language(probe: FakeProbe, language: str) -> None:
+    probe.audio_language = language
+
+
+@given("у файлі аудіодоріжка без мови")
+def file_without_language(probe: FakeProbe) -> None:
+    probe.audio_language = None
+
+
+@then(parsers.re(r"рядок роздачі (?P<number>\d+) (?P<mark>з|без) 🇺🇦"))
+def row_ua(messenger: FakeMessenger, number: str, mark: str) -> None:
+    lines = _result_now(messenger).splitlines()
+    line = next(x for x in lines if x.startswith(f"{number}. "))
+    assert ("🇺🇦" in line) == (mark == "з"), line
+
+
+@then(parsers.parse('збережена тривалість фільму "{imdb}" — {minutes:d} хвилин'))
+def stored_runtime(
+    portal: BlockingPortal, engine: AsyncEngine, imdb: str, minutes: int
+) -> None:
+    async def read() -> list[int]:
+        async with engine.connect() as conn:
+            query = text("SELECT minutes FROM movie_runtimes WHERE imdb_id = :imdb")
+            return list((await conn.execute(query, {"imdb": imdb})).scalars())
+
+    assert portal.call(read) == [minutes]
+
+
+@given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+def measured_speed(streamer: FakeStreamer, mbps: int) -> None:
+    streamer.speeds = [float(mbps)]
+
+
+@given(parsers.parse("TorrServer віддає список файлів за {seconds:d} секунд"))
+def slow_files(streamer: FakeStreamer, seconds: int) -> None:
+    streamer.files_delay = float(seconds)
+
+
+@then(
+    parsers.parse("замір і ffprobe разом зі списком файлів не довше {limit:d} секунд")
+)
+def check_fits(streamer: FakeStreamer, probe: FakeProbe, limit: int) -> None:
+    left = limit - streamer.files_delay
+    assert len(streamer.speed_waits) == 1
+    assert 0 < streamer.speed_waits[0] <= left
+    assert len(probe.calls) == 1
+    assert 0 < probe.calls[0][1] <= left
+
+
 # --- «▶️ Стрім» ---
 
 STREAM_BASE = "http://tv.lan:8090"
@@ -1939,3 +2028,9 @@ def two_writes(
 def both_written(tmp_path: Path) -> None:
     folder = tmp_path / "library" / "shows" / "Show"
     assert sorted(p.name for p in folder.glob("*.strm")) == ["a.strm", "b.strm"]
+
+
+@then(parsers.re(r"в історії додано (?P<what>фільм|серіал)$"))
+def history_kind(portal: BlockingPortal, engine: AsyncEngine, what: str) -> None:
+    rows = _rows(portal, engine, "SELECT to_jsonb(v)->'series' FROM views v")
+    assert [tuple(row) for row in rows] == [(what == "серіал",)]

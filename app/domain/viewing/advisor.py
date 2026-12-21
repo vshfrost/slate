@@ -27,18 +27,20 @@ class AdvisorConfig:
 
 @dataclass(frozen=True, slots=True)
 class AdviceRequest:
-    """Що відомо про роздачу. `seeders < 0` — невідомо; `file_bytes` — найбільший відеофайл з .torrent."""
+    """Що відомо про роздачу. `seeders < 0` — невідомо; `file_bytes` — найбільший відеофайл роздачі;
+    `measured_mbps` — швидкість, виміряна під час перевірки файлу."""
 
     title: str
     size_bytes: int
     seeders: int
     leechers: int
-    runtime_min: int | None
+    runtime_min: float | None
     episodes: int
     space_bytes: int
     file_bytes: int | None = None
     release: ParsedRelease | None = None
     dv_convert: bool = False
+    measured_mbps: float | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -92,10 +94,21 @@ def dv_convertible(release: ParsedRelease | None, chain: ChainConfig) -> bool:
     )
 
 
+def _expected_speed(request: AdviceRequest, cfg: AdvisorConfig) -> tuple[float, str]:
+    """(Мбіт/с, що обмежує): замір, а без нього — рій; (0, "") — нічого не відомо."""
+    if request.measured_mbps is not None:
+        return min(request.measured_mbps, cfg.link_mbps, cfg.client_mbps), "замір"
+    if request.seeders < 0:
+        return 0.0, ""
+    return swarm_speed(request.seeders, request.leechers, cfg)
+
+
 def advise(request: AdviceRequest, cfg: AdvisorConfig) -> Advice:
     """Іконка і слово поради, бітрейт і що обмежує швидкість; `space_bytes` — реальне вільне місце.
 
-    `file_bytes` — розмір найбільшого відеофайлу з .torrent: бітрейт рахується за ним (episodes тоді не
+    `measured_mbps` важить більше за сідерів: з нею рахується швидкість (не більше за лінію й ТВ),
+    а «мало сідерів» не кажеться. Без тривалості «не влізе» не кажеться: невідомо, чи піде стрім.
+    `file_bytes` — розмір найбільшого відеофайлу: бітрейт рахується за ним (episodes тоді не
     потрібні), а розмір на диску й час скачування — за `size_bytes`.
     `dv_convert` — переведення P7 → P8.1 увімкнено й ланцюгу воно допоможе (див. dv_convertible):
     P7 Remux, що влазить на диск, — «🟢 скачати» і `tv_hdr` (що покаже ТВ після скачування;
@@ -107,13 +120,12 @@ def advise(request: AdviceRequest, cfg: AdvisorConfig) -> Advice:
         if request.file_bytes
         else bitrate_mbps(size, request.runtime_min, request.episodes)
     )
-    known = request.seeders >= 0
-    speed, limiter = (
-        swarm_speed(request.seeders, request.leechers, cfg) if known else (0.0, "")
-    )
+    measured = request.measured_mbps
+    known = measured is not None or request.seeders >= 0
+    speed, limiter = _expected_speed(request, cfg)
     tv_hdr = None
 
-    if known and request.seeders <= _FEW_SEEDERS:
+    if measured is None and 0 <= request.seeders <= _FEW_SEEDERS:
         advice = "🔴 не брати (мало сідерів)"
     elif _ISO.search(request.title):
         advice = "🔴 не брати (ISO)"
@@ -130,7 +142,10 @@ def advise(request: AdviceRequest, cfg: AdvisorConfig) -> Advice:
     elif bitrate and known and speed / bitrate >= _YELLOW:
         advice = "🟡 стрім, дай буфер"
     elif size and size > request.space_bytes:
-        advice, limiter = "🔴 не брати (не влізе)", "диск"
+        if bitrate:
+            advice, limiter = "🔴 не брати (не влізе)", "диск"
+        else:
+            advice = "🔵 мало даних"
     elif bitrate and known:
         hours = max(1, round(size * 8 / (speed * 1e6) / 3600))
         advice = f"🔵 скачати ~{hours} год"

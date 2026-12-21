@@ -26,11 +26,14 @@ from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.file_check import FileAnalysis, Verdict, analyze
 from domain.releases.quality_sort import best_picks
 from domain.releases.release_parse import DvProfile, parse_release
+from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 
 CHECK_JOB = "check"
 AUTO_CHECK_JOB = "auto_check"
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
+SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
+_UKRAINIAN = ("ukr", "uk")
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -40,6 +43,8 @@ class FileCheck:
     info_hash: str = ""
     owned: str | None = None  # позначка «вже є» до перевірки; None — не дізнались
     left_behind: bool = False  # тимчасовий торент не вдалося прибрати
+    file_bytes: int | None = None  # перевірений файл: найбільший у роздачі
+    measured_mbps: float | None = None  # None — не виміряно
 
 
 class _Failed(Exception):
@@ -53,6 +58,8 @@ class CheckFile:
     owned: OwnedLookup
     clock: Clock
     chain: ChainConfig
+    advisor: AdvisorConfig
+    space_bytes: int
     # Замок на додавання й прибирання тимчасового торента; перевірки йдуть одночасно.
     cleanup: AbstractAsyncContextManager[object] = field(default_factory=nullcontext)
     # Скільки перевірок зараз тримають торент: останню з них прибирає.
@@ -73,6 +80,8 @@ class CheckFile:
         left_behind = False
         info_hash = row.info_hash
         owned: str | None = None
+        file_bytes: int | None = None
+        measured: float | None = None
         try:
             # Без списку не знаємо, чий торент: тоді нічого не додаємо.
             present = await self.streamer.listed()
@@ -90,7 +99,11 @@ class CheckFile:
                 if title is None:
                     await self.streamer.add(source, CHECK_TITLE, left())
             added = bool(ours)
-            analysis, reason = await self._analyze(info_hash, left), ""
+            # Чужий торент не міряємо: скачаний чи на паузі, він нічого не качає.
+            analysis, file_bytes, measured = await self._analyze(
+                info_hash, left, measure=added
+            )
+            reason = ""
         except (TorrentsUnavailable, ProbeFailed, _Failed) as error:
             analysis, reason = FileAnalysis(verdict=Verdict.UNKNOWN), str(error)
         finally:
@@ -105,6 +118,8 @@ class CheckFile:
             info_hash=info_hash,
             owned=owned,
             left_behind=left_behind,
+            file_bytes=file_bytes,
+            measured_mbps=measured,
         )
 
     async def _release(self, info_hash: str) -> None:
@@ -118,27 +133,51 @@ class CheckFile:
             if (await self.streamer.listed()).get(info_hash) == CHECK_TITLE:
                 await self.streamer.remove(info_hash)
 
-    async def _analyze(self, info_hash: str, left: Callable[[], float]) -> FileAnalysis:
+    async def _analyze(
+        self, info_hash: str, left: Callable[[], float], *, measure: bool
+    ) -> tuple[FileAnalysis, int, float | None]:
+        """(висновок, розмір файлу, виміряна швидкість)."""
         files = await self.streamer.files(info_hash, left())
         if not files:
             raise _Failed("TorrServer не віддав список файлів за 60 с")
         biggest = max(files, key=lambda f: f.length)
         url = self.streamer.stream_url(info_hash, biggest.id)
+        measured = await self._speed(info_hash, biggest.id, left) if measure else None
         data = await self.probe.probe(url, left())
-        return analyze(
+        analysis = analyze(
             data.info,
             moov_at_end=data.moov_at_end,
             interleave_gap=data.interleave_gap,
         )
+        return analysis, biggest.length, measured
+
+    async def _speed(
+        self, info_hash: str, file_id: int, left: Callable[[], float]
+    ) -> float | None:
+        """Пік швидкості, поки TorrServer наповнює буфер, Мбіт/с; `None` — не виміряно.
+
+        Не довше половини часу, що лишився: решта — для ffprobe.
+        """
+        try:
+            # Прогрів змушує TorrServer качати на повну; ffprobe потім читає вже з буфера.
+            await self.streamer.preload(info_hash, file_id)
+            peak = await self.streamer.peak_speed(
+                info_hash, min(SPEED_SECONDS, left() / 2)
+            )
+        except TorrentsUnavailable:
+            return None
+        return peak or None
 
     def apply(self, row: SearchRow, check: FileCheck) -> SearchRow:
-        """Рядок видачі з висновком; профіль Dolby Vision з файлу виправляє HDR на екрані."""
+        """Рядок видачі з висновком: порада й мова — з файлу, профіль Dolby Vision виправляє HDR."""
         row = replace(
             row,
             check=replies.short_verdict(check.analysis.verdict),
             info_hash=check.info_hash,
             owned=row.owned if check.owned is None else check.owned,
         )
+        if check.analysis.verdict is not Verdict.UNKNOWN:
+            row = self._from_file(row, check)
         found = check.analysis.dv_profile
         named = parse_release(row.title, row.indexer)
         if found is None:
@@ -151,6 +190,31 @@ class CheckFile:
         return replace(
             row, hdr=now, dv_note=replies.dv_note(named, found, was=was, now=now)
         )
+
+    def _from_file(self, row: SearchRow, check: FileCheck) -> SearchRow:
+        """Мова — з доріжок файлу; порада — з його тривалості, розміру й заміру.
+
+        Без тривалості у файлі порада лишається з пошуку.
+        """
+        analysis = check.analysis
+        row = replace(row, ua=any(t.language in _UKRAINIAN for t in analysis.audio))
+        if not analysis.duration:
+            return row
+        advice = advise(
+            AdviceRequest(
+                title=row.title,
+                size_bytes=row.size,
+                seeders=row.seeders,
+                leechers=row.leechers,
+                runtime_min=analysis.duration / 60,
+                episodes=1,
+                space_bytes=self.space_bytes,
+                file_bytes=check.file_bytes,
+                measured_mbps=check.measured_mbps,
+            ),
+            self.advisor,
+        )
+        return replace(row, advice=advice.advice)
 
 
 @dataclass(frozen=True, kw_only=True)

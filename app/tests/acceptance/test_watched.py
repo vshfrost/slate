@@ -1,4 +1,4 @@
-"""Кроки для features/watched_list.feature і watched_notes.feature."""
+"""Кроки для features/watched_list.feature, watched_notes.feature і watched_authors*.feature."""
 
 import json
 from datetime import UTC, datetime, timedelta
@@ -39,6 +39,8 @@ from tests.support.watched import Watched, watched
 scenarios(
     "features/watched_list.feature",
     "features/watched_notes.feature",
+    "features/watched_authors.feature",
+    "features/watched_authors_series.feature",
     "features/log_journal.feature",
 )
 
@@ -199,6 +201,7 @@ def _view(
     downloaded: bool,
     who: str = "1002",
     quality: str = "1080p",
+    series: bool = False,
 ) -> None:
     async def add() -> None:
         async with uow() as tx:
@@ -215,6 +218,7 @@ def _view(
                     info_hash="0" * 40,
                     watched_at=clock.now(),
                     downloaded=downloaded,
+                    series=series,
                 )
             )
             await tx.commit()
@@ -313,6 +317,109 @@ def long_streams(
         )
 
 
+@given(
+    parsers.re(
+        r'людина "(?P<who>[^"]+)" поставила (?P<what>фільм|серіал) "(?P<title>[^"]+)" '
+        r'на (?P<way>стрім|скачування) о "(?P<at>[^"]+)"$'
+    )
+)
+def added_at(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    who: str,
+    what: str,
+    title: str,
+    way: str,
+    at: str,
+) -> None:
+    _view(
+        portal,
+        uow,
+        FakeClock(_at(at)),
+        title,
+        downloaded=way == "скачування",
+        who=who,
+        series=what == "серіал",
+    )
+
+
+@given(parsers.parse('людина "{who}" додала й переглянула {count:d} фільмів'))
+def added_and_watched(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    record: RecordPlayback,
+    clock: FakeClock,
+    who: str,
+    count: int,
+) -> None:
+    for number in range(1, count + 1):
+        clock.advance(timedelta(minutes=1))
+        title = f"Фільм {number:02d}"
+        _view(portal, uow, clock, title, downloaded=False, who=who)
+        _movie(portal, record, title, None, clock.now())
+
+
+@given(parsers.parse('в історії є запис "{title}" без автора'))
+def old_movie_entry(portal: BlockingPortal, uow: UnitOfWorkFactory, title: str) -> None:
+    _old_entry(portal, uow, f"movie|old|{title}", title, season=None)
+
+
+@given(
+    parsers.parse('в історії є запис сезону {season:d} серіалу "{series}" без автора')
+)
+def old_season_entry(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, season: int, series: str
+) -> None:
+    _old_entry(portal, uow, f"season|{series}|{season}", series, season=season)
+
+
+def _old_entry(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    key: str,
+    title: str,
+    *,
+    season: int | None,
+) -> None:
+    """Запис, зроблений до появи авторів."""
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.played.add(
+                Played(
+                    id=UUID(int=30_000),
+                    key=key,
+                    kind="movie" if season is None else "season",
+                    title=title,
+                    year=None,
+                    season=season,
+                    last_episode=None if season is None else 1,
+                    played_at=_at("2026-01-01 08:00"),
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(
+    parsers.parse(
+        'серію {episode:d} сезону {season:d} серіалу "{series}" {year:d} року '
+        'додивились до кінця "{at}"'
+    )
+)
+def episode_of_year_finished(
+    portal: BlockingPortal,
+    record: RecordPlayback,
+    episode: int,
+    season: int,
+    series: str,
+    year: int,
+    at: str,
+) -> None:
+    _episode(portal, record, series, season, episode, at, year=year)
+
+
 @given(parsers.parse('фільм "{title}" {year:d} додивились до кінця "{at}"'))
 def movie_finished(
     portal: BlockingPortal, record: RecordPlayback, title: str, year: int, at: str
@@ -345,6 +452,19 @@ def episode_finished(
     series: str,
     at: str,
 ) -> None:
+    _episode(portal, record, series, season, episode, at)
+
+
+def _episode(
+    portal: BlockingPortal,
+    record: RecordPlayback,
+    series: str,
+    season: int,
+    episode: int,
+    at: str,
+    *,
+    year: int | None = None,
+) -> None:
     portal.call(
         record.execute,
         PlaybackEvent(
@@ -352,6 +472,7 @@ def episode_finished(
             item_type="Episode",
             played_to_completion=True,
             name=f"Серія {episode}",
+            year=year,
             series_name=series,
             season=season,
             episode=episode,
@@ -539,6 +660,53 @@ def history_size(portal: BlockingPortal, engine: AsyncEngine, count: int) -> Non
 def note_is(portal: BlockingPortal, engine: AsyncEngine, title: str, note: str) -> None:
     query = "SELECT coalesce(to_jsonb(p)->>'note', '—') FROM played p WHERE title = :t"
     assert _scalar(portal, engine, query, t=title) == note
+
+
+_REFUSAL = "Нотатку може залишити лише той, хто додав"
+_PEOPLE = ("1001", "1002", "1003")
+
+
+def _replies_to_note(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    title: str,
+) -> dict[str, str]:
+    """Що відповідає бот кожному на «📝» біля запису."""
+    view_id = _scalar(portal, engine, "SELECT id FROM played WHERE title = :t", t=title)
+    assert isinstance(view_id, UUID)
+    replies: dict[str, str] = {}
+    for who in _PEOPLE:
+        _click(portal, clicks, who, {"action": "note", "v": view_id.hex})
+        body = messenger.sent[-1].text
+        replies[who] = "просить" if body.startswith("Напиши нотатку") else body
+    return replies
+
+
+@then(parsers.parse('нотатку до "{title}" може написати лише "{author}"'))
+def only_author(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    title: str,
+    author: str,
+) -> None:
+    found = _replies_to_note(portal, clicks, engine, messenger, title)
+    assert found == {w: "просить" if w == author else _REFUSAL for w in _PEOPLE}
+
+
+@then(parsers.parse('нотатку до "{title}" не може написати ніхто'))
+def nobody_writes(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    title: str,
+) -> None:
+    found = _replies_to_note(portal, clicks, engine, messenger, title)
+    assert found == dict.fromkeys(_PEOPLE, _REFUSAL)
 
 
 @then(parsers.parse('шукали "{query}"'))

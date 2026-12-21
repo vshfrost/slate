@@ -22,6 +22,7 @@ class ViewRow(Base):
     downloaded: Mapped[bool] = mapped_column(server_default=false())
     size: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
+    series: Mapped[bool] = mapped_column(server_default=false())
 
 
 class NotePromptRow(Base):
