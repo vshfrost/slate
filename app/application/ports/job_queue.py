@@ -45,6 +45,10 @@ class JobQueue(Protocol):
         """Ставить задачу. Ключ уже зайнятий (задачею в будь-якому стані) → `None`."""
         ...
 
+    async def newest(self, kind: str) -> Mapping[str, JsonValue] | None:
+        """Дані останньої поставленої задачі виду (у будь-якому стані); `None` — таких не було."""
+        ...
+
     async def claim(self, worker: str) -> Job | None:
         """Бере найстарішу готову задачу; одну задачу не візьмуть двоє."""
         ...

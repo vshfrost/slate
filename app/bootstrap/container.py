@@ -88,6 +88,7 @@ class Container:
     download_release: DownloadRelease
     watch_download: WatchDownload
     downloads_list: DownloadsList
+    now_list: NowList
     remove_stream: RemoveStream
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
     scan_waitlist: ScanWaitlist
@@ -163,7 +164,14 @@ def build_container(settings: Settings) -> Container:
         space_bytes=download_limit_bytes,
         cleanup=asyncio.Lock(),
     )
-    now_list = NowList(streamer=torrserver, downloads=qbittorrent, messenger=messenger)
+    now_list = NowList(
+        streamer=torrserver,
+        downloads=qbittorrent,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        remuxes=unit_of_work if settings.downloads_dir else None,
+    )
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
     fulfil_wait = FulfilWait(uow=unit_of_work)
     run_search = RunSearch(
@@ -331,6 +339,7 @@ def build_container(settings: Settings) -> Container:
             remux=auto_remux,
         ),
         downloads_list=downloads_list,
+        now_list=now_list,
         remove_stream=RemoveStream(
             streamer=torrserver,
             library=library,

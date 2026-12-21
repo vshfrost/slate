@@ -16,6 +16,7 @@ FOREIGN = "❌ не додано: роздача вже є в qBittorrent поз
 UNKNOWN_SIZE = "❌ не додано: розмір роздачі невідомий, ліміт не перевірити"
 GONE = "Цього скачування вже нема."
 STALE = "Підтвердження застаріло, відкрий /downloads ще раз."
+STALE_NOW = "Підтвердження застаріло, відкрий /now ще раз."
 SHOWN = 15  # notificator: до 5 рядків по 3 кнопки
 _PER_ROW = 3
 _NAME = 120
@@ -119,9 +120,18 @@ def listing(
     )
 
 
-def item(torrent: DownloadTorrent) -> OutgoingMessage:
+def _origin(page: int | None) -> dict[str, str | int]:
+    """Позначка «прийшли з `/now`, зі сторінки `page`» у даних кнопок."""
+    return {} if page is None else {"p": page}
+
+
+def item(torrent: DownloadTorrent, *, page: int | None = None) -> OutgoingMessage:
     choices = tuple(
-        Button(label, Action.REMOVE, {"h": torrent.info_hash, "files": files})
+        Button(
+            label,
+            Action.REMOVE,
+            {"h": torrent.info_hash, "files": files, **_origin(page)},
+        )
         for label, files in (("🧹 Видалити з файлами", 1), ("лише торент", 0))
     )
     return OutgoingMessage(
@@ -131,7 +141,9 @@ def item(torrent: DownloadTorrent) -> OutgoingMessage:
     )
 
 
-def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMessage:
+def confirm(
+    torrent: DownloadTorrent, *, files: int, until: int, page: int | None = None
+) -> OutgoingMessage:
     question = (
         f"Видалити «{_name(torrent)}» разом із файлами?"
         if files
@@ -141,6 +153,7 @@ def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMess
         "h": torrent.info_hash,
         "files": files,
         "until": until,
+        **_origin(page),
     }
     return OutgoingMessage(
         title=LIST_TITLE,
@@ -148,7 +161,11 @@ def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMess
         buttons=(
             (
                 Button("Так", Action.REMOVE_YES, args),
-                Button("Ні", Action.DOWNLOADS),
+                Button(
+                    "Ні",
+                    Action.DOWNLOADS if page is None else Action.NOW,
+                    _origin(page),
+                ),
             ),
         ),
     )

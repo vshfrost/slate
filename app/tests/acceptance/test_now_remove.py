@@ -72,8 +72,19 @@ def media_server() -> FakeMediaServer:
 
 
 @pytest.fixture
-def listing(streamer: FakeStreamer, messenger: FakeMessenger) -> NowList:
-    return NowList(streamer=streamer, downloads=FakeDownloads(), messenger=messenger)
+def listing(
+    streamer: FakeStreamer,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> NowList:
+    return NowList(
+        streamer=streamer,
+        downloads=FakeDownloads(),
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+    )
 
 
 @pytest.fixture
