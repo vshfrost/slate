@@ -191,7 +191,8 @@ def menu_not_duplicated(bot: Bot) -> None:
     assert len(bodies) == 2, bodies
     assert bodies[0] == bodies[1]
     names = [command["command"] for command in bodies[0]["commands"]]
-    assert names and len(names) == len(set(names)), names
+    assert names
+    assert len(names) == len(set(names)), names
 
 
 # --- кнопки
