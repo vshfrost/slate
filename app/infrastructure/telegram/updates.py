@@ -181,7 +181,12 @@ class TelegramUpdates:
             if command[2].lower() != await self._username():
                 return  # команда іншому боту
             text = command[1] + text[command.end() :]
-        await self.handle_message.execute(person, text)
+        await self.handle_message.execute(
+            person,
+            text,
+            message_id=_message_id(message),
+            reply_to=_message_id(message.get("reply_to_message")),
+        )
 
     async def _username(self) -> str:
         """Імʼя цього бота малими літерами; питаємо раз, коли вперше знадобиться."""
@@ -254,6 +259,11 @@ class TelegramUpdates:
                 self._bot_id, UpdateOffset(next_update_id, self.clock.now())
             )
             await tx.commit()
+
+
+def _message_id(message: object) -> str | None:
+    value = message.get("message_id") if isinstance(message, dict) else None
+    return str(value) if isinstance(value, int) else None
 
 
 def _person(sender: object) -> ChatPerson | None:
