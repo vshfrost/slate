@@ -1,7 +1,11 @@
-"""Задача пошуку: Prowlarr двома мовами → порада → нове повідомлення з результатом."""
+"""Задача пошуку: Prowlarr двома мовами → порада → по задачі перевірки на роздачу.
+
+Після останньої перевірки `DeliverSearch` надсилає результат новим повідомленням.
+"""
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
 from application.ports.clock import Clock
@@ -16,12 +20,12 @@ from application.ports.media import (
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
-from application.search.check import AUTO_CHECK_JOB
+from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.owned import Owned, OwnedLookup
 from domain.identity.ids import UserId
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.ownership import magnet_hash
-from domain.releases.quality_sort import RankedRow, best_picks, sort_by_quality
+from domain.releases.quality_sort import RankedRow, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
 from domain.search.releases import (
@@ -41,6 +45,9 @@ SEARCH_FAILED = "Пошук не вдався. Спробуй пізніше."
 INDEX_DOWN = "Пошук не вдався: Prowlarr не відповідає. Спробуй пізніше."
 NO_SECOND_LANGUAGE = "другою мовою не перевірено"
 CATALOG_DOWN = "Каталог не відповідає: шукав лише твоєю назвою, поради неточні"
+# `run_at` перевірок: давній час плюс місце роздачі. Черга бере їх від найякіснішої, а
+# перевірки одночасних пошуків чергуються, тож новий пошук не чекає всі перевірки старого.
+_CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,7 +75,25 @@ class DeliverSearch:
     messenger: Messenger
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        raise NotImplementedError
+        """Повторне виконання не надсилає вже доставлений результат удруге."""
+        search_id = UUID(str(payload["search_id"]))
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id)
+        if record is None or record.message_id:
+            return
+        text, buttons = replies.results(record, 1)
+        sent = await self.messenger.send(
+            OutgoingMessage(
+                title=replies.results_title(record.query),
+                text=text,
+                buttons=buttons,
+                image=None if record.match is None else record.match.poster,
+                mention=record.user_id,
+            )
+        )
+        async with self.uow() as tx:
+            await tx.searches.save(replace(record, message_id=sent.id))
+            await tx.commit()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -85,14 +110,14 @@ class RunSearch:
     owned: OwnedLookup
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        """Повторне виконання (після збою) не надсилає вже доставлений результат удруге."""
+        """Повторне виконання (після збою) не шукає вдруге: готові висновки лишаються."""
         query = str(payload["query"])
         search_id = UUID(str(payload["search_id"]))
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
         async with self.uow() as tx:
             record = await tx.searches.get(search_id)
-        if record is None or not record.message_id:
+        if record is None:
             try:
                 record = await self._prepare(
                     search_id,
@@ -106,12 +131,24 @@ class RunSearch:
                 await self._fail(query, SEARCH_FAILED)
                 # Людині вже відповіли: повтор надіслав би помилку ще раз.
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
-            record = await self._deliver(record)
-        if best_picks(record.rows)[0] is not None:
+        if not record.message_id:
+            await self._enqueue_checks(record, author)
+
+    async def _enqueue_checks(self, record: SearchRecord, author: JsonValue) -> None:
+        """Задача на кожну неперевірену роздачу; нема таких — одразу надсилання."""
+        pending = [index for index, row in enumerate(record.rows) if not row.check]
+        for index in pending:
             await self.queue.enqueue(
-                AUTO_CHECK_JOB,
-                {"search_id": record.id.hex, "user_id": author},
-                unique_key=f"{AUTO_CHECK_JOB}:{record.id.hex}",
+                SEARCH_CHECK_JOB,
+                {"search_id": record.id.hex, "index": index, "user_id": author},
+                unique_key=f"{SEARCH_CHECK_JOB}:{record.id.hex}:{index}",
+                run_at=_CHECK_ORDER + timedelta(microseconds=index),
+            )
+        if not pending:
+            await self.queue.enqueue(
+                SEARCH_DELIVER_JOB,
+                {"search_id": record.id.hex},
+                unique_key=f"{SEARCH_DELIVER_JOB}:{record.id.hex}",
             )
 
     async def _prepare(
@@ -141,22 +178,7 @@ class RunSearch:
             match=match,
             user_id=user_id,
         )
-        # Запис є ще до відправки: кнопки можуть натиснути одразу.
-        await self._save(record)
-        return record
-
-    async def _deliver(self, record: SearchRecord) -> SearchRecord:
-        text, buttons = replies.results(record, 1)
-        sent = await self.messenger.send(
-            OutgoingMessage(
-                title=replies.results_title(record.query),
-                text=text,
-                buttons=buttons,
-                image=None if record.match is None else record.match.poster,
-                mention=record.user_id,
-            )
-        )
-        record = replace(record, message_id=sent.id)
+        # Запис є до перевірок: вони пишуть у нього висновки.
         await self._save(record)
         return record
 

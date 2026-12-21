@@ -24,12 +24,10 @@ from application.search.owned import OwnedLookup
 from domain.releases import ownership
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.file_check import FileAnalysis, Verdict, analyze
-from domain.releases.quality_sort import best_picks
 from domain.releases.release_parse import DvProfile, parse_release
 from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 
 CHECK_JOB = "check"
-AUTO_CHECK_JOB = "auto_check"
 SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
 CHECK_TITLE = ownership.CHECK_TITLE
@@ -233,26 +231,21 @@ class _CheckJob:
             return None
         return record
 
-    async def _check(
-        self, search_id: UUID, index: int, row: SearchRow
-    ) -> tuple[FileCheck, SearchRow]:
-        """Перевіряє роздачу, записує висновок у пошук і оновлює його повідомлення."""
-        check = await self.check_file.execute(row)
+    async def _record(
+        self, search_id: UUID, index: int, row: SearchRow, check: FileCheck
+    ) -> tuple[SearchRecord | None, SearchRow]:
+        """Записує висновок у пошук; (пошук з ним, оновлений рядок)."""
         async with self.uow() as tx:
-            # Перечитуємо під замком: людина могла гортати, поки йшла перевірка.
+            # Перечитуємо під замком: поруч пишуть інші перевірки, людина гортає.
             record = await tx.searches.get(search_id, for_update=True)
             if record is None:
-                return check, self.check_file.apply(row, check)
+                return None, self.check_file.apply(row, check)
             rows = list(record.rows)
             rows[index] = updated = self.check_file.apply(rows[index], check)
             record = replace(record, rows=tuple(rows))
             await tx.searches.save(record)
             await tx.commit()
-        text, buttons = replies.results(record, record.page)
-        await self.messenger.edit(
-            SentMessage(record.message_id), MessageEdit(text=text, buttons=buttons)
-        )
-        return check, updated
+        return record, updated
 
 
 class RunCheck(_CheckJob):
@@ -269,23 +262,17 @@ class RunCheck(_CheckJob):
                 sent, MessageEdit(title=expired.title, text=expired.text)
             )
             return
-        check, row = await self._check(search_id, index, record.rows[index])
+        row = record.rows[index]
+        check = await self.check_file.execute(row)
+        record, row = await self._record(search_id, index, row, check)
+        if record is not None:
+            text, buttons = replies.results(record, record.page)
+            await self.messenger.edit(
+                SentMessage(record.message_id), MessageEdit(text=text, buttons=buttons)
+            )
         await self.messenger.edit(
             sent, MessageEdit(text=replies.check_report(row, check))
         )
-
-
-class AutoCheck(_CheckJob):
-    """Задача після пошуку: перевіряє ⭐ і 📀 по черзі."""
-
-    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        search_id = UUID(str(payload["search_id"]))
-        record = await self._fresh(search_id)
-        if record is None:
-            return
-        for pick in best_picks(record.rows):
-            if pick is not None:
-                await self._check(search_id, record.rows.index(pick), pick)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -293,6 +280,39 @@ class SearchCheck(_CheckJob):
     """Задача пошуку: перевірка однієї роздачі."""
 
     queue: JobQueue
+    # Несподіваний збій перевірки: сюди йде тип помилки (для логу).
+    crashed: Callable[[str], None] = lambda _: None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        raise NotImplementedError
+        """Остання перевірка пошуку ставить надсилання результату.
+
+        Повтор задачі готового висновку не переперевіряє.
+        """
+        search_id = UUID(str(payload["search_id"]))
+        index = int(str(payload["index"]))
+        record = await self._fresh(search_id)
+        if record is None:
+            return
+        row = record.rows[index]
+        if not row.check:
+            check = await self._checked(row)
+            record, _ = await self._record(search_id, index, row, check)
+        if record is not None and all(r.check for r in record.rows):
+            await self.queue.enqueue(
+                SEARCH_DELIVER_JOB,
+                {"search_id": search_id.hex},
+                unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}",
+            )
+
+    async def _checked(self, row: SearchRow) -> FileCheck:
+        """Будь-який збій — «не вдалося перевірити»: пошук іде далі."""
+        try:
+            return await self.check_file.execute(row)
+        except Exception as error:
+            # Без тексту помилки: у ньому може бути лінк.
+            self.crashed(type(error).__name__)
+            return FileCheck(
+                analysis=FileAnalysis(verdict=Verdict.UNKNOWN),
+                reason="несподіваний збій",
+                info_hash=row.info_hash,
+            )
