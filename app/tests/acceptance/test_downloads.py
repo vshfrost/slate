@@ -479,3 +479,22 @@ def removal_says(messenger: FakeMessenger, fragment: str) -> None:
     sent, change = messenger.edits[-1]
     assert sent.id == f"m{len(messenger.sent)}"
     assert fragment in (change.text or "")
+
+
+@given(parsers.parse('у теці скачувань є "{path}" роздачі "{name}"'))
+def on_disk(downloads: FakeDownloads, disk: Path, path: str, name: str) -> None:
+    target = disk / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"video")
+    downloads.files.setdefault(name, []).append(target)
+
+
+@then(parsers.re(r"у теці скачувань лише файли: (?P<paths>.+)$"))
+def disk_files(disk: Path, paths: str) -> None:
+    found = [p.relative_to(disk).as_posix() for p in disk.rglob("*") if p.is_file()]
+    assert sorted(found) == sorted(p.strip('"') for p in paths.split(", "))
+
+
+@then("у фільмах людини нічого не зʼявилось")
+def human_untouched(disk: Path) -> None:
+    assert [p for p in (disk.parent / "media").rglob("*") if p.is_file()] == []

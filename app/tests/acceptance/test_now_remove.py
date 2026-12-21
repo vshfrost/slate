@@ -329,3 +329,8 @@ def edited(messenger: FakeMessenger, fragment: str) -> None:
     sent, change = messenger.edits[-1]
     assert sent.id == f"m{len(messenger.sent)}"
     assert fragment in (change.text or "")
+
+
+@then(parsers.parse('файл "{path}" є'))
+def has_file(library: Library, path: str) -> None:
+    assert (library.root / path).is_file()
