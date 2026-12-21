@@ -1732,3 +1732,9 @@ def message_tags(
 ) -> None:
     found = [m for m in messenger.sent if m.title == title]
     assert _tagged(portal, engine, found) == [person]
+
+
+@then(parsers.re(r"в історії додано (?P<what>фільм|серіал)$"))
+def history_kind(portal: BlockingPortal, engine: AsyncEngine, what: str) -> None:
+    rows = _rows(portal, engine, "SELECT to_jsonb(v)->'series' FROM views v")
+    assert [tuple(row) for row in rows] == [(what == "серіал",)]

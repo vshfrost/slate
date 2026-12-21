@@ -24,6 +24,11 @@ const shown = async (method: RegExp, fragment: string, button?: string) => {
 
 test("/watched читає історію вебхука Jellyfin: довга українська сторінка доходить, нотатка лягає в запис", async ({ request }) => {
   const marker = uniqueMarker("log").slice(0, 12);
+  // Найновіший запис (№1) людина чату сама поставила на стрім — тож нотатку до нього пише вона.
+  const own = `${marker}own`;
+  const hash = createHash("sha1").update(own).digest("hex");
+  await stream({ title: own, ua: `Фільм ${own}`, release: `${own} 2021 1080p WEB-DL Ukr`, hash });
+  await telegram.reset();
   // Двадцять довгих кириличних записів — найбільше повідомлення списку; час новіший за все, що вже є в базі.
   const start = Date.now();
   for (let n = 1; n <= 20; n++) {
@@ -32,7 +37,7 @@ test("/watched читає історію вебхука Jellyfin: довга у�
       data: {
         NotificationType: "PlaybackStop",
         ItemType: "Movie",
-        Name: `${marker} ${n} ${"Дюна ".repeat(12)}`,
+        Name: n === 20 ? own : `${marker} ${n} ${"Дюна ".repeat(12)}`,
         Year: 2021,
         PlayedToCompletion: true,
         UtcTimestamp: new Date(start + n * 1000).toISOString(),
@@ -42,21 +47,24 @@ test("/watched читає історію вебхука Jellyfin: довга у�
   }
   await telegram.say(ADMIN_ID, "/watched");
   // Клавіатура додається редагуванням уже надісланого повідомлення.
-  const sent = await shown(/^send/, `1. ${marker} 20 `);
-  const list = await shown(/^edit/, `1. ${marker} 20 `, "📝 нотатка 1–10");
+  const sent = await shown(/^send/, `1. ${own} `);
+  const list = await shown(/^edit/, `1. ${own} `, "📝 нотатка 1–10");
   expect(text(sent.body)).not.toContain("E2E User");
 
+  // Admin роздачу не додавав: йому відмова.
   await telegram.press(ADMIN_ID, { ...list, message_id: Number(list.body["message_id"]) }, "📝 нотатка 1–10");
-  const numbers = await shown(/^edit/, `1. ${marker} 20 `, "📝 1");
+  const numbers = await shown(/^edit/, `1. ${own} `, "📝 1");
   await telegram.press(ADMIN_ID, { ...numbers, message_id: Number(numbers.body["message_id"]) }, "📝 1");
+  await shown(/^send/, "Нотатку може залишити лише той, хто додав");
+
+  await telegram.press(USER_ID, { ...numbers, message_id: Number(numbers.body["message_id"]) }, "📝 1");
   await shown(/^send/, "Напиши нотатку");
-  await telegram.say(ADMIN_ID, `нотатка ${marker}`);
+  await telegram.say(USER_ID, `нотатка ${marker}`);
   await shown(/^send/, "нотатку записано");
 
   await telegram.reset();
   await telegram.say(USER_ID, "/watched");
-  const seen = await shown(/^send/, `📝 нотатка ${marker}`);
-  expect(labels(seen.body)).toEqual([]);
+  await shown(/^send/, `📝 нотатка ${marker}`);
 });
 
 test("/log показує стрім у журналі всім у чаті, а в /watched його нема", async () => {

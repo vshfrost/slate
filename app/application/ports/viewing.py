@@ -25,6 +25,7 @@ class View:
     downloaded: bool = False  # позначка «скачано»
     size: int = 0  # байт; лише для скачування
     note: str = ""
+    series: bool = False  # роздача серіалу, а не фільму
 
 
 @dataclass(frozen=True, slots=True)
