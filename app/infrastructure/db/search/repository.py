@@ -36,6 +36,8 @@ class SqlAlchemySearchRepository:
                     "dropped": record.dropped,
                     "notes": list(record.notes),
                     "page": record.page,
+                    "title": record.title,
+                    "year": record.year,
                     "match": None if record.match is None else asdict(record.match),
                 },
             )
@@ -62,5 +64,7 @@ class SqlAlchemySearchRepository:
             dropped=row.data.get("dropped", 0),
             notes=tuple(row.data["notes"]),
             page=row.data.get("page", 1),
+            title=row.data.get("title", ""),
+            year=row.data.get("year"),
             match=TitleMatch(**match) if (match := row.data.get("match")) else None,
         )
