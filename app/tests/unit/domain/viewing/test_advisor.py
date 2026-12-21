@@ -193,6 +193,22 @@ def test_unknown_runtime_has_no_bitrate() -> None:
     )
 
 
+def test_measured_speed_outweighs_few_seeders() -> None:
+    got = verdict(seeders=2, measured_mbps=120.0)
+    assert (got.advice, got.limiter) == ("🟢 стрім", "замір")
+
+
+def test_measured_speed_below_the_bitrate_is_not_stream_despite_many_seeders() -> None:
+    # 53 Мбіт/с, рій обіцяє 150, а заміряно 20
+    assert verdict(seeders=100, measured_mbps=20.0).advice == "🔵 скачати ~7 год"
+
+
+def test_measured_speed_is_capped_by_the_tv() -> None:
+    # 144 Мбіт/с, ТВ тягне 150: заміряні 900 не роблять стрім можливим
+    got = verdict(runtime_min=55, measured_mbps=900.0)
+    assert got.advice == "🔵 скачати ~1 год"
+
+
 # --- переведення P7 Remux у P8.1 (TORR_REMUX_DV_CONVERT) ---
 
 P7_REMUX = ParsedRelease("2160p", "remux", "HDR10", "P7", False, "", False)

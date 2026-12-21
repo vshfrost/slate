@@ -39,6 +39,7 @@ class AdviceRequest:
     file_bytes: int | None = None
     release: ParsedRelease | None = None
     dv_convert: bool = False
+    measured_mbps: float | None = None
 
 
 @dataclass(frozen=True, slots=True)

@@ -96,6 +96,7 @@ scenarios(
     "features/release_card.feature",
     "features/file_check.feature",
     "features/file_advice.feature",
+    "features/file_speed.feature",
     "features/auto_check.feature",
     "features/stream_torrserver.feature",
     "features/stream_library.feature",
@@ -1211,6 +1212,27 @@ def stored_runtime(
             return list((await conn.execute(query, {"imdb": imdb})).scalars())
 
     assert portal.call(read) == [minutes]
+
+
+@given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+def measured_speed(streamer: FakeStreamer, mbps: int) -> None:
+    streamer.speeds = [float(mbps)]
+
+
+@given(parsers.parse("TorrServer віддає список файлів за {seconds:d} секунд"))
+def slow_files(streamer: FakeStreamer, seconds: int) -> None:
+    streamer.files_delay = float(seconds)
+
+
+@then(
+    parsers.parse("замір і ffprobe разом зі списком файлів не довше {limit:d} секунд")
+)
+def check_fits(streamer: FakeStreamer, probe: FakeProbe, limit: int) -> None:
+    left = limit - streamer.files_delay
+    assert len(streamer.speed_waits) == 1
+    assert 0 < streamer.speed_waits[0] <= left
+    assert len(probe.calls) == 1
+    assert 0 < probe.calls[0][1] <= left
 
 
 # --- «▶️ Стрім» ---
