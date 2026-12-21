@@ -9,7 +9,7 @@ from typing import cast
 from uuid import UUID
 
 from application.ports.clock import Clock
-from application.ports.job_queue import JsonValue
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.searches import (
@@ -30,6 +30,8 @@ from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 
 CHECK_JOB = "check"
 AUTO_CHECK_JOB = "auto_check"
+SEARCH_CHECK_JOB = "search_check"
+SEARCH_DELIVER_JOB = "search_deliver"
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
@@ -284,3 +286,13 @@ class AutoCheck(_CheckJob):
         for pick in best_picks(record.rows):
             if pick is not None:
                 await self._check(search_id, record.rows.index(pick), pick)
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchCheck(_CheckJob):
+    """Задача пошуку: перевірка однієї роздачі."""
+
+    queue: JobQueue
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError

@@ -61,6 +61,17 @@ class Found:
 
 
 @dataclass(frozen=True, kw_only=True)
+class DeliverSearch:
+    """Задача після останньої перевірки: надсилає результат пошуку."""
+
+    uow: Callable[[], SearchUnitOfWork]
+    messenger: Messenger
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True)
 class RunSearch:
     uow: Callable[[], SearchUnitOfWork]
     index: ReleaseIndex

@@ -58,6 +58,7 @@ def _handlers(gated: Gated) -> dict[str, JobHandler]:
     return {
         "check": gated.held("check"),
         "long": gated.held("long"),
+        "search_check": gated.held("search_check"),
         "search": gated.quick("search"),
         "stream": gated.brief("stream", 1.5),
         "download": gated.quick("download"),
@@ -254,3 +255,25 @@ def _job_when(
             return job
         workers.settle(0.1)
     return read()
+
+
+@when(parsers.parse("поставлено {count:d} перевірок роздач пошуку"))
+def enqueue_search_checks(
+    portal: BlockingPortal, queue: PostgresJobQueue, count: int
+) -> None:
+    for _ in range(count):
+        _enqueue(portal, queue, "search_check")
+
+
+@then(parsers.parse("виконуються рівно {count:d} перевірки роздач"))
+def search_checks_running(workers: Workers, gated: Gated, count: int) -> None:
+    workers.until(lambda: gated.started.count("search_check") > count, 2)
+    assert gated.started.count("search_check") == count
+
+
+@then(parsers.parse('задачі "{kinds}" виконано, а перевірки роздач ще тривають'))
+def done_beside_checks(workers: Workers, gated: Gated, kinds: str) -> None:
+    wanted = set(kinds.split(", "))
+    workers.until(lambda: wanted <= set(gated.finished), 10)
+    assert wanted <= set(gated.finished)
+    assert "search_check" not in gated.finished
