@@ -87,6 +87,7 @@ def test_another_series_is_another_title() -> None:
         "Black.Clover.2017.1080p.mkv",
         "Dune.1984.1080p.mkv",
         "Dune 2 2021.mkv",
+        "Dune2.2024.mkv",
         "Matrix/The.Matrix.1999.BDRip.mkv",
     ],
 )
@@ -159,6 +160,30 @@ def test_usual_spellings_of_the_name_match(work: Work, path: str) -> None:
 )
 def test_short_and_glued_names_match(work: Work, path: str) -> None:
     assert check(path, work=work, query=work.names[0]).outcome == "match"
+
+
+@pytest.mark.parametrize(
+    ("name", "path"),
+    [
+        ("Rec2", "Rec2.2021.mkv"),
+        ("Room9", "Room.9.2021.mkv"),
+        ("Room9", "Room9.2021.mkv"),
+    ],
+)
+def test_film_with_a_digit_glued_to_its_name_matches(name: str, path: str) -> None:
+    work = Work(kind="movie", names=(name,), year=2021)
+
+    verdict = check(path, work=work, query=name, release=f"{name} 2021 1080p")
+
+    assert verdict.outcome == "match"
+
+
+def test_glued_digit_in_the_query_matches_when_the_catalog_has_another_name() -> None:
+    work = Work(kind="movie", names=("Репортаж 2",), year=2021)
+
+    verdict = check("Rec2.2021.mkv", work=work, query="Rec2", release="Rec2 2021 1080p")
+
+    assert verdict.outcome == "match"
 
 
 def test_without_catalog_the_release_names_count() -> None:

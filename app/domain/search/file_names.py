@@ -159,7 +159,10 @@ def _cyrillic(text: str) -> bool | None:
 
 
 def _spellings(names: Iterable[str]) -> tuple[str, ...]:
-    """Назви твору так, як їх пишуть у файлах: без артикля, підзаголовок, ініціали, латиницею."""
+    """Назви твору так, як їх пишуть у файлах: без артикля, підзаголовок, ініціали, латиницею.
+
+    Злиту цифру додатково відокремлено, як у `_title`: «Rec2» — ще й «Rec 2».
+    """
     found: list[str] = []
     for name in names:
         words = re.findall(r"\w+", name)
@@ -170,6 +173,7 @@ def _spellings(names: Iterable[str]) -> tuple[str, ...]:
             found.append(bare)
             if _CYRILLIC.search(bare):
                 found += [bare.casefold().translate(table) for table in _LATIN]
+    found += [_GLUED_PART.sub(" ", spelling) for spelling in found]
     return tuple(dict.fromkeys(found))
 
 
@@ -195,6 +199,7 @@ def check_files(
 
     named: list[_Title] = []
     fits = False
+    query = _GLUED_PART.sub(" ", chosen.query)  # «Rec2» у запиті — як у файлі
     for path in paths:
         read = _read(path, film=film)
         if read is None or (
@@ -207,7 +212,7 @@ def check_files(
             # Рік фестивалю й прокату відрізняється на один.
             near = expected_year and abs(read.year - expected_year) <= 1
             text = f"{text} {expected_year if near else read.year}"
-        verdict = judge(text, query=chosen.query, work=known, current_year=current_year)
+        verdict = judge(text, query=query, work=known, current_year=current_year)
         fits = fits or verdict != "other"
     if named and not fits:
         return FilesVerdict(
