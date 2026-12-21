@@ -75,7 +75,9 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
   const result = async () => (await calls(/^(send|editMessage)/, "Сторінка 1")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  await telegram.press(USER_ID, await shown(/^send/, release), "⬇️ Скачати");
+  const card = async () => (await calls(/^send/, release)).filter((call) => (call.body["reply_markup"]?.inline_keyboard ?? []).flat().some((button: { text: string }) => button.text.includes("⬇️ Скачати")));
+  await expect.poll(async () => (await card()).length, wait).toBeGreaterThan(0);
+  await telegram.press(USER_ID, (await card()).at(-1)!, "⬇️ Скачати");
   await shown(/^editMessage/, "⬇️ качаю");
 
   putDownload("fakes/slow.mp4", file);
