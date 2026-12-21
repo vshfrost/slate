@@ -15,7 +15,8 @@ const release = (title: string, guid: string, extra: Record<string, unknown> = {
   seeders: 120,
   leechers: 3,
   categories: [{ id: 2000 }],
-  magnetUrl: `http://prowlarr.internal/1/download?apikey=${PROWLARR_API_KEY}&link=${guid}`,
+  // .torrent віддає фейковий Prowlarr: без нього роздачу не перевірити.
+  downloadUrl: `http://fake-prowlarr:9696/1/download?apikey=${PROWLARR_API_KEY}&link=${guid}`,
   ...extra,
 });
 
@@ -35,7 +36,7 @@ const logs = () => serviceLog("app") + serviceLog("worker");
 function expectNoSecrets(text: string): void {
   expect(text).not.toContain(PROWLARR_API_KEY);
   expect(text).not.toContain(JELLYFIN_API_KEY);
-  expect(text).not.toContain("prowlarr.internal");
+  expect(text).not.toContain("fake-prowlarr");
   expect(text).not.toContain("api_key=");
 }
 

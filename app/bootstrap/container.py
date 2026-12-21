@@ -5,6 +5,7 @@
 """
 
 import asyncio
+import logging
 from dataclasses import dataclass, replace
 from zoneinfo import ZoneInfo
 
@@ -23,10 +24,10 @@ from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger
 from application.remux.run import AutoRemux
-from application.search.check import AutoCheck, CheckFile, RunCheck
+from application.search.check import CheckFile, RunCheck, SearchCheck
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
-from application.search.run import RunSearch
+from application.search.run import DeliverSearch, RunSearch
 from application.search.start import StartSearch
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
@@ -63,6 +64,8 @@ from infrastructure.telegram.messenger import TelegramMessenger
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
 
+logger = logging.getLogger(__name__)
+
 
 @dataclass(frozen=True, slots=True)
 class Container:
@@ -78,7 +81,8 @@ class Container:
     handle_chat_click: HandleChatClick
     run_search: RunSearch
     run_check: RunCheck
-    auto_check: AutoCheck
+    search_check: SearchCheck
+    deliver_search: DeliverSearch
     stream_release: StreamRelease
     measure_speed: MeasureSpeed
     download_release: DownloadRelease
@@ -273,12 +277,15 @@ def build_container(settings: Settings) -> Container:
             check_file=check_file,
             clock=clock,
         ),
-        auto_check=AutoCheck(
+        search_check=SearchCheck(
             uow=unit_of_work,
             messenger=messenger,
             check_file=check_file,
             clock=clock,
+            queue=queue,
+            crashed=lambda error: logger.warning("Перевірка роздачі впала: %s", error),
         ),
+        deliver_search=DeliverSearch(uow=unit_of_work, messenger=messenger),
         stream_release=StreamRelease(
             searches=unit_of_work,
             viewing=unit_of_work,
