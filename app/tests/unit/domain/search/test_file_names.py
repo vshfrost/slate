@@ -87,6 +87,7 @@ def test_another_series_is_another_title() -> None:
         "Black.Clover.2017.1080p.mkv",
         "Dune.1984.1080p.mkv",
         "Dune 2 2021.mkv",
+        "Dune2.2024.mkv",
         "Matrix/The.Matrix.1999.BDRip.mkv",
     ],
 )
