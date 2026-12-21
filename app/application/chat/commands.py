@@ -14,6 +14,8 @@ _MENU = (
     ("log", Action.LOG, "Журнал додавань"),
     ("series", Action.SERIES, "Серіали, за якими стежимо"),
 )
+# Кнопка під полем вводу: натискання приходить звичайним повідомленням з цим текстом.
+FIND_BUTTON = "🔎 Знайти"
 _COMMANDS = {f"/{name}": action for name, action, _ in _MENU}
 
 

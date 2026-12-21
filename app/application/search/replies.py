@@ -5,6 +5,7 @@
 
 from typing import TYPE_CHECKING
 
+from application.chat.commands import FIND_BUTTON
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow
 from domain.identity.access import Action
@@ -42,7 +43,12 @@ def short(query: str) -> str:
 
 
 def accepted(query: str) -> OutgoingMessage:
-    return OutgoingMessage(title=ACCEPTED_TITLE, text=f"Зрозумів, шукаю {short(query)}")
+    # Після відповіді на «Що шукати?» саме це повідомлення повертає кнопку, прибрану запитанням.
+    return OutgoingMessage(
+        title=ACCEPTED_TITLE,
+        text=f"Зрозумів, шукаю {short(query)}",
+        keyboard_button=FIND_BUTTON,
+    )
 
 
 def search_failed(query: str, reason: str) -> OutgoingMessage:

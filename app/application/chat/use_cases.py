@@ -8,7 +8,11 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 
 from application.chat import replies
-from application.chat.commands import command_argument, parse_command
+from application.chat.commands import (
+    FIND_BUTTON,
+    command_argument,
+    parse_command,
+)
 from application.chat.find_question import FindQuestion
 from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
@@ -142,6 +146,9 @@ class HandleChatMessage(_ChatUseCase):
         reply_to: str | None = None,
     ) -> None:
         """`message_id` — це повідомлення, `reply_to` — те, на яке людина відповіла."""
+        # Натискання кнопки під полем вводу — те саме, що `/find` без назви.
+        if self.find_question is not None and text.strip() == FIND_BUTTON:
+            text = "/find"
         command = text.lstrip().startswith("/")
         if self.find_question is not None and not command:
             await self._chatter(self.find_question, person, text, reply_to)
