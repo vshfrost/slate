@@ -7,7 +7,6 @@ from domain.identity.access import Action
 _MENU = (
     ("find", Action.SEARCH, "Знайти фільм чи серіал"),
     ("version", Action.VERSION, "Версія slate"),
-    ("downloads", Action.DOWNLOADS, "Скачування"),
     ("now", Action.NOW, "Що зараз на стрімі та скачується"),
     ("wait", Action.WAIT, "Лист очікування"),
     ("watched", Action.WATCHED, "Переглянуте"),

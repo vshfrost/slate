@@ -15,7 +15,6 @@ from application.chat.commands import (
     parse_command,
 )
 from application.chat.find_question import FindQuestion
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
 from application.now.show import NowList
@@ -128,7 +127,6 @@ class _ChatUseCase:
 @dataclass(frozen=True, kw_only=True)
 class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
-    downloads_list: DownloadsList
     now_list: NowList
     waitlist: WaitList
     watched_list: WatchedList
@@ -206,8 +204,6 @@ class HandleChatMessage(_ChatUseCase):
             return
         elif action is Action.SEARCH:
             await self._find(user, command_argument(text), message_id)
-        elif action is Action.DOWNLOADS:
-            await self.downloads_list.show()
         elif action is Action.NOW:
             await self.now_list.show()
         elif action is Action.WAIT:
@@ -282,9 +278,7 @@ _SEARCH_BUTTONS = frozenset(
     }
 )
 
-_DOWNLOAD_BUTTONS = frozenset(
-    {Action.DOWNLOADS, Action.ITEM, Action.REMOVE, Action.REMOVE_YES}
-)
+_DOWNLOAD_BUTTONS = frozenset({Action.ITEM, Action.REMOVE, Action.REMOVE_YES})
 
 
 _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
