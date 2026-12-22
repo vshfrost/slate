@@ -22,7 +22,6 @@ ADDRESS = "slate-address.service"
 ADDRESS_TIMER = "slate-address.timer"
 
 _CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
-_DEFAULT_CHANNEL: ChatChannel = "notificator"
 _CHANNEL_KEYS: dict[ChatChannel, tuple[str, ...]] = {
     "notificator": (
         "SLATE_CHAT_TOKEN",
@@ -123,40 +122,48 @@ def render_units() -> dict[str, str]:
     }
 
 
-def units_to_enable(channel: ChatChannel) -> tuple[str, ...]:
+def units_to_enable(channel: ChatChannel | None) -> tuple[str, ...]:
     # Міграції окремо не вмикаємо: їх тягне Requires= від кожного сервісу.
     units = (API, WORKER, TELEGRAM) if channel == "telegram" else (API, WORKER)
     return (*units, ADDRESS_TIMER)
 
 
-def render_env(channel: ChatChannel) -> str:
-    keys = "\n".join(f"# {key}=" for key in _CHANNEL_KEYS[channel])
+def render_env(channel: ChatChannel | None) -> str:
+    """Без каналу рядок каналу закоментований: slate працює з бордою, Telegram підключає `slate setup telegram`."""
+    chosen = f"{_CHANNEL_KEY}={channel}" if channel else f"# {_CHANNEL_KEY}="
+    keys = "".join(f"\n# {key}=" for key in _CHANNEL_KEYS[channel]) if channel else ""
     return f"""# Налаштування slate. Права 0600; `slate install` цей файл не перезаписує.
 # Розкоментуй і заповни значення, потім: systemctl start slate-api slate-worker
-{_CHANNEL_KEY}={channel}
-# SLATE_DATABASE_URL=postgresql+psycopg://slate:<пароль>@127.0.0.1:5432/slate
-{keys}
+{chosen}
+# SLATE_DATABASE_URL=postgresql+psycopg://slate:<пароль>@127.0.0.1:5432/slate{keys}
 # Початкові користувачі `id:роль,id:роль`, роль admin або user.
 # SLATE_BOOTSTRAP_USERS=
 """
 
 
-def channel_from_env(text: str | None) -> ChatChannel:
+def channel_from_env(text: str | None) -> ChatChannel | None:
+    """Канал із файлу налаштувань; нема рядка чи він порожній — `None`, лише борда."""
     for line in (text or "").splitlines():
         key, _, value = line.partition("=")
         if key.strip() == _CHANNEL_KEY:
-            return "telegram" if value.strip() == "telegram" else _DEFAULT_CHANNEL
-    return _DEFAULT_CHANNEL
+            return _channel(value.strip())
+    return None
+
+
+def _channel(name: str) -> ChatChannel | None:
+    if name == "telegram":
+        return "telegram"
+    return "notificator" if name == "notificator" else None
 
 
 class InstallServices:
     def __init__(self, host: Host) -> None:
         self._host = host
 
-    def execute(self, channel: ChatChannel | None = None) -> ChatChannel:
-        """Повертає канал, для якого поставлено сервіси.
+    def execute(self, channel: ChatChannel | None = None) -> ChatChannel | None:
+        """Повертає канал, для якого поставлено сервіси; `None` — без каналу, лише борда.
 
-        Канал не вказано — береться з наявного файлу налаштувань, інакше notificator.
+        Канал не вказано — береться з наявного файлу налаштувань, інакше каналу нема.
         Повторний запуск безпечний: юніти замінюються тим самим текстом, файл налаштувань не чіпається.
         """
         host = self._host

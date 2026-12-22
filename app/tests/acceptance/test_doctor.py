@@ -79,6 +79,16 @@ def chat_channel(world: World, channel: str) -> None:
     world.env["SLATE_CHAT_CHANNEL"] = channel
 
 
+@given("Telegram не підключено")
+def no_telegram(world: World) -> None:
+    for key in (
+        "SLATE_CHAT_CHANNEL",
+        "SLATE_TELEGRAM_BOT_TOKEN",
+        "SLATE_TELEGRAM_CHAT_ID",
+    ):
+        world.env.pop(key, None)
+
+
 @given("Postgres не відповідає")
 def postgres_down(world: World) -> None:
     world.database.down = True
@@ -431,6 +441,11 @@ def no_plugin_requests(world: World) -> None:
 def no_get_updates(world: World) -> None:
     assert world.web.asked("api.telegram.org")
     assert world.web.asked("getUpdates") == []
+
+
+@then("до Telegram запитів не було")
+def no_telegram_requests(world: World) -> None:
+    assert world.web.asked("api.telegram.org") == []
 
 
 @then("doctor нічого не змінив")

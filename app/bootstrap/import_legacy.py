@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from application.board.author import BoardAuthor
 from application.legacy.import_legacy import ImportLegacy, ImportReport
 from application.legacy.old_works import OldWorks
 from application.ports.legacy import LegacyData, LegacyDataError
@@ -89,7 +90,14 @@ async def _import(
                 ),
             ),
         )
-        return await use_case.execute(data, users, waitlist_owner)
+        author = None
+        if settings.chat() is None:
+            # Без Telegram людей чату нема: записи належать тому, хто діє з борди.
+            board = BoardAuthor(
+                uow=uow, ids=UuidGenerator(), bootstrap=settings.bootstrap_users
+            )
+            author = (await board.resolve()).id
+        return await use_case.execute(data, users, waitlist_owner, author)
     finally:
         await engine.dispose()
 

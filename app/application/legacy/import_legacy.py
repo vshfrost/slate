@@ -62,14 +62,18 @@ class ImportLegacy:
         data: LegacyData,
         users: Mapping[str, ChatUserId],
         waitlist_owner: str | None = None,
+        author: UserId | None = None,
     ) -> ImportReport:
         """`users` — імʼя старого агента → людина чату; решта шукаються за імʼям у чаті.
 
         `waitlist_owner` — автор перенесеного листа: старий агент його не зберігав.
 
+        `author` — slate без Telegram (людей чату нема): усі записи, і лист очікування також, належать йому;
+        `users` і `waitlist_owner` тоді не потрібні.
+
         `CatalogUnavailable` і `LegacyDataError` лишають базу без змін.
         """
-        if data.waiting and not waitlist_owner:
+        if data.waiting and not waitlist_owner and author is None:
             raise LegacyDataError(
                 "не знаю, хто додав старий лист очікування: "
                 "додай --waitlist-owner <ім'я>"
@@ -79,10 +83,14 @@ class ImportLegacy:
         waiting = await self._waiting(data.waiting, skipped)
         found = await self.old_works.resolve([self._view_title(v) for v in data.views])
         async with self.uow() as tx:
-            if waiting and waitlist_owner:
-                owner = await _owner(tx, waitlist_owner, users)
+            if waiting and (author is not None or waitlist_owner):
+                owner = (
+                    author
+                    if author is not None
+                    else await _owner(tx, str(waitlist_owner), users)
+                )
                 waiting = [replace(entry, user_id=owner) for entry in waiting]
-            views = await self._views(tx, data.views, users)
+            views = await self._views(tx, data.views, users, author)
             series = await self._series(tx, data.series, skipped)
             added = _tally([await tx.waitlist.add(e) for e in waiting])
             samples = await self._samples(tx, data)
@@ -116,8 +124,13 @@ class ImportLegacy:
         tx: LegacyUnitOfWork,
         views: Sequence[LegacyView],
         users: Mapping[str, ChatUserId],
+        author: UserId | None,
     ) -> Tally:
-        people = await _people(tx, views, users)
+        people = (
+            {view.who: author for view in views}
+            if author is not None
+            else await _people(tx, views, users)
+        )
         seen: Counter[str] = Counter()
         per_day: Counter[date] = Counter()
         added = []

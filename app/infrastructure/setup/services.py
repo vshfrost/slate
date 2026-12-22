@@ -6,6 +6,18 @@ from application.setup.wizard import SetupError
 
 
 class SystemctlLauncher:
+    def enable(self, unit: str) -> None:
+        try:
+            subprocess.run(  # noqa: S603 — фіксовані аргументи
+                ["systemctl", "enable", unit],  # noqa: S607
+                check=True,
+                capture_output=True,
+            )
+        except (OSError, subprocess.CalledProcessError) as error:
+            raise SetupError(
+                f"Не вдалося ввімкнути {unit} ({type(error).__name__}). Перевір: systemctl status {unit}"
+            ) from None
+
     def restart(self, unit: str) -> str | None:
         """`systemctl restart`, потім перевірка, що юніт живий; причина помилки — коротко, без виводу команди."""
         try:

@@ -9,7 +9,14 @@ from datetime import time
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from pydantic import AnyHttpUrl, Field, SecretStr, ValidationInfo, field_validator
+from pydantic import (
+    AnyHttpUrl,
+    Field,
+    SecretStr,
+    ValidationInfo,
+    field_validator,
+    model_validator,
+)
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from bootstrap.version import installed_version
@@ -30,6 +37,14 @@ class NotificatorChat:
 class TelegramChat:
     bot_token: SecretStr
     chat_id: str
+
+
+_NOTIFICATOR_FIELDS = (
+    "chat_token",
+    "notificator_url",
+    "notificator_token",
+    "chat_callback_url",
+)
 
 
 def _required_for(channel: str, value: object, info: ValidationInfo) -> object:
@@ -102,7 +117,9 @@ class Settings(BaseSettings):
     tv_max_mbps: int = Field(default=150, gt=0)
 
     # Канал чату. Обов'язкові лише поля вибраного, тож оголошений він перед ними.
-    chat_channel: Literal["notificator", "telegram"] = "notificator"
+    # Не задано (порожньо) — зовнішнього каналу нема, slate працює з бордою; з заповненими полями notificator
+    # (без вибору каналу) це notificator, як було до SL-97.
+    chat_channel: Literal["notificator", "telegram"] | None = None
     # Свій бот slate (канал telegram).
     telegram_bot_token: SecretStr | None = Field(default=None, validate_default=True)
     telegram_chat_id: str | None = Field(default=None, validate_default=True)
@@ -120,11 +137,16 @@ class Settings(BaseSettings):
     # Куди notificator віддає натискання кнопок (адреса /chat/action, доступна йому з його мережі).
     chat_callback_url: AnyHttpUrl | None = Field(default=None, validate_default=True)
 
-    @field_validator("chat_channel", mode="before")
+    @model_validator(mode="before")
     @classmethod
-    def _empty_channel_is_default(cls, raw: object) -> object:
-        # compose передає незадану змінну порожнім рядком.
-        return "notificator" if raw == "" else raw
+    def _choose_default_channel(cls, data: object) -> object:
+        """Канал не обрано (compose передає незадану змінну порожнім рядком): notificator, якщо задано його поля, інакше нічого."""
+        if not isinstance(data, dict) or data.get("chat_channel") not in (None, ""):
+            return data
+        has_notificator = any(
+            data.get(name) not in (None, "") for name in _NOTIFICATOR_FIELDS
+        )
+        return {**data, "chat_channel": "notificator" if has_notificator else None}
 
     @field_validator(
         "telegram_bot_token",
@@ -151,8 +173,10 @@ class Settings(BaseSettings):
     def _required_for_notificator(cls, value: object, info: ValidationInfo) -> object:
         return _required_for("notificator", value, info)
 
-    def chat(self) -> NotificatorChat | TelegramChat:
-        """Налаштування вибраного каналу; що його поля задані, вже перевірили валідатори."""
+    def chat(self) -> NotificatorChat | TelegramChat | None:
+        """Налаштування вибраного каналу; `None` — каналу нема, лише борда. Що поля каналу задані, перевірили валідатори."""
+        if self.chat_channel is None:
+            return None
         if (
             self.chat_channel == "telegram"
             and self.telegram_bot_token is not None

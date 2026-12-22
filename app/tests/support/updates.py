@@ -73,6 +73,7 @@ class Bot:
             buttons=((Button(text="Далі", action=action, args=args),),),
         )
         before = len(self.api.calls)
+        assert container.messenger is not None
         self.portal.call(container.messenger.send, message)
         ((_, body),) = self.api.calls[before:]
         del self.api.calls[before:]
