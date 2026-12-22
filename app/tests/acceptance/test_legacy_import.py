@@ -10,10 +10,12 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from anyio.from_thread import BlockingPortal
+from pydantic import ValidationError
 from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.board.author import BoardAuthor
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from bootstrap.import_legacy import main
 from domain.identity.role import Role
@@ -23,7 +25,11 @@ from tests.support.ids import SequentialIds
 from tests.support.legacy_catalog import LegacyJellyfin
 from tests.support.telegram import register_person
 
-scenarios("features/legacy_import.feature", "features/legacy_import_errors.feature")
+scenarios(
+    "features/legacy_import.feature",
+    "features/legacy_import_errors.feature",
+    "features/legacy_import_no_telegram.feature",
+)
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
 OWNER = ["--waitlist-owner", "ivan"]
@@ -78,6 +84,8 @@ def run(
         code = main(arguments)
     except SystemExit as exit_:  # argparse: невідомий параметр
         code = int(str(exit_.code))
+    except ValidationError as error:
+        raise AssertionError(f"налаштування відхилено: {error}") from None
     captured = capsys.readouterr()
     return Outcome(code, captured.out, captured.err)
 
@@ -391,3 +399,61 @@ def imported_for_mapped(
 ) -> Outcome:
     arguments = [str(folder), "--waitlist-owner", owner, flag, value]
     return run(capsys, arguments)
+
+
+@given("Telegram не підключено")
+def no_telegram(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in (
+        "CHAT_CHANNEL",
+        "CHAT_TOKEN",
+        "NOTIFICATOR_URL",
+        "NOTIFICATOR_TOKEN",
+        "CHAT_CALLBACK_URL",
+        "TELEGRAM_BOT_TOKEN",
+        "TELEGRAM_CHAT_ID",
+    ):
+        monkeypatch.delenv(f"SLATE_{name}", raising=False)
+
+
+@given(parsers.parse('admin "{name}" з id "{chat_id}"'))
+def admin_exists(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, name: str, chat_id: str
+) -> None:
+    entry = ProvisionEntry(ChatUserId(chat_id), Role.ADMIN)
+    portal.call(ProvisionUsers(uow=uow, ids=SequentialIds()).execute, [entry])
+    _rename(portal, uow, chat_id, name)
+
+
+@given("перенесення вже запускали без власника листа")
+def imported_before_without_owner(
+    capsys: pytest.CaptureFixture[str], folder: Path
+) -> None:
+    first = run(capsys, [str(folder)])
+    assert first.code == 0, first.err
+
+
+def _board_author(portal: BlockingPortal, uow: UnitOfWorkFactory) -> Any:
+    author = BoardAuthor(uow=uow, ids=SequentialIds(start=900))
+    return portal.call(author.resolve)
+
+
+@then(parsers.parse('автор дій з борди — "{name}"'))
+def board_author_is(
+    portal: BlockingPortal, engine: AsyncEngine, uow: UnitOfWorkFactory, name: str
+) -> None:
+    author = _board_author(portal, uow)
+    names = {
+        str(row.user_id): row.name
+        for row in rows(portal, engine, "SELECT user_id, name FROM telegram_users")
+    }
+    assert names[str(author.id.value)] == name
+
+
+@then("всі записи історії й листа очікування належать автору дій з борди")
+def owned_by_board_author(
+    portal: BlockingPortal, engine: AsyncEngine, uow: UnitOfWorkFactory
+) -> None:
+    author = _board_author(portal, uow)
+    for sql in ("SELECT user_id FROM views", "SELECT user_id FROM waitlist"):
+        owners = {row.user_id for row in rows(portal, engine, sql)}
+        assert owners == {author.id.value}, sql

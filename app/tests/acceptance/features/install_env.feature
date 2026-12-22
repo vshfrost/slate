@@ -43,3 +43,12 @@
     І у файлі налаштувань є рядок "# SLATE_CHAT_TOKEN="
     І у файлі налаштувань є рядок "# SLATE_NOTIFICATOR_URL="
     І у файлі налаштувань немає рядка "# SLATE_TELEGRAM_BOT_TOKEN="
+
+  Сценарій: Без каналу новий файл налаштувань нічого не вибирає й не просить полів каналу
+    Коли виконують установлення сервісів
+    Тоді у файлі налаштувань є рядок "# SLATE_CHAT_CHANNEL="
+    І у файлі налаштувань немає рядка "SLATE_CHAT_CHANNEL=notificator"
+    І у файлі налаштувань немає рядка "# SLATE_CHAT_TOKEN="
+    І у файлі налаштувань немає рядка "# SLATE_TELEGRAM_BOT_TOKEN="
+    І увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"
+    І вимкнено сервіси "slate-telegram.service"

@@ -12,6 +12,16 @@
     І рядок "Privacy mode бота" має рівень "ок"
     І до Telegram не надсилали getUpdates
 
+  Сценарій: Telegram не підключено — не помилка, запитів до Telegram нема
+    Дано Telegram не підключено
+    Коли запускають slate doctor
+    Тоді рядок "Telegram" має рівень "ок"
+    І у рядку "Telegram" є "Telegram не підключено"
+    І рядка "Служба slate-telegram" нема
+    І рядка "Токен Telegram" нема
+    І код виходу 0
+    І до Telegram запитів не було
+
   Сценарій: Токен Telegram недійсний — проблема
     Дано канал чату "telegram"
     І Telegram не знає токена
