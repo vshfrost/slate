@@ -681,6 +681,11 @@ def jellyfin_only_tvdb(jellyfin: FakeJellyfinSearch, tmdb_id: int, tvdb: str) ->
     _jellyfin_work(jellyfin, tmdb_id).ids = {"Tvdb": tvdb}
 
 
+@given(parsers.parse("у Jellyfin фільм {tmdb_id:d} без IMDb-id"))
+def jellyfin_movie_no_imdb(jellyfin: FakeJellyfinSearch, tmdb_id: int) -> None:
+    _jellyfin_work(jellyfin, tmdb_id).ids = {}
+
+
 @given(parsers.parse("у Jellyfin серіал {tmdb_id:d} без id IMDb і TVDB"))
 def jellyfin_no_ids(jellyfin: FakeJellyfinSearch, tmdb_id: int) -> None:
     _jellyfin_work(jellyfin, tmdb_id).ids = {}
