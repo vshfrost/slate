@@ -1,13 +1,15 @@
 """Порт сховища результатів пошуку: живуть 24 год, за ними працюють кнопки."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import Protocol
+from typing import Any, Protocol
 from uuid import UUID
 
 from application.ports.media import TitleMatch
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
+from domain.releases.file_facts import FileFacts, facts_from_json
 
 SEARCH_TTL = timedelta(hours=24)
 
@@ -35,6 +37,14 @@ class SearchRow:
     doubt: bool = False  # не певно, що це той твір: показуємо назву роздачі
     langs: str = ""  # мови аудіодоріжок файлу через пробіл; порожньо — файл не читали
     on_disk: bool = True  # влізе на диск
+    file: FileFacts | None = None  # дані файлу для журналу; None — файл не читали
+
+    @classmethod
+    def restore(cls, data: Mapping[str, Any]) -> SearchRow:
+        """Рядок із запису `asdict(row)`: вкладені дані файлу знову стають класами."""
+        file = data.get("file")
+        fields = {**data, "file": None if file is None else facts_from_json(file)}
+        return cls(**fields)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

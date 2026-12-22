@@ -152,7 +152,7 @@ class CheckFile:
             owned=row.owned if check.owned is None else check.owned,
         )
         if check.analysis.verdict is not Verdict.UNKNOWN:
-            row = self._from_file(row, check)
+            row = replace(self._from_file(row, check), file=check.analysis.facts)
         found = check.analysis.dv_profile
         named = parse_release(row.title, row.indexer)
         if found is None:

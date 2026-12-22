@@ -58,7 +58,7 @@ class SqlAlchemySearchRepository:
             created_at=row.created_at,
             message_id=row.message_id,
             user_id=None if row.user_id is None else UserId(row.user_id),
-            rows=tuple(SearchRow(**item) for item in row.data["rows"]),
+            rows=tuple(SearchRow.restore(item) for item in row.data["rows"]),
             rated=row.data["rated"],
             trailers=row.data["trailers"],
             dropped=row.data.get("dropped", 0),
