@@ -19,7 +19,7 @@ class WatchedList:
         """Нове повідомлення. Кнопки несуть його id, тож зʼявляються редагуванням."""
         page = await self._page(1)
         text = replies.listing(page, self.zone)
-        sent = await self.messenger.send(replies.message(text))
+        sent = await self.messenger.send(replies.message(text, local=True))
         if buttons := replies.keyboard(page, sent.id):
             await self.messenger.edit(sent, MessageEdit(buttons=buttons))
 

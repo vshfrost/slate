@@ -8,8 +8,14 @@ from uuid import UUID
 from application.download.add import DOWNLOAD_JOB
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
-from application.ports.job_queue import JobQueue
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.messenger import (
+    MessageEdit,
+    Messenger,
+    SentMessage,
+    Subject,
+    SubjectKind,
+)
 from application.ports.searches import (
     SEARCH_TTL,
     SearchRecord,
@@ -62,13 +68,18 @@ class SearchClicks:
         elif action is Action.PAGE and _positive(number):
             await self._show(record, min(number, replies.page_count(record)))
         elif _positive(number) and number <= len(record.rows):
-            await self._release(action, record, number, user_id)
+            await self._release(action, record, number, user_id, channel)
         else:
             return False
         return True
 
     async def _release(
-        self, action: Action, record: SearchRecord, number: int, user_id: UserId
+        self,
+        action: Action,
+        record: SearchRecord,
+        number: int,
+        user_id: UserId,
+        channel: Channel | None,
     ) -> None:
         """Номер роздачі: стрім чи скачування одразу; без поради рядка — спершу питання."""
         row = await self._with_owned(record.rows[number - 1])
@@ -77,26 +88,36 @@ class SearchClicks:
         elif row.owned:
             await self.messenger.send(replies.already_have(number, row))
         else:
-            await self._start(action, record, number, user_id)
+            await self._start(action, record, number, user_id, channel)
 
     async def _start(
-        self, action: Action, record: SearchRecord, number: int, user_id: UserId
+        self,
+        action: Action,
+        record: SearchRecord,
+        number: int,
+        user_id: UserId,
+        channel: Channel | None,
     ) -> None:
         stream = action is Action.STREAM
         adding = stream_replies.adding if stream else replies.downloading
-        sent = await self.messenger.send(adding(number))
+        sent = await self.messenger.send(
+            replace(adding(number), subject=Subject(SubjectKind.SEARCH, record.id.hex))
+        )
         job = STREAM_JOB if stream else DOWNLOAD_JOB
         # Ключ — на хвилину: подвійне натискання додає один раз, а повтор після відмови можливий.
         minute = int(self.clock.now().timestamp()) // 60
+        payload: dict[str, JsonValue] = {
+            "search_id": record.id.hex,
+            "number": number,
+            "message_id": sent.id,
+            "view_id": self.ids.new().hex,
+            "user_id": str(user_id),
+        }
+        if channel is not None:
+            payload["channel"] = channel.value
         queued = await self.queue.enqueue(
             job,
-            {
-                "search_id": record.id.hex,
-                "number": number,
-                "message_id": sent.id,
-                "view_id": self.ids.new().hex,
-                "user_id": str(user_id),
-            },
+            payload,
             unique_key=f"{job}:{record.id.hex}:{number}:{minute}",
         )
         if queued is None:
@@ -132,7 +153,8 @@ class SearchClicks:
                 await tx.commit()
         text, buttons = replies.results(record, page)
         await self.messenger.edit(
-            SentMessage(record.message_id), MessageEdit(text=text, buttons=buttons)
+            SentMessage(record.message_id),
+            MessageEdit(text=text, buttons=buttons, local=True),
         )
 
 
