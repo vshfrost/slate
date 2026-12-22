@@ -6,10 +6,15 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from uuid import UUID
 
 from application.chat import replies
-from application.chat.commands import command_argument, parse_command
-from application.download.progress import DownloadsList
+from application.chat.commands import (
+    FIND_BUTTON,
+    command_argument,
+    parse_command,
+)
+from application.chat.find_question import FindQuestion
 from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
 from application.now.show import NowList
@@ -53,10 +58,12 @@ class _ChatUseCase:
     version: str
     policy: Mapping[Action, Role] = field(default_factory=lambda: ACTION_ROLES)
 
-    async def _sender(self, person: ChatPerson) -> User | None:
+    async def _sender(
+        self, person: ChatPerson, *, register: bool = True
+    ) -> User | None:
         """Користувач за id в каналі; нову людину реєструємо з роллю user і вітаємо.
 
-        `None` — id хибний: такій людині нема кого реєструвати, тож лише лог.
+        `None` — id хибний (лише лог) або людина нова, а `register` вимкнено.
         """
         try:
             chat_user_id = ChatUserId(person.chat_user_id)
@@ -69,6 +76,8 @@ class _ChatUseCase:
         async with self.uow() as tx:
             user = await tx.users.find_by_chat_user_id(chat_user_id)
         if user is None:
+            if not register:
+                return None
             new = User(
                 id=UserId(self.ids.new()), chat_user_id=chat_user_id, role=Role.USER
             )
@@ -118,40 +127,83 @@ class _ChatUseCase:
 @dataclass(frozen=True, kw_only=True)
 class HandleChatMessage(_ChatUseCase):
     start_search: StartSearch
-    downloads_list: DownloadsList
     now_list: NowList
     waitlist: WaitList
     watched_list: WatchedList
     watched_notes: WatchedNotes
     log_view: LogList
     series_list: SeriesList
+    # `None` — канал не вміє питати (notificator): там будь-який текст — пошук.
+    find_question: FindQuestion | None = None
 
-    async def execute(self, person: ChatPerson, text: str) -> None:
+    async def execute(
+        self,
+        person: ChatPerson,
+        text: str,
+        *,
+        message_id: str | None = None,
+        reply_to: str | None = None,
+    ) -> None:
+        """`message_id` — це повідомлення, `reply_to` — те, на яке людина відповіла."""
+        # Натискання кнопки під полем вводу — те саме, що `/find` без назви.
+        if self.find_question is not None and text.strip() == FIND_BUTTON:
+            text = "/find"
+        command = text.lstrip().startswith("/")
+        if self.find_question is not None and not command:
+            await self._chatter(self.find_question, person, text, reply_to)
+            return
         user = await self._sender(person)
         if user is None:
             return
-        if text.lstrip().startswith("/"):
+        if command:
             # Команда замість нотатки скасовує очікування.
             await self.watched_notes.claim(user.id)
-            await self._command(user, text)
+            await self._command(user, text, message_id)
         elif not text.strip():
             await self.messenger.send(replies.unknown_command())
-        elif (view_id := await self.watched_notes.claim(user.id)) is not None:
-            if await self._permitted(user, Action.NOTE):
-                await self.watched_notes.write(user.id, view_id, text)
-        elif await self._permitted(user, Action.SEARCH):
-            await self.start_search.execute(text, user.id)
+        elif not await self._note(user, text):
+            await self._search(user, text)
 
-    async def _command(self, user: User, text: str) -> None:
+    async def _chatter(
+        self,
+        question: FindQuestion,
+        person: ChatPerson,
+        text: str,
+        reply_to: str | None,
+    ) -> None:
+        """Розмова в групі: бот озивається лише на відповідь на своє запитання."""
+        user = await self._sender(person, register=False)
+        if user is None or not text.strip() or reply_to is None:
+            return
+        if await question.claim(reply_to, user.id):
+            await self._search(user, text)
+        elif view_id := await self.watched_notes.claim_reply(reply_to, user.id):
+            await self._write_note(user, view_id, text)
+
+    async def _note(self, user: User, text: str) -> bool:
+        """`False` — нотатки від людини не чекаємо."""
+        view_id = await self.watched_notes.claim(user.id)
+        if view_id is None:
+            return False
+        await self._write_note(user, view_id, text)
+        return True
+
+    async def _write_note(self, user: User, view_id: UUID, text: str) -> None:
+        if await self._permitted(user, Action.NOTE):
+            await self.watched_notes.write(user.id, view_id, text)
+
+    async def _search(self, user: User, query: str) -> None:
+        if await self._permitted(user, Action.SEARCH):
+            await self.start_search.execute(query, user.id)
+
+    async def _command(self, user: User, text: str, message_id: str | None) -> None:
         action = parse_command(text)
         if action is None:
             await self.messenger.send(replies.unknown_command())
         elif not await self._permitted(user, action):
             return
         elif action is Action.SEARCH:
-            await self._find(user, command_argument(text))
-        elif action is Action.DOWNLOADS:
-            await self.downloads_list.show()
+            await self._find(user, command_argument(text), message_id)
         elif action is Action.NOW:
             await self.now_list.show()
         elif action is Action.WAIT:
@@ -167,9 +219,11 @@ class HandleChatMessage(_ChatUseCase):
         else:
             await self.messenger.send(self._reply_to(action))
 
-    async def _find(self, user: User, query: str) -> None:
+    async def _find(self, user: User, query: str, message_id: str | None) -> None:
         if query:
             await self.start_search.execute(query, user.id)
+        elif self.find_question is not None:
+            await self.find_question.ask(user.id, reply_to=message_id)
         else:
             await self.messenger.send(replies.find_hint())
 
@@ -224,9 +278,7 @@ _SEARCH_BUTTONS = frozenset(
     }
 )
 
-_DOWNLOAD_BUTTONS = frozenset(
-    {Action.DOWNLOADS, Action.ITEM, Action.REMOVE, Action.REMOVE_YES}
-)
+_DOWNLOAD_BUTTONS = frozenset({Action.ITEM, Action.REMOVE, Action.REMOVE_YES})
 
 
 _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})

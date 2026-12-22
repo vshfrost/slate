@@ -1,8 +1,8 @@
-"""Задача «⬇️ Скачати»: перевірка місця → qBittorrent → історія."""
+"""Задача «⬇️ Скачати»: звірка файлів → перевірка місця → qBittorrent → історія."""
 
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, nullcontext
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 
 from application.download import replies
@@ -20,19 +20,26 @@ from application.ports.searches import (
 from application.ports.torrents import (
     Downloads,
     DownloadTorrent,
+    TorrentSource,
     TorrentStreamer,
     TorrentsUnavailable,
 )
 from application.ports.viewing import View, ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from application.search import replies as search_replies
+from application.stream import replies as stream_replies
 from application.stream.naming import (
+    files_refusal,
     history_quality,
     is_series,
+    named_by_files,
     release_names,
     release_title,
+    verify_files,
 )
+from application.temporary_torrents import TemporaryTorrents
 from domain.identity.ids import UserId
+from domain.releases.library import feature_files
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 DOWNLOAD_JOB = "download"
@@ -40,6 +47,7 @@ DOWNLOAD_JOB = "download"
 MOVIES_FOLDER = "movies"
 SHOWS_FOLDER = "shows"
 LOAD_SECONDS = 10.0
+FILES_SECONDS = 60.0
 
 
 def download_folder(match: TitleMatch | None) -> str:
@@ -62,6 +70,7 @@ class DownloadRelease:
     streamer: TorrentStreamer
     downloads: Downloads
     limit_bytes: int
+    temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
     remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
@@ -71,7 +80,6 @@ class DownloadRelease:
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не додає вдруге й не дублює історію."""
         sent = SentMessage(str(payload["message_id"]))
-        view_id = UUID(str(payload["view_id"]))
         async with self.searches() as tx:
             record = await tx.searches.get(UUID(str(payload["search_id"])))
         if record is None or self.clock.now() - record.created_at >= SEARCH_TTL:
@@ -82,9 +90,14 @@ class DownloadRelease:
             return
         row = record.rows[int(str(payload["number"])) - 1]
 
+        # Звірка чекає метаданих до хвилини, тож іде до замка.
+        checked = await self._verify(sent, record, row)
+        if checked is None:
+            return
+
         # Замок тримаємо й на записі історії: з неї беруться розміри magnet без метаданих.
         async with self.turn:
-            added = await self._add(sent, record, row, view_id, payload)
+            added = await self._add(sent, record, checked, payload)
         if added is None:
             return
         title, already = added
@@ -93,17 +106,52 @@ class DownloadRelease:
         reply = replies.already if already else replies.added
         await self._say(sent, reply(title))
 
+    async def _verify(
+        self, sent: SentMessage, record: SearchRecord, row: SearchRow
+    ) -> tuple[TorrentSource, SearchRow] | None:
+        """Роздача й рядок, з якого будувати назву; `None` — відмова.
+
+        Торент, що вже є в qBittorrent, додано раніше: його файли не звіряються.
+        """
+        try:
+            source = await self.streamer.load(row.link, LOAD_SECONDS)
+            for torrent in await self.downloads.torrents():
+                if torrent.info_hash == source.info_hash:
+                    # Під назвою з роздачі його вже додавали: лишаємо її.
+                    named = replace(row, doubt=True)
+                    names, year = await release_names(self.catalog, record, named)
+                    same = torrent.name == release_title(named, names, year)
+                    return source, named if same else row
+            files = await self.temporary.files(self.streamer, source, FILES_SECONDS)
+        except TorrentsUnavailable as error:
+            await self._say(sent, replies.failed(str(error)))
+            return None
+        if not files:
+            await self._say(sent, replies.failed(stream_replies.NO_FILES))
+            return None
+        verdict = await verify_files(
+            self.catalog,
+            record,
+            row,
+            [f.path for f in feature_files(files)],
+            self.clock.now().year,
+        )
+        if refusal := files_refusal(verdict):
+            await self._say(sent, replies.failed(refusal))
+            return None
+        return source, named_by_files(row, verdict)
+
     async def _add(
         self,
         sent: SentMessage,
         record: SearchRecord,
-        row: SearchRow,
-        view_id: UUID,
+        checked: tuple[TorrentSource, SearchRow],
         payload: Mapping[str, JsonValue],
     ) -> tuple[str, bool] | None:
         """Торент у qBittorrent і запис в історії: назва й чи він уже був; `None` — відмова."""
+        source, row = checked
+        view_id = UUID(str(payload["view_id"]))
         try:
-            source = await self.streamer.load(row.link, LOAD_SECONDS)
             torrents = await self.downloads.torrents()
             present = next(
                 (t for t in torrents if t.info_hash == source.info_hash), None

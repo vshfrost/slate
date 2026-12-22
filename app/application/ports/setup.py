@@ -1,6 +1,6 @@
 """Порти майстра `slate setup`: розмова з людиною, файл налаштувань, мережа, теки, фаєрвол."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -100,13 +100,11 @@ class Firewall(Protocol):
 @dataclass(frozen=True, slots=True)
 class BotInfo:
     username: str
-    # Без privacy mode бот бачить усі повідомлення групи, а не лише команди й згадки.
-    sees_group_messages: bool
 
 
 @dataclass(frozen=True, slots=True)
 class GroupMessage:
-    """Перше повідомлення від людини в групі, яке побачив бот."""
+    """Перша команда від людини в групі, яку побачив бот."""
 
     chat_id: str
     author_id: str
@@ -118,12 +116,20 @@ class TelegramBots(Protocol):
         """Токен хибний → `None`. Telegram недоступний → `SetupError`."""
         ...
 
-    def wait_for_group_message(
-        self, token: str, wait_seconds: float
+    def wait_for_group_command(
+        self, token: str, wait_seconds: float, on_text: Callable[[], None]
     ) -> GroupMessage | None:
-        """Чекає нове повідомлення людини в групі; за `wait_seconds` нічого → `None`.
+        """Чекає нову команду людини в групі; за `wait_seconds` її нема → `None`.
 
+        На кожен звичайний текст людини в групі викликає `on_text` і чекає далі.
         Повідомлення, що були до першого виклику, пропускаються.
+        """
+        ...
+
+    def show_button(self, token: str, chat_id: str, text: str, button: str) -> None:
+        """Надсилає в групу `text` із постійною кнопкою `button` під полем вводу для всіх.
+
+        Telegram не прийняв → `SetupError`.
         """
         ...
 
@@ -346,6 +352,12 @@ class LegacyImport(Protocol):
 class ServiceLauncher(Protocol):
     def restart(self, unit: str) -> str | None:
         """Перезапускає юніт systemd, щоб він прочитав нові налаштування. Не запустився → причина, інакше `None`."""
+        ...
+
+    def is_active(self, unit: str) -> bool: ...
+
+    def stop(self, unit: str) -> None:
+        """Зупиняє юніт; не вдалося → `SetupError`."""
         ...
 
 

@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from application.doctor.report import Finding, Report
 from application.install.services import ENV_FILE
 from application.ports.doctor import (
+    BotStanding,
     Database,
     Downloads,
     DownloadUsage,
@@ -97,6 +98,28 @@ def _problem(title: str, detail: str, advice: str) -> Finding:
 
 def _warning(title: str, detail: str, advice: str) -> Finding:
     return Finding("warning", title, detail, advice)
+
+
+def _privacy(standing: BotStanding) -> Finding:
+    """Норма — Group Privacy ввімкнений і бот не адмін: інакше Telegram віддає йому всю переписку."""
+    title = "Privacy mode бота"
+    reasons, advice = [], []
+    if standing.is_admin:
+        reasons.append("бот — адмін групи")
+        advice.append("зніми права адміна з бота в групі")
+    if standing.sees_group_messages:
+        reasons.append("Group Privacy вимкнено")
+        advice.append(
+            "увімкни: @BotFather → /mybots → бот → Bot Settings → Group Privacy → Turn on "
+            "(і додай бота в групу знову)"
+        )
+    if not reasons:
+        return _ok(title, "увімкнено: бот бачить лише команди й відповіді йому")
+    return _warning(
+        title,
+        f"{' і '.join(reasons)}: бачить усі повідомлення групи",
+        "; ".join(advice),
+    )
 
 
 def _host(url: str) -> str | None:
@@ -496,19 +519,7 @@ class _Checks:
             )
             return findings
         findings.append(_ok("Бот у групі Telegram", f"бот у групі {chat}"))
-        if standing.is_admin:
-            findings.append(_ok("Privacy mode бота", "бот — адмін групи, бачить усе"))
-        elif standing.sees_group_messages:
-            findings.append(_ok("Privacy mode бота", "вимкнено, бот бачить усе"))
-        else:
-            findings.append(
-                _problem(
-                    "Privacy mode бота",
-                    "увімкнено, а бот не адмін групи: звичайних повідомлень не бачить",
-                    "@BotFather → /mybots → бот → Bot Settings → Group Privacy → Turn off "
-                    "(і додай бота в групу знову) або зроби бота адміном групи",
-                )
-            )
+        findings.append(_privacy(standing))
         return findings
 
     # --- стрім і місце -----------------------------------------------------------

@@ -29,6 +29,10 @@ class OutgoingMessage:
     buttons: tuple[tuple[Button, ...], ...] = ()
     image: str | None = None
     mention: UserId | None = None
+    # Кнопка під полем вводу в усіх учасників; натискання надсилає боту її текст. Канал без такої
+    # клавіатури (notificator) поле ігнорує, під `buttons` її теж нема. Telegram не дає редагувати
+    # повідомлення з нею: став лише там, де правок не буде.
+    keyboard_button: str | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -52,3 +56,14 @@ class Messenger(Protocol):
     async def send(self, message: OutgoingMessage) -> SentMessage: ...
 
     async def edit(self, sent: SentMessage, change: MessageEdit) -> None: ...
+
+
+class Questioner(Protocol):
+    """Канал, що вміє спитати людину й упізнати її відповідь."""
+
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        """Запитання з полем відповіді лише для `message.mention`; `reply_to` — повідомлення цієї людини.
+
+        Повертає id, на який пошлеться відповідь.
+        """
+        ...

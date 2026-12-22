@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.scheduler import Scheduler
@@ -26,6 +25,7 @@ from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import OutgoingMessage
 from application.ports.searches import SearchRecord
+from application.ports.torrents import TorrentFile
 from application.ports.waitlist import WaitEntry
 from application.search.check import CheckFile
 from application.search.clicks import SearchClicks
@@ -71,6 +71,7 @@ scenarios(
     "features/wait_list.feature",
     "features/wait_check.feature",
     "features/wait_buttons.feature",
+    "features/wait_files.feature",
 )
 
 GB = 1024**3
@@ -112,7 +113,6 @@ class World:
                 ids=self.ids,
                 clock=self.clock,
             ),
-            downloads_list=self._downloads_list(),
             now_list=self._now_list(),
             waitlist=wait_list(self.uow, self.messenger),
             watched_list=self._watched().listing,
@@ -145,7 +145,6 @@ class World:
                 downloads=self.downloads,
                 messenger=self.messenger,
                 clock=self.clock,
-                listing=self._downloads_list(),
             ),
             now_clicks=NowClicks(
                 streamer=self.streamer,
@@ -199,14 +198,6 @@ class World:
     def scan(self) -> ScanWaitlist:
         return ScanWaitlist(uow=self.uow, queue=self.queue, clock=self.clock, zone=KYIV)
 
-    def _downloads_list(self) -> DownloadsList:
-        return DownloadsList(
-            downloads=self.downloads,
-            messenger=self.messenger,
-            queue=self.queue,
-            clock=self.clock,
-        )
-
     def _watched(self) -> Watched:
         return watched_parts(
             self.uow, self.messenger, self.clock, SequentialIds(start=700)
@@ -217,6 +208,8 @@ class World:
             streamer=self.streamer,
             downloads=self.downloads,
             messenger=self.messenger,
+            queue=self.queue,
+            clock=self.clock,
         )
 
 
@@ -699,6 +692,19 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             fulfilled=fulfilled,
         ).execute
     portal.call(run, jobs[0].payload)
+
+
+@given(parsers.parse('у роздачах листа лежить файл "{path}"'))
+@when(parsers.parse('у роздачах листа лежить файл "{path}"'))
+def listed_file(world: World, path: str) -> None:
+    world.streamer.file_list = [TorrentFile(1, GB, path)]
+
+
+@then("з листа нічого не додано")
+def nothing_added(world: World) -> None:
+    assert world.downloads.added == []
+    assert world.streamer.torrents == {}
+    assert not list((world.root / "strm").rglob("*.strm"))
 
 
 @then("з листа нічого не замовлено")

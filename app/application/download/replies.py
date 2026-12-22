@@ -1,7 +1,5 @@
 """Тексти скачування."""
 
-from collections.abc import Mapping
-
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.torrents import DownloadTorrent
 from application.search.replies import size_text
@@ -10,25 +8,23 @@ from domain.identity.ids import UserId
 
 LIST_TITLE = "⬇️ Скачування"
 READY_TITLE = "⬇️ готово в Jellyfin"
-EMPTY = "Скачувань нема."
 UNAVAILABLE = "❌ qBittorrent не відповідає"
 FOREIGN = "❌ не додано: роздача вже є в qBittorrent поза slate"
 UNKNOWN_SIZE = "❌ не додано: розмір роздачі невідомий, ліміт не перевірити"
 GONE = "Цього скачування вже нема."
 REMOVING = "🧹 видаляю…"
-STALE = "Підтвердження застаріло, відкрий /downloads ще раз."
-SHOWN = 15  # notificator: до 5 рядків по 3 кнопки
-_PER_ROW = 3
+STALE = "Підтвердження застаріло, відкрий /now ще раз."
+OLD_LIST = "Цей список застарів, відкрий /now."
 _NAME = 120
 _MINUTE = 60
 
 
 def added(title: str) -> str:
-    return f"⬇️ качаю: {title}\nПрогрес: /downloads"
+    return f"⬇️ качаю: {title}\nПрогрес: /now"
 
 
 def already(title: str) -> str:
-    return f"✅ вже є в скачуваннях: {title}\nПрогрес: /downloads"
+    return f"✅ вже є в скачуваннях: {title}\nПрогрес: /now"
 
 
 def failed(reason: str) -> str:
@@ -39,7 +35,7 @@ def over_limit(limit: int, used: int, size: int) -> str:
     return (
         f"❌ не додано: вийде за ліміт {size_text(limit)}. Скачування займають "
         f"{size_text(used) if used else '0 ГБ'}, ця роздача — {size_text(size)}. "
-        "Прибери зайве: /downloads"
+        "Прибери зайве: /now"
     )
 
 
@@ -47,7 +43,7 @@ def no_space(free: int, needed: int) -> str:
     free_text = size_text(free) if free else "0 ГБ"
     return (
         f"❌ не додано: на диску нема місця. Вільно {free_text}, з тим, що вже "
-        f"качається, треба {size_text(needed)}. Прибери зайве: /downloads"
+        f"качається, треба {size_text(needed)}. Прибери зайве: /now"
     )
 
 
@@ -92,37 +88,13 @@ def line(torrent: DownloadTorrent, from_start: int | None, step: str = "") -> st
     return " · ".join(parts)
 
 
-def listing(
-    torrents: list[tuple[DownloadTorrent, int | None]],
-    steps: Mapping[str, str] | None = None,
-) -> OutgoingMessage:
-    """(торент, «готово з початку»). Номер під списком відкриває дії."""
-    if not torrents:
-        return OutgoingMessage(title=LIST_TITLE, text=EMPTY)
-    shown = torrents[:SHOWN]
-    steps = steps or {}
-    lines = [
-        f"{n}. {line(t, start, steps.get(t.info_hash, ''))}"
-        for n, (t, start) in enumerate(shown, 1)
-    ]
-    if len(torrents) > SHOWN:
-        lines.append(f"… і ще {len(torrents) - SHOWN}")
-    buttons = [
-        Button(f"№{n}", Action.ITEM, {"h": t.info_hash})
-        for n, (t, _) in enumerate(shown, 1)
-    ]
-    return OutgoingMessage(
-        title=LIST_TITLE,
-        text="\n".join(lines),
-        buttons=tuple(
-            tuple(buttons[i : i + _PER_ROW]) for i in range(0, len(buttons), _PER_ROW)
-        ),
-    )
-
-
-def item(torrent: DownloadTorrent) -> OutgoingMessage:
+def item(torrent: DownloadTorrent, *, page: int) -> OutgoingMessage:
     choices = tuple(
-        Button(label, Action.REMOVE, {"h": torrent.info_hash, "files": files})
+        Button(
+            label,
+            Action.REMOVE,
+            {"h": torrent.info_hash, "files": files, "p": page},
+        )
         for label, files in (("🧹 Видалити з файлами", 1), ("лише торент", 0))
     )
     return OutgoingMessage(
@@ -132,7 +104,9 @@ def item(torrent: DownloadTorrent) -> OutgoingMessage:
     )
 
 
-def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMessage:
+def confirm(
+    torrent: DownloadTorrent, *, files: int, until: int, page: int
+) -> OutgoingMessage:
     question = (
         f"Видалити «{_name(torrent)}» разом із файлами?"
         if files
@@ -142,6 +116,7 @@ def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMess
         "h": torrent.info_hash,
         "files": files,
         "until": until,
+        "p": page,
     }
     return OutgoingMessage(
         title=LIST_TITLE,
@@ -149,7 +124,7 @@ def confirm(torrent: DownloadTorrent, *, files: int, until: int) -> OutgoingMess
         buttons=(
             (
                 Button("Так", Action.REMOVE_YES, args),
-                Button("Ні", Action.DOWNLOADS),
+                Button("Ні", Action.NOW, {"p": page}),
             ),
         ),
     )

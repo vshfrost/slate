@@ -62,7 +62,14 @@ sudo slate doctor
 |---|---|
 | `Токен Telegram` | `getMe` відхилив токен; Telegram не відповідає |
 | `Бот у групі Telegram` | `getChatMember`: бота нема в групі `SLATE_TELEGRAM_CHAT_ID` |
-| `Privacy mode бота` | privacy mode увімкнено й бот не адмін групи (бот-адмін — «ок») |
+
+Норма — Group Privacy увімкнено, а бот не адмін групи: тоді `Privacy mode бота` — «ок». Інакше це попередження (не
+проблема): бот бачить усі повідомлення групи.
+
+| `Privacy mode бота`: попередження, якщо | Що радить |
+|---|---|
+| Group Privacy вимкнено | увімкнути: @BotFather → Bot Settings → Group Privacy → Turn on, бота додати в групу знову |
+| бот — адмін групи | зняти права адміна |
 
 `getUpdates` doctor не викликає: він забрав би повідомлення в запущеного `slate-telegram`.
 

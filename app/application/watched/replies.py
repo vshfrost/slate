@@ -7,6 +7,7 @@ from datetime import tzinfo
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.played import Played
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 
 TITLE = "📜 Переглянуте"
 LOG_TITLE = "🧾 Журнал додавань"
@@ -105,6 +106,14 @@ def ask_note(title: str, minutes: int) -> str:
     return (
         f"Напиши нотатку до «{short(title, _TITLE)}» "
         f"наступним повідомленням (чекаю {minutes} хв)."
+    )
+
+
+def note_question(title: str, user_id: UserId) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=TITLE,
+        text=f"Напиши нотатку до «{short(title, _TITLE)}» відповіддю.",
+        mention=user_id,
     )
 
 

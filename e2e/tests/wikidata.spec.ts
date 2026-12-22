@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { PROWLARR_API_KEY, prowlarr, telegram, catalog, uniqueMarker, USER_ID, wikidata } from "../support/stack";
+import { PROWLARR_API_KEY, prowlarr, telegram, catalog, newTmdbId, uniqueMarker, USER_ID, wikidata } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -13,7 +13,8 @@ const remux = (guid: string) => ({
   seeders: 100,
   leechers: 3,
   categories: [{ id: 2000 }],
-  magnetUrl: `http://prowlarr.internal/1/download?apikey=${PROWLARR_API_KEY}&link=${guid}`,
+  // .torrent віддає фейковий Prowlarr: без нього роздачу не перевірити.
+  downloadUrl: `http://fake-prowlarr:9696/1/download?apikey=${PROWLARR_API_KEY}&link=${guid}`,
 });
 
 const resultCaption = async () => {
@@ -23,7 +24,7 @@ const resultCaption = async () => {
 
 test("тривалість фільму з Wikidata за IMDb-id: порада рахує бітрейт, запит несе User-Agent slate", async () => {
   const query = uniqueMarker("дюна");
-  const id = 1_160_419 + Math.floor(Math.random() * 1000) * 10_000_000;
+  const id = newTmdbId();
   await catalog.title({ query, id, title: query, poster_path: "/dune.jpg", runtime: 155 });
   await prowlarr.releases(query, [remux("w1")]);
 
@@ -36,14 +37,14 @@ test("тривалість фільму з Wikidata за IMDb-id: порада �
   expect(asked[0]!.userAgent).toMatch(/^slate\//);
 });
 
-test("Wikidata мовчить: тривалість невідома, результат усе одно приходить", async () => {
+test("Wikidata мовчить: результат приходить, порада — з перевіреного файлу", async () => {
   const query = uniqueMarker("дюна");
-  const id = 1_160_419 + Math.floor(Math.random() * 1000) * 10_000_000;
+  const id = newTmdbId();
   await catalog.title({ query, id, title: query, poster_path: "/dune.jpg" });
   await wikidata.silent(id);
   await prowlarr.releases(query, [remux("w2")]);
 
   await telegram.say(USER_ID, query);
 
-  await expect.poll(resultCaption, { timeout: 30_000 }).toContain("🔵 скачати (мало даних)");
+  await expect.poll(resultCaption, { timeout: 20_000 }).toContain("🟢 стрім");
 });

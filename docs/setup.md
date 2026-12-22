@@ -36,7 +36,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer, плюс `7359/udp` — автопошук Jellyfin: застосунок на ТВ сам знаходить сервер | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
-| `telegram` | токен бота (`getMe`), нагадування про privacy mode, пошук групи за першим повідомленням | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
+| `telegram` | токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
@@ -143,14 +143,20 @@ slate setup folders     # лише один крок, з питаннями; н�
 ## Крок `telegram`
 
 1. Токен від @BotFather перевіряється `getMe`; хибний — питання повторюється. Токен пишеться у файл одразу.
-2. `getMe` каже, чи бот бачить усі повідомлення групи. Якщо ні (privacy mode), майстер нагадує: @BotFather → Bot Settings →
-   Group Privacy → Turn off (бота потім вилучити з групи й додати знову) або зробити бота адміном групи.
-3. «Напиши в групу»: майстер слухає `getUpdates` (60 с на спробу, до 3 спроб; після кожної тиші друкує, що перевірити).
-   Старі повідомлення, особисті чати й повідомлення ботів ігноруються; береться перше повідомлення людини в групі.
-4. Пишуться `SLATE_TELEGRAM_CHAT_ID` (id групи), `SLATE_CHAT_CHANNEL=telegram` і автор повідомлення в
+2. Group Privacy лишається ввімкненим, а бот — звичайним учасником: вимикати чи робити адміном не треба.
+3. Працює `slate-telegram` (повторний запуск) → майстер зупиняє її на час пошуку (оновлення бота читає хтось один) і запускає
+   знову, навіть якщо групу не знайдено.
+4. «Надішли в групу `/version@<бот>`»: майстер слухає `getUpdates` (60 с на спробу, до 3 спроб; після кожної тиші друкує, що
+   перевірити). Групу й адміна визначає перша команда людини в групі; на звичайний текст майстер нагадує про команду й чекає
+   далі. Старі повідомлення, службові (додали бота), особисті чати й повідомлення ботів ігноруються.
+5. Пишуться `SLATE_TELEGRAM_CHAT_ID` (id групи), `SLATE_CHAT_CHANNEL=telegram` і автор команди в
    `SLATE_BOOTSTRAP_USERS` як `<id>:admin` (наявні записи лишаються, запис того ж id стає admin). Користувачі потрапляють у
    базу командою `python -m bootstrap.users`.
-5. Три спроби без повідомлення → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
+6. Майстер надсилає в групу повідомлення з [кнопкою «🔎 Знайти»](chat.md#кнопка--знайти). Telegram не прийняв — крок
+   не падає: кнопка з'явиться з першою відповіддю бота.
+7. Окремий `slate setup telegram` наприкінці радить `slate setup launch`: решта служб читає нові налаштування лише після
+   перезапуску.
+8. Три спроби без команди → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
    майстер просить зняти webhook (`deleteWebhook`). Канал notificator майстер не налаштовує.
 
 ## Крок `jellyfin`

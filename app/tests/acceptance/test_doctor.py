@@ -234,9 +234,9 @@ def bot_status(world: World, status: str) -> None:
     world.bot_status = status
 
 
-@given("у бота ввімкнено privacy mode")
-def privacy_mode_on(world: World) -> None:
-    world.bot_sees_all = False
+@given("у бота вимкнено privacy mode")
+def privacy_mode_off(world: World) -> None:
+    world.bot_sees_all = True
 
 
 @given(parsers.parse('LAN-адреса сервера "{address}"'))

@@ -12,7 +12,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
@@ -65,14 +64,6 @@ def _capture_logs(caplog: pytest.LogCaptureFixture) -> None:
     caplog.set_level(logging.DEBUG)
 
 
-def _listing(
-    messenger: FakeMessenger, queue: PostgresJobQueue, clock: FakeClock
-) -> DownloadsList:
-    return DownloadsList(
-        downloads=FakeDownloads(), messenger=messenger, queue=queue, clock=clock
-    )
-
-
 @pytest.fixture
 def failure() -> list[Exception]:
     return []
@@ -94,11 +85,12 @@ def message_use_case(
             ids=ids,
             clock=clock,
         ),
-        downloads_list=_listing(messenger, queue, clock),
         now_list=NowList(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
             messenger=messenger,
+            queue=queue,
+            clock=clock,
         ),
         waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
@@ -139,7 +131,6 @@ def click_use_case(
             downloads=FakeDownloads(),
             messenger=messenger,
             clock=clock,
-            listing=_listing(messenger, queue, clock),
         ),
         now_clicks=NowClicks(
             streamer=streamer,
@@ -147,7 +138,11 @@ def click_use_case(
             queue=queue,
             clock=clock,
             listing=NowList(
-                streamer=streamer, downloads=FakeDownloads(), messenger=messenger
+                streamer=streamer,
+                downloads=FakeDownloads(),
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, SequentialIds(start=800)),

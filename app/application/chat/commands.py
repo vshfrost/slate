@@ -7,13 +7,14 @@ from domain.identity.access import Action
 _MENU = (
     ("find", Action.SEARCH, "Знайти фільм чи серіал"),
     ("version", Action.VERSION, "Версія slate"),
-    ("downloads", Action.DOWNLOADS, "Скачування"),
     ("now", Action.NOW, "Що зараз на стрімі та скачується"),
     ("wait", Action.WAIT, "Лист очікування"),
     ("watched", Action.WATCHED, "Переглянуте"),
     ("log", Action.LOG, "Журнал додавань"),
     ("series", Action.SERIES, "Серіали, за якими стежимо"),
 )
+# Кнопка під полем вводу: натискання приходить звичайним повідомленням з цим текстом.
+FIND_BUTTON = "🔎 Знайти"
 _COMMANDS = {f"/{name}": action for name, action, _ in _MENU}
 
 

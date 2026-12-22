@@ -6,9 +6,9 @@
 - [architecture.md](architecture.md) — рішення: черга задач і воркер, розклад.
 - [search.md](search.md) — пошук із чату: потік, правила видачі, каталог назв (Jellyfin), налаштування Prowlarr.
 - [stream.md](stream.md) — «▶️ Стрім»: файли `.strm`, Jellyfin, замір швидкості, налаштування.
-- [download.md](download.md) — «⬇️ Скачати» й `/downloads`: ліміт місця, категорія qBittorrent, видалення.
+- [download.md](download.md) — «⬇️ Скачати»: ліміт місця, категорія qBittorrent, видалення.
 - [remux.md](remux.md) — авторемукс скачаного: умови, смуга worker, налаштування, Dolby Vision.
-- [now.md](now.md) — `/now`: стріми й скачування одним списком, прибирання стріму.
+- [now.md](now.md) — `/now`: стріми й скачування одним списком, самооновлення, прибирання.
 - [waitlist.md](waitlist.md) — лист очікування: «⏳ Чекати», `/wait`, перевірка за розкладом, кнопки повідомлення.
 - [watched.md](watched.md) — `/watched` з історії Jellyfin, нотатки, перенесення старих `views`, `/log` — журнал додавань.
 - [played.md](played.md) — вебхук Jellyfin: що пишеться в історію переглянутого, секрет, тіло запиту.

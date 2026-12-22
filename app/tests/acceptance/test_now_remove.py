@@ -12,7 +12,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.library_refresh import LIBRARY_REFRESH_JOB
@@ -74,16 +73,18 @@ def media_server() -> FakeMediaServer:
 
 
 @pytest.fixture
-def listing(streamer: FakeStreamer, messenger: FakeMessenger) -> NowList:
-    return NowList(streamer=streamer, downloads=FakeDownloads(), messenger=messenger)
-
-
-@pytest.fixture
-def downloads_list(
-    messenger: FakeMessenger, queue: PostgresJobQueue, clock: FakeClock
-) -> DownloadsList:
-    return DownloadsList(
-        downloads=FakeDownloads(), messenger=messenger, queue=queue, clock=clock
+def listing(
+    streamer: FakeStreamer,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> NowList:
+    return NowList(
+        streamer=streamer,
+        downloads=FakeDownloads(),
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
     )
 
 
@@ -95,7 +96,6 @@ def chat(
     ids: SequentialIds,
     clock: FakeClock,
     listing: NowList,
-    downloads_list: DownloadsList,
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
@@ -104,7 +104,6 @@ def chat(
             ids=ids,
             clock=clock,
         ),
-        downloads_list=downloads_list,
         now_list=listing,
         waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
@@ -128,7 +127,6 @@ def clicks(
     clock: FakeClock,
     streamer: FakeStreamer,
     listing: NowList,
-    downloads_list: DownloadsList,
 ) -> HandleChatClick:
     downloads = FakeDownloads()
     return HandleChatClick(
@@ -147,7 +145,6 @@ def clicks(
             downloads=downloads,
             messenger=messenger,
             clock=clock,
-            listing=downloads_list,
         ),
         now_clicks=NowClicks(
             streamer=streamer,

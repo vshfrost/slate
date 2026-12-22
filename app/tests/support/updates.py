@@ -100,6 +100,7 @@ def message(
     chat: int = CHAT,
     chat_type: str = "supergroup",
     is_bot: bool = False,
+    reply_to: int | None = None,
 ) -> dict[str, Any]:
     person: dict[str, Any] = {
         "id": sender,
@@ -117,6 +118,8 @@ def message(
         body["new_chat_members"] = [person]
     else:
         body["text"] = text
+    if reply_to is not None:
+        body["reply_to_message"] = {"message_id": reply_to, "chat": body["chat"]}
     return {"update_id": update_id, "message": body}
 
 

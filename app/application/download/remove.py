@@ -1,11 +1,10 @@
-"""Кнопки списку скачувань: картка, питання й видалення."""
+"""Кнопки скачувань у `/now`: картка, питання й видалення."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
 from application.download import replies
-from application.download.progress import DownloadsList
 from application.library_refresh import refresh_or_later
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
@@ -24,16 +23,16 @@ class DownloadClicks:
     downloads: Downloads
     messenger: Messenger
     clock: Clock
-    listing: DownloadsList
     queue: JobQueue
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
-        if action is Action.DOWNLOADS:
-            await self.listing.show()
-            return True
         info_hash, files, until = data.get("h"), data.get("files"), data.get("until")
-        if not isinstance(info_hash, str) or not info_hash:
+        page = data.get("p")  # сторінка `/now`, з якої натиснули
+        if page is None:  # кнопка зі списку `/downloads`, якого вже нема
+            await self._say(replies.OLD_LIST)
+            return True
+        if not isinstance(info_hash, str) or not info_hash or not isinstance(page, int):
             return False
         if action is not Action.ITEM and (
             type(files) is not int or files not in (0, 1)
@@ -59,13 +58,14 @@ class DownloadClicks:
             if torrent is None:
                 await self._say(replies.GONE)
             elif action is Action.ITEM:
-                await self.messenger.send(replies.item(torrent))
+                await self.messenger.send(replies.item(torrent, page=page))
             elif type(files) is int and action is Action.REMOVE:
                 await self.messenger.send(
                     replies.confirm(
                         torrent,
                         files=files,
                         until=now + int(CONFIRM_FOR.total_seconds()),
+                        page=page,
                     )
                 )
             elif files == 1:

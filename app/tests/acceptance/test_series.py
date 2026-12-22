@@ -14,7 +14,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.scheduler import Scheduler
@@ -483,11 +482,12 @@ def chat(
             ids=ids,
             clock=clock,
         ),
-        downloads_list=DownloadsList(
-            downloads=FakeDownloads(), messenger=messenger, queue=queue, clock=clock
-        ),
         now_list=NowList(
-            streamer=streamer, downloads=FakeDownloads(), messenger=messenger
+            streamer=streamer,
+            downloads=FakeDownloads(),
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
         ),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
@@ -512,9 +512,6 @@ def clicks(
     streamer: FakeStreamer,
 ) -> HandleChatClick:
     downloads = FakeDownloads()
-    listing = DownloadsList(
-        downloads=downloads, messenger=messenger, queue=queue, clock=clock
-    )
     return HandleChatClick(
         search_clicks=SearchClicks(
             uow=uow,
@@ -527,11 +524,10 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
-            queue=queue,
             downloads=downloads,
             messenger=messenger,
             clock=clock,
-            listing=listing,
+            queue=queue,
         ),
         now_clicks=NowClicks(
             streamer=streamer,
@@ -539,7 +535,11 @@ def clicks(
             queue=queue,
             clock=clock,
             listing=NowList(
-                streamer=streamer, downloads=downloads, messenger=messenger
+                streamer=streamer,
+                downloads=downloads,
+                messenger=messenger,
+                queue=queue,
+                clock=clock,
             ),
         ),
         wait_clicks=wait_clicks(uow, messenger, queue, clock, ids),

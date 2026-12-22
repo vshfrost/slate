@@ -31,23 +31,33 @@ export const ADMIN_ID = 1001;
 export const USER_ID = 1002;
 /** Id людини, якої в базі ще нема: стек живе між прогонами, тож щоразу новий. */
 export const newUserId = () => randomInt(1_000_000, 1_000_000_000);
+/** Id твору, якого ще не було (за ним кешується тривалість): вище за id з hash (28 біт), у межах int32. */
+export const newTmdbId = () => randomInt(300_000_000, 2_000_000_000);
 
 export const bearer = (token: string) => ({ Authorization: `Bearer ${token}` });
 
-/** Неповторний рядок для тексту, який не має потрапити в лог. */
-export const uniqueMarker = (prefix: string) => `${prefix}-${randomUUID()}`;
+/**
+ * Неповторний рядок без цифр: для тексту, якого не має бути в лозі, і для назв творів та файлів.
+ * Цифри випадкового UUID застосунок читає як рік чи номер частини («…bbc4» → частина 4) і відсіює роздачу.
+ */
+export const uniqueMarker = (prefix: string) =>
+  `${prefix}-${randomUUID().replaceAll("-", "").replace(/\d/g, (digit) => "ghijklmnop"[Number(digit)]!)}`;
 
 export type TelegramCall = { method: string; body: Record<string, any>; message_id?: number };
+
+/** Чи є під повідомленням кнопка `label`: так картку роздачі не сплутати з видачею, де є та сама назва. */
+export const hasButton = (call: TelegramCall, label: string): boolean =>
+  (call.body["reply_markup"]?.inline_keyboard ?? []).flat().some((button: { text: string }) => button.text === label);
 
 /** Фейковий Telegram (e2e/fakes/fake-telegram.mjs): людина пише в чат, тест читає відповіді notificator. */
 export const telegram = {
   async reset(): Promise<void> {
     await fetch(`${FAKE_TELEGRAM_URL}/__requests`, { method: "DELETE" });
   },
-  async say(userId: number, text: string, name?: string): Promise<void> {
+  async say(userId: number, text: string, name?: string, replyTo?: number): Promise<void> {
     const response = await fetch(`${FAKE_TELEGRAM_URL}/__say`, {
       method: "POST",
-      body: JSON.stringify({ user_id: userId, name, text }),
+      body: JSON.stringify({ user_id: userId, name, text, reply_to: replyTo }),
     });
     if (!response.ok) throw new Error(`fake telegram: ${response.status}`);
   },
@@ -102,6 +112,8 @@ export const wikidata = {
 
 /** Фейкові TorrServer і qBittorrent (e2e/fakes/). */
 export const torrserver = {
+  /** Прибирає торенти, позначки й журнал викликів. */
+  reset: async (): Promise<void> => void (await fetch(`${FAKE_TORRSERVER_URL}/__requests`, { method: "DELETE" })),
   requests: async (): Promise<{ action: string; hash: string; title: string; save: boolean }[]> =>
     (await control(`${FAKE_TORRSERVER_URL}/__requests`)).requests,
   files: (hash: string, files: { id: number; path: string; length: number }[]) =>
@@ -142,7 +154,8 @@ const composeArgs = [
 
 /** Лог сервісу стека (запускається з каталогу e2e/). */
 export function serviceLog(service: "app" | "worker" | "notificator" | "telegram"): string {
-  return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8" });
+  // Лог росте весь прогін: типовий буфер execFileSync — 1 МіБ, понад нього виклик падає.
+  return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
 
 /** Назви запущених сервісів стека. */

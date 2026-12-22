@@ -32,7 +32,8 @@ test("текст знайомого й токени не потрапляють 
     headers: bearer(CHAT_TOKEN),
   });
   await request.post("/chat/inbound", { data: { text: marker }, headers: bearer("wrong-token-for-the-log-check") });
-  await expect.poll(() => telegram.texts()).toHaveLength(2);
+  // Три відповіді: версія, «шукаю» й результат пошуку — його задача триває після запиту, тож чекаємо й на нього.
+  await expect.poll(() => telegram.texts(), { timeout: 20_000 }).toHaveLength(3);
 
   const log = serviceLog("app");
   expect(log).not.toContain(marker);
