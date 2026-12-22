@@ -1,7 +1,7 @@
-"""Тривалість фільму з Wikidata Query Service (SPARQL, без ключа).
+"""Тривалість і мова оригіналу фільму з Wikidata Query Service (SPARQL, без ключа).
 
-Wikidata вимагає від клієнта User-Agent з назвою застосунку. Збій чи мовчання — тривалість невідома (`None`):
-порада тоді за роздільністю, пошук не чекає довше за `timeout`.
+Wikidata вимагає від клієнта User-Agent з назвою застосунку. Збій чи мовчання — тривалість чи мова невідома (`None`):
+порада тоді за роздільністю, групи видачі за мовою, пошук не чекає довше за `timeout`.
 """
 
 import asyncio
@@ -15,6 +15,8 @@ USER_AGENT = "slate/1 (https://github.com/vshfrost/slate)"
 IMDB_ID = re.compile(r"tt\d+")
 # P345 — IMDb-id, P2047 — тривалість (у хвилинах).
 QUERY = 'SELECT ?d WHERE {{ ?f wdt:P345 "{imdb}"; wdt:P2047 ?d }} LIMIT 1'
+# P364 — мова оригіналу (елемент), P220 — її код ISO 639-3. Двох рядків досить, щоб побачити «кілька мов».
+LANGUAGE_QUERY = 'SELECT DISTINCT ?c WHERE {{ ?f wdt:P345 "{imdb}"; wdt:P364 ?l . ?l wdt:P220 ?c }} LIMIT 2'
 
 
 class WikidataRuntimes:
@@ -23,11 +25,20 @@ class WikidataRuntimes:
         self._timeout = timeout
 
     async def runtime_min(self, imdb_id: str) -> int | None:
+        answer = await self._ask(QUERY, imdb_id)
+        return None if answer is None else _minutes(answer)
+
+    async def original_language(self, imdb_id: str) -> str | None:
+        answer = await self._ask(LANGUAGE_QUERY, imdb_id)
+        return None if answer is None else _language(answer)
+
+    async def _ask(self, template: str, imdb_id: str) -> Any:
+        """Відповідь SPARQL; `None` — IMDb-id негодящий, Wikidata мовчить чи збоїть."""
         if not IMDB_ID.fullmatch(imdb_id):
             return None
-        query = urlencode({"query": QUERY.format(imdb=imdb_id), "format": "json"})
+        query = urlencode({"query": template.format(imdb=imdb_id), "format": "json"})
         try:
-            answer = await asyncio.to_thread(
+            return await asyncio.to_thread(
                 get_json,
                 "Wikidata",
                 f"{self._base_url}?{query}",
@@ -39,7 +50,6 @@ class WikidataRuntimes:
             )
         except RequestFailed:
             return None
-        return _minutes(answer)
 
 
 def _minutes(answer: Any) -> int | None:
@@ -48,3 +58,12 @@ def _minutes(answer: Any) -> int | None:
     except KeyError, IndexError, TypeError, ValueError:
         return None
     return minutes if minutes > 0 else None
+
+
+def _language(answer: Any) -> str | None:
+    """Код мови, коли Wikidata називає рівно одну; нема мов чи їх кілька — невідомо."""
+    try:
+        codes = {row["c"]["value"] for row in answer["results"]["bindings"]}
+    except KeyError, TypeError:
+        return None
+    return codes.pop() if len(codes) == 1 else None

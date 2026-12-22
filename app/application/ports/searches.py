@@ -64,6 +64,9 @@ class SearchRecord:
     dropped: int = 0  # скільки роздач відсіяно як чужі
     title: str = ""  # назва твору з каталогу для заголовка; порожньо — каталог не знає
     year: int | None = None
+    original: str = (
+        ""  # мова, якою знято фільм (ISO 639-3); порожньо — невідома чи серіал
+    )
 
 
 class SearchRepository(Protocol):

@@ -38,6 +38,7 @@ class SqlAlchemySearchRepository:
                     "page": record.page,
                     "title": record.title,
                     "year": record.year,
+                    "original": record.original,
                     "match": None if record.match is None else asdict(record.match),
                 },
             )
@@ -66,5 +67,6 @@ class SqlAlchemySearchRepository:
             page=row.data.get("page", 1),
             title=row.data.get("title", ""),
             year=row.data.get("year"),
+            original=row.data.get("original", ""),
             match=TitleMatch(**match) if (match := row.data.get("match")) else None,
         )

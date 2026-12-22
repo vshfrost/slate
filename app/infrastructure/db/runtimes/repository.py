@@ -15,6 +15,9 @@ class StoredMovieRuntimes:
         self._inner = inner
         self._engine = engine
 
+    async def original_language(self, imdb_id: str) -> str | None:
+        return await self._inner.original_language(imdb_id)
+
     async def runtime_min(self, imdb_id: str) -> int | None:
         async with self._engine.connect() as conn:
             stored = await conn.scalar(
