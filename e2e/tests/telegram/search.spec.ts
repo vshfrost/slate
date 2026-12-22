@@ -38,7 +38,7 @@ test("/find → «Що шукати?» → відповідь → результ
   expect(result).toBeGreaterThan(acknowledged);
   expect(String(calls[result]!.body["caption"])).toContain("Українською");
   const labels = calls[result]!.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
-  expect(labels).toEqual(["1"]);
+  expect(labels).toEqual(["1", "⏳ Чекати"]);
   // Підтвердження лишається як було: результат його не переписує.
   const edits = calls.filter((c) => c.method.startsWith("editMessage") && c.message_id === calls[acknowledged]!.message_id);
   expect(edits).toEqual([]);
