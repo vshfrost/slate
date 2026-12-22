@@ -1,6 +1,6 @@
 """Каталог назв на Jellyfin: RemoteSearch бере назву, рік, постер і id твору (TMDB, через Jellyfin) з бібліотеки Jellyfin.
 
-Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість фільму — з Wikidata (`wikidata`) за IMDb-id; тривалість серії, серії сезонів і найновіший сезон
+Назву шукаємо мовою запиту, другу мову беремо за id TMDB. Тривалість фільму й мова оригіналу — з Wikidata (`wikidata`) за IMDb-id; тривалість серії, серії сезонів і найновіший сезон
 серіалу — з TVmaze (`tvmaze`) за IMDb- чи TVDB-id із `ProviderIds` Jellyfin.
 """
 
@@ -154,7 +154,9 @@ class JellyfinCatalog:
         return None if show is None else show.runtime_min
 
     async def original_language(self, match: TitleMatch) -> str | None:
-        return None
+        if match.kind != "movie" or match.imdb_id is None:
+            return None
+        return await self._wikidata.original_language(match.imdb_id)
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         """Серій у сезоні; `None` — невідомо (нема id, TVmaze мовчить чи серій ще не оголошено)."""

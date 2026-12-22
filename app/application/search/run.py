@@ -3,6 +3,7 @@
 Після останньої перевірки `DeliverSearch` надсилає результат новим повідомленням.
 """
 
+import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -66,6 +67,7 @@ class Found:
     trailers: int
     notes: tuple[str, ...]
     dropped: int = 0  # роздачі інших творів і сезонів
+    original: str = ""  # мова оригіналу; порожньо — невідома
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -177,6 +179,7 @@ class RunSearch:
             trailers=found.trailers,
             notes=found.notes,
             dropped=found.dropped,
+            original=found.original,
             match=match,
             user_id=user_id,
             title=work.ua or work.en,
@@ -242,10 +245,14 @@ class RunSearch:
         )[:MAX_ROWS]
 
         runtime: int | None = None
+        original: str | None = None
         episodes: dict[int, int | None] = {}
         if match is not None and ranked:
             try:
-                runtime = await self.catalog.runtime_min(match)
+                runtime, original = await asyncio.gather(
+                    self.catalog.runtime_min(match),
+                    self.catalog.original_language(match),
+                )
                 episodes = await self._season_episodes(match, ranked)
             except CatalogUnavailable:
                 catalog_down = True
@@ -259,6 +266,7 @@ class RunSearch:
             trailers=trailers,
             notes=tuple(notes),
             dropped=len(releases) - len(wanted),
+            original=original or "",
         )
 
     async def _judge(

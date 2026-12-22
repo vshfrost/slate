@@ -298,7 +298,7 @@ def _layout(record: SearchRecord) -> _Layout:
             number += 1
             picked.add(index)
             entries.append(_Entry(number, index, mark))
-        shown.append((heading(group.language), tuple(entries)))
+        shown.append((heading(group.language, record.original), tuple(entries)))
     rest = [i for i in range(len(record.rows)) if i not in picked]
     others = tuple(_Entry(number + n, i, "") for n, i in enumerate(rest, 1))
     return _Layout(tuple(shown), others)

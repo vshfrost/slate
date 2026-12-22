@@ -72,8 +72,16 @@ def canonical(code: str) -> str | None:
     return _ALIASES.get(code, code)
 
 
-def heading(language: str) -> str:
-    """Назва групи: «Українською»; невідому мову називаємо її кодом."""
+ORIGINAL_HEADING = "Мовою оригіналу"
+
+
+def heading(language: str, original: str | None = None) -> str:
+    """Назва групи: «Українською»; невідому мову називаємо її кодом.
+
+    `original` — мова, якою знято фільм: її група називається «Мовою оригіналу».
+    """
+    if original is not None and language == canonical(original):
+        return ORIGINAL_HEADING
     return _NAMES.get(language, f"Мовою «{language}»")
 
 
