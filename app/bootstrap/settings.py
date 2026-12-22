@@ -6,6 +6,7 @@
 
 from dataclasses import dataclass
 from datetime import time
+from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -58,6 +59,8 @@ class Settings(BaseSettings):
         default="/slate",
         pattern=r"^/[a-z0-9-]+$",
     )
+    # Тека з готовою бордою (index.html і assets/). Не задано — тека `bootstrap/board` з релізу, якщо вона є.
+    web_dir: Path | None = None
     # postgresql+psycopg://user:password@host:5432/db — секрет: у repr і логах прихований.
     database_url: SecretStr
     # Часова зона cron-розкладу (назва IANA).
