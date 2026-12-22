@@ -7,4 +7,7 @@
 !app/application
 !app/infrastructure
 !app/bootstrap
+!web
+web/node_modules
+web/dist
 **/__pycache__

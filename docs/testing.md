@@ -19,6 +19,8 @@
 | Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, Jellyfin) | E2E |
 | Адаптер свого бота Telegram, зокрема `bootstrap.telegram` (доки його нема в стеку E2E) | BDD з фейковим Bot API |
 | HTTP-ендпоінти | E2E |
+| Віддача борди сервером | BDD (`board_serving.feature`), E2E |
+| Екрани борди: меню, адреси, стани (`web/`) | Vitest, `npm --prefix web test` ([web.md](web.md)) |
 | Шлях «повідомлення в чаті → відповідь» через notificator | E2E |
 | MCP з OAuth (екран згоди в браузері) | E2E |
 | Межі шарів (`domain` не імпортує `infrastructure` тощо) | `lint-imports` — статична перевірка, не тест |

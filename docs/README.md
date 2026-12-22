@@ -22,5 +22,6 @@
 - [chat.md](chat.md) — канали чату (`SLATE_CHAT_CHANNEL`); свій бот Telegram; чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
 - [adapters.md](adapters.md) — як додати зовнішній сервіс: порт, адаптер, фейки, тести.
 - [prowlarr-board.md](prowlarr-board.md) — Prowlarr через slate: проксі на окремому порту, WebSocket, вхід без другого входу, запасний шлях.
+- [web.md](web.md) — веб-борда: каркас `web/`, адреси, стани розділів, звідки сервер бере борду, запуск і перевірка.
 - [web-board/](web-board/README.md) — макет веб-борди Liquid Archive: прототип, токени, поведінка й відмінності від прототипу.
 - `agent-training/` — приклади змерджених PR цього репо (тека може ще не існувати).

@@ -256,7 +256,11 @@ class Settings(BaseSettings):
         return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
     @field_validator(
-        "stream_base_url", "jellyfin_webhook_secret", "lan_ip", mode="before"
+        "stream_base_url",
+        "jellyfin_webhook_secret",
+        "lan_ip",
+        "web_dir",
+        mode="before",
     )
     @classmethod
     def _empty_stream_base_is_unset(cls, raw: object) -> object:

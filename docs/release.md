@@ -75,7 +75,7 @@ sudo systemctl start slate-api slate-worker slate-telegram
 
 ## Зібрати й перевірити локально
 
-Linux x86_64, curl, Docker і мережа (GitHub, PyPI):
+Linux x86_64, curl, Node.js з npm (збирає борду), Docker і мережа (GitHub, PyPI, npm):
 
 ```bash
 infra/release/bundle.sh 0.1.0
@@ -84,6 +84,6 @@ infra/release/check-install.sh dist/slate-server-0.1.0-linux-amd64.tar.gz
 infra/release/check-units.sh dist/slate-server-0.1.0-linux-amd64.tar.gz   # потрібна мережа: ставить systemd для systemd-analyze verify
 ```
 
-В архіві: wheel slate і wheelhouse залежностей за `uv.lock`, `requirements.txt` з хешами, Python (у Debian 13 лише 3.13),
+В архіві: wheel slate (з готовою бордою в `bootstrap/board`, [web.md](web.md)) і wheelhouse залежностей за `uv.lock`, `requirements.txt` з хешами, Python (у Debian 13 лише 3.13),
 статичний `uv`, `install.sh`, `VERSION`, `LICENSE` (якщо є в репо). Версії `uv` і Python задано в `infra/release/bundle.sh`:
 Python міняй разом з `infra/docker/app.Dockerfile`.

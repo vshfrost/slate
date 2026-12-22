@@ -24,6 +24,8 @@ check() {
 check "$@"
 # Застосунок і його залежності імпортуються з установленого venv.
 (cd / && /opt/slate/current/venv/bin/python -I -c 'import bootstrap.api, bootstrap.worker, psycopg')
+# Борда встановилася разом із кодом; у контейнері нема Node, тож вона готова.
+(cd / && /opt/slate/current/venv/bin/python -I -c 'from bootstrap.api import RELEASE_BOARD_DIR as d; assert (d / "index.html").is_file(), d')
 before=$(stat -c '%i %Y' "/opt/slate/releases/$2/.installed")
 ./install.sh
 check "$@"
