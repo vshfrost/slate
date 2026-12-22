@@ -10,6 +10,8 @@ from domain.releases.file_facts import (
     FileFacts,
     SubtitleFacts,
     VideoFacts,
+    facts_from_json,
+    facts_to_json,
 )
 
 
@@ -110,3 +112,36 @@ def test_file_without_video_has_no_video_facts() -> None:
     result = analyze(info(stream("audio", "aac", 1)))
     assert result.facts is not None
     assert result.facts.video is None
+
+
+@pytest.mark.parametrize(
+    ("codec", "profile", "spatial"),
+    [
+        ("truehd", "Dolby TrueHD + Dolby Atmos", "Dolby Atmos"),
+        ("eac3", "Dolby Digital Plus + Dolby Atmos", "Dolby Atmos"),
+        ("dts", "DTS-HD MA + DTS:X", "DTS:X"),
+        ("dts", "DTS-HD MA + DTS:X IMAX", "DTS:X"),
+        ("truehd", "Dolby TrueHD", None),
+        ("eac3", "Dolby Digital Plus", None),
+        ("dts", "DTS-HD MA", None),
+        ("aac", "LC", None),
+        ("eac3", None, None),
+    ],
+)
+def test_surround_object_audio_is_named(
+    codec: str, profile: str | None, spatial: str | None
+) -> None:
+    extra: dict[str, Any] = {} if profile is None else {"profile": profile}
+    result = analyze(info(stream("audio", codec, 1, **extra)))
+    assert result.facts is not None
+    assert result.facts.audio[0].spatial == spatial
+
+
+def test_spatial_label_survives_the_json_round_trip() -> None:
+    facts = FileFacts(audio=(AudioFacts("eng", "truehd", 8, spatial="Dolby Atmos"),))
+    assert facts_from_json(facts_to_json(facts)) == facts
+
+
+def test_old_record_without_spatial_opens_as_unknown() -> None:
+    old = {"audio": [{"language": "ukr", "codec": "eac3", "channels": 6}]}
+    assert facts_from_json(old).audio[0].spatial is None

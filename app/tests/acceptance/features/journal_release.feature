@@ -45,7 +45,7 @@
     І людина натискає кнопку "1"
     І файл фільму в роздачі "web" названо "Dune.2021.mkv"
     Коли людина ставить роздачу на стрім
-    Тоді у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "Dolby Vision P8", "frame_rate": 23.976, "bitrate": 15000000}, "audio": [{"language": "ukr", "codec": "eac3", "channels": 6, "bitrate": 640000, "title": "Дубляж"}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
+    Тоді у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "Dolby Vision P8", "frame_rate": 23.976, "bitrate": 15000000}, "audio": [{"language": "ukr", "codec": "eac3", "channels": 6, "bitrate": 640000, "title": "Дубляж", "spatial": null}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
 
   Сценарій: Скачування — журнал зберігає дані файлу
     Дано людина шукає "Дюна"
@@ -53,7 +53,7 @@
     І людина натискає кнопку "1"
     І файл фільму в роздачі "web" названо "Dune.2021.mkv"
     Коли людина ставить роздачу на скачування
-    Тоді у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "Dolby Vision P8", "frame_rate": 23.976, "bitrate": 15000000}, "audio": [{"language": "ukr", "codec": "eac3", "channels": 6, "bitrate": 640000, "title": "Дубляж"}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
+    Тоді у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "Dolby Vision P8", "frame_rate": 23.976, "bitrate": 15000000}, "audio": [{"language": "ukr", "codec": "eac3", "channels": 6, "bitrate": 640000, "title": "Дубляж", "spatial": null}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
 
   Сценарій: Поля, яких нема у файлі, лишаються невідомими, а не нулем
     Дано у файлі доріжки без роздільності, кадрів, каналів і бітрейту
@@ -64,7 +64,7 @@
     І людина натискає кнопку "1"
     І файл фільму в роздачі "web" названо "Dune.2021.mkv"
     Коли людина ставить роздачу на стрім
-    Тоді у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": null, "height": null, "hdr": "Dolby Vision P8", "frame_rate": null, "bitrate": null}, "audio": [{"language": null, "codec": "eac3", "channels": null, "bitrate": null, "title": "Дубляж"}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
+    Тоді у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": null, "height": null, "hdr": "Dolby Vision P8", "frame_rate": null, "bitrate": null}, "audio": [{"language": null, "codec": "eac3", "channels": null, "bitrate": null, "title": "Дубляж", "spatial": null}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
 
   Сценарій: Файл не перевірявся — дані файлу невідомі, дані роздачі є
     Дано ffprobe не читає файл
@@ -85,7 +85,7 @@
     Коли людина ставить роздачу на скачування
     І торент "web" прибрано з qBittorrent
     Тоді у журналі роздача: назва "Дюна 2021 2160p WEB-DL DV Ukr", трекер "Toloka", хеш роздачі "web", розмір 20 ГБ, сіди 100, лічери 0
-    І у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "Dolby Vision P8", "frame_rate": 23.976, "bitrate": 15000000}, "audio": [{"language": "ukr", "codec": "eac3", "channels": 6, "bitrate": 640000, "title": "Дубляж"}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
+    І у журналі файл: {"duration": 9600.0, "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "Dolby Vision P8", "frame_rate": 23.976, "bitrate": 15000000}, "audio": [{"language": "ukr", "codec": "eac3", "channels": 6, "bitrate": 640000, "title": "Дубляж", "spatial": null}], "subtitles": [{"language": "eng", "format": "subrip", "title": null}]}
 
   Сценарій: Повтор задачі стріму після збою не дає другого запису
     Дано людина шукає "Дюна"
