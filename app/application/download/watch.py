@@ -1,6 +1,6 @@
 """Задача, що чекає кінця скачування й каже про це в чат."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -10,6 +10,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import MediaServer, MediaServerUnavailable
 from application.ports.messenger import Messenger
 from application.ports.torrents import Downloads, TorrentsUnavailable
+from application.ports.viewing import ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from domain.identity.ids import UserId
 from domain.releases.ownership import DOWNLOAD_CATEGORY
@@ -38,6 +39,7 @@ class WatchDownload:
     queue: JobQueue
     clock: Clock
     media_server: MediaServer
+    viewing: Callable[[], ViewingUnitOfWork] | None = None
     remux: AutoRemux | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:

@@ -3,8 +3,10 @@
 import asyncio
 from collections.abc import Callable
 from concurrent.futures import Future
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
+from typing import Any
+from uuid import UUID
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -16,7 +18,9 @@ from application.download.watch import WatchDownload, ready_payload
 from application.jobs.processor import JobHandler, JobProcessor
 from application.now.show import NowList
 from application.ports.remux import Remux
+from application.ports.viewing import View
 from application.remux.run import REMUX_JOB, AutoRemux
+from domain.identity.ids import UserId
 from domain.jobs.retry import RetryPolicy
 from domain.releases.remux import RemuxState
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
@@ -34,6 +38,7 @@ scenarios(
     "features/remux_run.feature",
     "features/remux_lock.feature",
     "features/remux_dv.feature",
+    "features/remux_journal.feature",
 )
 
 GB = 1024**3
@@ -305,6 +310,7 @@ def check_ready(
         queue=queue,
         clock=clock,
         media_server=world.media_server,
+        viewing=uow,
         remux=_remux(world, uow, queue, clock),
     )
     job = portal.call(queue.claim, "test")
@@ -616,3 +622,59 @@ def remux_authors(portal: BlockingPortal, engine: AsyncEngine, count: int) -> No
             return [author for (author,) in rows]
 
     assert portal.call(read) == [AUTHOR] * count
+
+
+# --- Журнал зберігає результат авторемуксу (features/remux_journal) ---
+
+RESULTS = {
+    "зроблено": "done",
+    "не потрібен": "clean",
+    "пропущено": "skipped",
+    "помилка": "failed",
+}
+
+
+@given(parsers.parse('у журналі є скачування "{name}"'))
+def journal_download(portal: BlockingPortal, uow: UnitOfWorkFactory, name: str) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(int=1),
+                    user_id=UserId(UUID(int=2)),
+                    title=name,
+                    quality="4K",
+                    tracker="Toloka",
+                    info_hash=name,
+                    watched_at=datetime(2026, 1, 1, tzinfo=UTC),
+                    downloaded=True,
+                    size=20 * GB,
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+def _journal_entry(portal: BlockingPortal, engine: AsyncEngine) -> dict[str, Any]:
+    async def read() -> dict[str, Any]:
+        async with engine.connect() as conn:
+            rows = await conn.execute(text("SELECT to_jsonb(v) FROM views v"))
+            ((entry,),) = rows.all()
+            return dict(entry)
+
+    return portal.call(read)
+
+
+@then(parsers.parse('у журналі результат ремуксу "{result}"'))
+def journal_remux(portal: BlockingPortal, engine: AsyncEngine, result: str) -> None:
+    entry = _journal_entry(portal, engine)
+    assert "remux_result" in entry
+    assert entry["remux_result"] == RESULTS[result]
+
+
+@then("у журналі результат ремуксу невідомий")
+def journal_remux_unknown(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    entry = _journal_entry(portal, engine)
+    assert "remux_result" in entry
+    assert entry["remux_result"] is None

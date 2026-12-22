@@ -112,6 +112,7 @@ scenarios(
     "features/stream_library.feature",
     "features/stream_history.feature",
     "features/journal_release.feature",
+    "features/journal_speed.feature",
     "features/download_add.feature",
     "features/series_register.feature",
     "features/search_author.feature",
@@ -1974,6 +1975,7 @@ def job_author(
 @when("скачування докачалось і воркер перевіряє готовність")
 def download_finishes(
     portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
     queue: PostgresJobQueue,
     clock: FakeClock,
     downloads: FakeDownloads,
@@ -1988,6 +1990,7 @@ def download_finishes(
         queue=queue,
         clock=clock,
         media_server=FakeMediaServer(),
+        viewing=uow,
     )
     job = portal.call(_claim, queue, READY_JOB)
     portal.call(watch.execute, job.payload)
@@ -2552,3 +2555,128 @@ def journal_file_unknown(portal: BlockingPortal, engine: AsyncEngine) -> None:
 @then("в журналі один запис")
 def journal_single(portal: BlockingPortal, engine: AsyncEngine) -> None:
     _journal(portal, engine)
+
+
+# --- Журнал зберігає швидкість і тривалість скачування (features/journal_speed) ---
+
+MBPS = 125_000  # байт/с в одному Мбіт/с
+
+
+def _journal_number(entry: dict[str, Any], key: str) -> float | None:
+    assert key in entry, f"у записі журналу нема поля {key}"
+    value = entry[key]
+    return None if value is None else float(value)
+
+
+def _expected_number(value: str) -> float | None:
+    return None if value == "невідомо" else float(value.split(maxsplit=1)[0])
+
+
+@when(parsers.parse('торент роздачі "{link}" прибрано з TorrServer'))
+def stream_torrent_removed(streamer: FakeStreamer, link: str) -> None:
+    streamer.torrents.pop(info_hash_of(link))
+
+
+@when(parsers.parse("скачування йде зі швидкістю {mbps:d} Мбіт/с, готово {percent:d}%"))
+def download_going(downloads: FakeDownloads, mbps: int, percent: int) -> None:
+    ((info_hash, name, category),) = downloads.added
+    downloads.put(
+        info_hash,
+        name=name,
+        category=category,
+        size=4_500_000_000,
+        progress=percent / 100,
+        speed=mbps * MBPS,
+    )
+
+
+@when("скачування докачалось")
+def download_complete(downloads: FakeDownloads) -> None:
+    ((info_hash, name, category),) = downloads.added
+    downloads.put(
+        info_hash, name=name, category=category, size=4_500_000_000, progress=1.0
+    )
+
+
+@pytest.fixture
+def watcher(
+    uow: UnitOfWorkFactory,
+    new_queue: Callable[[], PostgresJobQueue],
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+) -> dict[str, Any]:
+    """Воркер скачувань, що живе до перезапуску: нова черга й новий екземпляр."""
+    started: dict[str, Any] = {}
+
+    def start() -> None:
+        queue = new_queue()
+        started["queue"] = queue
+        started["watch"] = WatchDownload(
+            downloads=downloads,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            media_server=FakeMediaServer(),
+            viewing=uow,
+        )
+
+    started["start"] = start
+    start()
+    return started
+
+
+@when("slate перезапущено")
+def slate_restarted(watcher: dict[str, Any]) -> None:
+    watcher["start"]()
+
+
+@when("воркер перевіряє готовність скачування")
+def worker_checks_download(portal: BlockingPortal, watcher: dict[str, Any]) -> None:
+    job = portal.call(_claim, watcher["queue"], READY_JOB)
+    portal.call(watcher["watch"].execute, job.payload)
+
+
+@then("у журналі скачування завершено")
+def journal_download_complete(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    entry = _journal(portal, engine)
+    assert "download_complete" in entry
+    assert entry["download_complete"] is True
+
+
+@then("у журналі скачування незавершене")
+def journal_download_incomplete(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    entry = _journal(portal, engine)
+    assert "download_complete" in entry
+    assert entry["download_complete"] is False
+
+
+@then("у журналі скачування невідомо")
+def journal_download_unknown(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    entry = _journal(portal, engine)
+    assert "download_complete" in entry
+    assert entry["download_complete"] is None
+
+
+@then(parsers.parse("у журналі скачування тривало {value}"))
+def journal_download_seconds(
+    portal: BlockingPortal, engine: AsyncEngine, value: str
+) -> None:
+    entry = _journal(portal, engine)
+    assert _journal_number(entry, "download_seconds") == pytest.approx(
+        _expected_number(value)
+    )
+
+
+@then(parsers.parse("у журналі пікова швидкість {value}"))
+def journal_peak(portal: BlockingPortal, engine: AsyncEngine, value: str) -> None:
+    entry = _journal(portal, engine)
+    assert _journal_number(entry, "peak_mbps") == pytest.approx(_expected_number(value))
+
+
+@then(parsers.parse("у журналі середня швидкість {value}"))
+def journal_average(portal: BlockingPortal, engine: AsyncEngine, value: str) -> None:
+    entry = _journal(portal, engine)
+    assert _journal_number(entry, "average_mbps") == pytest.approx(
+        _expected_number(value)
+    )
