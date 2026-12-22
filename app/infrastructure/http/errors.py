@@ -11,6 +11,7 @@ from fastapi import FastAPI, Request
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from domain.shared.errors import (
     Conflict,
@@ -24,6 +25,8 @@ from infrastructure.http.correlation import correlation_id
 logger = logging.getLogger(__name__)
 
 NOT_FOUND_MESSAGE = "Не знайдено"
+METHOD_NOT_ALLOWED_MESSAGE = "Метод не підтримується"
+REQUEST_FAILED_MESSAGE = "Запит не виконано"
 INVALID_REQUEST_MESSAGE = "Запит не пройшов перевірку"
 INTERNAL_MESSAGE = "Внутрішня помилка. Повідом correlation_id, якщо повторюється."
 
@@ -56,7 +59,7 @@ def status_for(error: DomainError) -> int:
     return _DEFAULT_DOMAIN_STATUS
 
 
-def _respond(
+def error_response(
     request: Request,
     status: int,
     code: str,
@@ -76,13 +79,13 @@ async def _domain_error(request: Request, exc: Exception) -> JSONResponse:
     if not isinstance(exc, DomainError):
         raise TypeError("обробник DomainError отримав інший виняток")
     if isinstance(exc, NotFound):
-        return _respond(request, 404, exc.code, NOT_FOUND_MESSAGE)
+        return error_response(request, 404, exc.code, NOT_FOUND_MESSAGE)
     field_errors = (
         [FieldError(field=exc.field, message=exc.message)]
         if isinstance(exc, InvalidValue)
         else []
     )
-    return _respond(request, status_for(exc), exc.code, exc.message, field_errors)
+    return error_response(request, status_for(exc), exc.code, exc.message, field_errors)
 
 
 async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
@@ -96,8 +99,26 @@ async def _invalid_request(request: Request, exc: Exception) -> JSONResponse:
         )
         for error in exc.errors()
     ]
-    return _respond(
+    return error_response(
         request, 422, "invalid_request", INVALID_REQUEST_MESSAGE, field_errors
+    )
+
+
+async def _http_error(request: Request, exc: Exception) -> JSONResponse:
+    """404, 405 і подібні від самого фреймворку: тіло те саме, текст без шляху й деталей."""
+    if not isinstance(exc, StarletteHTTPException):
+        raise TypeError("обробник HTTP-помилки отримав інший виняток")
+    if exc.status_code == 404:  # noqa: PLR2004 — статус HTTP
+        return error_response(request, 404, "not_found", NOT_FOUND_MESSAGE)
+    if exc.status_code == 405:  # noqa: PLR2004 — статус HTTP
+        response = error_response(
+            request, 405, "method_not_allowed", METHOD_NOT_ALLOWED_MESSAGE
+        )
+        if allow := (exc.headers or {}).get("Allow"):
+            response.headers["Allow"] = allow
+        return response
+    return error_response(
+        request, exc.status_code, f"http_{exc.status_code}", REQUEST_FAILED_MESSAGE
     )
 
 
@@ -107,10 +128,11 @@ async def _unexpected(request: Request, exc: Exception) -> JSONResponse:
         correlation_id(request),
         exc_info=exc,
     )
-    return _respond(request, 500, "internal_error", INTERNAL_MESSAGE)
+    return error_response(request, 500, "internal_error", INTERNAL_MESSAGE)
 
 
 def install_error_handlers(app: FastAPI) -> None:
     app.add_exception_handler(DomainError, _domain_error)
     app.add_exception_handler(RequestValidationError, _invalid_request)
+    app.add_exception_handler(StarletteHTTPException, _http_error)
     app.add_exception_handler(Exception, _unexpected)

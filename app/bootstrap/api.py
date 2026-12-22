@@ -3,6 +3,7 @@
 Запуск: `uvicorn --factory bootstrap.api:create_app`.
 """
 
+import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
 
@@ -15,6 +16,23 @@ from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
 from infrastructure.http.jellyfin import install_jellyfin_webhook
+from infrastructure.http.lan_guard import LanGuard
+
+_LOOPBACK = ("localhost", "127.0.0.1", "::1")
+
+
+def allowed_hosts(settings: Settings) -> tuple[str, ...]:
+    """Імена, за якими до API звертаються: localhost, LAN-адреса, ім'я сервера, додані вручну й хост виклику notificator."""
+    name = socket.gethostname().strip().lower()
+    names = [*_LOOPBACK, *settings.allowed_hosts]
+    if settings.lan_ip:
+        names.append(settings.lan_ip)
+    if name:
+        names += [name, f"{name}.local"]
+    chat = settings.chat()
+    if isinstance(chat, NotificatorChat) and chat.callback_url.host:
+        names.append(chat.callback_url.host)
+    return tuple(dict.fromkeys(names))
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -31,6 +49,8 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.container = container
+    # Останній доданий — зовнішній: correlation id вже є, коли захист відмовляє.
+    app.add_middleware(LanGuard, allowed_hosts=allowed_hosts(container.settings))
     app.add_middleware(CorrelationIdMiddleware)
     install_error_handlers(app)
     app.include_router(health_router())
