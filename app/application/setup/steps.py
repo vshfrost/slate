@@ -924,6 +924,8 @@ def _launch_step(
         units = [MIGRATE, API, WORKER]
         if ctx.current.get(CHAT_CHANNEL) == "telegram":
             units.append(TELEGRAM)
+            # `slate install` без каналу не вмикає slate-telegram; без цього бот не стартував би після перезавантаження.
+            launcher.enable(TELEGRAM)
         failed: list[str] = []
         for unit in units:
             problem = launcher.restart(unit)

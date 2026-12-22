@@ -356,6 +356,10 @@ class LegacyImport(Protocol):
 
 
 class ServiceLauncher(Protocol):
+    def enable(self, unit: str) -> None:
+        """Вмикає юніт на старт при завантаженні; не вдалося → `SetupError`."""
+        ...
+
     def restart(self, unit: str) -> str | None:
         """Перезапускає юніт systemd, щоб він прочитав нові налаштування. Не запустився → причина, інакше `None`."""
         ...
