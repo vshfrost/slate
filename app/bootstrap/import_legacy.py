@@ -9,6 +9,7 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.exc import SQLAlchemyError
 
+from application.board.author import BoardAuthor
 from application.legacy.import_legacy import ImportLegacy, ImportReport
 from application.ports.legacy import LegacyData, LegacyDataError
 from application.ports.media import CatalogUnavailable
@@ -18,6 +19,7 @@ from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import unit_of_work_factory
+from infrastructure.ids import UuidGenerator
 from infrastructure.legacy.files import read_folder
 
 
@@ -63,12 +65,20 @@ async def _import(
     settings = Settings()
     engine = create_engine(settings.database_url.get_secret_value())
     try:
+        uow = unit_of_work_factory(engine)
         use_case = ImportLegacy(
-            uow=unit_of_work_factory(engine),
+            uow=uow,
             catalog=build_catalog(settings, engine),
             zone=ZoneInfo(settings.timezone),
         )
-        return await use_case.execute(data, users, waitlist_owner)
+        author = None
+        if settings.chat() is None:
+            # Без Telegram людей чату нема: записи належать тому, хто діє з борди.
+            board = BoardAuthor(
+                uow=uow, ids=UuidGenerator(), bootstrap=settings.bootstrap_users
+            )
+            author = (await board.resolve()).id
+        return await use_case.execute(data, users, waitlist_owner, author)
     finally:
         await engine.dispose()
 

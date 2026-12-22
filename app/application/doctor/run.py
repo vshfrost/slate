@@ -472,7 +472,12 @@ class _Checks:
 
     def _telegram(self) -> list[Finding]:
         if self._get("SLATE_CHAT_CHANNEL") != "telegram":
-            return [_ok("Telegram", "пропущено: канал notificator")]
+            note = (
+                "канал notificator"
+                if self._get("SLATE_CHAT_CHANNEL") == "notificator"
+                else "Telegram не підключено"
+            )
+            return [_ok("Telegram", f"пропущено: {note}")]
         token = self._get("SLATE_TELEGRAM_BOT_TOKEN")
         chat = self._get("SLATE_TELEGRAM_CHAT_ID")
         findings = []

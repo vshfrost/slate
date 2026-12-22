@@ -255,6 +255,7 @@ TORRSERVER_CACHE_MB = "SLATE_TORRSERVER_CACHE_MB"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
 CHAT_CHANNEL = "SLATE_CHAT_CHANNEL"
+NOTIFICATOR_URL = "SLATE_NOTIFICATOR_URL"
 BOOTSTRAP_USERS = "SLATE_BOOTSTRAP_USERS"
 TIMEZONE = "SLATE_TIMEZONE"
 DOWNLOAD_LIMIT_GB = "SLATE_DOWNLOAD_LIMIT_GB"
@@ -470,6 +471,12 @@ def _telegram_step(
     launcher: ServiceLauncher | None,
 ) -> Step:
     def run(ctx: StepContext) -> None:
+        # Загальний прохід Telegram не нав'язує: без нього slate працює з бордою. `slate setup telegram` не питає.
+        if ctx.guided and not ctx.confirm(
+            "telegram:connect", "Підключити Telegram?", default=False
+        ):
+            ctx.say("Telegram не підключаю. Підключити пізніше: slate setup telegram")
+            return
         found: list[BotInfo] = []
 
         def check(token: str) -> str | None:
@@ -995,12 +1002,17 @@ def _import_step(legacy: LegacyImport) -> Step:
         )
         found = legacy.inspect(folder)
         people = legacy.chat_people()
-        if not people:
+        if not people and _external_channel(ctx):
             raise SetupError(_NO_PEOPLE)
-        users = _match_people(ctx, found.names, people)
+        users: dict[str, str] = {}
         owner = None
-        if found.has_waitlist:
-            owner = _waitlist_owner(ctx, users, people)
+        if people:
+            users = _match_people(ctx, found.names, people)
+            if found.has_waitlist:
+                owner = _waitlist_owner(ctx, users, people)
+        else:
+            # Без Telegram людей чату нема: автором усіх записів стає той, хто діє з борди (docs/import.md).
+            ctx.say("Telegram не підключено: записи отримає автор дій з борди.")
         ctx.say("Переношу…")
         ctx.say(legacy.run(folder, users, owner))
 
@@ -1008,6 +1020,11 @@ def _import_step(legacy: LegacyImport) -> Step:
     return Step(
         "import", "Імпорт зі старого агента (необов'язково)", (), run, manual=True
     )
+
+
+def _external_channel(ctx: StepContext) -> bool:
+    """Чи підключено канал чату (Telegram або notificator): людей тоді дає він."""
+    return bool(ctx.current.get(CHAT_CHANNEL) or ctx.current.get(NOTIFICATOR_URL))
 
 
 def _match_people(
