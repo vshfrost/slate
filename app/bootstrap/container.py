@@ -11,6 +11,8 @@ from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.board.author import BoardAuthor
+from application.chat.broadcast import Broadcast, ChannelDelivery
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.add import DownloadRelease
@@ -48,6 +50,7 @@ from application.works.link import LinkWork
 from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings, TelegramChat
+from domain.identity.channel import Channel
 from domain.jobs.cron import CronSchedule
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
@@ -80,7 +83,11 @@ class Container:
     unit_of_work: UnitOfWorkFactory
     clock: Clock
     job_queue: JobQueue
+    # Канал чату, який вибрано в налаштуваннях (Telegram чи notificator), сам по собі. Use case-и шлють
+    # через `Broadcast`, що розсилає в нього й на борду.
     messenger: Messenger
+    delivery: ChannelDelivery
+    board_author: BoardAuthor
     # Use case-и без власного стану: UoW створюється на кожну операцію.
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
@@ -110,7 +117,12 @@ def build_container(settings: Settings) -> Container:
     engine = create_engine(settings.database_url.get_secret_value())
     unit_of_work = unit_of_work_factory(engine)
     clock = SystemClock()
-    messenger = build_messenger(settings, unit_of_work, clock)
+    channel_messenger = build_messenger(settings, unit_of_work, clock)
+    chat_channel = (
+        Channel.TELEGRAM
+        if isinstance(settings.chat(), TelegramChat)
+        else Channel.NOTIFICATOR
+    )
     access_log = LoggingAccessLog()
     # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
     download_limit_bytes = settings.download_limit_gb * 1024**3
@@ -121,6 +133,16 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
+    delivery = ChannelDelivery(
+        uow=unit_of_work,
+        messenger=channel_messenger,
+        channel=chat_channel,
+        queue=queue,
+        clock=clock,
+    )
+    messenger = Broadcast(
+        uow=unit_of_work, ids=UuidGenerator(), clock=clock, delivery=delivery
+    )
     catalog = build_catalog(settings, engine)
     torrserver = TorrServer(
         base_url=str(settings.torrserver_url),
@@ -200,7 +222,7 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work,
         messenger=messenger,
         clock=clock,
-        questioner=_questioner(messenger),
+        questioner=_questioner(channel_messenger),
     )
     log_list = LogList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
@@ -214,7 +236,11 @@ def build_container(settings: Settings) -> Container:
         unit_of_work=unit_of_work,
         clock=clock,
         job_queue=queue,
-        messenger=messenger,
+        messenger=channel_messenger,
+        delivery=delivery,
+        board_author=BoardAuthor(
+            uow=unit_of_work, ids=UuidGenerator(), bootstrap=settings.bootstrap_users
+        ),
         handle_chat_message=HandleChatMessage(
             start_search=StartSearch(
                 messenger=messenger,
@@ -228,12 +254,13 @@ def build_container(settings: Settings) -> Container:
             series_list=series_list,
             watched_notes=watched_notes,
             log_view=log_list,
-            find_question=build_find_question(messenger, unit_of_work, clock),
+            find_question=build_find_question(channel_messenger, unit_of_work, clock),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
             ids=UuidGenerator(),
             version=settings.version,
+            channel=chat_channel,
         ),
         handle_chat_click=HandleChatClick(
             search_clicks=SearchClicks(
@@ -283,6 +310,7 @@ def build_container(settings: Settings) -> Container:
             access_log=access_log,
             ids=UuidGenerator(),
             version=settings.version,
+            channel=chat_channel,
         ),
         run_search=run_search,
         search_check=SearchCheck(

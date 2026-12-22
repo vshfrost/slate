@@ -89,3 +89,8 @@
     Коли запускають загальний прохід майстра
     Тоді служби перезапущені по черзі: "slate-migrate.service"
     І у виводі майстра є "slate-migrate.service не запустилася"
+
+  Сценарій: Підсумок показує адресу борди
+    Дано у файлі налаштувань "SLATE_LAN_IP=192.168.1.20\nSLATE_API_PORT=8010\nSLATE_JELLYFIN_PORT=8096\nSLATE_JELLYFIN_URL=http://127.0.0.1:8096\nSLATE_JELLYFIN_API_KEY=slate-key"
+    Коли запускають крок "launch"
+    Тоді у виводі майстра є "http://192.168.1.20:8010/"

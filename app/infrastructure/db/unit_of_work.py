@@ -10,6 +10,7 @@ from typing import Self
 
 from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
+from infrastructure.db.board.repository import SqlAlchemyBoardRepository
 from infrastructure.db.chat_messages.repository import SqlAlchemyChatMessageRepository
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.played.repository import SqlAlchemyPlayedRepository
@@ -71,6 +72,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def series(self) -> SqlAlchemySeriesRepository:
         return SqlAlchemySeriesRepository(self.session)
+
+    @property
+    def board(self) -> SqlAlchemyBoardRepository:
+        return SqlAlchemyBoardRepository(self.session)
 
     @property
     def played(self) -> SqlAlchemyPlayedRepository:

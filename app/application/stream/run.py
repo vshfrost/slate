@@ -43,6 +43,7 @@ from application.stream.naming import (
     verify_files,
 )
 from application.works.link import LinkWork
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.library import (
     StrmEntry,
@@ -128,6 +129,7 @@ class StreamRelease:
                     watched_at=now,
                     series=added.series is not None,
                     work_id=work_id,
+                    channel=Channel.parse(payload.get("channel")),
                     **release_facts(row),
                 )
             )

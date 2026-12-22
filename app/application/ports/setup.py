@@ -87,6 +87,12 @@ class Folders(Protocol):
     def ensure(self, path: str, *, owner: str, group: str, mode: int) -> None: ...
 
 
+class PortProbe(Protocol):
+    def is_busy(self, port: int) -> bool:
+        """Порт уже слухає якась програма (на будь-якій адресі сервера)."""
+        raise NotImplementedError
+
+
 class Firewall(Protocol):
     def has_rule(self, rule: FirewallRule) -> bool: ...
 

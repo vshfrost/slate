@@ -161,6 +161,16 @@ class FakeSystem:
 
 
 @dataclass
+class FakePorts:
+    """Порти сервера: які з них уже слухає якась програма."""
+
+    busy: set[int] = field(default_factory=set)
+
+    def is_busy(self, port: int) -> bool:
+        return port in self.busy
+
+
+@dataclass
 class FakeServices:
     restarts: int = 0
 

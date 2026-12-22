@@ -1,0 +1,67 @@
+"""Порт сховища подій борди: усе, що slate сказав у канали, і що з цього вже дійшло до зовнішнього каналу."""
+
+from collections.abc import Sequence
+from dataclasses import dataclass
+from datetime import datetime
+from typing import Protocol
+from uuid import UUID
+
+from application.ports.messenger import Button, MessageEdit, Subject
+from application.ports.unit_of_work import UnitOfWork
+from domain.identity.channel import Channel
+from domain.identity.ids import UserId
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class BoardEvent:
+    id: UUID
+    created_at: datetime
+    title: str
+    text: str
+    image: str | None = None
+    buttons: tuple[tuple[Button, ...], ...] = ()
+    mention: UserId | None = None
+    keyboard_button: str | None = None
+    subject: Subject | None = None
+    version: int = 1  # зростає з кожною правкою
+
+
+@dataclass(frozen=True, slots=True)
+class Delivery:
+    """Що дійшло до зовнішнього каналу: id його повідомлення й версія події, яку він має."""
+
+    event_id: UUID
+    channel: Channel
+    sent_id: str | None  # None — канал ще нічого не отримав
+    version: int  # 0 — нічого
+
+
+class BoardRepository(Protocol):
+    async def add(self, event: BoardEvent, *, channels: Sequence[Channel]) -> None:
+        """Подія й по записові доставки на кожен зовнішній канал."""
+        ...
+
+    async def get(self, event_id: UUID) -> BoardEvent | None: ...
+
+    async def edit(self, event_id: UUID, change: MessageEdit) -> BoardEvent | None:
+        """Застосовує правку, піднімає версію; `None` — події нема."""
+        ...
+
+    async def recent(self, *, limit: int) -> list[BoardEvent]:
+        """Найновіші першими."""
+        ...
+
+    async def delivery(
+        self, event_id: UUID, channel: Channel, *, for_update: bool = False
+    ) -> Delivery | None:
+        """`for_update` — тримає запис до кінця транзакції: канал не отримає подію двічі."""
+        ...
+
+    async def mark_delivered(
+        self, event_id: UUID, channel: Channel, *, sent_id: str, version: int
+    ) -> None: ...
+
+
+class BoardUnitOfWork(UnitOfWork, Protocol):
+    @property
+    def board(self) -> BoardRepository: ...

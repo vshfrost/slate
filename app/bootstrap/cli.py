@@ -32,6 +32,7 @@ from infrastructure.setup.jellyfin import JellyfinApi
 from infrastructure.setup.jellyfin_plugins import JellyfinPluginsApi
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.pin import random_pin
+from infrastructure.setup.ports import LocalPorts
 from infrastructure.setup.power import LocalPower
 from infrastructure.setup.prompts import ConsolePrompter, ScriptedPrompter
 from infrastructure.setup.prowlarr import ProwlarrSetup
@@ -123,6 +124,7 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             power=LocalPower(),
             system=LocalSystem(),
             legacy=LegacyImporter(settings.read),
+            ports=LocalPorts(),
         ),
         prompter,
         settings,

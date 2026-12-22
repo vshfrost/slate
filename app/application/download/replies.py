@@ -101,6 +101,7 @@ def item(torrent: DownloadTorrent, *, page: int) -> OutgoingMessage:
         title=LIST_TITLE,
         text=f"{_name(torrent)}\nЩо прибрати?",
         buttons=(choices,),
+        local=True,
     )
 
 
@@ -127,6 +128,7 @@ def confirm(
                 Button("Ні", Action.NOW, {"p": page}),
             ),
         ),
+        local=True,
     )
 
 

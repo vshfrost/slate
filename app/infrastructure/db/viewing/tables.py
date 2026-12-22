@@ -43,6 +43,8 @@ class ViewRow(Base):
     work_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("works.id", ondelete="SET NULL"), index=True
     )
+    # Звідки додали: board, telegram чи notificator. NULL — невідомо (записи до появи колонки).
+    channel: Mapped[str | None] = mapped_column(String(16))
 
 
 class NotePromptRow(Base):

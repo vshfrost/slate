@@ -7,7 +7,12 @@ from collections.abc import Sequence
 from dataclasses import dataclass, replace
 
 from application.chat.commands import FIND_BUTTON
-from application.ports.messenger import Button, OutgoingMessage
+from application.ports.messenger import (
+    Button,
+    OutgoingMessage,
+    Subject,
+    SubjectKind,
+)
 from application.ports.searches import SearchRecord, SearchRow
 from application.search.language_picks import (
     Candidate,
@@ -45,21 +50,32 @@ def short(query: str) -> str:
     return query if len(query) <= MAX_QUERY else query[: MAX_QUERY - 1] + "…"
 
 
-def accepted(query: str) -> OutgoingMessage:
+def accepted(query: str, search_id: str | None = None) -> OutgoingMessage:
     # Після відповіді на «Що шукати?» саме це повідомлення повертає кнопку, прибрану запитанням.
     return OutgoingMessage(
         title=ACCEPTED_TITLE,
         text=f"Зрозумів, шукаю {short(query)}",
         keyboard_button=FIND_BUTTON,
+        subject=_subject(search_id),
     )
 
 
-def search_failed(query: str, reason: str) -> OutgoingMessage:
-    return OutgoingMessage(title=query_title(query), text=reason)
+def search_failed(
+    query: str, reason: str, search_id: str | None = None
+) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=query_title(query), text=reason, subject=_subject(search_id)
+    )
+
+
+def _subject(search_id: str | None) -> Subject | None:
+    return None if search_id is None else Subject(SubjectKind.SEARCH, search_id)
 
 
 def search_expired() -> OutgoingMessage:
-    return OutgoingMessage(title="Пошук застарів", text="Пошук застарів, повтори.")
+    return OutgoingMessage(
+        title="Пошук застарів", text="Пошук застарів, повтори.", local=True
+    )
 
 
 def _release_title(number: int) -> str:
@@ -71,12 +87,15 @@ def already_have(number: int, row: SearchRow) -> OutgoingMessage:
     return OutgoingMessage(
         title=_release_title(number),
         text="\n".join([row.owned, row.title, "Нічого додавати не треба."]),
+        local=True,
     )
 
 
 def already_adding(number: int) -> OutgoingMessage:
     return OutgoingMessage(
-        title=_release_title(number), text="⏳ вже додається, чекай відповіді вище"
+        title=_release_title(number),
+        text="⏳ вже додається, чекай відповіді вище",
+        local=True,
     )
 
 
@@ -96,6 +115,7 @@ def question(record: SearchRecord, number: int, row: SearchRow) -> OutgoingMessa
         title=_release_title(number),
         text="\n".join([row.title, "", status, "Стрімити, скачати чи ні?"]),
         buttons=(buttons,),
+        local=True,
     )
 
 

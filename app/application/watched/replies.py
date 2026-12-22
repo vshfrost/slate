@@ -98,8 +98,8 @@ def keyboard(page: Page, message_id: str, *, group: int | None = None) -> Keyboa
     return (*rows, tuple(arrows)) if arrows else rows
 
 
-def message(text: str, title: str = TITLE) -> OutgoingMessage:
-    return OutgoingMessage(title=title, text=text)
+def message(text: str, title: str = TITLE, *, local: bool = False) -> OutgoingMessage:
+    return OutgoingMessage(title=title, text=text, local=local)
 
 
 def ask_note(title: str, minutes: int) -> str:
@@ -114,6 +114,7 @@ def note_question(title: str, user_id: UserId) -> OutgoingMessage:
         title=TITLE,
         text=f"Напиши нотатку до «{short(title, _TITLE)}» відповіддю.",
         mention=user_id,
+        local=True,
     )
 
 

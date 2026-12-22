@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import CheckConstraint, ForeignKey, String, text
+from sqlalchemy import BigInteger, CheckConstraint, ForeignKey, Identity, String, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.db.base import Base
@@ -28,3 +28,5 @@ class TelegramUserRow(Base):
     )
     # Імʼя з чату: лише щоб показати, хто дивився.
     name: Mapped[str] = mapped_column(String(64), server_default=text("''"))
+    # Порядок додавання людей: «перший» admin — з найменшим числом.
+    seq: Mapped[int] = mapped_column(BigInteger, Identity(), unique=True)

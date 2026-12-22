@@ -101,7 +101,7 @@ class LogList:
         """Нове повідомлення. Кнопки несуть його id, тож зʼявляються редагуванням."""
         page = await self._page(1)
         sent = await self.messenger.send(
-            replies.message(listing(page, self.zone), replies.LOG_TITLE)
+            replies.message(listing(page, self.zone), replies.LOG_TITLE, local=True)
         )
         if buttons := keyboard(page, sent.id):
             await self.messenger.edit(sent, MessageEdit(buttons=buttons))

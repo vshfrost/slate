@@ -22,6 +22,7 @@ from application.ports.setup import (
     LibrarySpec,
     LidPower,
     Network,
+    PortProbe,
     ProwlarrAccess,
     ProwlarrServer,
     QBittorrentApi,
@@ -197,6 +198,52 @@ def _firewall_step(firewall: Firewall) -> Step:
 
     # Без ключів: нічого не пишемо у файл, тож крок можна запускати знову (правила не дублюються).
     return Step("firewall", "Фаєрвол ufw для локальної мережі", (), run)
+
+
+API_HOST = "SLATE_API_HOST"
+API_PORT = "SLATE_API_PORT"
+_DEFAULT_API_PORT = "8000"
+# API слухає всі адреси сервера: адреса може змінитися, а пускає лише ufw (локальна мережа) і перевірка Host.
+_API_OPEN_HOST = "0.0.0.0"  # noqa: S104
+
+
+def _api_step(
+    firewall: Firewall, ports: PortProbe, launcher: ServiceLauncher | None
+) -> Step:
+    def run(ctx: StepContext) -> None:
+        current = ctx.current
+        if not (current.get(LAN_IP) and current.get(LAN_CIDR)):
+            raise SetupError(
+                "Спершу пройди крок мережі, щоб знати локальну мережу: slate setup network"
+            )
+        port_text = ctx.decide(
+            API_PORT, "Порт API slate", _DEFAULT_API_PORT, _port_problem
+        )
+        port = int(port_text)
+        # Порт, на якому вже працює сам slate, зайнятим не вважається.
+        ours = port_text == (current.get(API_PORT) or _DEFAULT_API_PORT) and (
+            API_PORT in current or (launcher is not None and launcher.is_active(API))
+        )
+        if not ours and ports.is_busy(port):
+            ctx.say(
+                f"Порт {port} зайнятий іншою програмою, тому API slate для локальної мережі я не відкриваю; "
+                f"наявні налаштування й правила не змінено. Вибери вільний порт: slate setup api "
+                f"(питання {API_PORT}), або звільни {port}."
+            )
+            return
+        ctx.save({API_HOST: _API_OPEN_HOST, API_PORT: port_text})
+        rule = FirewallRule(current[LAN_CIDR], port)
+        if firewall.has_rule(rule):
+            ctx.say(f"Правило ufw {port}/tcp з {rule.source} уже є")
+        else:
+            firewall.allow(rule)
+            ctx.say(f"Додано правило ufw {port}/tcp з {rule.source}")
+        ctx.say(
+            f"API slate відкрито в локальній мережі: http://{current[LAN_IP]}:{port}/ "
+            "(без входу; ufw пускає лише домашню мережу)."
+        )
+
+    return Step("api", "API slate у локальній мережі", (API_HOST, API_PORT), run)
 
 
 QBIT_URL = "SLATE_QBIT_URL"
@@ -783,8 +830,6 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
 
 
 WEBHOOK_SECRET = "SLATE_JELLYFIN_WEBHOOK_SECRET"  # noqa: S105 — назва ключа, не секрет
-API_PORT = "SLATE_API_PORT"
-_DEFAULT_API_PORT = "8000"
 
 
 def _webhook_step(plugins: JellyfinPlugins, new_secret: Callable[[], str]) -> Step:
@@ -889,6 +934,10 @@ def _launch_step(
         return failed
 
     def show_summary(ctx: StepContext, failed: list[str]) -> None:
+        if (api_port := ctx.current.get(API_PORT)) and (ip := ctx.current.get(LAN_IP)):
+            ctx.say(
+                f"Борда slate: http://{ip}:{api_port}/ (з будь-якого пристрою домашньої мережі, без входу)."
+            )
         url = ctx.current.get(JELLYFIN_URL)
         if jellyfin is None or not url:
             ctx.say("Jellyfin ще не налаштований: slate setup jellyfin")
@@ -1036,6 +1085,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     power: LidPower | None = None,
     system: SystemInfo | None = None,
     legacy: LegacyImport | None = None,
+    ports: PortProbe | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:
@@ -1055,6 +1105,9 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(_torrserver_step(torrserver))
     if telegram is not None:
         steps.append(_telegram_step(telegram, group_wait_seconds, launcher))
+    # Після кроків, які задають порти й сервіси, що вже є в списку відповідей `slate setup <крок>`.
+    if ports is not None:
+        steps.append(_api_step(firewall, ports, launcher))
     if prowlarr is not None:
         steps.append(
             _prowlarr_step(prowlarr, firewall, new_password or _no_password_generator)

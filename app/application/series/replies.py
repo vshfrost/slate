@@ -65,7 +65,7 @@ def listing(
     watches: Sequence[SeriesWatch], zone: tzinfo, *, admin: bool
 ) -> OutgoingMessage:
     if not watches:
-        return OutgoingMessage(title=TITLE, text=EMPTY)
+        return OutgoingMessage(title=TITLE, text=EMPTY, local=True)
     rows = [_row(n, w, zone) for n, w in enumerate(watches[:_ROWS], 1)]
     if len(watches) > _ROWS:
         rows.append(f"…і ще {len(watches) - _ROWS}")
@@ -83,6 +83,7 @@ def listing(
         )
         if admin
         else (),
+        local=True,
     )
 
 

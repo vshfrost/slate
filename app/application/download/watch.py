@@ -5,17 +5,18 @@
 """
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from application.download import replies
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import MediaServer, MediaServerUnavailable
-from application.ports.messenger import Messenger
+from application.ports.messenger import Messenger, Subject, SubjectKind
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.ports.viewing import ViewingUnitOfWork
 from application.remux.run import AutoRemux
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 from domain.viewing.download_result import MEGA, finished, unfinished
@@ -25,10 +26,14 @@ CHECK_EVERY = timedelta(seconds=30)
 
 
 def ready_payload(
-    info_hash: str, view_id: str, title: str, user_id: str | None = None
+    info_hash: str,
+    view_id: str,
+    title: str,
+    user_id: str | None = None,
+    channel: Channel | None = None,
 ) -> tuple[str, dict[str, JsonValue]]:
     """Вид і дані першої задачі очікування."""
-    return READY_JOB, {
+    payload: dict[str, JsonValue] = {
         "info_hash": info_hash,
         "view_id": view_id,
         "title": title,
@@ -36,6 +41,9 @@ def ready_payload(
         "user_id": user_id,
         "peak": None,
     }
+    if channel is not None:
+        payload["channel"] = channel.value
+    return READY_JOB, payload
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -86,11 +94,18 @@ class WatchDownload:
             refreshed = False
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
+        board = Channel.parse(payload.get("channel")) is Channel.BOARD
         await self.messenger.send(
-            replies.ready(
-                str(payload["title"]),
-                refreshed=refreshed,
-                mention=None if author is None else UserId.parse(str(author)),
+            replace(
+                replies.ready(
+                    str(payload["title"]),
+                    refreshed=refreshed,
+                    # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
+                    mention=None
+                    if author is None or board
+                    else UserId.parse(str(author)),
+                ),
+                subject=Subject(SubjectKind.RECORD, str(payload["view_id"])),
             )
         )
 

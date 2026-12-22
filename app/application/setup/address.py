@@ -14,6 +14,7 @@ from application.ports.setup import (
     StrmFiles,
 )
 from application.setup.steps import (
+    API_PORT,
     JELLYFIN_PORT,
     LAN_CIDR,
     LAN_IP,
@@ -85,9 +86,10 @@ class RefreshAddress:
         if strm_dir:
             count = self._strm.replace_host(strm_dir, old, new)
             self._say(f"Оновлено файлів .strm: {count}.")
-        if moved_base:
+        # API перевіряє Host за адресою з налаштувань: без перезапуску за новою адресою він відмовляв би.
+        if moved_base or values.get(API_PORT):
             self._services.restart()
-            self._say("Служби slate перезапущено з новою адресою стрімів.")
+            self._say("Служби slate перезапущено з новою адресою.")
 
     def _refresh_jellyfin(self) -> None:
         """Jellyfin кешує вміст `.strm`: після нової адреси просимо перечитати бібліотеки, поки він не прийме запит."""
@@ -114,7 +116,7 @@ class RefreshAddress:
 
     def _allow(self, cidr: str) -> None:
         settings = self._settings.read()
-        for key in (JELLYFIN_PORT, TORRSERVER_PORT):
+        for key in (JELLYFIN_PORT, TORRSERVER_PORT, API_PORT):
             if not settings.get(key):
                 continue
             rule = FirewallRule(cidr, int(settings[key]))
