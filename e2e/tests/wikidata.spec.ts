@@ -30,7 +30,7 @@ test("тривалість фільму з Wikidata за IMDb-id: порада �
 
   await telegram.say(USER_ID, query);
 
-  await expect.poll(resultCaption, { timeout: 20_000 }).toContain("🟢 стрім");
+  await expect.poll(resultCaption, { timeout: 20_000 }).toContain("▶️ стрім");
   expect(await resultCaption()).not.toContain("мало даних");
   const asked = (await wikidata.requests()).filter((r) => r.imdb === `tt${id}`);
   expect(asked).toHaveLength(1);
@@ -46,5 +46,5 @@ test("Wikidata мовчить: результат приходить, порад
 
   await telegram.say(USER_ID, query);
 
-  await expect.poll(resultCaption, { timeout: 20_000 }).toContain("🟢 стрім");
+  await expect.poll(resultCaption, { timeout: 20_000 }).toContain("▶️ стрім");
 });

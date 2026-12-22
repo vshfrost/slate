@@ -18,6 +18,7 @@ from application.ports.searches import (
 )
 from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
+from application.search.language_picks import canonical
 from application.search.owned import OwnedLookup
 from application.temporary_torrents import TemporaryTorrents
 from domain.releases import ownership
@@ -172,7 +173,17 @@ class CheckFile:
         Без тривалості у файлі порада лишається з пошуку.
         """
         analysis = check.analysis
-        row = replace(row, ua=any(t.language in _UKRAINIAN for t in analysis.audio))
+        row = replace(
+            row,
+            ua=any(t.language in _UKRAINIAN for t in analysis.audio),
+            langs=" ".join(
+                dict.fromkeys(
+                    language
+                    for t in analysis.audio
+                    if (language := canonical(t.language)) is not None
+                )
+            ),
+        )
         if not analysis.duration:
             return row
         advice = advise(

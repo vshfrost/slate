@@ -16,6 +16,7 @@ from application.ports.media import (
     ReleaseIndex,
     TitleCatalog,
     TitleMatch,
+    WorkDetails,
 )
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
@@ -84,7 +85,7 @@ class DeliverSearch:
         text, buttons = replies.results(record, 1)
         sent = await self.messenger.send(
             OutgoingMessage(
-                title=replies.results_title(record.query),
+                title=replies.results_title(record),
                 text=text,
                 buttons=buttons,
                 image=None if record.match is None else record.match.poster,
@@ -165,6 +166,7 @@ class RunSearch:
         found = await self.collect(
             query, match, title=title, year=year, catalog_down=catalog_down
         )
+        work = await self._work(match)
         record = SearchRecord(
             id=search_id,
             query=query,
@@ -177,10 +179,21 @@ class RunSearch:
             dropped=found.dropped,
             match=match,
             user_id=user_id,
+            title=work.ua or work.en,
+            year=work.year,
         )
         # Запис є до перевірок: вони пишуть у нього висновки.
         await self._save(record)
         return record
+
+    async def _work(self, match: TitleMatch | None) -> WorkDetails:
+        """Назва й рік для заголовка; каталог мовчить — порожньо, заголовок візьме запит."""
+        if match is None:
+            return WorkDetails()
+        try:
+            return await self.catalog.details(match)
+        except CatalogUnavailable:
+            return WorkDetails()
 
     async def _fail(self, query: str, reason: str) -> None:
         await self.messenger.send(replies.search_failed(query, reason))
@@ -336,6 +349,7 @@ class RunSearch:
             owned=owned.label(info_hash),
             leechers=found.leechers,
             doubt=ranked.doubt,
+            on_disk=not found.size or found.size <= self.space_bytes,
         )
 
 

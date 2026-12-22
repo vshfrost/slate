@@ -33,6 +33,8 @@ class SearchRow:
     leechers: int = 0
     torrent_url: str = ""  # для оновлення серіалу; у чат не йде
     doubt: bool = False  # не певно, що це той твір: показуємо назву роздачі
+    langs: str = ""  # мови аудіодоріжок файлу через пробіл; порожньо — файл не читали
+    on_disk: bool = True  # влізе на диск
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,6 +52,8 @@ class SearchRecord:
     match: TitleMatch | None = None  # твір TMDB, за яким шукали
     user_id: UserId | None = None  # хто шукав; None — записаний до появи авторів
     dropped: int = 0  # скільки роздач відсіяно як чужі
+    title: str = ""  # назва твору з каталогу для заголовка; порожньо — каталог не знає
+    year: int | None = None
 
 
 class SearchRepository(Protocol):

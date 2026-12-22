@@ -44,7 +44,7 @@ test("натискання кнопок доходить до сценарію: 
 
   const own = (call: TelegramCall) => text(call.body).includes(query);
   await telegram.say(USER_ID, `/find ${query}`);
-  await telegram.press(USER_ID, await shown(/^send/, "Сторінка 1", own), "1");
+  await telegram.press(USER_ID, await shown(/^send/, "Українською", own), "1");
   await telegram.press(USER_ID, await shown(/^send/, release, (call) => hasButton(call, "▶️ Стрім")), "▶️ Стрім");
 
   await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", own);
@@ -63,6 +63,6 @@ test("перше повідомлення нової людини реєстру
   await telegram.say(userId, `/find ${query}`, "Олена");
 
   await shown(/^send/, "Вітаю, Олена!");
-  const result = await shown(/^send/, "Сторінка 1", (call) => text(call.body).includes(query));
+  const result = await shown(/^send/, "Українською", (call) => text(call.body).includes(query));
   expect(text(result.body).startsWith(`<a href="tg://user?id=${userId}">Олена</a>\n`)).toBe(true);
 });

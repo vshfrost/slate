@@ -24,7 +24,7 @@ async function search(releases: Record<string, unknown>[]) {
   // Правки результату саме цього пошуку: notificator може донести правку попереднього тесту вже після reset.
   const results = async (fragment: string) =>
     (await calls(/^(send|editMessage)/, fragment)).filter((call) => text(call.body).includes(query));
-  await expect.poll(async () => (await results("Сторінка 1")).length, wait).toBeGreaterThan(0);
+  await expect.poll(async () => (await results("Українською")).length, wait).toBeGreaterThan(0);
   return results;
 }
 
@@ -32,14 +32,14 @@ const release = (title: string, extra: Record<string, unknown>) => ({
   title, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3, categories: [{ id: 2000 }], ...extra,
 });
 
-test("⭐ перевіряється сама, картка й «Перевірити» читають файл із TorrServer, тимчасовий торент прибрано", async () => {
+test("роздача перевіряється сама, картка й «Перевірити» читають файл із TorrServer, тимчасовий торент прибрано", async () => {
   const id = uniqueMarker("torrent");
   const title = `Film ${id} 2024 1080p WEB-DL Ukr`;
   // .torrent-лінк Prowlarr без infoHash: hash рахує slate, а ключ додає сам.
   const found = await search([release(title, { downloadUrl: `http://fake-prowlarr:9696/1/download?apikey=${PROWLARR_API_KEY}&link=${id}` })]);
-  await expect.poll(async () => (await found("✅ стрім ок")).length, wait).toBeGreaterThan(0);
+  await expect.poll(async () => (await found("▶️ стрім")).length, wait).toBeGreaterThan(0);
 
-  await telegram.press(USER_ID, (await found("✅ стрім ок")).at(-1)!, "1");
+  await telegram.press(USER_ID, (await found("▶️ стрім")).at(-1)!, "1");
   const cards = async () => (await calls(/^send/, title)).filter((call) => hasButton(call, "🔎 Перевірити"));
   await expect.poll(async () => (await cards()).length, wait).toBe(1);
   const [card] = await cards();
@@ -67,8 +67,10 @@ test("magnet-роздача перевіряється без збереженн
   await qbittorrent.torrent(hash, 0.42);
   const found = await search([release("Film 2024 1080p WEB-DL", { magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash })]);
 
-  await expect.poll(async () => (await found("✅ стрім ок")).length, wait).toBeGreaterThan(0);
-  expect(text((await found("✅ стрім ок")).at(-1)!.body)).toContain("✅ качається 42%");
+  await expect.poll(async () => (await found("▶️ стрім")).length, wait).toBeGreaterThan(0);
+  await telegram.press(USER_ID, (await found("▶️ стрім")).at(-1)!, "1");
+  await expect.poll(async () => (await found("Роздільність: 1080p")).length, wait).toBe(1);
+  expect(text((await found("Роздільність: 1080p"))[0]!.body)).toContain("✅ качається 42%");
   const mine = (await torrserver.requests()).filter((r) => r.hash === hash);
   // Замір швидкості: прогрів буфера й запити стану — між списком файлів і прибиранням.
   const actions = mine.map((r) => r.action);
