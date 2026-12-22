@@ -15,12 +15,14 @@ DOWNLOAD = (False, True)
 NEITHER = (False, False)
 
 
-def release(languages: str, kind: tuple[bool, bool] = STREAM) -> Candidate:
-    return Candidate(tuple(languages.split()), *kind)
+def release(
+    languages: str, kind: tuple[bool, bool] = STREAM, quality: int = 1
+) -> Candidate:
+    return Candidate(tuple(languages.split()), *kind, quality=(quality,))
 
 
 def test_stream_is_the_best_streamable_release_of_the_language() -> None:
-    rows = [release("ukr", DOWNLOAD), release("ukr"), release("ukr")]
+    rows = [release("ukr", DOWNLOAD, quality=2), release("ukr"), release("ukr")]
     assert language_groups(rows) == [Group("ukr", stream=1, download=0)]
 
 
@@ -29,8 +31,17 @@ def test_download_is_hidden_when_the_stream_is_the_best_release() -> None:
     assert language_groups(rows) == [Group("ukr", stream=0, download=None)]
 
 
+def test_download_of_the_same_quality_as_the_stream_is_hidden() -> None:
+    rows = [release("ukr", DOWNLOAD, quality=2), release("ukr", quality=2)]
+    assert language_groups(rows) == [Group("ukr", stream=1, download=None)]
+
+
 def test_download_is_the_best_fitting_release_above_the_stream() -> None:
-    rows = [release("ukr", NEITHER), release("ukr", DOWNLOAD), release("ukr")]
+    rows = [
+        release("ukr", NEITHER, quality=3),
+        release("ukr", DOWNLOAD, quality=2),
+        release("ukr", quality=1),
+    ]
     assert language_groups(rows) == [Group("ukr", stream=2, download=1)]
 
 
