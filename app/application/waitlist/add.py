@@ -1,6 +1,6 @@
 """«⏳ Чекати» під результатом пошуку: тайтл із каталогу лягає в лист."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
 from application.ports.clock import Clock
@@ -10,6 +10,7 @@ from application.ports.messenger import Messenger
 from application.ports.searches import SearchRecord
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
 from application.waitlist import replies
+from domain.identity.access import Action
 from domain.identity.ids import UserId
 from domain.search.releases import other_language, split_year
 
@@ -38,6 +39,12 @@ class AddToWaitlist:
         await self.messenger.send(
             replies.added(entry) if created else replies.already(entry)
         )
+
+    async def answer(
+        self, action: Action, data: Mapping[str, object], user_id: UserId
+    ) -> bool:
+        """`False` — дані кнопки хибні."""
+        return False
 
     async def _find(self, query: str) -> TitleMatch | None:
         """Пошук не дізнався твір (каталог тоді мовчав) — питаємо ще раз."""

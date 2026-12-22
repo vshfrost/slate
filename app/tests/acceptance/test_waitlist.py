@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Literal
@@ -45,7 +45,7 @@ from bootstrap.worker import SCHEDULE
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.chain_profile import load_chain_config
-from domain.search.releases import FoundRelease
+from domain.search.releases import FoundRelease, other_language
 from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
@@ -72,11 +72,15 @@ scenarios(
     "features/wait_check.feature",
     "features/wait_buttons.feature",
     "features/wait_files.feature",
+    "features/wait_confirm.feature",
+    "features/wait_choose.feature",
+    "features/wait_confirm_limits.feature",
 )
 
 GB = 1024**3
 KYIV = ZoneInfo("Europe/Kyiv")
 OFFER_END = ": зʼявилась роздача"
+POSTER = "https://image.tmdb.org/t/p/w500"
 
 
 @dataclass(frozen=True)
@@ -288,6 +292,7 @@ def people(portal: BlockingPortal, world: World, admin: str, user: str) -> None:
 @given(parsers.parse('TMDB: фільм {number:d} "{ua}" / "{en}" року {year:d}'))
 def movie(world: World, number: int, ua: str, en: str, year: int) -> None:
     world.works[number] = Work("movie", WorkDetails(ua=ua, en=en, year=year))
+    _known(world, number)
 
 
 @given(
@@ -297,6 +302,7 @@ def movie(world: World, number: int, ua: str, en: str, year: int) -> None:
 )
 def series(world: World, number: int, ua: str, en: str, year: int, season: int) -> None:
     world.works[number] = Work("tv", WorkDetails(ua=ua, en=en, year=year))
+    _known(world, number)
     world.catalog.season = season
 
 
@@ -317,12 +323,25 @@ def tmdb_down(world: World) -> None:
     world.catalog.down = True
 
 
+def _known(world: World, number: int) -> None:
+    """Каталог знає твір за його українською назвою; постер — `<id>.jpg`."""
+    work = world.works[number]
+    world.catalog.matches[(work.details.ua, other_language(work.details.ua))] = (
+        TitleMatch(
+            tmdb_id=number,
+            kind=work.kind,
+            title=work.details.ua,
+            poster=f"{POSTER}/{number}.jpg",
+            year=work.details.year,
+        )
+    )
+
+
 def _wait_on(
     portal: BlockingPortal,
     world: World,
     person: str,
     query: str,
-    match: TitleMatch | None,
     later: timedelta = timedelta(0),
 ) -> None:
     """Збережений результат пошуку й натиснута під ним «⏳ Чекати»."""
@@ -332,7 +351,7 @@ def _wait_on(
         created_at=world.clock.now(),
         message_id="m0",
         rows=(),
-        match=match,
+        match=None,
     )
 
     async def save() -> None:
@@ -353,10 +372,13 @@ def _wait_work(
     number: int,
     later: timedelta = timedelta(0),
 ) -> None:
+    """«Чекати» і одразу «Так» на питанні, якщо воно прийшло."""
     work = world.works[number]
     world.catalog.work = work.details
-    match = TitleMatch(tmdb_id=number, kind=work.kind, title=work.details.en)
-    _wait_on(portal, world, person, work.details.ua, match, later)
+    _wait_on(portal, world, person, work.details.ua, later)
+    last = world.messenger.sent[-1]
+    if "Так" in _labels(last):
+        _press(portal, world, person, last, "Так")
 
 
 @given(parsers.parse('людина "{person}" тисне «Чекати» на творі {number:d}'))
@@ -384,7 +406,47 @@ def waits_late(
 def waits_unknown(
     portal: BlockingPortal, world: World, person: str, query: str
 ) -> None:
-    _wait_on(portal, world, person, query, None)
+    _wait_on(portal, world, person, query)
+
+
+@given(parsers.parse("у твору {number:d} нема постера"))
+def no_poster(world: World, number: int) -> None:
+    key = next(k for k, m in world.catalog.matches.items() if m.tmdb_id == number)
+    world.catalog.matches[key] = replace(world.catalog.matches[key], poster=None)
+
+
+@given(parsers.parse('каталог на запит "{query}" дає:'))
+def catalog_options(world: World, query: str, datatable: list[list[str]]) -> None:
+    found = [
+        TitleMatch(
+            tmdb_id=int(number),
+            kind="movie" if kind == "movie" else "tv",
+            title=name,
+            year=int(year),
+        )
+        for number, kind, name, year in datatable[1:]
+    ]
+    world.catalog.options[(query, other_language(query))] = found
+    for match in found:
+        world.catalog.works[match.tmdb_id] = WorkDetails(
+            ua=match.title, year=match.year
+        )
+
+
+@when(parsers.parse('людина "{person}" тисне «Чекати» на запиті "{query}"'))
+def waits_query(portal: BlockingPortal, world: World, person: str, query: str) -> None:
+    _wait_on(portal, world, person, query)
+
+
+@then(parsers.parse('питання з постером "{poster}"'))
+def question_poster(world: World, poster: str) -> None:
+    assert world.messenger.sent[-1].image == poster
+
+
+@then("питання без постера")
+def question_without_poster(world: World) -> None:
+    assert world.messenger.sent[-1].buttons
+    assert world.messenger.sent[-1].image is None
 
 
 @given(parsers.parse("в листі чекають {count:d} фільмів"))
@@ -392,6 +454,7 @@ def many(portal: BlockingPortal, world: World, count: int) -> None:
     for number in range(100, 100 + count):
         details = WorkDetails(ua=f"Фільм {number}", year=2020)
         world.works[number] = Work("movie", details)
+        _known(world, number)
         _wait_work(portal, world, "1002", number)
     assert len(_entries(portal, world)) == count
 

@@ -74,6 +74,11 @@ class JellyfinCatalog:
             imdb_id=picked.imdb_id,
         )
 
+    async def candidates(
+        self, title: str, year: int | None, language: str
+    ) -> list[TitleMatch]:
+        return []
+
     async def details(self, match: TitleMatch) -> WorkDetails:
         ukrainian = await self._by_id(match.kind, match.tmdb_id, "uk")
         english = await self._by_id(match.kind, match.tmdb_id, "en")

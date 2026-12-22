@@ -33,6 +33,10 @@ class FakeCatalog:
         # (назва, мова) → твір
         self.matches: dict[tuple[str, str], TitleMatch] = {}
         self.finds: list[tuple[str, int | None, str]] = []
+        # (назва, мова) → схожі твори для питання перед листом очікування; нема — лише `matches`.
+        self.options: dict[tuple[str, str], list[TitleMatch]] = {}
+        # id TMDB → назви й рік для `details`; нема — `work`.
+        self.works: dict[int, WorkDetails] = {}
         self.runtime: int | None = None
         self.episodes: int | None = None
         self.work = WorkDetails()
@@ -52,6 +56,18 @@ class FakeCatalog:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.matches.get((title, language))
 
+    async def candidates(
+        self, title: str, year: int | None, language: str
+    ) -> list[TitleMatch]:
+        if self.real is not None:
+            return await self.real.candidates(title, year, language)
+        if self.down:
+            raise CatalogUnavailable("Каталог не відповідає")
+        if (title, language) in self.options:
+            return list(self.options[(title, language)])
+        found = self.matches.get((title, language))
+        return [] if found is None else [found]
+
     async def runtime_min(self, match: TitleMatch) -> int | None:
         if self.real is not None:
             return await self.real.runtime_min(match)
@@ -64,7 +80,7 @@ class FakeCatalog:
             return await self.real.details(match)
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
-        return self.work
+        return self.works.get(match.tmdb_id, self.work)
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         if self.real is not None:
