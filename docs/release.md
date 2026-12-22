@@ -69,7 +69,7 @@ sudo systemctl start slate-api slate-worker slate-telegram
 - `slate-migrate` — разовий (`oneshot`): міграції, потім початкові користувачі з `SLATE_BOOTSTRAP_USERS`. Кожен сервіс
   вимагає його (`Requires=`/`After=`), тож він іде першим. Після нової версії: `systemctl restart slate-migrate slate-api slate-worker`.
 - Сервіси працюють від `slate`, читають `/etc/slate/slate.env` і перезапускаються при падінні (`Restart=on-failure`).
-  API слухає `127.0.0.1:8000`; змінюють `SLATE_API_HOST` і `SLATE_API_PORT` у `slate.env`.
+  API слухає `127.0.0.1:8000`, поки `slate setup` не відкриє його для домашньої мережі (`SLATE_API_HOST=0.0.0.0`, [setup.md](setup.md)); змінюють `SLATE_API_HOST` і `SLATE_API_PORT` у `slate.env`.
 - Повторний запуск безпечний: юніти перезаписуються тим самим текстом, користувач і `slate.env` лишаються.
 - Без `--slate-only` `slate install` ще ставить PostgreSQL, ffmpeg, Prowlarr, qBittorrent та інші сервіси й дописує пароль бази в `slate.env`.
 

@@ -49,8 +49,10 @@ class Settings(BaseSettings):
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
+    # Адреса сервера в домашній мережі (пише `slate setup`): API відповідає за нею, не лише за localhost.
     lan_ip: str | None = None
-    allowed_hosts: tuple[str, ...] = ()
+    # Додаткові імена, за якими до API звертаються (Host): `home.lan,slate.example`.
+    allowed_hosts: Annotated[tuple[str, ...], NoDecode] = ()
     # Публічний префікс за reverse proxy: https://<host>/slate/…
     base_path: str = Field(
         default="/slate",
@@ -243,7 +245,16 @@ class Settings(BaseSettings):
             return raw
         return cls.model_fields[info.field_name].default
 
-    @field_validator("stream_base_url", "jellyfin_webhook_secret", mode="before")
+    @field_validator("allowed_hosts", mode="before")
+    @classmethod
+    def _parse_allowed_hosts(cls, raw: object) -> object:
+        if not isinstance(raw, str):
+            return raw
+        return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
+
+    @field_validator(
+        "stream_base_url", "jellyfin_webhook_secret", "lan_ip", mode="before"
+    )
     @classmethod
     def _empty_stream_base_is_unset(cls, raw: object) -> object:
         return None if raw == "" else raw

@@ -14,6 +14,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | Порти | Jellyfin 8096, TorrServer 8090 |
 | Адреса стрімів | `SLATE_STREAM_BASE_URL=http://<LAN IP>:<порт TorrServer>`; уже задану вручну чи з ім'ям хоста не чіпає |
 | Теки, група, кеш TorrServer | `/srv/media`, `/srv/media/downloads`, `/srv/media/strm`, група `qbittorrent`, кеш 256 МБ, адреса `http://127.0.0.1:<порт>` |
+| API slate | слухає всі адреси сервера (`SLATE_API_HOST=0.0.0.0`), порт 8000 (`SLATE_API_PORT`); ufw пускає лише `SLATE_LAN_CIDR` |
 | Фаєрвол | правила ufw додаються без питання; вимкнений ufw лишається вимкненим |
 | qBittorrent | логін `admin`, випадковий пароль (у вивід не потрапляє; лежить у `slate.env`), тека збереження — тека скачувань |
 | Часова зона | з системи (`/etc/timezone` чи `/etc/localtime`); не вдалося або назва хибна → `Europe/Kyiv` |
@@ -34,6 +35,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `network` | LAN IP сервера (інтерфейс типового маршруту, `ip -j`), порти Jellyfin (8096) і TorrServer (8090), адреса стрімів | `SLATE_LAN_IP`, `SLATE_LAN_CIDR`, `SLATE_JELLYFIN_PORT`, `SLATE_TORRSERVER_PORT`, `SLATE_STREAM_BASE_URL` |
 | `folders` | теки медіа, скачувань і `.strm`; власник `slate`, група qBittorrent, права `2775` | `SLATE_MEDIA_DIR`, `SLATE_DOWNLOADS_DIR`, `SLATE_STRM_DIR`, `SLATE_QBIT_GROUP` |
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer, плюс `7359/udp` — автопошук Jellyfin: застосунок на ТВ сам знаходить сервер | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
+| `api` (після `telegram`) | відкриває API slate для домашньої мережі: порт (типово 8000), `SLATE_API_HOST=0.0.0.0`, `ufw allow from <LAN> to any port <порт> proto tcp`; зайнятий порт → пояснення, нічого не міняється | `SLATE_API_HOST`, `SLATE_API_PORT` (бере `SLATE_LAN_IP` і `SLATE_LAN_CIDR` з `network`) |
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
@@ -57,6 +59,27 @@ slate setup folders     # лише один крок, з питаннями; н�
 - Решта рядків і коментарі `slate.env` лишаються; пишуться тільки ключі кроку. Значення з пробілом чи `#` беруться в лапки.
 - `firewall` не вмикає ufw (`ufw enable` — вручну) і не дублює правила: наявне правило пропускається. Спершу пройди `network`.
 - Секрети в майстер вводяться без відлуння (`getpass`) і ніколи не виводяться назад.
+
+## Крок `api`: API у локальній мережі
+
+Після `network`. Борда й API відкриваються з будь-якого пристрою домашньої мережі без входу: `http://<SLATE_LAN_IP>:<SLATE_API_PORT>/`
+(адресу показує підсумок кроку `launch`). Доступ поза домом, HTTPS і вхід сюди не входять.
+
+1. Порт: `SLATE_API_PORT` (типово 8000). Його вже слухає інша програма (не slate) → майстер пише, що порт зайнятий, нічого не
+   змінює (ні `slate.env`, ні ufw) і йде далі; вільний порт задай так: `slate setup api`. Порт, на якому вже працює сам slate,
+   зайнятим не вважається.
+2. `SLATE_API_HOST=0.0.0.0`: API слухає всі адреси, тому зміна IP сервера не потребує нового прив'язування. Пускає лише ufw
+   (правило тільки для `SLATE_LAN_CIDR`; вимкнений ufw лишається вимкненим) і перевірка нижче.
+3. Перевірка `Host` (на кожен запит, включно з `/healthz`): дозволені `localhost`, `127.0.0.1`, `SLATE_LAN_IP`, ім'я сервера
+   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому) і хост `SLATE_CHAT_CALLBACK_URL`. Решта → `403`,
+   `code=host_not_allowed`. Так сторінка чужого сайту не дістане API через підміну DNS.
+4. Перевірка `Origin`: запит, що щось змінює (не `GET`/`HEAD`/`OPTIONS`), із заголовком `Origin` від чужого імені чи `null` → `403`,
+   `code=origin_not_allowed`. Запит без `Origin` (notificator, плагін Jellyfin) проходить, але `/chat/*` і `/jellyfin/webhook`
+   і далі вимагають свій токен; відкритий лише `/healthz`.
+5. Усі помилки API мають одне тіло `{code, message, field_errors, correlation_id}` (і 404/405 від самого фреймворку): без ключів,
+   лінків трекерів, шляхів і внутрішніх повідомлень.
+6. IP сервера змінився → `slate-address.timer` оновлює `SLATE_LAN_IP`, додає правило ufw на порт API для нової мережі й
+   перезапускає служби: API відповідає за новою адресою.
 
 ## Кроки `qbittorrent` і `torrserver`
 
