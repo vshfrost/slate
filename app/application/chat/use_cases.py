@@ -15,6 +15,7 @@ from application.chat.commands import (
     parse_command,
 )
 from application.chat.find_question import FindQuestion
+from application.chat.origin import acting_from
 from application.download.remove import DownloadClicks
 from application.now.remove import NowClicks
 from application.now.show import NowList
@@ -148,6 +149,16 @@ class HandleChatMessage(_ChatUseCase):
         reply_to: str | None = None,
     ) -> None:
         """`message_id` — це повідомлення, `reply_to` — те, на яке людина відповіла."""
+        with acting_from(self.channel):
+            await self._handle(person, text, message_id, reply_to)
+
+    async def _handle(
+        self,
+        person: ChatPerson,
+        text: str,
+        message_id: str | None,
+        reply_to: str | None,
+    ) -> None:
         # Натискання кнопки під полем вводу — те саме, що `/find` без назви.
         if self.find_question is not None and text.strip() == FIND_BUTTON:
             text = "/find"
@@ -197,7 +208,7 @@ class HandleChatMessage(_ChatUseCase):
 
     async def _search(self, user: User, query: str) -> None:
         if await self._permitted(user, Action.SEARCH):
-            await self.start_search.execute(query, user.id)
+            await self.start_search.execute(query, user.id, self.channel)
 
     async def _command(self, user: User, text: str, message_id: str | None) -> None:
         action = parse_command(text)
@@ -224,7 +235,7 @@ class HandleChatMessage(_ChatUseCase):
 
     async def _find(self, user: User, query: str, message_id: str | None) -> None:
         if query:
-            await self.start_search.execute(query, user.id)
+            await self.start_search.execute(query, user.id, self.channel)
         elif self.find_question is not None:
             await self.find_question.ask(user.id, reply_to=message_id)
         else:
@@ -241,6 +252,10 @@ class HandleChatClick(_ChatUseCase):
     series_list: SeriesList
 
     async def execute(self, person: ChatPerson, data: object) -> None:
+        with acting_from(self.channel):
+            await self._handle(person, data)
+
+    async def _handle(self, person: ChatPerson, data: object) -> None:
         user = await self._sender(person)
         if user is None:
             return
@@ -258,7 +273,7 @@ class HandleChatClick(_ChatUseCase):
     async def _press(self, user: User, action: Action, data: dict[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
         if action in _SEARCH_BUTTONS:
-            return await self.search_clicks.execute(action, data, user.id)
+            return await self.search_clicks.execute(action, data, user.id, self.channel)
         if action in _DOWNLOAD_BUTTONS:
             return await self.download_clicks.execute(action, data)
         if action in _NOW_BUTTONS:

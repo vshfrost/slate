@@ -1,13 +1,18 @@
 """Сховище подій борди на AsyncSession того ж unit of work."""
 
 from collections.abc import Sequence
+from typing import Any
 from uuid import UUID
 
+from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.board import BoardEvent, Delivery
-from application.ports.messenger import MessageEdit
+from application.ports.messenger import Button, MessageEdit, Subject, SubjectKind
+from domain.identity.access import Action
 from domain.identity.channel import Channel
+from domain.identity.ids import UserId
+from infrastructure.db.board.tables import BoardDeliveryRow, BoardEventRow
 
 
 class SqlAlchemyBoardRepository:
@@ -15,23 +20,107 @@ class SqlAlchemyBoardRepository:
         self._session = session
 
     async def add(self, event: BoardEvent, *, channels: Sequence[Channel]) -> None:
-        raise NotImplementedError
+        self._session.add(
+            BoardEventRow(
+                id=event.id,
+                created_at=event.created_at,
+                title=event.title,
+                text=event.text,
+                image=event.image,
+                buttons=_buttons_json(event.buttons),
+                mention=None if event.mention is None else event.mention.value,
+                keyboard_button=event.keyboard_button,
+                subject_kind=None if event.subject is None else event.subject.kind,
+                subject_id=None if event.subject is None else event.subject.id,
+                version=event.version,
+            )
+        )
+        await self._session.flush()
+        for channel in channels:
+            self._session.add(
+                BoardDeliveryRow(event_id=event.id, channel=channel.value, version=0)
+            )
+        await self._session.flush()
 
     async def get(self, event_id: UUID) -> BoardEvent | None:
-        raise NotImplementedError
+        row = await self._session.get(BoardEventRow, event_id)
+        return None if row is None else _event(row)
 
     async def edit(self, event_id: UUID, change: MessageEdit) -> BoardEvent | None:
-        raise NotImplementedError
+        row = await self._session.get(BoardEventRow, event_id, with_for_update=True)
+        if row is None:
+            return None
+        if change.title is not None:
+            row.title = change.title
+        if change.text is not None:
+            row.text = change.text
+        if change.image is not None:
+            row.image = change.image
+        if change.buttons is not None:
+            row.buttons = _buttons_json(change.buttons)
+        row.version += 1
+        await self._session.flush()
+        return _event(row)
 
     async def recent(self, *, limit: int) -> list[BoardEvent]:
-        raise NotImplementedError
+        rows = await self._session.scalars(
+            select(BoardEventRow).order_by(BoardEventRow.seq.desc()).limit(limit)
+        )
+        return [_event(row) for row in rows]
 
     async def delivery(
         self, event_id: UUID, channel: Channel, *, for_update: bool = False
     ) -> Delivery | None:
-        raise NotImplementedError
+        row = await self._session.get(
+            BoardDeliveryRow,
+            (event_id, channel.value),
+            with_for_update=for_update or None,
+        )
+        if row is None:
+            return None
+        return Delivery(
+            event_id=row.event_id,
+            channel=Channel(row.channel),
+            sent_id=row.sent_id,
+            version=row.version,
+        )
 
     async def mark_delivered(
         self, event_id: UUID, channel: Channel, *, sent_id: str, version: int
     ) -> None:
-        raise NotImplementedError
+        await self._session.execute(
+            update(BoardDeliveryRow)
+            .where(
+                BoardDeliveryRow.event_id == event_id,
+                BoardDeliveryRow.channel == channel.value,
+            )
+            .values(sent_id=sent_id, version=version)
+        )
+
+
+def _buttons_json(rows: tuple[tuple[Button, ...], ...]) -> list[list[dict[str, Any]]]:
+    return [
+        [{"text": b.text, "action": b.action.value, "args": dict(b.args)} for b in row]
+        for row in rows
+    ]
+
+
+def _event(row: BoardEventRow) -> BoardEvent:
+    subject = None
+    if row.subject_kind is not None and row.subject_id is not None:
+        subject = Subject(SubjectKind(row.subject_kind), row.subject_id)
+    return BoardEvent(
+        id=row.id,
+        created_at=row.created_at,
+        title=row.title,
+        text=row.text,
+        image=row.image,
+        buttons=tuple(
+            tuple(Button(b["text"], Action(b["action"]), b["args"]) for b in line)
+            for line in row.buttons
+        ),
+        mention=None if row.mention is None else UserId(row.mention),
+        keyboard_button=row.keyboard_button,
+        subject=subject,
+        version=row.version,
+    )

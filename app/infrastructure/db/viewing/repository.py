@@ -14,6 +14,7 @@ from application.ports.viewing import (
     UnfinishedDownload,
     View,
 )
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import facts_from_json, facts_to_json
 from domain.viewing.authorship import Addition
@@ -49,6 +50,7 @@ class SqlAlchemyViewingRepository:
                 advice=view.advice,
                 check_verdict=view.check_verdict,
                 file=None if view.file is None else facts_to_json(view.file),
+                channel=None if view.channel is None else view.channel.value,
             )
             .on_conflict_do_nothing()
             .returning(ViewRow.id)
@@ -113,6 +115,7 @@ class SqlAlchemyViewingRepository:
             download_seconds=view.download_seconds,
             download_complete=view.download_complete,
             remux_result=view.remux_result,
+            channel=None if view.channel is None else Channel(view.channel),
         )
 
     async def additions(self, *, until: datetime) -> list[Addition]:
