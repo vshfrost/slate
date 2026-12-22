@@ -82,8 +82,9 @@ class Container:
     job_queue: JobQueue
     # Канал чату, який вибрано в налаштуваннях (Telegram чи notificator), сам по собі. Use case-и шлють
     # через `Broadcast`, що розсилає в нього й на борду.
-    messenger: Messenger
-    delivery: ChannelDelivery
+    # `None` — зовнішнього каналу нема, slate працює лише з бордою.
+    messenger: Messenger | None
+    delivery: ChannelDelivery | None
     board_author: BoardAuthor
     # Use case-и без власного стану: UoW створюється на кожну операцію.
     handle_chat_message: HandleChatMessage
@@ -113,11 +114,7 @@ def build_container(settings: Settings) -> Container:
     unit_of_work = unit_of_work_factory(engine)
     clock = SystemClock()
     channel_messenger = build_messenger(settings, unit_of_work, clock)
-    chat_channel = (
-        Channel.TELEGRAM
-        if isinstance(settings.chat(), TelegramChat)
-        else Channel.NOTIFICATOR
-    )
+    chat_channel = _channel_of(settings)
     access_log = LoggingAccessLog()
     # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
     download_limit_bytes = settings.download_limit_gb * 1024**3
@@ -128,12 +125,16 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
-    delivery = ChannelDelivery(
-        uow=unit_of_work,
-        messenger=channel_messenger,
-        channel=chat_channel,
-        queue=queue,
-        clock=clock,
+    delivery = (
+        None
+        if channel_messenger is None or chat_channel is None
+        else ChannelDelivery(
+            uow=unit_of_work,
+            messenger=channel_messenger,
+            channel=chat_channel,
+            queue=queue,
+            clock=clock,
+        )
     )
     messenger = Broadcast(
         uow=unit_of_work, ids=UuidGenerator(), clock=clock, delivery=delivery
@@ -418,11 +419,20 @@ def build_container(settings: Settings) -> Container:
     )
 
 
+def _channel_of(settings: Settings) -> Channel | None:
+    chat = settings.chat()
+    if chat is None:
+        return None
+    return Channel.TELEGRAM if isinstance(chat, TelegramChat) else Channel.NOTIFICATOR
+
+
 def build_messenger(
     settings: Settings, unit_of_work: UnitOfWorkFactory, clock: Clock
-) -> Messenger:
-    """Адаптер вибраного каналу чату."""
+) -> Messenger | None:
+    """Адаптер вибраного каналу чату; `None` — каналу нема."""
     chat = settings.chat()
+    if chat is None:
+        return None
     if isinstance(chat, TelegramChat):
         return TelegramMessenger(
             token=chat.bot_token.get_secret_value(),
@@ -441,7 +451,7 @@ def build_messenger(
 
 
 def build_find_question(
-    messenger: Messenger, unit_of_work: UnitOfWorkFactory, clock: Clock
+    messenger: Messenger | None, unit_of_work: UnitOfWorkFactory, clock: Clock
 ) -> FindQuestion | None:
     questioner = _questioner(messenger)
     if questioner is None:
@@ -449,7 +459,7 @@ def build_find_question(
     return FindQuestion(uow=unit_of_work, questioner=questioner, clock=clock)
 
 
-def _questioner(messenger: Messenger) -> Questioner | None:
+def _questioner(messenger: Messenger | None) -> Questioner | None:
     """Питати вміє лише свій бот Telegram."""
     return messenger if isinstance(messenger, TelegramMessenger) else None
 

@@ -81,8 +81,11 @@ async def _forget_old_downloads_refresh(payload: Mapping[str, JsonValue]) -> Non
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
     """Обробники за видом задачі."""
     remux = container.auto_remux
+    delivery = container.delivery
     return {
         **({REMUX_JOB: remux.execute} if remux else {}),
+        # Зовнішнього каналу нема — доставляти нікуди.
+        **({DELIVER_JOB: delivery.execute} if delivery else {}),
         SEARCH_JOB: container.run_search.execute,
         SEARCH_CHECK_JOB: container.search_check.execute,
         SEARCH_DELIVER_JOB: container.deliver_search.execute,
@@ -101,7 +104,6 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_SCAN_JOB: container.scan_series.execute,
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,
-        DELIVER_JOB: container.delivery.execute,
     }
 
 
