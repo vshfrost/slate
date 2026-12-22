@@ -25,7 +25,6 @@ from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
 from application.ports.job_queue import JsonValue
 from application.remux.run import REMUX_JOB
 from application.search.check import (
-    CHECK_JOB,
     SEARCH_CHECK_JOB,
     SEARCH_DELIVER_JOB,
 )
@@ -84,7 +83,6 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
     return {
         **({REMUX_JOB: remux.execute} if remux else {}),
         SEARCH_JOB: container.run_search.execute,
-        CHECK_JOB: container.run_check.execute,
         SEARCH_CHECK_JOB: container.search_check.execute,
         SEARCH_DELIVER_JOB: container.deliver_search.execute,
         STREAM_JOB: container.stream_release.execute,

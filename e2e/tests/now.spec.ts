@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  hasButton, jellyfin, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
+  jellyfin, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -40,7 +40,6 @@ test("/now показує стрім, а «🗑» після «Так» приб
   const own = (call: TelegramCall) => text(call.body).includes(id);
   await telegram.say(USER_ID, id);
   await telegram.press(USER_ID, await shown(/^send/, "Українською", own), "1");
-  await telegram.press(USER_ID, await shown(/^send/, release, (call) => hasButton(call, "▶️ Стрім")), "▶️ Стрім");
   await shown(/^editMessage/, "▶️ додано", own);
   expect(Object.keys(strmFiles())).toContain(file);
 

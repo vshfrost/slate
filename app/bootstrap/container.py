@@ -24,7 +24,7 @@ from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.messenger import Messenger, Questioner
 from application.remux.run import AutoRemux
-from application.search.check import CheckFile, RunCheck, SearchCheck
+from application.search.check import CheckFile, SearchCheck
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import DeliverSearch, RunSearch
@@ -82,7 +82,6 @@ class Container:
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
     run_search: RunSearch
-    run_check: RunCheck
     search_check: SearchCheck
     deliver_search: DeliverSearch
     stream_release: StreamRelease
@@ -280,12 +279,6 @@ def build_container(settings: Settings) -> Container:
             version=settings.version,
         ),
         run_search=run_search,
-        run_check=RunCheck(
-            uow=unit_of_work,
-            messenger=messenger,
-            check_file=check_file,
-            clock=clock,
-        ),
         search_check=SearchCheck(
             uow=unit_of_work,
             messenger=messenger,

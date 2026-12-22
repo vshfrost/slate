@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  hasButton, PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+  PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -56,11 +56,8 @@ test("неповний серіал оновлюється: нова розда�
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  /** Повідомлення саме цього серіалу: видачу сумнівного збігу відрізняє від картки кнопка. */
+  /** Повідомлення саме цього серіалу. */
   const own = async (method: RegExp, fragment: string) => (await calls(method, fragment)).filter((call) => text(call.body).includes(id));
-  const card = async () => (await own(/^send/, "S01 2021")).filter((call) => hasButton(call, "▶️ Стрім"));
-  await expect.poll(async () => (await card()).length, wait).toBe(1);
-  await telegram.press(USER_ID, (await card())[0]!, "▶️ Стрім");
   await expect.poll(async () => (await own(/^editMessage/, "📺 серіал неповний (2 з 10)")).length, wait).toBeGreaterThan(0);
 
   await torrserver.view(oldHash, 1);

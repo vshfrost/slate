@@ -8,7 +8,7 @@ from uuid import UUID
 
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.messenger import Messenger
 from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.searches import (
     SEARCH_TTL,
@@ -27,7 +27,6 @@ from domain.releases.file_check import FileAnalysis, Verdict, analyze
 from domain.releases.release_parse import DvProfile, parse_release
 from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
 
-CHECK_JOB = "check"
 SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
 CHECK_TITLE = ownership.CHECK_TITLE
@@ -232,33 +231,6 @@ class _CheckJob:
             await tx.searches.save(record)
             await tx.commit()
         return record, updated
-
-
-class RunCheck(_CheckJob):
-    """Задача кнопки «🔎 Перевірити»: висновок замінює «перевіряю…»."""
-
-    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        sent = SentMessage(str(payload["message_id"]))
-        search_id = UUID(str(payload["search_id"]))
-        index = int(str(payload["number"])) - 1
-        record = await self._fresh(search_id)
-        if record is None:
-            expired = replies.search_expired()
-            await self.messenger.edit(
-                sent, MessageEdit(title=expired.title, text=expired.text)
-            )
-            return
-        row = record.rows[index]
-        check = await self.check_file.execute(row)
-        record, row = await self._record(search_id, index, row, check)
-        if record is not None:
-            text, buttons = replies.results(record, record.page)
-            await self.messenger.edit(
-                SentMessage(record.message_id), MessageEdit(text=text, buttons=buttons)
-            )
-        await self.messenger.edit(
-            sent, MessageEdit(text=replies.check_report(row, check))
-        )
 
 
 @dataclass(frozen=True, kw_only=True)

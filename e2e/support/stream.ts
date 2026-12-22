@@ -1,13 +1,13 @@
 import { expect } from "@playwright/test";
 
-import { hasButton, prowlarr, telegram, catalog, torrserver, USER_ID } from "./stack";
+import { prowlarr, telegram, catalog, torrserver, USER_ID } from "./stack";
 
 const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
 const calls = async (method: RegExp, fragment: string) =>
   (await telegram.calls()).filter((call) => method.test(call.method) && text(call.body).includes(fragment));
 const wait = { timeout: 30_000 };
 
-/** Пошук однієї роздачі, картка й «▶️ Стрім»; чекає на повідомлення про успіх. */
+/** Пошук однієї роздачі, номер ▶️ у видачі; чекає на повідомлення про успіх. */
 export async function stream(work: { title: string; ua: string; release: string; hash: string }) {
   const query = work.title;
   // Файл фільму названо твором: інакше назву стріму взяли б з роздачі.
@@ -24,9 +24,6 @@ export async function stream(work: { title: string; ua: string; release: string;
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  const card = async () => (await calls(/^send/, work.release)).filter((call) => hasButton(call, "▶️ Стрім"));
-  await expect.poll(async () => (await card()).length, wait).toBe(1);
-  await telegram.press(USER_ID, (await card())[0]!, "▶️ Стрім");
   // Лише свій стрім: правка попереднього тесту може дійти вже після reset.
   const added = async () => (await calls(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin")).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await added()).length, wait).toBeGreaterThan(0);

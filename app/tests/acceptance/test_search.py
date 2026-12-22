@@ -38,12 +38,10 @@ from application.ports.probe import ProbeData
 from application.ports.searches import SearchRow
 from application.ports.torrents import DownloadTorrent, TorrentSource
 from application.search.check import (
-    CHECK_JOB,
     CHECK_TITLE,
     SEARCH_CHECK_JOB,
     SEARCH_DELIVER_JOB,
     CheckFile,
-    RunCheck,
     SearchCheck,
 )
 from application.search.clicks import SearchClicks
@@ -101,8 +99,10 @@ scenarios(
     "features/search_tvmaze.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
-    "features/release_card.feature",
     "features/file_check.feature",
+    "features/search_number_start.feature",
+    "features/search_number_advice.feature",
+    "features/search_old_buttons.feature",
     "features/file_advice.feature",
     "features/file_speed.feature",
     "features/file_unknown.feature",
@@ -203,22 +203,12 @@ def check_file(
     clock: FakeClock,
 ) -> CheckFile:
     return replace(
-        server.run_check.check_file,
+        server.search_check.check_file,
         streamer=streamer,
         probe=probe,
         owned=owned,
         clock=clock,
     )
-
-
-@pytest.fixture
-def run_check(
-    uow: UnitOfWorkFactory,
-    messenger: FakeMessenger,
-    check_file: CheckFile,
-    clock: FakeClock,
-) -> RunCheck:
-    return RunCheck(uow=uow, messenger=messenger, check_file=check_file, clock=clock)
 
 
 class SearchJobs:
@@ -882,20 +872,6 @@ def clicks_button(
     portal.call(clicks.execute, ChatPerson("1002"), data)
 
 
-@given(parsers.parse("людина відкриває картку роздачі {number:d}"))
-@when(parsers.parse("людина відкриває картку роздачі {number:d}"))
-def opens_card(
-    portal: BlockingPortal,
-    clicks: HandleChatClick,
-    messenger: FakeMessenger,
-    number: int,
-) -> None:
-    """Картка за номером у списку роздач: з будь-якого вигляду результату."""
-    search = _buttons(messenger)[0].args["search"]
-    data = {"action": Action.PICK.value, "search": search, "n": number}
-    portal.call(clicks.execute, ChatPerson("1002"), data)
-
-
 @then(parsers.re(r"Prowlarr спитано про (?P<queries>.+)$"))
 def asked(index: FakeIndex, queries: str) -> None:
     assert index.queries == _quoted(queries)
@@ -1134,10 +1110,10 @@ def _last_keyboard(messenger: FakeMessenger) -> list[Button]:
     return [button for row in messenger.sent[-1].buttons for button in row]
 
 
-def _under_message(messenger: FakeMessenger, label: str) -> Button:
-    found = [b for b in _last_keyboard(messenger) if b.text == label]
-    assert found, f"кнопки «{label}» під повідомленням нема"
-    return found[0]
+def _first_pick(messenger: FakeMessenger, action: Action) -> Button:
+    """Перший номер видачі, але з потрібною дією: стрім чи скачування цієї роздачі."""
+    pick = _buttons(messenger)[0]
+    return Button(pick.text, action, pick.args)
 
 
 def _click(portal: BlockingPortal, clicks: HandleChatClick, button: Button) -> None:
@@ -1152,31 +1128,57 @@ def clicks_under_message(
     messenger: FakeMessenger,
     label: str,
 ) -> None:
-    _click(portal, clicks, _under_message(messenger, label))
+    found = [b for b in _last_keyboard(messenger) if b.text == label]
+    assert found, f"кнопки «{label}» під повідомленням нема"
+    _click(portal, clicks, found[0])
 
 
-@when(parsers.parse("людина натискає картку номер {number:d}"))
-def clicks_number(
+@when(parsers.parse('людина двічі натискає кнопку "{label}"'))
+def double_clicks_button(
     portal: BlockingPortal,
     clicks: HandleChatClick,
     messenger: FakeMessenger,
-    number: int,
+    label: str,
 ) -> None:
+    button = next((b for b in _buttons(messenger) if b.text == label), None)
+    assert button is not None, f"кнопки {label!r} нема"
+    _click(portal, clicks, button)
+    _click(portal, clicks, button)
+
+
+_CARD_ACTIONS = {
+    "🔎 Перевірити": "check",
+    "▶️ Стрім": "stream",
+    "⬇️ Скачати": "download",
+}
+
+
+@when(parsers.parse('людина натискає стару кнопку картки "{label}"'))
+def clicks_old_card_button(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    label: str,
+) -> None:
+    """Картки у чаті лишилися з минулого релізу: кнопка несе `search` і `n`, як колись."""
     pick = _buttons(messenger)[0]
-    _click(portal, clicks, Button("x", pick.action, {**pick.args, "n": number}))
+    data = {"action": _CARD_ACTIONS[label], **pick.args}
+    portal.call(clicks.execute, ChatPerson("1002"), data)
 
 
-@when("людина перевіряє роздачу")
-def checks_release(
-    portal: BlockingPortal,
-    clicks: HandleChatClick,
-    messenger: FakeMessenger,
-    run_check: RunCheck,
-    queue: PostgresJobQueue,
-) -> None:
-    _click(portal, clicks, _under_message(messenger, "🔎 Перевірити"))
-    job = portal.call(_claim, queue, CHECK_JOB)
-    portal.call(run_check.execute, job.payload)
+@when("воркер виконує скачування")
+def runs_download(run_download: Callable[[], None]) -> None:
+    run_download()
+
+
+_ADVICE_MARKS = {"🟢 стрім": "▶️ стрім", "🔵 скачати": "⬇️ скачати"}
+
+
+@then(parsers.parse('результат радить "{advice}"'))
+def result_advises(messenger: FakeMessenger, advice: str) -> None:
+    """Порада роздачі у видачі — ▶️ чи ⬇️ у рядку номера."""
+    mark = next(m for a, m in _ADVICE_MARKS.items() if advice.startswith(a))
+    assert mark in _result_now(messenger)
 
 
 @then(parsers.parse('останнє повідомлення містить "{fragment}"'))
@@ -1544,10 +1546,16 @@ def streams_release(
     messenger: FakeMessenger,
     run_stream: Callable[[], None],
 ) -> None:
-    card = next(m for m in reversed(messenger.sent) if m.buttons)
-    button = next(b for row in card.buttons for b in row if b.text == "▶️ Стрім")
-    _click(portal, clicks, button)
+    _click(portal, clicks, _first_pick(messenger, Action.STREAM))
     run_stream()
+
+
+@given("людина запускає стрім роздачі")
+def starts_stream(
+    portal: BlockingPortal, clicks: HandleChatClick, messenger: FakeMessenger
+) -> None:
+    """Лише натискання: задача стоїть у черзі, воркер її ще не взяв."""
+    _click(portal, clicks, _first_pick(messenger, Action.STREAM))
 
 
 @pytest.fixture
@@ -1739,10 +1747,15 @@ def downloads_release(
     messenger: FakeMessenger,
     run_download: Callable[[], None],
 ) -> None:
-    card = next(m for m in reversed(messenger.sent) if m.buttons)
-    button = next(b for row in card.buttons for b in row if b.text == "⬇️ Скачати")
-    _click(portal, clicks, button)
+    _click(portal, clicks, _first_pick(messenger, Action.DOWNLOAD))
     run_download()
+
+
+@given("людина запускає скачування роздачі")
+def starts_download(
+    portal: BlockingPortal, clicks: HandleChatClick, messenger: FakeMessenger
+) -> None:
+    _click(portal, clicks, _first_pick(messenger, Action.DOWNLOAD))
 
 
 @given(
@@ -2128,9 +2141,7 @@ def two_downloads(
     streamer: FakeStreamer,
     downloads: FakeDownloads,
 ) -> None:
-    card = next(m for m in reversed(messenger.sent) if m.buttons)
-    button = next(b for row in card.buttons for b in row if b.text == "⬇️ Скачати")
-    _click(portal, clicks, button)
+    _click(portal, clicks, _first_pick(messenger, Action.DOWNLOAD))
     job = portal.call(_claim, queue, DOWNLOAD_JOB)
     release = replace(
         server.download_release,

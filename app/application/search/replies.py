@@ -1,11 +1,10 @@
 """Тексти пошуку. Підпис фото в Telegram — до 1024 символів, тож рядки короткі.
 
-Посилань тут нема. Назву роздачі видача показує лише при сумнівному збігу; повна — на картці та у висновку перевірки.
+Посилань тут нема. Назву роздачі видача показує лише при сумнівному збігу; повна — у питанні про роздачу.
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from typing import TYPE_CHECKING
 
 from application.chat.commands import FIND_BUTTON
 from application.ports.messenger import Button, OutgoingMessage
@@ -17,15 +16,13 @@ from application.search.language_picks import (
     language_groups,
 )
 from domain.identity.access import Action
-from domain.releases.file_check import Track, Verdict
+from domain.releases.file_check import Verdict
 from domain.releases.quality_sort import is_quality
 from domain.releases.release_parse import ParsedRelease
-from domain.viewing.advisor import bitrate_mbps
 
 PAGE_SIZE = 8
 ROW_BUTTONS = 3  # notificator: не більше 3 кнопок у рядку
 MAX_QUERY = 100
-MAX_REPORT = 3500  # повідомлення Telegram — до 4096 символів разом із заголовком
 MAX_CAPTION = 950  # підпис фото з заголовком; ліміт Telegram 1024
 MIN_NAME = 20  # коротше назва роздачі вже нічого не каже
 ACCEPTED_TITLE = "🔎 Пошук"
@@ -40,9 +37,6 @@ _SOURCE = {
     "hdtv": "HDTV",
     "cam": "екранка",
 }
-
-if TYPE_CHECKING:
-    from application.search.check import FileCheck
 
 type Keyboard = tuple[tuple[Button, ...], ...]
 
@@ -72,39 +66,36 @@ def _release_title(number: int) -> str:
     return f"Роздача {number}"
 
 
-def release_card(record: SearchRecord, number: int, row: SearchRow) -> OutgoingMessage:
-    seeders = "?" if row.seeders < 0 else str(row.seeders)
-    facts = [
-        f"Роздільність: {_RES.get(row.res, 'невідома')}",
-        f"Джерело: {_SOURCE.get(row.source, 'невідоме')}",
-        f"На екрані: {row.hdr}",
-        f"Вага: {size_text(row.size)}",
-        f"Сідери: {seeders}",
-        "Українська доріжка: 🇺🇦" if row.ua else "",
-        f"Порада: {row.advice}" if _checked(row) else "",
-        row.owned,
-        f"Перевірка: {row.check}" if row.check else "",
-        row.dv_note,
-    ]
+def already_have(number: int, row: SearchRow) -> OutgoingMessage:
+    """Роздача вже на стрімі чи в скачуваннях: дубля не додаємо."""
+    return OutgoingMessage(
+        title=_release_title(number),
+        text="\n".join([row.owned, row.title, "Нічого додавати не треба."]),
+    )
+
+
+def already_adding(number: int) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=_release_title(number), text="⏳ вже додається, чекай відповіді вище"
+    )
+
+
+def question(record: SearchRecord, number: int, row: SearchRow) -> OutgoingMessage:
+    """Номер роздачі, яку рядок не радить: питаємо, що з нею робити."""
+    if not _checked(row):
+        status = _SHORT_VERDICT[Verdict.UNKNOWN]
+    else:
+        status = " · ".join(part for part in (row.advice, *_not_playable(row)) if part)
     args: dict[str, str | int] = {"search": record.id.hex, "n": number}
-    buttons = tuple(
-        Button(label, action, args)
-        for label, action in (
-            ("🔎 Перевірити", Action.CHECK),
-            ("▶️ Стрім", Action.STREAM),
-            ("⬇️ Скачати", Action.DOWNLOAD),
-        )
+    buttons = (
+        Button("▶️ Стрім", Action.STREAM, args),
+        Button("⬇️ Скачати", Action.DOWNLOAD, args),
+        Button("Ні", Action.PAGE, {"search": record.id.hex, "page": record.page}),
     )
     return OutgoingMessage(
         title=_release_title(number),
-        text=_cut("\n".join([row.title, "", *(f for f in facts if f)])),
+        text="\n".join([row.title, "", status, "Стрімити, скачати чи ні?"]),
         buttons=(buttons,),
-    )
-
-
-def checking(number: int) -> OutgoingMessage:
-    return OutgoingMessage(
-        title=_release_title(number), text="🔎 перевіряю файл, до хвилини …"
     )
 
 
@@ -120,15 +111,15 @@ _SHORT_VERDICT = {
     Verdict.BETTER_RELEASE: "⛔ інша роздача",
     Verdict.UNKNOWN: "❔ не вдалося перевірити",
 }
-_VERDICT = {
-    Verdict.STREAM_OK: "✅ стрім ок",
-    Verdict.SLOW: "⚠️ стрім гальмуватиме: краще скачати",
-    Verdict.BETTER_RELEASE: "⛔ краще взяти іншу роздачу",
-}
 
 
 def short_verdict(verdict: Verdict) -> str:
     return _SHORT_VERDICT[verdict]
+
+
+def _not_playable(row: SearchRow) -> tuple[str, ...]:
+    """Висновок перевірки, через який стрім не радимо; порожньо — файл у порядку."""
+    return (row.check,) if row.check in _NOT_PLAYABLE else ()
 
 
 def _checked(row: SearchRow) -> bool:
@@ -144,65 +135,6 @@ def dv_note(named: ParsedRelease, found: str, *, was: str, now: str) -> str:
         title = f"у назві {named.dv_profile}{inferred}"
     before = f" (за назвою було б {was})" if now != was else ""
     return f"Dolby Vision: {title}, у файлі {found}; екран покаже {now}{before}"
-
-
-def _tracks(prefix: str, tracks: tuple[Track, ...], *, spoken: bool = True) -> str:
-    """`spoken` — доріжка з мовою (звук, субтитри): без тега вона «мова невідома»."""
-    items = "; ".join(
-        f"#{t.index} {t.codec} "
-        + ("мова невідома" if spoken and t.language == "und" else t.language)
-        + (f" «{t.title}»" if t.title else "")
-        for t in tracks
-    )
-    return f"{prefix}: {items}" if items else ""
-
-
-def _cut(text: str) -> str:
-    return text if len(text) <= MAX_REPORT else text[: MAX_REPORT - 1] + "…"
-
-
-def _number(value: float) -> str:
-    return f"{value:.1f}".removesuffix(".0").replace(".", ",")
-
-
-def _duration_line(check: FileCheck) -> str:
-    """«Тривалість: 2 год 45 хв · бітрейт 25,4 Мбіт/с» за перевіреним файлом."""
-    seconds = check.analysis.duration
-    if not seconds:
-        return ""
-    hours, minutes = divmod(round(seconds / 60), 60)
-    length = f"{hours} год {minutes} хв" if hours else f"{minutes} хв"
-    bitrate = bitrate_mbps(check.file_bytes or 0, seconds / 60)
-    rate = "" if bitrate is None else f" · бітрейт {_number(bitrate)} Мбіт/с"
-    return f"Тривалість: {length}{rate}"
-
-
-def check_report(row: SearchRow, check: FileCheck) -> str:
-    """Повний висновок перевірки файлу."""
-    analysis = check.analysis
-    if analysis.verdict is Verdict.UNKNOWN:
-        lines = [
-            f"❔ не вдалося перевірити: {check.reason}",
-            f"Порада (без перевірки файлу): {row.advice}",
-        ]
-    else:
-        lines = [
-            _VERDICT[analysis.verdict],
-            *(f"• {problem}" for problem in analysis.problems),
-            row.dv_note or f"Екран покаже: {row.hdr}",
-            _duration_line(check),
-            ""
-            if check.measured_mbps is None
-            else f"Виміряна швидкість: {_number(check.measured_mbps)} Мбіт/с",
-            f"Порада: {row.advice}",
-            row.owned,
-            _tracks("Відео", analysis.video, spoken=False),
-            _tracks("Аудіо", analysis.audio),
-            _tracks("Субтитри", analysis.subtitles),
-        ]
-    if check.left_behind:
-        lines.append("⚠️ тимчасовий торент не вдалося прибрати з TorrServer")
-    return _cut("\n".join([row.title, "", *(line for line in lines if line)]))
 
 
 def results_title(record: SearchRecord) -> str:
@@ -251,7 +183,7 @@ def _line(row: SearchRow) -> str:
     parts = [" ".join(w for w in (*words, source) if w) or "якість невідома"]
     parts += [size_text(row.size), f"👤{seeders}", "🇺🇦" if row.ua else ""]
     if _checked(row):
-        parts.append(row.owned or row.advice)
+        parts += [row.owned or row.advice, *_not_playable(row)]
     else:
         parts += [row.owned, _SHORT_VERDICT[Verdict.UNKNOWN]]
     return " · ".join(part for part in parts if part)
@@ -280,21 +212,45 @@ def _quality(row: SearchRow) -> tuple[int, int, int]:
     )
 
 
-def _candidate(row: SearchRow) -> Candidate:
-    """Лише якісні (≥1080p, не екранка) й перевірені. Стрім: 🟢/🟡, файл не гальмує. Скачування: не 🔴, не AV1, влізе."""
-    checked = _checked(row) and is_quality(row)
+def _can_stream(row: SearchRow) -> bool:
+    """Перевірена, порада 🟢/🟡, файл не гальмує."""
     advice = row.advice
+    return (
+        _checked(row)
+        and advice.startswith(("🟢", "🟡"))
+        and "скачати" not in advice
+        and row.check not in _NOT_PLAYABLE
+    )
+
+
+def _can_download(row: SearchRow) -> bool:
+    """Перевірена, не 🔴, не AV1, влізе на диск."""
+    return (
+        _checked(row)
+        and row.on_disk
+        and not row.advice.startswith("🔴")
+        and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE]
+    )
+
+
+def recommended(row: SearchRow) -> Action | None:
+    """Що радить рядок: стрім чи скачування; `None` — не перевірена чи не годиться, спершу питання."""
+    if _can_stream(row):
+        return Action.STREAM
+    slow = row.check == _SHORT_VERDICT[Verdict.SLOW]
+    if _can_download(row) and ("скачати" in row.advice or slow):
+        return Action.DOWNLOAD
+    return None
+
+
+def _candidate(row: SearchRow) -> Candidate:
+    """Лише якісні (≥1080p, не екранка) й перевірені."""
+    quality = is_quality(row)
     return Candidate(
         languages=tuple(row.langs.split()),
         quality=_quality(row),
-        streamable=checked
-        and advice.startswith(("🟢", "🟡"))
-        and "скачати" not in advice
-        and row.check not in _NOT_PLAYABLE,
-        downloadable=checked
-        and row.on_disk
-        and not advice.startswith("🔴")
-        and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE],
+        streamable=quality and _can_stream(row),
+        downloadable=quality and _can_download(row),
     )
 
 
@@ -409,12 +365,23 @@ def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     return text, _keyboard(record, layout, page, entries)
 
 
+def _pick_action(entry: _Entry, row: SearchRow) -> Action:
+    """Номер ▶️ стрімить, ⬇️ скачує; в «Інших варіантах» — що радить рядок, а без поради — питання."""
+    if entry.mark:
+        return Action.STREAM if entry.mark == _STREAM else Action.DOWNLOAD
+    return recommended(row) or Action.PICK
+
+
 def _keyboard(
     record: SearchRecord, layout: _Layout, page: int, entries: Sequence[_Entry]
 ) -> Keyboard:
     search = record.id.hex
     picks = [
-        Button(str(e.number), Action.PICK, {"search": search, "n": e.index + 1})
+        Button(
+            str(e.number),
+            _pick_action(e, record.rows[e.index]),
+            {"search": search, "n": e.index + 1},
+        )
         for e in entries
     ]
     keyboard = [
