@@ -16,8 +16,8 @@ from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
 from infrastructure.http.jellyfin import install_jellyfin_webhook
-from infrastructure.http.works import install_work_posters
 from infrastructure.http.lan_guard import LanGuard
+from infrastructure.http.works import install_work_posters
 
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
 
