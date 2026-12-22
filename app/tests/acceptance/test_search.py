@@ -1962,6 +1962,14 @@ def release_episodes(streamer: FakeStreamer, first: int, last: int) -> None:
     ]
 
 
+@given(parsers.parse('у роздачі "{link}" серії сезону {season:d}'))
+def season_files(streamer: FakeStreamer, link: str, season: int) -> None:
+    streamer.files_by_hash[info_hash_of(link)] = [
+        TorrentFile(n, 900 * 1024**2, f"Dune/Dune.S{season:02d}E{n:02d}.mkv")
+        for n in (1, 2)
+    ]
+
+
 @when("людина відкриває /series")
 def opens_series(portal: BlockingPortal, chat: HandleChatMessage) -> None:
     portal.call(chat.execute, ChatPerson("1002"), "/series")
