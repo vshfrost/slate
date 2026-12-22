@@ -79,11 +79,17 @@ def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
             return 1
         installed = channel_from_env(host.read_file(ENV_FILE))
     _say(
-        f"Сервіси slate поставлено для каналу {installed}. "
+        f"Сервіси slate поставлено ({_channel_note(installed)}). "
         f"Перевір {ENV_FILE} і запусти: systemctl start slate-api slate-worker"
         + (" slate-telegram" if installed == "telegram" else "")
     )
     return 0
+
+
+def _channel_note(channel: ChatChannel | None) -> str:
+    if channel is None:
+        return "без зовнішнього каналу, лише борда; Telegram підключає slate setup telegram"
+    return f"канал {channel}"
 
 
 def _update(requested: str | None) -> int:
@@ -193,7 +199,7 @@ def main(argv: list[str] | None = None) -> None:
     install.add_argument(
         "--channel",
         choices=("notificator", "telegram"),
-        help="канал чату; без нього — з наявного slate.env, інакше notificator",
+        help="зовнішній канал чату; без нього — з наявного slate.env, інакше каналу нема (лише борда)",
     )
     update = commands.add_parser(
         "update",

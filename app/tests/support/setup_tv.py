@@ -22,6 +22,10 @@ class FakeLauncher:
     failing: dict[str, str] = field(default_factory=dict)
     active: set[str] = field(default_factory=set)
     stopped: list[str] = field(default_factory=list)
+    enabled: list[str] = field(default_factory=list)
+
+    def enable(self, unit: str) -> None:
+        self.enabled.append(unit)
 
     def restart(self, unit: str) -> str | None:
         self.restarted.append(unit)

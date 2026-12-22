@@ -19,7 +19,7 @@
 - [doctor.md](doctor.md) — `slate doctor`: перевірка служб, бази й зв'язків після `setup` чи `update`, попередження й проблеми, коди виходу.
 - [install.md](install.md) — `slate install`: що ставиться, звідки, порти, закріплені суми, помилки й повтор, пароль бази.
 - [release.md](release.md) — як випустити реліз за тегом `v*`, поставити slate з архіву й оновити його (`slate update`).
-- [chat.md](chat.md) — канали чату (`SLATE_CHAT_CHANNEL`); свій бот Telegram; чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
+- [chat.md](chat.md) — канали чату (`SLATE_CHAT_CHANNEL`, необов'язковий: без нього лише борда); свій бот Telegram; чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
 - [adapters.md](adapters.md) — як додати зовнішній сервіс: порт, адаптер, фейки, тести.
 - [prowlarr-board.md](prowlarr-board.md) — Prowlarr через slate: проксі на окремому порту, WebSocket, вхід без другого входу, запасний шлях.
 - [web-board/](web-board/README.md) — макет веб-борди Liquid Archive: прототип, токени, поведінка й відмінності від прототипу.

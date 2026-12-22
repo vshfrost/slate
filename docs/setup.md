@@ -1,7 +1,7 @@
 # Майстер `slate setup`
 
 `slate setup` проходить кроки й пише налаштування в `/etc/slate/slate.env` (права 0600). Запускай від root: теки й ufw
-потребують прав. Технічне майстер вибирає сам; питає лише те, чого знати не може: бот Telegram (токен, група), індексатори
+потребують прав. Технічне майстер вибирає сам; питає лише те, чого знати не може: чи підключати Telegram (типово ні; тоді токен, група), індексатори
 Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи не засинати із закритою кришкою. Логін і пароль адміна Jellyfin майстер питає лише тоді, коли Jellyfin уже налаштований. Наприкінці він сам запускає служби slate й показує, що ввести на телевізорі.
 
 ## Що майстер вирішує сам
@@ -38,7 +38,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `api` (після `telegram`) | відкриває API slate для домашньої мережі: порт (типово 8000), `SLATE_API_HOST=0.0.0.0`, `ufw allow from <LAN> to any port <порт> proto tcp`; зайнятий порт → пояснення, нічого не міняється | `SLATE_API_HOST`, `SLATE_API_PORT` (бере `SLATE_LAN_IP` і `SLATE_LAN_CIDR` з `network`) |
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
-| `telegram` | токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
+| `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
@@ -59,6 +59,18 @@ slate setup folders     # лише один крок, з питаннями; н�
 - Решта рядків і коментарі `slate.env` лишаються; пишуться тільки ключі кроку. Значення з пробілом чи `#` беруться в лапки.
 - `firewall` не вмикає ufw (`ufw enable` — вручну) і не дублює правила: наявне правило пропускається. Спершу пройди `network`.
 - Секрети в майстер вводяться без відлуння (`getpass`) і ніколи не виводяться назад.
+
+## Крок `telegram` за бажанням
+
+slate працює без Telegram: борда й API не потребують каналу ([chat.md](chat.md)).
+
+- Загальний прохід (`slate setup`) питає «Підключити Telegram?» (ключ `telegram:connect`, типово «ні»). «Ні» (чи Enter) → майстер каже,
+  як підключити пізніше, нічого не пише в `slate.env` і йде до наступного кроку; `slate-telegram` не запускається.
+- `slate setup telegram` не питає «Підключити?», а відразу просить токен і групу. Після нього Telegram — другий канал поруч із бордою:
+  пишеться `SLATE_CHAT_CHANNEL=telegram`, а `slate setup launch` вмикає `slate-telegram` на старт при завантаженні й запускає її.
+  Канал один: якщо був notificator, його замінює Telegram.
+- Telegram уже підключений (є токен і група) → загальний прохід крок пропускає без питання, `slate.env` не змінюється.
+- `--answers`: `{"telegram:connect": true, "SLATE_TELEGRAM_BOT_TOKEN": "…"}`; без `telegram:connect` загальний прохід Telegram пропускає.
 
 ## Крок `api`: API у локальній мережі
 
@@ -240,7 +252,7 @@ slate setup folders     # лише один крок, з питаннями; н�
 
 1. Перезапускає юніти slate по черзі: `slate-migrate` (міграції бази й початкові користувачі з `SLATE_BOOTSTRAP_USERS` — тут
    автор повідомлення в групі Telegram стає admin; повтор не дублює), `slate-api`, `slate-worker` і, за каналу `telegram`,
-   `slate-telegram`. Перезапуск, а не старт: служби читають нові налаштування.
+   `slate-telegram` (її перед запуском вмикає на старт при завантаженні: `slate install` без каналу її не вмикає). Перезапуск, а не старт: служби читають нові налаштування.
 2. Юніт не запустився → «<юніт> не запустилася (<причина>)» і порада `journalctl -u <юніт> -n 50` та `slate setup launch`. Міграції не
    пройшли → решта служб не запускається.
 3. Підсумок для ТВ (лише коли Jellyfin відповідає). Це останній вивід майстра: після рядка про службу й, за потреби, про пароль
