@@ -122,6 +122,7 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, SequentialIds(start=950)),
         ),
         download_clicks=DownloadClicks(
+            queue=queue,
             downloads=downloads,
             messenger=messenger,
             clock=clock,

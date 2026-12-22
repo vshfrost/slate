@@ -15,9 +15,11 @@ from os import getpid
 from zoneinfo import ZoneInfo
 
 from application.download.add import DOWNLOAD_JOB
+from application.download.remove import DOWNLOAD_REMOVE_JOB
 from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
+from application.library_refresh import LIBRARY_REFRESH_JOB
 from application.now.remove import STREAM_REMOVE_JOB
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
 from application.ports.job_queue import JsonValue
@@ -89,6 +91,8 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         READY_JOB: container.watch_download.execute,
         OLD_DOWNLOADS_REFRESH_JOB: _forget_old_downloads_refresh,
         STREAM_REMOVE_JOB: container.remove_stream.execute,
+        DOWNLOAD_REMOVE_JOB: container.remove_download.execute,
+        LIBRARY_REFRESH_JOB: container.refresh_libraries.execute,
         NOW_WATCH_JOB: container.now_list.refresh,
         NOW_REFRESH_JOB: container.now_list.refresh,
         WAIT_SCAN_JOB: container.scan_waitlist.execute,
