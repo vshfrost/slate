@@ -326,6 +326,7 @@ def tmdb_down(world: World) -> None:
 def _known(world: World, number: int) -> None:
     """Каталог знає твір за його українською назвою; постер — `<id>.jpg`."""
     work = world.works[number]
+    world.catalog.works[number] = work.details
     world.catalog.matches[(work.details.ua, other_language(work.details.ua))] = (
         TitleMatch(
             tmdb_id=number,
