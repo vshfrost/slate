@@ -3,10 +3,13 @@
 Ставить на Debian 13 (amd64) усе, що потрібно slate, по одному кроку, з прогресом (`[3/11] FFmpeg`, див. «Вивід»). Від root, після `install.sh` (див. [release.md](release.md)):
 
 ```bash
+sudo slate install                      # без каналу: лише борда, Telegram підключає `slate setup telegram`
 sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env
 ```
 
 Готове пропускається, тож команду можна запускати щоразу, коли щось пішло не так.
+
+Без `--channel` канал береться з наявного `slate.env`; його нема чи `SLATE_CHAT_CHANNEL` порожній — зовнішнього каналу нема: новий файл має закоментований `# SLATE_CHAT_CHANNEL=` без полів каналу, вмикаються лише `slate-api`, `slate-worker` і `slate-address.timer`, а `slate-telegram` вимкнено. Наявне встановлення з `SLATE_CHAT_CHANNEL=telegram` після оновлення нічого не міняє.
 
 ## Вивід
 
