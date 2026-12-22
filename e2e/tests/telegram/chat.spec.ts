@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  hasButton, newUserId, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
+  newUserId, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../../support/stack";
 
 test.beforeEach(async () => {
@@ -38,22 +38,21 @@ async function work(hash: string) {
 
 const newHash = () => createHash("sha1").update(uniqueMarker("telegram")).digest("hex");
 
-test("натискання кнопок доходить до сценарію: картка роздачі, далі «▶️ Стрім»", async () => {
+test("натискання кнопки доходить до сценарію: номер ▶️ одразу стрімить", async () => {
   const hash = newHash();
   const { query, release } = await work(hash);
 
   const own = (call: TelegramCall) => text(call.body).includes(query);
   await telegram.say(USER_ID, `/find ${query}`);
   await telegram.press(USER_ID, await shown(/^send/, "Українською", own), "1");
-  await telegram.press(USER_ID, await shown(/^send/, release, (call) => hasButton(call, "▶️ Стрім")), "▶️ Стрім");
 
   await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", own);
   expect(Object.keys(strmFiles())).toContain(`movies/${query} (2021)/${query} (2021).strm`);
   expect((await torrserver.requests()).find((r) => r.hash === hash && r.action === "add" && r.save)).toBeTruthy();
-  // Обидва натискання підтверджені Telegram без «Кнопка застаріла».
+  // Натискання підтверджене Telegram без «Кнопка застаріла».
   const answers = (await telegram.calls()).filter((c) => c.method === "answerCallbackQuery");
-  expect(answers).toHaveLength(2);
-  expect(answers.map((c) => c.body["text"])).toEqual([undefined, undefined]);
+  expect(answers).toHaveLength(1);
+  expect(answers.map((c) => c.body["text"])).toEqual([undefined]);
 });
 
 test("перше повідомлення нової людини реєструє її, результат тегає автора", async () => {

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  downloadedMp4, hasButton, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+  downloadedMp4, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -36,15 +36,14 @@ test("«Скачати» качає послідовно, /now показує п
     magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
   }]);
   const name = `Фільм ${id} / ${id} · 2021 · 1080p · WEB-DL · UA`;
-  await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1000 }]);
+  await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1024 ** 3 }]);
 
   await telegram.say(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
+  // Файл завеликий для стріму за 2 с відео: рядок радить «⬇️ скачати», і номер скачує одразу.
+  await expect.poll(async () => (await result()).filter((call) => text(call.body).includes("⬇️ скачати")).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  const card = async () => (await calls(/^send/, release)).filter((call) => hasButton(call, "⬇️ Скачати"));
-  await expect.poll(async () => (await card()).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await card()).at(-1)!, "⬇️ Скачати");
   // Лише своє скачування: правка попереднього тесту може дійти вже після reset.
   await expect.poll(async () => (await calls(/^editMessage/, "⬇️ качаю")).filter((c) => text(c.body).includes(id)).length, wait).toBeGreaterThan(0);
 
@@ -76,6 +75,7 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
   const hash = createHash("sha1").update(id).digest("hex");
   const release = `${id} 2021 1080p WEB-DL Ukr`;
   const file = `${id}.mp4`;
+  await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1024 ** 3 }]);
   await prowlarr.releases(id, [{
     title: release, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3, categories: [{ id: 2000 }],
     magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
@@ -84,10 +84,9 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
   await telegram.say(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
+  // Файл завеликий для стріму за 2 с відео: рядок радить «⬇️ скачати», і номер скачує одразу.
+  await expect.poll(async () => (await result()).filter((call) => text(call.body).includes("⬇️ скачати")).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");
-  const card = async () => (await calls(/^send/, release)).filter((call) => hasButton(call, "⬇️ Скачати"));
-  await expect.poll(async () => (await card()).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await card()).at(-1)!, "⬇️ Скачати");
   await expect.poll(async () => (await calls(/^editMessage/, "⬇️ качаю")).filter((c) => text(c.body).includes(id)).length, wait).toBeGreaterThan(0);
 
   putDownload("fakes/slow.mp4", file);
