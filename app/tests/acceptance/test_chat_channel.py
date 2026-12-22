@@ -121,6 +121,13 @@ def channel_is(result: Result, channel: str) -> None:
     assert result.chat_channel == channel
 
 
+@then("каналу чату нема")
+def no_channel(result: Result) -> None:
+    assert isinstance(result, Settings), str(result)
+    assert result.chat_channel is None
+    assert result.chat() is None
+
+
 @then(parsers.parse('помилка налаштувань називає поле "{field}"'))
 def error_names_field(result: Result, field: str) -> None:
     assert isinstance(result, ValidationError)
@@ -161,3 +168,10 @@ def no_chat_routes(started: Started) -> None:
     paths = app.openapi()["paths"]
     assert "/healthz" in paths
     assert not [path for path in paths if path.startswith("/chat/")]
+
+
+@then("контейнер стартував без зовнішнього каналу")
+def started_board_only(started: Started) -> None:
+    built, process = started
+    assert not isinstance(process, Exception), repr(process)
+    assert [container.delivery for container in built] == [None]
