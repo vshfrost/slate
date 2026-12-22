@@ -9,6 +9,8 @@ import {
 test.beforeEach(async () => {
   await telegram.reset();
   await qbittorrent.reset();
+  // /now показує й стріми стека: чужі прибираємо, щоб своє скачування лишилось на першій сторінці.
+  await torrserver.reset();
 });
 
 const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
@@ -20,7 +22,7 @@ const shown = async (method: RegExp, fragment: string) => {
   return (await calls(method, fragment)).at(-1)!;
 };
 
-test("«Скачати» качає послідовно, /downloads показує прогрес, готове оголошується й прибирається після «Так»", async () => {
+test("«Скачати» качає послідовно, /now показує прогрес, готове оголошується й прибирається після «Так»", async () => {
   test.setTimeout(150_000);
   const id = uniqueMarker("download").replaceAll("-", "");
   const hash = createHash("sha1").update(id).digest("hex");
@@ -49,16 +51,18 @@ test("«Скачати» качає послідовно, /downloads показ�
   const [form] = (await qbittorrent.state()).added;
   expect(form).toMatchObject({ category: "slate", sequentialDownload: "true", firstLastPiecePrio: "true", rename: name });
 
-  await telegram.say(USER_ID, "/downloads");
+  await telegram.say(USER_ID, "/now");
   const list = await shown(/^send/, "готово з початку 50%");
-  expect(text(list.body)).toContain(`1. ${name} · 0% · готово з початку 50% · — · ETA — · 1 ГБ`);
+  expect(text(list.body)).toContain(`⬇️ ${name} · 0% · готово з початку 50% · — · ETA — · 1 ГБ`);
+  // Номер беремо з рядка свого скачування.
+  const number = new RegExp(`(\\d+)\\. ⬇️ ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).exec(text(list.body))![1];
 
   const before = await jellyfin.refreshes();
   await qbittorrent.torrent(hash, 1);
   await expect.poll(async () => (await calls(/^send/, name)).filter((c) => text(c.body).includes("готово в Jellyfin")).length, { timeout: 70_000 }).toBe(1);
   expect(await jellyfin.refreshes()).toBe(before + 1);
 
-  await telegram.press(USER_ID, list, "№1");
+  await telegram.press(USER_ID, list, `🗑 ${number}`);
   await telegram.press(USER_ID, await shown(/^send/, "Що прибрати"), "лише торент");
   const question = await shown(/^send/, "Прибрати лише торент");
   expect((await qbittorrent.state()).deleted).toEqual([]);

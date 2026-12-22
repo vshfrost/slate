@@ -52,6 +52,6 @@ test("знайомий з невідомою командою отримує п�
   await telegram.say(USER_ID, "/dance");
   await expect.poll(() => telegram.texts()).toHaveLength(1);
   expect((await telegram.texts())[0]).toContain(
-    "Доступні команди: /find, /version, /downloads, /now, /wait, /watched, /log, /series",
+    "Доступні команди: /find, /version, /now, /wait, /watched, /log, /series",
   );
 });
