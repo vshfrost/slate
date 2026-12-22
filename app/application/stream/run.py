@@ -37,6 +37,7 @@ from application.stream.naming import (
     history_quality,
     is_series,
     named_by_files,
+    release_facts,
     release_names,
     release_title,
     verify_files,
@@ -121,6 +122,7 @@ class StreamRelease:
                     info_hash=added.info_hash,
                     watched_at=now,
                     series=added.series is not None,
+                    **release_facts(row),
                 )
             )
             await tx.commit()

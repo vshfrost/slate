@@ -5,7 +5,12 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
-from domain.releases.file_facts import FileFacts
+from domain.releases.file_facts import (
+    AudioFacts,
+    FileFacts,
+    SubtitleFacts,
+    VideoFacts,
+)
 
 # Звук і відео в один момент часу далі одне від одного за цей поріг → погане переплетення.
 MAX_INTERLEAVE_GAP = 100 * 1024 * 1024
@@ -120,7 +125,93 @@ def analyze(
         frame_rate=str(by_kind["video"][0].get("r_frame_rate", ""))
         if by_kind["video"]
         else "",
+        facts=_facts(info, by_kind, profile),
     )
+
+
+def _facts(
+    info: Mapping[str, Any],
+    by_kind: Mapping[str, Sequence[Mapping[str, Any]]],
+    dv_profile: str | None,
+) -> FileFacts:
+    """Усе, що ffprobe сказав про файл; чого не сказав — `None`."""
+    video = by_kind["video"]
+    return FileFacts(
+        duration=_duration(info),
+        video=_video_facts(video[0], dv_profile) if video else None,
+        audio=tuple(
+            AudioFacts(
+                language=_tag(s, "language"),
+                codec=_text(s.get("codec_name")),
+                channels=_number(s.get("channels")),
+                bitrate=_bitrate(s),
+                title=_tag(s, "title"),
+            )
+            for s in by_kind["audio"]
+        ),
+        subtitles=tuple(
+            SubtitleFacts(
+                language=_tag(s, "language"),
+                format=_text(s.get("codec_name")),
+                title=_tag(s, "title"),
+            )
+            for s in by_kind["subtitle"]
+        ),
+    )
+
+
+_HDR = {"smpte2084": "HDR10", "arib-std-b67": "HLG"}
+
+
+def _video_facts(stream: Mapping[str, Any], dv_profile: str | None) -> VideoFacts:
+    transfer = _text(stream.get("color_transfer"))
+    if dv_profile is not None:
+        hdr: str | None = f"Dolby Vision {dv_profile}"
+    elif transfer is None:
+        hdr = None
+    else:
+        hdr = _HDR.get(transfer, "SDR")
+    return VideoFacts(
+        codec=_text(stream.get("codec_name")),
+        width=_number(stream.get("width")),
+        height=_number(stream.get("height")),
+        hdr=hdr,
+        frame_rate=_frame_rate(stream.get("r_frame_rate")),
+        bitrate=_bitrate(stream),
+    )
+
+
+def _text(value: object) -> str | None:
+    return str(value) if value else None
+
+
+def _tag(stream: Mapping[str, Any], name: str) -> str | None:
+    value = _text((stream.get("tags") or {}).get(name))
+    return value.lower() if value and name == "language" else value
+
+
+def _number(value: object) -> int | None:
+    try:
+        number = int(str(value))
+    except ValueError:
+        return None
+    return number if number > 0 else None
+
+
+def _bitrate(stream: Mapping[str, Any]) -> int | None:
+    # mkv не пише `bit_rate` у доріжку, а кладе в тег `BPS`.
+    return _number(stream.get("bit_rate")) or _number(
+        (stream.get("tags") or {}).get("BPS")
+    )
+
+
+def _frame_rate(value: object) -> float | None:
+    try:
+        top, _, bottom = str(value).partition("/")
+        rate = float(top) / float(bottom or 1)
+    except ValueError, ZeroDivisionError:
+        return None
+    return round(rate, 3) if rate > 0 else None
 
 
 def _duration(info: Mapping[str, Any]) -> float | None:

@@ -1,9 +1,11 @@
 """Таблиці історії переглянутого й замірів швидкості."""
 
 from datetime import datetime
+from typing import Any
 from uuid import UUID
 
 from sqlalchemy import BigInteger, DateTime, String, Text, false, text
+from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.db.base import Base
@@ -23,6 +25,14 @@ class ViewRow(Base):
     size: Mapped[int] = mapped_column(BigInteger, server_default=text("0"))
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     series: Mapped[bool] = mapped_column(server_default=false())
+    # NULL — невідомо: запис зроблено до появи цих полів, або файл не перевірявся.
+    original_title: Mapped[str | None] = mapped_column(Text)
+    release_size: Mapped[int | None] = mapped_column(BigInteger)
+    seeders: Mapped[int | None]
+    leechers: Mapped[int | None]
+    advice: Mapped[str | None] = mapped_column(Text)
+    check_verdict: Mapped[str | None] = mapped_column(Text)
+    file: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
 
 
 class NotePromptRow(Base):

@@ -96,6 +96,6 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         if offer is None
         else Offer(
             id=UUID(hex=offer["id"]),
-            rows=tuple(SearchRow(**item) for item in offer["rows"]),
+            rows=tuple(SearchRow.restore(item) for item in offer["rows"]),
         ),
     )

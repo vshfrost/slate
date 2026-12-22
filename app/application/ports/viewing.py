@@ -8,6 +8,7 @@ from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
+from domain.releases.file_facts import FileFacts
 from domain.viewing.authorship import Addition
 from domain.viewing.speed_calibration import SpeedSample
 
@@ -27,6 +28,15 @@ class View:
     size: int = 0  # байт; лише для скачування
     note: str = ""
     series: bool = False  # роздача серіалу, а не фільму
+    # Усе, що slate знав про роздачу в мить додавання. `None` — невідомо (старі записи,
+    # файл не перевірявся); лінк трекера з ключем сюди не потрапляє.
+    original_title: str | None = None  # назва роздачі на трекері
+    release_size: int | None = None  # байт
+    seeders: int | None = None
+    leechers: int | None = None
+    advice: str | None = None
+    check_verdict: str | None = None  # короткий висновок перевірки файлу
+    file: FileFacts | None = None
 
 
 @dataclass(frozen=True, slots=True)
