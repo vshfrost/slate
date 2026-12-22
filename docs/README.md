@@ -12,6 +12,7 @@
 - [waitlist.md](waitlist.md) — лист очікування: «⏳ Чекати», `/wait`, перевірка за розкладом, кнопки повідомлення.
 - [watched.md](watched.md) — `/watched` з історії Jellyfin, нотатки, перенесення старих `views`, `/log` — журнал додавань.
 - [played.md](played.md) — вебхук Jellyfin: що пишеться в історію переглянутого, секрет, тіло запиту.
+- [jellyfin-play.md](jellyfin-play.md) — як відкрити тайтл у веб-клієнті Jellyfin, знайти його id і дізнатися про перекодування (`PlaybackInfo`).
 - [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [setup.md](setup.md) — `slate setup`: майстер налаштування (мережа, теки, ufw, Jellyfin і користувач `tv`, кришка ноутбука, запуск служб), `slate tv`, `slate prowlarr`, `slate.env`, відповіді з файлу, як додати крок.
