@@ -2226,6 +2226,7 @@ def two_downloads(
     catalog: FakeCatalog,
     streamer: FakeStreamer,
     downloads: FakeDownloads,
+    works: LinkWork,
 ) -> None:
     _click(portal, clicks, _first_pick(messenger, Action.DOWNLOAD))
     job = portal.call(_claim, queue, DOWNLOAD_JOB)
@@ -2241,6 +2242,7 @@ def two_downloads(
         downloads=downloads,
         remux=None,
         fulfilled=None,
+        works=works,
     )
     listing = downloads.torrents
 
