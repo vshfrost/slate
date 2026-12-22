@@ -18,6 +18,7 @@
     І у файлі налаштувань немає "SLATE_TELEGRAM_BOT_TOKEN"
     І до Telegram запитів не було
     І служби запущено "slate-migrate.service, slate-api.service, slate-worker.service"
+    І жодну службу не ввімкнено
 
   Сценарій: Відповідь «так» — бот і група підключаються
     Дано бот з токеном "111:good"
@@ -30,6 +31,8 @@
     І у файлі налаштувань "SLATE_CHAT_CHANNEL" дорівнює "telegram"
     І у файлі налаштувань "SLATE_TELEGRAM_CHAT_ID" дорівнює "-100500"
     І у файлі налаштувань "SLATE_BOOTSTRAP_USERS" дорівнює "777:admin"
+    І служби ввімкнено "slate-telegram.service"
+    І служби запущено "slate-migrate.service, slate-api.service, slate-worker.service, slate-telegram.service"
 
   Сценарій: Пізніше slate setup telegram підключає Telegram
     Дано на питання "telegram:connect" відповідь "ні"

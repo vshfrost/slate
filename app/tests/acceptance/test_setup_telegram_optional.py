@@ -104,3 +104,13 @@ def no_requests(telegram: FakeTelegram) -> None:
 @then(parsers.parse('служби запущено "{names}"'))
 def restarted(launcher: FakeLauncher, names: str) -> None:
     assert launcher.restarted == names.split(", ")
+
+
+@then(parsers.parse('служби ввімкнено "{names}"'))
+def enabled(launcher: FakeLauncher, names: str) -> None:
+    assert launcher.enabled == [name for name in names.split(", ") if name]
+
+
+@then("жодну службу не ввімкнено")
+def nothing_enabled(launcher: FakeLauncher) -> None:
+    assert launcher.enabled == []
