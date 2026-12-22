@@ -52,6 +52,7 @@ class Candidate:
     languages: tuple[str, ...]
     streamable: bool
     downloadable: bool
+    quality: tuple[int, ...] = ()  # що більше, то якісніше: HDR, роздільність, джерело
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,7 +81,8 @@ def language_groups(candidates: Sequence[Candidate]) -> list[Group]:
     """Групи за мовами; `candidates` — найякісніші першими.
 
     ▶️ — перша придатна для стріму роздача мови. ⬇️ — перша придатна для скачування,
-    але лише коли вона вища за ▶️ або ▶️ нема. Мова без жодної з двох не потрапляє.
+    але лише коли вона якісніша за ▶️ (за `quality`, не за місцем у списку) або ▶️ нема.
+    Мова без жодної з двох не потрапляє.
     Спершу українська, російська, іспанська, англійська, далі — за появою у списку.
     """
     seen: dict[str, None] = {}
@@ -100,9 +102,10 @@ def language_groups(candidates: Sequence[Candidate]) -> list[Group]:
         ]
         stream = next((i for i in mine if candidates[i].streamable), None)
         best = next((i for i in mine if candidates[i].downloadable), None)
-        download = (
-            best if best is not None and (stream is None or best < stream) else None
+        better = best is not None and (
+            stream is None or candidates[best].quality > candidates[stream].quality
         )
+        download = best if better else None
         if stream is not None or download is not None:
             groups.append(Group(language, stream, download))
     return groups

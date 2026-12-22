@@ -267,12 +267,26 @@ MAX_PICKS = (
 )
 
 
+_HDR_RANK = {"Dolby Vision": 3, "HDR10+": 2, "HDR10": 1}
+_RES_RANK = {"2160p": 3, "1080p": 2, "720p": 1}
+_SOURCE_RANK = {"remux": 2, "web-dl": 1}
+
+
+def _quality(row: SearchRow) -> tuple[int, int, int]:
+    return (
+        _HDR_RANK.get(row.hdr, 0),
+        _RES_RANK.get(row.res, 0),
+        _SOURCE_RANK.get(row.source, 0),
+    )
+
+
 def _candidate(row: SearchRow) -> Candidate:
     """Лише якісні (≥1080p, не екранка) й перевірені. Стрім: 🟢/🟡, файл не гальмує. Скачування: не 🔴, не AV1, влізе."""
     checked = _checked(row) and is_quality(row)
     advice = row.advice
     return Candidate(
         languages=tuple(row.langs.split()),
+        quality=_quality(row),
         streamable=checked
         and advice.startswith(("🟢", "🟡"))
         and "скачати" not in advice
