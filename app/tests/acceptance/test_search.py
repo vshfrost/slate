@@ -97,6 +97,8 @@ scenarios(
     "features/search_two_languages.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
+    "features/search_original_wikidata.feature",
+    "features/search_original_group.feature",
     "features/search_tvmaze.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
@@ -523,6 +525,33 @@ def jellyfin_imdb(jellyfin: FakeJellyfinSearch, tmdb_id: int, imdb: str) -> None
 @when(parsers.parse('Wikidata знає, що фільм "{imdb}" триває {minutes:d} хвилин'))
 def wikidata_knows(wikidata: FakeWikidata, imdb: str, minutes: int) -> None:
     wikidata.minutes[imdb] = minutes
+
+
+@given(parsers.parse('Wikidata знає, що фільм "{imdb}" знято мовою "{language}"'))
+def wikidata_original_language(
+    wikidata: FakeWikidata, imdb: str, language: str
+) -> None:
+    wikidata.languages.setdefault(imdb, []).append(language)
+
+
+@then(parsers.parse('Wikidata спитано про мову фільму "{imdb}"'))
+def wikidata_asked_language(wikidata: FakeWikidata, imdb: str) -> None:
+    assert wikidata.language_asked == [imdb]
+
+
+@then("Wikidata про мову не питали")
+def wikidata_not_asked_language(wikidata: FakeWikidata) -> None:
+    assert wikidata.language_asked == []
+
+
+@then("каталог спитано про мову оригіналу")
+def catalog_asked_original(catalog: FakeCatalog) -> None:
+    assert catalog.original_asked == 1
+
+
+@given(parsers.parse('каталог знає, що фільм знято мовою "{language}"'))
+def catalog_original_language(catalog: FakeCatalog, language: str) -> None:
+    catalog.original = language
 
 
 @given("Wikidata не відповідає")

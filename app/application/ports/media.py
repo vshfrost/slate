@@ -45,6 +45,10 @@ class MovieRuntimes(Protocol):
         """Тривалість фільму за IMDb-id, хвилини; `None` — невідомо чи джерело не відповіло вчасно."""
         ...
 
+    async def original_language(self, imdb_id: str) -> str | None:
+        """Мова оригіналу фільму за IMDb-id, код ISO 639-3; `None` — невідомо, джерело не відповіло вчасно чи мов кілька."""
+        ...
+
 
 class TitleCatalog(Protocol):
     async def find(
@@ -59,6 +63,10 @@ class TitleCatalog(Protocol):
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
         """Тривалість фільму чи серії, хвилини."""
+        ...
+
+    async def original_language(self, match: TitleMatch) -> str | None:
+        """Мова, якою знято фільм, код ISO 639-3; `None` — невідомо, а також для серіалу."""
         ...
 
     async def details(self, match: TitleMatch) -> WorkDetails: ...

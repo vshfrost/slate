@@ -41,6 +41,9 @@ class WikidataRuntimes:
             return None
         return _minutes(answer)
 
+    async def original_language(self, imdb_id: str) -> str | None:
+        return None
+
 
 def _minutes(answer: Any) -> int | None:
     try:

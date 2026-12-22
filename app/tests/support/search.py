@@ -38,6 +38,8 @@ class FakeCatalog:
         # id TMDB → назви й рік для `details`; нема — `work`.
         self.works: dict[int, WorkDetails] = {}
         self.runtime: int | None = None
+        self.original: str | None = None  # мова оригіналу, ISO 639-3
+        self.original_asked = 0
         self.episodes: int | None = None
         self.work = WorkDetails()
         self.season = 1  # найновіший сезон серіалу
@@ -74,6 +76,14 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.runtime
+
+    async def original_language(self, match: TitleMatch) -> str | None:
+        self.original_asked += 1
+        if self.real is not None:
+            return await self.real.original_language(match)
+        if self.down:
+            raise CatalogUnavailable("Каталог не відповідає")
+        return self.original
 
     async def details(self, match: TitleMatch) -> WorkDetails:
         if self.real is not None:

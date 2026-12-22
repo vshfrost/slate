@@ -153,6 +153,9 @@ class JellyfinCatalog:
             return None
         return None if show is None else show.runtime_min
 
+    async def original_language(self, match: TitleMatch) -> str | None:
+        return None
+
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         """Серій у сезоні; `None` — невідомо (нема id, TVmaze мовчить чи серій ще не оголошено)."""
         try:
