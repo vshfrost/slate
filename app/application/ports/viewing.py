@@ -42,14 +42,44 @@ class View:
 
 @dataclass(frozen=True, slots=True)
 class JournalEntry:
-    """Запис журналу додавань для показу."""
+    """Рядок списку журналу додавань."""
 
+    id: UUID
     title: str
     quality: str
     downloaded: bool  # скачування; інакше стрім
     watched_at: datetime
     who: str  # імʼя з чату; порожньо — людина ще не писала
     role: str
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class JournalCard:
+    """Усе, що журнал зберіг про запис; `None` — невідомо. Лінка з ключем трекера тут нема."""
+
+    title: str
+    quality: str
+    downloaded: bool
+    series: bool
+    watched_at: datetime
+    who: str  # імʼя з чату; порожньо — людина ще не писала
+    role: str
+    tracker: str
+    info_hash: str
+    size: int  # байт скачаного; 0 — невідомо
+    note: str
+    original_title: str | None
+    release_size: int | None
+    seeders: int | None
+    leechers: int | None
+    advice: str | None
+    check_verdict: str | None
+    file: FileFacts | None
+    peak_mbps: float | None
+    average_mbps: float | None
+    download_seconds: float | None
+    download_complete: bool | None
+    remux_result: str | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -68,6 +98,10 @@ class ViewingRepository(Protocol):
 
     async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
         """Усі додавання, найновіші першими."""
+        ...
+
+    async def journal_card(self, view_id: UUID) -> JournalCard | None:
+        """`None` — запису нема."""
         ...
 
     async def additions(self, *, until: datetime) -> list[Addition]:

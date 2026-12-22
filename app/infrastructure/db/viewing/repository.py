@@ -8,9 +8,14 @@ from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.viewing import JournalEntry, UnfinishedDownload, View
+from application.ports.viewing import (
+    JournalCard,
+    JournalEntry,
+    UnfinishedDownload,
+    View,
+)
 from domain.identity.ids import UserId
-from domain.releases.file_facts import facts_to_json
+from domain.releases.file_facts import facts_from_json, facts_to_json
 from domain.viewing.authorship import Addition
 from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
@@ -61,6 +66,7 @@ class SqlAlchemyViewingRepository:
         )
         return [
             JournalEntry(
+                id=view.id,
                 title=view.title,
                 quality=view.quality,
                 downloaded=view.downloaded,
@@ -70,6 +76,44 @@ class SqlAlchemyViewingRepository:
             )
             for view, name, role in rows
         ]
+
+    async def journal_card(self, view_id: UUID) -> JournalCard | None:
+        found = (
+            await self._session.execute(
+                select(ViewRow, TelegramUserRow.name, UserRow.role)
+                .outerjoin(UserRow, UserRow.id == ViewRow.user_id)
+                .outerjoin(TelegramUserRow, TelegramUserRow.user_id == ViewRow.user_id)
+                .where(ViewRow.id == view_id)
+            )
+        ).first()
+        if found is None:
+            return None
+        view, name, role = found
+        return JournalCard(
+            title=view.title,
+            quality=view.quality,
+            downloaded=view.downloaded,
+            series=view.series,
+            watched_at=view.watched_at,
+            who=name or "",
+            role=role or "",
+            tracker=view.tracker,
+            info_hash=view.info_hash,
+            size=view.size,
+            note=view.note,
+            original_title=view.original_title,
+            release_size=view.release_size,
+            seeders=view.seeders,
+            leechers=view.leechers,
+            advice=view.advice,
+            check_verdict=view.check_verdict,
+            file=None if view.file is None else facts_from_json(view.file),
+            peak_mbps=view.peak_mbps,
+            average_mbps=view.average_mbps,
+            download_seconds=view.download_seconds,
+            download_complete=view.download_complete,
+            remux_result=view.remux_result,
+        )
 
     async def additions(self, *, until: datetime) -> list[Addition]:
         rows = await self._session.scalars(
