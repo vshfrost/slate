@@ -331,6 +331,7 @@ def build_container(settings: Settings) -> Container:
             queue=queue,
             clock=clock,
             media_server=jellyfin,
+            viewing=unit_of_work,
             remux=auto_remux,
         ),
         now_list=now_list,

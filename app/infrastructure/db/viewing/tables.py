@@ -33,6 +33,12 @@ class ViewRow(Base):
     advice: Mapped[str | None] = mapped_column(Text)
     check_verdict: Mapped[str | None] = mapped_column(Text)
     file: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # NULL — невідомо: швидкість не виміряно, скачування ще йде чи це стрім, ремуксу ще нема.
+    peak_mbps: Mapped[float | None]
+    average_mbps: Mapped[float | None]
+    download_seconds: Mapped[float | None]
+    download_complete: Mapped[bool | None]
+    remux_result: Mapped[str | None] = mapped_column(Text)
 
 
 class NotePromptRow(Base):

@@ -5,6 +5,7 @@ from dataclasses import dataclass
 from typing import Protocol
 
 from application.ports.unit_of_work import UnitOfWork
+from application.ports.viewing import ViewingRepository
 from domain.releases.remux import RemuxState
 
 
@@ -58,3 +59,6 @@ class RemuxRepository(Protocol):
 class RemuxUnitOfWork(UnitOfWork, Protocol):
     @property
     def remuxes(self) -> RemuxRepository: ...
+
+    @property
+    def viewing(self) -> ViewingRepository: ...

@@ -4,14 +4,15 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.viewing import JournalEntry, View
+from application.ports.viewing import JournalEntry, UnfinishedDownload, View
 from domain.identity.ids import UserId
 from domain.releases.file_facts import facts_to_json
 from domain.viewing.authorship import Addition
+from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
@@ -128,3 +129,40 @@ class SqlAlchemyViewingRepository:
             .returning(SpeedSampleRow.id)
         )
         return added.first() is not None
+
+    async def set_peak_speed(self, view_id: UUID, peak_mbps: float | None) -> None:
+        await self._session.execute(
+            update(ViewRow).where(ViewRow.id == view_id).values(peak_mbps=peak_mbps)
+        )
+
+    async def unfinished_downloads(self, info_hash: str) -> list[UnfinishedDownload]:
+        rows = await self._session.execute(
+            select(ViewRow.id, ViewRow.watched_at, ViewRow.size).where(
+                ViewRow.info_hash == info_hash,
+                ViewRow.downloaded,
+                ViewRow.download_complete.is_(None),
+            )
+        )
+        return [
+            UnfinishedDownload(view_id=id_, started_at=started, size=size)
+            for id_, started, size in rows
+        ]
+
+    async def finish_download(self, view_id: UUID, result: DownloadResult) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(ViewRow.id == view_id)
+            .values(
+                download_complete=result.complete,
+                download_seconds=result.seconds,
+                average_mbps=result.average_mbps,
+                peak_mbps=result.peak_mbps,
+            )
+        )
+
+    async def set_remux_result(self, info_hash: str, result: str) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(ViewRow.info_hash == info_hash, ViewRow.downloaded)
+            .values(remux_result=result)
+        )
