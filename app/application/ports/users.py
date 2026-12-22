@@ -14,6 +14,10 @@ class UserRepository(Protocol):
         """Id у чаті та імʼя людини; `None` — прив'язки нема."""
         ...
 
+    async def first_admin(self, *, excluding: ChatUserId | None = None) -> User | None:
+        """Admin, якого додали першим; `excluding` — id в чаті, який не рахується. `None` — admin-ів нема."""
+        ...
+
     async def find_by_name(self, name: str) -> User | None:
         """Без урахування регістру; `None` — нема або таких кілька."""
         ...

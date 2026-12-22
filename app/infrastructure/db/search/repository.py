@@ -8,6 +8,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.media import TitleMatch
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from infrastructure.db.search.tables import SearchResultRow
 
@@ -39,6 +40,7 @@ class SqlAlchemySearchRepository:
                     "title": record.title,
                     "year": record.year,
                     "original": record.original,
+                    "channel": None if record.channel is None else record.channel.value,
                     "match": None if record.match is None else asdict(record.match),
                 },
             )
@@ -68,5 +70,6 @@ class SqlAlchemySearchRepository:
             title=row.data.get("title", ""),
             year=row.data.get("year"),
             original=row.data.get("original", ""),
+            channel=Channel(row.data["channel"]) if row.data.get("channel") else None,
             match=TitleMatch(**match) if (match := row.data.get("match")) else None,
         )

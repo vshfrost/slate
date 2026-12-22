@@ -28,6 +28,15 @@ class SqlAlchemyUserRepository:
         row = (await self._session.execute(query)).first()
         return None if row is None else (ChatUserId(row.chat_user_id), row.name)
 
+    async def first_admin(self, *, excluding: ChatUserId | None = None) -> User | None:
+        query = _people().where(UserRow.role == Role.ADMIN.value)
+        if excluding is not None:
+            query = query.where(TelegramUserRow.chat_user_id != excluding.value)
+        row = (
+            await self._session.execute(query.order_by(TelegramUserRow.seq).limit(1))
+        ).first()
+        return None if row is None else _user(*row)
+
     async def find_by_name(self, name: str) -> User | None:
         query = _people().where(func.lower(TelegramUserRow.name) == name.lower())
         found = (await self._session.execute(query.limit(2))).all()

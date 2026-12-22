@@ -74,7 +74,7 @@ class SqlAlchemyUnitOfWork:
 
     @property
     def board(self) -> SqlAlchemyBoardRepository:
-        raise NotImplementedError
+        return SqlAlchemyBoardRepository(self.session)
 
     @property
     def played(self) -> SqlAlchemyPlayedRepository:
