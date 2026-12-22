@@ -2,6 +2,7 @@
 
 from collections.abc import Mapping
 from dataclasses import dataclass, field
+from enum import StrEnum
 from typing import Protocol
 
 from domain.identity.access import Action
@@ -22,6 +23,19 @@ class Button:
     args: Mapping[str, str | int] = field(default_factory=dict)
 
 
+class SubjectKind(StrEnum):
+    SEARCH = "search"  # id пошуку
+    RECORD = "record"  # id запису журналу додавань
+
+
+@dataclass(frozen=True, slots=True)
+class Subject:
+    """Про що подія: вид і id, за якими борда покаже дані, а не текст чату."""
+
+    kind: SubjectKind
+    id: str
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class OutgoingMessage:
     title: str
@@ -33,6 +47,9 @@ class OutgoingMessage:
     # клавіатури (notificator) поле ігнорує, під `buttons` її теж нема. Telegram не дає редагувати
     # повідомлення з нею: став лише там, де правок не буде.
     keyboard_button: str | None = None
+    # Список, питання «Так / Ні» чи підказка: лише в канал, де розмову відкрили, а не в усі.
+    local: bool = False
+    subject: Subject | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -43,6 +60,8 @@ class MessageEdit:
     text: str | None = None
     image: str | None = None
     buttons: tuple[tuple[Button, ...], ...] | None = None
+    # Гортання: міняє повідомлення лише в каналі, де натиснули.
+    local: bool = False
 
 
 @dataclass(frozen=True, slots=True)

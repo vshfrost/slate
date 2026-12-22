@@ -62,6 +62,7 @@ def confirm(match: TitleMatch, season: int | None, user_id: UserId) -> OutgoingM
         title=TITLE,
         text="\n".join(lines),
         image=match.poster,
+        local=True,
         buttons=(
             (
                 Button("Так", Action.WAIT_ADD, args),
@@ -78,7 +79,7 @@ def choose(found: Sequence[TitleMatch], user_id: UserId) -> OutgoingMessage:
         for match in found
     ]
     none = (Button("Жоден", Action.WAIT_NONE, {"u": str(user_id)}),)
-    return OutgoingMessage(title=TITLE, text=CHOOSE, buttons=(*rows, none))
+    return OutgoingMessage(title=TITLE, text=CHOOSE, buttons=(*rows, none), local=True)
 
 
 def added(entry: WaitEntry) -> OutgoingMessage:
@@ -110,6 +111,7 @@ def listing(entries: Sequence[WaitEntry]) -> OutgoingMessage:
         buttons=tuple(
             tuple(buttons[i : i + _PER_ROW]) for i in range(0, len(buttons), _PER_ROW)
         ),
+        local=True,
     )
 
 

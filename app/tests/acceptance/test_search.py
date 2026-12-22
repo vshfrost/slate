@@ -55,6 +55,7 @@ from application.stream.run import STREAM_JOB, StreamRelease
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.identity.access import Action
+from domain.identity.channel import Channel
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
@@ -1598,6 +1599,38 @@ def streams_release(
 ) -> None:
     _click(portal, clicks, _first_pick(messenger, Action.STREAM))
     run_stream()
+
+
+@when(parsers.parse('людина ставить роздачу на стрім з каналу "{channel}"'))
+def streams_release_from(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_stream: Callable[[], None],
+    channel: str,
+) -> None:
+    from_channel = replace(clicks, channel=Channel(channel))
+    _click(portal, from_channel, _first_pick(messenger, Action.STREAM))
+    run_stream()
+
+
+@when(parsers.parse('людина ставить роздачу на скачування з каналу "{channel}"'))
+def downloads_release_from(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_download: Callable[[], None],
+    channel: str,
+) -> None:
+    from_channel = replace(clicks, channel=Channel(channel))
+    _click(portal, from_channel, _first_pick(messenger, Action.DOWNLOAD))
+    run_download()
+
+
+@then(parsers.parse('в журналі єдиний запис додано з каналу "{channel}"'))
+def history_channel(portal: BlockingPortal, engine: AsyncEngine, channel: str) -> None:
+    rows = _rows(portal, engine, "SELECT to_jsonb(views) ->> 'channel' FROM views")
+    assert [tuple(row) for row in rows] == [(channel,)]
 
 
 @given("людина запускає стрім роздачі")

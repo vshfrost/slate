@@ -14,6 +14,7 @@ from datetime import timedelta
 from os import getpid
 from zoneinfo import ZoneInfo
 
+from application.chat.broadcast import DELIVER_JOB
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DOWNLOAD_REMOVE_JOB
 from application.download.watch import READY_JOB
@@ -100,6 +101,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_SCAN_JOB: container.scan_series.execute,
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,
+        DELIVER_JOB: container.delivery.execute,
     }
 
 

@@ -39,6 +39,8 @@ class ViewRow(Base):
     download_seconds: Mapped[float | None]
     download_complete: Mapped[bool | None]
     remux_result: Mapped[str | None] = mapped_column(Text)
+    # Звідки додали: board, telegram чи notificator. NULL — невідомо (записи до появи колонки).
+    channel: Mapped[str | None] = mapped_column(String(16))
 
 
 class NotePromptRow(Base):

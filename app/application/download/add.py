@@ -39,6 +39,7 @@ from application.stream.naming import (
     verify_files,
 )
 from application.temporary_torrents import TemporaryTorrents
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.library import feature_files
 from domain.releases.ownership import DOWNLOAD_CATEGORY
@@ -170,7 +171,11 @@ class DownloadRelease:
                 # До додавання: після збою повтор побачить торент, а очікування вже є.
                 await self.queue.enqueue(
                     *ready_payload(
-                        source.info_hash, view_id.hex, title, str(payload["user_id"])
+                        source.info_hash,
+                        view_id.hex,
+                        title,
+                        str(payload["user_id"]),
+                        Channel.parse(payload.get("channel")),
                     ),
                     unique_key=f"ready:{view_id.hex}:0",
                     run_at=self.clock.now() + CHECK_EVERY,
@@ -197,6 +202,7 @@ class DownloadRelease:
                     downloaded=True,
                     size=row.size,
                     series=_is_tv(record.match) or is_series(row.title),
+                    channel=Channel.parse(payload.get("channel")),
                     **release_facts(row),
                 )
             )
