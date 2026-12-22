@@ -26,6 +26,7 @@ from infrastructure.media.tvmaze import TvmazeShow, TvmazeShows
 
 Kind = Literal["movie", "tv"]
 PATHS: dict[Kind, str] = {"movie": "Movie", "tv": "Series"}
+CANDIDATES = 10
 NO_ITEM = "00000000-0000-0000-0000-000000000000"
 # Назви для відбору роздач. Мови «xx» в TMDB нема, тож на неї приходить оригінальна назва.
 NAME_LANGUAGES = ("uk", "ru", "en", "xx")
@@ -77,7 +78,36 @@ class JellyfinCatalog:
     async def candidates(
         self, title: str, year: int | None, language: str
     ) -> list[TitleMatch]:
-        return []
+        first = "en" if language[:2] == "uk" else "uk"
+        found = await self._remote(title, year, first)
+        if not found and year is not None:
+            # Рік у запиті міг не збігтися з роком каталогу: показуємо те, що є, а вибирає людина.
+            found = await self._remote(title, None, first)
+        for item in found:
+            if item.kind == "tv" and item.tmdb_id is not None:
+                self._ids[item.tmdb_id] = (item.imdb_id, item.tvdb_id)
+        return [
+            TitleMatch(
+                tmdb_id=item.tmdb_id,
+                kind=item.kind,
+                title=item.name,
+                poster=poster_url(item.image_url),
+                imdb_id=item.imdb_id,
+                year=release_year(item.production_year, item.premiere_date),
+            )
+            for item in found[:CANDIDATES]
+            if item.tmdb_id is not None
+        ]
+
+    async def _remote(
+        self, title: str, year: int | None, language: str
+    ) -> list[RemoteTitle]:
+        info: dict[str, Any] = {"Name": title}
+        if year is not None:
+            info["Year"] = year
+        movies = await self._search("movie", info, language)
+        series = await self._search("tv", info, language)
+        return [item for item in (*movies, *series) if item.tmdb_id is not None]
 
     async def details(self, match: TitleMatch) -> WorkDetails:
         ukrainian = await self._by_id(match.kind, match.tmdb_id, "uk")

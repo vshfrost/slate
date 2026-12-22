@@ -13,6 +13,7 @@ from application.waitlist import replies
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 from domain.search.releases import other_language, split_year
+from domain.waitlist.confirm_title import sure_match
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -24,11 +25,47 @@ class AddToWaitlist:
     ids: IdGenerator
 
     async def execute(self, record: SearchRecord, user_id: UserId) -> None:
+        """Нічого не додає: питає, чи це той твір, або дає вибрати з варіантів."""
+        title, year = split_year(record.query, self.clock.now().year)
         try:
-            match = record.match or await self._find(record.query)
-            if match is None:
-                await self.messenger.send(replies.message(replies.UNKNOWN_WORK))
-                return
+            found = await self.catalog.candidates(title, year, other_language(title))
+            sure = sure_match(title, year, found)
+            if not found:
+                reply = replies.message(replies.UNKNOWN_WORK)
+            elif sure is None:
+                reply = replies.choose(found[: replies.CHOICES], user_id)
+            else:
+                season = (
+                    await self.catalog.newest_season(sure.tmdb_id)
+                    if sure.kind == "tv"
+                    else None
+                )
+                reply = replies.confirm(sure, season, user_id)
+        except CatalogUnavailable:
+            reply = replies.message(replies.CATALOG_DOWN)
+        await self.messenger.send(reply)
+
+    async def answer(
+        self, action: Action, data: Mapping[str, object], user_id: UserId
+    ) -> bool:
+        """«Так», вибраний варіант чи «Ні»; чужі натискання ігноруємо. `False` — дані кнопки хибні."""
+        if data.get("u") != str(user_id):
+            return data.get("u") is not None
+        if action is Action.WAIT_NONE:
+            await self.messenger.send(replies.message(replies.NOT_ADDED))
+            return True
+        tmdb_id, kind, name = data.get("t"), data.get("k"), data.get("n")
+        if (
+            type(tmdb_id) is not int
+            or kind not in ("movie", "tv")
+            or not isinstance(name, str)
+        ):
+            return False
+        await self._add(TitleMatch(tmdb_id=tmdb_id, kind=kind, title=name), user_id)
+        return True
+
+    async def _add(self, match: TitleMatch, user_id: UserId) -> None:
+        try:
             entry = await self._entry(match, user_id)
         except CatalogUnavailable:
             await self.messenger.send(replies.message(replies.CATALOG_DOWN))
@@ -39,17 +76,6 @@ class AddToWaitlist:
         await self.messenger.send(
             replies.added(entry) if created else replies.already(entry)
         )
-
-    async def answer(
-        self, action: Action, data: Mapping[str, object], user_id: UserId
-    ) -> bool:
-        """`False` — дані кнопки хибні."""
-        return False
-
-    async def _find(self, query: str) -> TitleMatch | None:
-        """Пошук не дізнався твір (каталог тоді мовчав) — питаємо ще раз."""
-        title, year = split_year(query, self.clock.now().year)
-        return await self.catalog.find(title, year, other_language(title))
 
     async def _entry(self, match: TitleMatch, user_id: UserId) -> WaitEntry:
         work = await self.catalog.details(match)
