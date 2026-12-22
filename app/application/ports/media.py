@@ -24,6 +24,7 @@ class TitleMatch:
     title: str
     poster: str | None = None
     imdb_id: str | None = None
+    year: int | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -49,6 +50,12 @@ class TitleCatalog(Protocol):
     async def find(
         self, title: str, year: int | None, language: str
     ) -> TitleMatch | None: ...
+
+    async def candidates(
+        self, title: str, year: int | None, language: str
+    ) -> list[TitleMatch]:
+        """Кілька схожих творів із роками, найкращі першими; нічого — порожній список."""
+        ...
 
     async def runtime_min(self, match: TitleMatch) -> int | None:
         """Тривалість фільму чи серії, хвилини."""

@@ -43,6 +43,8 @@ class SearchClicks:
         self, action: Action, data: Mapping[str, object], user_id: UserId
     ) -> bool:
         """`False` — дані кнопки хибні."""
+        if action in (Action.WAIT_ADD, Action.WAIT_NONE):
+            return await self.waiting.answer(action, data, user_id)
         search_id = _uuid_of(data.get("search"))
         number = data.get("page" if action is Action.PAGE else "n")
         if search_id is None or (action is not Action.WAIT and not _positive(number)):

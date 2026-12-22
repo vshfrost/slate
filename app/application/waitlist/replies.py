@@ -2,21 +2,27 @@
 
 from collections.abc import Sequence
 
+from application.ports.media import TitleMatch
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.waitlist import WaitEntry
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 
 TITLE = "⏳ Чекаємо"
 LIST_TITLE = "⏳ Лист очікування"
 EMPTY = "Лист очікування порожній."
 UNKNOWN_WORK = "Каталог не знає такого твору — у лист не додано."
 CATALOG_DOWN = "Каталог не відповідає — у лист не додано. Спробуй пізніше."
+NOT_ADDED = "Добре, у лист не додано."
+CHOOSE = "Точного збігу нема. Який твір чекаємо?"
 GONE = "Цього вже нема в листі."
 STALE = "Пропозиція застаріла. Список: /wait"
 # notificator: до 5 рядків по 3 кнопки, тож «🗑» вистачає на 15 тайтлів.
 SHOWN = 15
 _PER_ROW = 3
 _NAME = 120
+_ARG_NAME = 40
+CHOICES = 4  # варіантів у питанні; з «Жоден» — 5 рядків кнопок notificator
 
 
 def label(entry: WaitEntry) -> str:
@@ -29,6 +35,50 @@ def label(entry: WaitEntry) -> str:
 
 def message(text: str) -> OutgoingMessage:
     return OutgoingMessage(title=TITLE, text=text)
+
+
+def _named(match: TitleMatch) -> str:
+    return match.title if match.year is None else f"{match.title} ({match.year})"
+
+
+def _args(match: TitleMatch, user_id: UserId) -> dict[str, str | int]:
+    """Дані кнопки: твір і той, хто тиснув «⏳ Чекати» — відповідає лише він."""
+    return {
+        "t": match.tmdb_id,
+        "k": match.kind,
+        "n": match.title[:_ARG_NAME],
+        "u": str(user_id),
+    }
+
+
+def confirm(match: TitleMatch, season: int | None, user_id: UserId) -> OutgoingMessage:
+    """«Це той фільм?» з постером; серіал називає сезон, якого чекаємо."""
+    lines = [_named(match)]
+    if season is not None:
+        lines.append(f"Чекаємо сезон {season}")
+    lines.append("Це той фільм?" if match.kind == "movie" else "Це той серіал?")
+    args = _args(match, user_id)
+    return OutgoingMessage(
+        title=TITLE,
+        text="\n".join(lines),
+        image=match.poster,
+        buttons=(
+            (
+                Button("Так", Action.WAIT_ADD, args),
+                Button("Ні", Action.WAIT_NONE, {"u": str(user_id)}),
+            ),
+        ),
+    )
+
+
+def choose(found: Sequence[TitleMatch], user_id: UserId) -> OutgoingMessage:
+    """Варіанти з роками й «Жоден»: вибір варіанта — підтвердження."""
+    rows = [
+        (Button(_named(match), Action.WAIT_ADD, _args(match, user_id)),)
+        for match in found
+    ]
+    none = (Button("Жоден", Action.WAIT_NONE, {"u": str(user_id)}),)
+    return OutgoingMessage(title=TITLE, text=CHOOSE, buttons=(*rows, none))
 
 
 def added(entry: WaitEntry) -> OutgoingMessage:
