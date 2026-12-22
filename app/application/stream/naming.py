@@ -3,6 +3,7 @@
 from collections.abc import Sequence
 from contextlib import suppress
 from dataclasses import replace
+from typing import Any
 
 from application.ports.media import CatalogUnavailable, TitleCatalog, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
@@ -75,6 +76,19 @@ def is_series(release: str) -> bool:
 def history_quality(row: SearchRow) -> str:
     named = parse_release(row.title, row.indexer)
     return search_replies.quality(row.res, row.hdr, named.source)
+
+
+def release_facts(row: SearchRow) -> dict[str, Any]:
+    """Дані роздачі для журналу; лінк трекера (з ключем) не входить."""
+    return {
+        "original_title": row.title,
+        "release_size": row.size,
+        "seeders": row.seeders,
+        "leechers": row.leechers,
+        "advice": row.advice or None,
+        "check_verdict": row.check or None,
+        "file": row.file,
+    }
 
 
 async def verify_files(

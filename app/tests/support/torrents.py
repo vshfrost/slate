@@ -227,6 +227,7 @@ class FakeProbe:
         # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
         self.audio_languages: dict[str, tuple[str, ...]] = {}
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
+        self.bare = False  # доріжки без роздільності, кадрів, каналів і бітрейту
 
     async def probe(self, url: str, within: float) -> ProbeData:
         self.calls.append((url, within))
@@ -246,18 +247,34 @@ class FakeProbe:
             (v for h, v in self.audio_languages.items() if h in url),
             (self.audio_language,),
         )
+        video_extra: dict[str, Any] = (
+            {}
+            if self.bare
+            else {
+                "width": 3840,
+                "height": 2160,
+                "r_frame_rate": "24000/1001",
+                "bit_rate": "15000000",
+                "color_transfer": "smpte2084",
+            }
+        )
+        audio_extra: dict[str, Any] = (
+            {} if self.bare else {"channels": 6, "bit_rate": "640000"}
+        )
         streams = [
             stream(
                 "video",
                 0,
                 "av1" if any(h in url for h in self.av1) else self.video_codec,
                 side_data_list=side,
+                **video_extra,
             ),
             *(
                 stream(
                     "audio",
                     1 + n,
                     "eac3",
+                    **audio_extra,
                     tags={"title": "Дубляж"}
                     | ({} if language is None else {"language": language}),
                 )

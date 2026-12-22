@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.viewing import JournalEntry, View
 from domain.identity.ids import UserId
+from domain.releases.file_facts import facts_to_json
 from domain.viewing.authorship import Addition
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
@@ -35,6 +36,13 @@ class SqlAlchemyViewingRepository:
                 size=view.size,
                 note=view.note,
                 series=view.series,
+                original_title=view.original_title,
+                release_size=view.release_size,
+                seeders=view.seeders,
+                leechers=view.leechers,
+                advice=view.advice,
+                check_verdict=view.check_verdict,
+                file=None if view.file is None else facts_to_json(view.file),
             )
             .on_conflict_do_nothing()
             .returning(ViewRow.id)
