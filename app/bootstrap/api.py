@@ -6,11 +6,13 @@
 import socket
 from collections.abc import AsyncIterator
 from contextlib import asynccontextmanager
+from pathlib import Path
 
 from fastapi import FastAPI
 
 from bootstrap.container import Container, build_container
 from bootstrap.settings import NotificatorChat, Settings
+from infrastructure.http.board import install_board
 from infrastructure.http.chat import install_chat
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
@@ -19,6 +21,14 @@ from infrastructure.http.jellyfin import install_jellyfin_webhook
 from infrastructure.http.lan_guard import LanGuard
 
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
+# Борда, зібрана в архів релізу (infra/release/bundle.sh кладе її в wheel поруч із кодом).
+RELEASE_BOARD_DIR = Path(__file__).resolve().parent / "board"
+
+
+def board_dir(settings: Settings) -> Path | None:
+    """Тека борди: SLATE_WEB_DIR, інакше борда з релізу. Нема `index.html` — slate працює лише як API."""
+    directory = settings.web_dir if settings.web_dir is not None else RELEASE_BOARD_DIR
+    return directory if (directory / "index.html").is_file() else None
 
 
 def allowed_hosts(settings: Settings) -> tuple[str, ...]:
@@ -54,6 +64,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CorrelationIdMiddleware)
     install_error_handlers(app)
     app.include_router(health_router())
+    # Борда: сторінка й файли без входу.
+    if (directory := board_dir(container.settings)) is not None:
+        install_board(app, directory)
     chat = container.settings.chat()
     # Вхід від notificator; з каналом telegram його нема.
     if isinstance(chat, NotificatorChat):
