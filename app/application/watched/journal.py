@@ -3,6 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import tzinfo
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from application.ports.messenger import (
@@ -12,13 +13,16 @@ from application.ports.messenger import (
     SentMessage,
 )
 from application.ports.viewing import JournalEntry, ViewingUnitOfWork
-from application.watched import replies
+from application.watched import card, replies
 from domain.identity.access import Action
 
 EMPTY = "Ще нічого не додавали."
 STREAM = "▶️ стрім"
 DOWNLOAD = "⬇️ скачування"
+BACK = "↩️ Назад"
 _TITLE, _WHO, _QUALITY = 55, 16, 30
+# notificator: до 5 рядків по 3 кнопки; під номерами лишаємо рядок гортання.
+_DIRECT, _GROUP, _PER_ROW = 12, 10, 3
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,14 +52,43 @@ def listing(page: Page, zone: tzinfo) -> str:
     return "\n".join(lines) or EMPTY
 
 
-def keyboard(page: Page, message_id: str) -> tuple[tuple[Button, ...], ...]:
+def _rows(buttons: list[Button]) -> tuple[tuple[Button, ...], ...]:
+    return tuple(
+        tuple(buttons[i : i + _PER_ROW]) for i in range(0, len(buttons), _PER_ROW)
+    )
+
+
+def keyboard(
+    page: Page, message_id: str, *, group: int | None = None
+) -> tuple[tuple[Button, ...], ...]:
+    """Номери записів; понад 12 на сторінці — спершу десятки, `group` відкриває одну."""
     here: Mapping[str, str | int] = {"p": page.number, "m": message_id}
+    numbers = [
+        Button(str(number), Action.LOG, {"v": entry.id.hex, **here})
+        for number, entry in enumerate(page.entries, page.first)
+    ]
+    if len(numbers) <= _DIRECT:
+        rows = _rows(numbers)
+    elif group is not None:
+        chosen = numbers[group * _GROUP : (group + 1) * _GROUP]
+        return (*_rows(chosen), (Button("↩️", Action.LOG, here),))
+    else:
+        rows = _rows(
+            [
+                Button(
+                    f"🔎 {page.first + start}–{page.first + min(start + _GROUP, len(numbers)) - 1}",
+                    Action.LOG,
+                    {"g": start // _GROUP, **here},
+                )
+                for start in range(0, len(numbers), _GROUP)
+            ]
+        )
     arrows: list[Button] = []
     if page.number > 1:
         arrows.append(Button("◀️", Action.LOG, {**here, "p": page.number - 1}))
     if page.more:
         arrows.append(Button("▶️", Action.LOG, {**here, "p": page.number + 1}))
-    return (tuple(arrows),) if arrows else ()
+    return (*rows, tuple(arrows)) if arrows else rows
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -73,12 +106,28 @@ class LogList:
         if buttons := keyboard(page, sent.id):
             await self.messenger.edit(sent, MessageEdit(buttons=buttons))
 
-    async def turn(self, number: int, message_id: str) -> None:
+    async def turn(
+        self, number: int, message_id: str, *, group: int | None = None
+    ) -> None:
         page = await self._page(number)
         await self.messenger.edit(
             SentMessage(message_id),
             MessageEdit(
-                text=listing(page, self.zone), buttons=keyboard(page, message_id)
+                text=listing(page, self.zone),
+                buttons=keyboard(page, message_id, group=group),
+            ),
+        )
+
+    async def open(self, view_id: UUID, number: int, message_id: str) -> None:
+        """Картка запису на місці списку; «Назад» веде на сторінку `number`."""
+        async with self.uow() as tx:
+            found = await tx.viewing.journal_card(view_id)
+        back = Button(BACK, Action.LOG, {"p": number, "m": message_id})
+        await self.messenger.edit(
+            SentMessage(message_id),
+            MessageEdit(
+                text=replies.GONE if found is None else card.render(found, self.zone),
+                buttons=((back,),),
             ),
         )
 

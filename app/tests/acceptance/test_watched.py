@@ -1,6 +1,7 @@
 """Кроки для features/watched_list.feature, watched_notes.feature і watched_authors*.feature."""
 
 import json
+import re
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
@@ -24,6 +25,8 @@ from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.releases.file_facts import AudioFacts, FileFacts, SubtitleFacts, VideoFacts
+from domain.viewing.download_result import DownloadResult
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -41,6 +44,8 @@ scenarios(
     "features/watched_authors.feature",
     "features/watched_authors_series.feature",
     "features/log_journal.feature",
+    "features/log_card_buttons.feature",
+    "features/log_card.feature",
 )
 
 
@@ -263,6 +268,7 @@ def downloading(
 
 
 @given(parsers.parse('людина "{who}" додала стрім "{title}" в якості "{quality}"'))
+@when(parsers.parse('людина "{who}" додала стрім "{title}" в якості "{quality}"'))
 def added_stream(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
@@ -275,6 +281,7 @@ def added_stream(
 
 
 @given(parsers.parse('людина "{who}" додала скачування "{title}" в якості "{quality}"'))
+@when(parsers.parse('людина "{who}" додала скачування "{title}" в якості "{quality}"'))
 def added_download(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
@@ -284,6 +291,117 @@ def added_download(
     quality: str,
 ) -> None:
     _view(portal, uow, clock, title, downloaded=True, who=who, quality=quality)
+
+
+def _full_facts(audio: tuple[AudioFacts, ...], subtitles: int) -> FileFacts:
+    return FileFacts(
+        duration=9480,
+        video=VideoFacts(
+            codec="hevc",
+            width=3840,
+            height=2160,
+            hdr="Dolby Vision P8",
+            frame_rate=24.0,
+            bitrate=25_000_000,
+        ),
+        audio=audio,
+        subtitles=tuple(SubtitleFacts("ukr", "srt") for _ in range(subtitles)),
+    )
+
+
+def _add_full(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+    *,
+    downloaded: bool,
+    file: FileFacts,
+) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            user = await tx.users.find_by_chat_user_id(ChatUserId(who))
+            assert user is not None
+            view_id = UUID(int=20_000)
+            await tx.viewing.add_view(
+                View(
+                    id=view_id,
+                    user_id=user.id,
+                    title=title,
+                    quality="4K Dolby Vision · WEB-DL",
+                    tracker="Toloka",
+                    info_hash="a" * 40,
+                    watched_at=clock.now(),
+                    downloaded=downloaded,
+                    size=20_000_000_000 if downloaded else 0,
+                    original_title="Dune.2021.2160p.WEB-DL.DV.Ukr",
+                    release_size=20_000_000_000,
+                    seeders=100,
+                    leechers=7,
+                    advice="🟢 стрім",
+                    check_verdict="✅ стрім ок",
+                    file=file,
+                )
+            )
+            if downloaded:
+                await tx.viewing.finish_download(
+                    view_id, DownloadResult(True, 3600.0, 10.0, 40.0)
+                )
+                await tx.viewing.set_remux_result("a" * 40, "done")
+            else:
+                await tx.viewing.set_peak_speed(view_id, 40.0)
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(
+    parsers.re(
+        r'людина "(?P<who>[^"]+)" додала (?P<way>стрім|скачування) "(?P<title>[^"]+)" '
+        r"з усіма даними роздачі$"
+    )
+)
+def added_full(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    way: str,
+    title: str,
+) -> None:
+    audio = (
+        AudioFacts("ukr", "eac3", 6, 640_000, "Дубляж"),
+        AudioFacts("eng", "aac", 2),
+    )
+    _add_full(
+        portal,
+        uow,
+        clock,
+        who,
+        title,
+        downloaded=way == "скачування",
+        file=_full_facts(audio, 1),
+    )
+
+
+@given(
+    parsers.parse('людина "{who}" додала стрім "{title}" з {count:d} аудіодоріжками')
+)
+def added_many_tracks(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+    count: int,
+) -> None:
+    audio = tuple(
+        AudioFacts("ukr", "eac3", 6, 640_000, f"Доріжка {n}") for n in range(count)
+    )
+    _add_full(
+        portal, uow, clock, who, title, downloaded=False, file=_full_facts(audio, 5)
+    )
 
 
 @given(parsers.parse("додано {count:d} стрімів"))
@@ -636,6 +754,21 @@ def page_is(messenger: FakeMessenger, first: int, last: int, newest: str) -> Non
     ]
     assert numbers == list(range(first, last + 1))
     assert lines[0] == f"{first}. {newest}"
+
+
+@then(parsers.parse('картка містить "{char}" {count:d} разів поспіль'))
+def card_has_run(messenger: FakeMessenger, char: str, count: int) -> None:
+    assert char * count in current(messenger)[0]
+
+
+@then(parsers.parse("показаних і прихованих рядків доріжок разом {total:d}"))
+def tracks_accounted(messenger: FakeMessenger, total: int) -> None:
+    lines = current(messenger)[0].splitlines()
+    shown = [line for line in lines if re.match(r"\s+\d+\. ", line)]
+    hidden = [line for line in lines if line.startswith("Приховано рядків: ")]
+    assert len(hidden) == 1
+    assert 0 < len(shown) < total
+    assert len(shown) + int(hidden[0].split(": ")[1]) == total
 
 
 @then("нових повідомлень не було")

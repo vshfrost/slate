@@ -33,25 +33,51 @@ class WatchedClicks:
                 return False
             await self.notes.ask(user_id, view_id)
             return True
-        page, message_id = data.get("p"), data.get("m")
-        if type(page) is not int or not 1 <= page <= _LAST_PAGE:
+        position = _position(data)
+        if position is None:
             return False
-        if not isinstance(message_id, str) or not message_id.isalnum():
-            return False
+        page, message_id = position
+        if action is Action.LOG:
+            return await self._log(data, page, message_id)
         group: object = None
         if action is Action.NOTE:
             group = data.get("g")
             if type(group) is not int or group not in (0, 1):
                 return False
-        if action is Action.LOG:
-            await self.journal.turn(page, message_id)
-        else:
-            await self.listing.turn(
-                page,
-                message_id,
-                group=group if isinstance(group, int) else None,
-            )
+        await self.listing.turn(
+            page,
+            message_id,
+            group=group if isinstance(group, int) else None,
+        )
         return True
+
+    async def _log(
+        self, data: Mapping[str, object], page: int, message_id: str
+    ) -> bool:
+        """Кнопки `/log`: сторінка, десяток номерів чи картка запису."""
+        if "v" in data:
+            view_id = _uuid_of(data["v"])
+            if view_id is None:
+                return False
+            await self.journal.open(view_id, page, message_id)
+            return True
+        group = data.get("g")
+        if "g" in data and (type(group) is not int or group not in (0, 1)):
+            return False
+        await self.journal.turn(
+            page, message_id, group=group if isinstance(group, int) else None
+        )
+        return True
+
+
+def _position(data: Mapping[str, object]) -> tuple[int, str] | None:
+    """Сторінка й повідомлення, яке правимо."""
+    page, message_id = data.get("p"), data.get("m")
+    if type(page) is not int or not 1 <= page <= _LAST_PAGE:
+        return None
+    if not isinstance(message_id, str) or not message_id.isalnum():
+        return None
+    return page, message_id
 
 
 def _uuid_of(value: object) -> UUID | None:
