@@ -26,7 +26,8 @@ function open(path: string, responder: Responder = notFound) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request) => {
-      const reply = await responder(new URL(String(input), "http://slate.test").pathname);
+      const url = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
+      const reply = await responder(new URL(url, "http://slate.test").pathname);
       if (reply instanceof Error) throw reply;
       return reply;
     }),
