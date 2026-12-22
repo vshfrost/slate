@@ -14,7 +14,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.add import DownloadRelease
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import WatchDownload
 from application.now.remove import NowClicks, RemoveStream
@@ -88,7 +87,6 @@ class Container:
     measure_speed: MeasureSpeed
     download_release: DownloadRelease
     watch_download: WatchDownload
-    downloads_list: DownloadsList
     now_list: NowList
     remove_stream: RemoveStream
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
@@ -131,13 +129,6 @@ def build_container(settings: Settings) -> Container:
     jellyfin = Jellyfin(
         base_url=str(settings.jellyfin_url),
         api_key=settings.jellyfin_api_key.get_secret_value(),
-    )
-    downloads_list = DownloadsList(
-        downloads=qbittorrent,
-        messenger=messenger,
-        queue=queue,
-        clock=clock,
-        remuxes=unit_of_work if settings.downloads_dir else None,
     )
     auto_remux = None
     if settings.downloads_dir:
@@ -222,7 +213,6 @@ def build_container(settings: Settings) -> Container:
                 ids=UuidGenerator(),
                 clock=clock,
             ),
-            downloads_list=downloads_list,
             now_list=now_list,
             waitlist=waitlist,
             watched_list=watched_list,
@@ -266,7 +256,6 @@ def build_container(settings: Settings) -> Container:
                 downloads=qbittorrent,
                 messenger=messenger,
                 clock=clock,
-                listing=downloads_list,
             ),
             now_clicks=NowClicks(
                 streamer=torrserver,
@@ -346,7 +335,6 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             remux=auto_remux,
         ),
-        downloads_list=downloads_list,
         now_list=now_list,
         remove_stream=RemoveStream(
             streamer=torrserver,

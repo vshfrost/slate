@@ -11,7 +11,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import STREAM_REMOVE_JOB, NowClicks, RemoveStream
@@ -88,15 +87,6 @@ def listing(
 
 
 @pytest.fixture
-def downloads_list(
-    messenger: FakeMessenger, queue: PostgresJobQueue, clock: FakeClock
-) -> DownloadsList:
-    return DownloadsList(
-        downloads=FakeDownloads(), messenger=messenger, queue=queue, clock=clock
-    )
-
-
-@pytest.fixture
 def chat(
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
@@ -104,7 +94,6 @@ def chat(
     ids: SequentialIds,
     clock: FakeClock,
     listing: NowList,
-    downloads_list: DownloadsList,
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
@@ -113,7 +102,6 @@ def chat(
             ids=ids,
             clock=clock,
         ),
-        downloads_list=downloads_list,
         now_list=listing,
         waitlist=wait_list(uow, messenger),
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
@@ -137,7 +125,6 @@ def clicks(
     clock: FakeClock,
     streamer: FakeStreamer,
     listing: NowList,
-    downloads_list: DownloadsList,
 ) -> HandleChatClick:
     downloads = FakeDownloads()
     return HandleChatClick(
@@ -155,7 +142,6 @@ def clicks(
             downloads=downloads,
             messenger=messenger,
             clock=clock,
-            listing=downloads_list,
         ),
         now_clicks=NowClicks(
             streamer=streamer,

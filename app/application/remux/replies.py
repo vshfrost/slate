@@ -28,7 +28,7 @@ def message(title: str, text: str) -> OutgoingMessage:
 
 
 def step(remux: Remux, *, downloaded: bool) -> str:
-    """Стан у рядку `/downloads`; порожньо — додати нічого."""
+    """Стан у рядку `/now`; порожньо — додати нічого."""
     if not downloaded:
         return ""
     return {

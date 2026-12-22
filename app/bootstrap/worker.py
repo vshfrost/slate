@@ -15,12 +15,12 @@ from os import getpid
 from zoneinfo import ZoneInfo
 
 from application.download.add import DOWNLOAD_JOB
-from application.download.progress import REFRESH_JOB
 from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
 from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.now.remove import STREAM_REMOVE_JOB
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
+from application.ports.job_queue import JsonValue
 from application.remux.run import REMUX_JOB
 from application.search.check import (
     CHECK_JOB,
@@ -68,6 +68,14 @@ def schedule(settings: Settings) -> Sequence[ScheduleEntry]:
     )
 
 
+# Задачі оновлення списку `/downloads` могли лишитися в черзі після його видалення.
+OLD_DOWNLOADS_REFRESH_JOB = "downloads_refresh"
+
+
+async def _forget_old_downloads_refresh(payload: Mapping[str, JsonValue]) -> None:
+    """Списку вже нема: задача завершується, нічого не правлячи й не ставлячи далі."""
+
+
 def job_handlers(container: Container) -> Mapping[str, JobHandler]:
     """Обробники за видом задачі."""
     remux = container.auto_remux
@@ -81,7 +89,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         MEASURE_JOB: container.measure_speed.execute,
         DOWNLOAD_JOB: container.download_release.execute,
         READY_JOB: container.watch_download.execute,
-        REFRESH_JOB: container.downloads_list.refresh,
+        OLD_DOWNLOADS_REFRESH_JOB: _forget_old_downloads_refresh,
         STREAM_REMOVE_JOB: container.remove_stream.execute,
         NOW_WATCH_JOB: container.now_list.refresh,
         NOW_REFRESH_JOB: container.now_list.refresh,
