@@ -42,6 +42,7 @@ from application.stream.naming import (
     release_title,
     verify_files,
 )
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.library import (
     StrmEntry,
@@ -122,6 +123,7 @@ class StreamRelease:
                     info_hash=added.info_hash,
                     watched_at=now,
                     series=added.series is not None,
+                    channel=Channel.parse(payload.get("channel")),
                     **release_facts(row),
                 )
             )

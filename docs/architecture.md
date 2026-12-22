@@ -47,15 +47,29 @@
 - `Scheduler.tick()` викликається в циклі воркера. Для кожного запису `ScheduleEntry` бере останній слот cron-виразу не пізніше за «зараз» у зоні `SLATE_TIMEZONE` (за замовчуванням `Europe/Kyiv`) і ставить задачу з ключем `schedule:<назва>:<слот у UTC>`. Ключ унікальний, тож два воркери ставлять рівно одну задачу на слот.
 - Слот, що минув давніше за `SLATE_SCHEDULE_GRACE_SECONDS`, не наздоганяємо: воркер після простою не запускає давно минулі слоти.
 - Cron: п'ять полів, `*`, числа, діапазони, кроки, списки; без імен місяців і днів. Година, якої нема через перехід на літній час, пропускається; година, що повторюється, рахується один раз.
-- Записи розкладу і обробники задач реєструються в `bootstrap/worker.py` (`SCHEDULE` і `schedule`, `job_handlers`). Зараз є задачі `search` (пошук із чату), `search_check` (перевірка роздачі під час пошуку), `search_deliver` (надсилання результату), `stream` і `measure` ([stream.md](stream.md)), `stream_remove` ([now.md](now.md)), `download_remove` і `library_refresh` ([download.md](download.md)), `remux` ([remux.md](remux.md), окрема смуга), `download` і `download_ready` ([download.md](download.md)), `wait_scan` і `wait_check` ([waitlist.md](waitlist.md)), `series_scan`, `series_check` і `series_notify` ([series.md](series.md)). За розкладом — `wait_scan` о 09:00 і 18:00 та `series_scan`.
+- Записи розкладу і обробники задач реєструються в `bootstrap/worker.py` (`SCHEDULE` і `schedule`, `job_handlers`). Зараз є задачі `search` (пошук із чату), `search_check` (перевірка роздачі під час пошуку), `search_deliver` (надсилання результату), `stream` і `measure` ([stream.md](stream.md)), `stream_remove` ([now.md](now.md)), `download_remove` і `library_refresh` ([download.md](download.md)), `remux` ([remux.md](remux.md), окрема смуга), `download` і `download_ready` ([download.md](download.md)), `wait_scan` і `wait_check` ([waitlist.md](waitlist.md)), `series_scan`, `series_check` і `series_notify` ([series.md](series.md)), `channel_deliver` (доставка події в зовнішній канал). За розкладом — `wait_scan` о 09:00 і 18:00 та `series_scan`.
 
 ### Запуск
 
 Сервіс `worker` у `infra/compose.yaml` використовує образ `app` і стартує після нього (міграції накочує `app`).
 
+## Розсилка в канали
+
+Борда є завжди, Telegram чи notificator — другий канал. `Broadcast` реалізує порт `Messenger` ([chat.md](chat.md#розсилка-в-усі-канали)):
+подія спершу лягає в `board_events` (це доставка в борду), а зовнішній канал отримує її одразу чи задачею `channel_deliver`
+(`application/chat/broadcast.py`).
+
+- Порт `Messenger` лишився, бо його використовують ~30 модулів `application`: розсилка — його реалізація, а адаптер каналу — деталь за нею.
+- Доставка в канал — окрема задача черги: збій Telegram не ламає задачу, що надіслала подію, і не гальмує борду.
+  Власна пауза (до доби) замість `SLATE_JOB_MAX_ATTEMPTS`: нормальна перерва каналу довша за кілька спроб.
+- `board_deliveries(event_id, channel)` памʼятає `sent_id` і версію події, яку канал уже має; доставка й правка
+  порівнюють версії, тож повтор нічого не дублює. Рядок блокується (`FOR UPDATE`) на час відправки.
+- Борда читає події з `board_events` (`BoardRepository.recent`); показ — окрема задача (SL-99).
+
 ## Автор у пошуках і задачах
 
 `searches.user_id` і `waitlist.user_id` — хто додав; NULL — записано до появи авторів. Задачі `search`,
 `search_check`, `stream`, `download`, `download_ready`, `remux`, `wait_check` несуть `user_id` у
-payload і передають його далі. Нова задача в цьому ланцюжку робить так само й читає поле через
+payload і передають його далі. `search`, `stream`, `download` і `download_ready` несуть ще й `channel`
+(`board`, `telegram`, `notificator`; у старих задач його нема): звідки дія, для журналу й для тегів. Нова задача в цьому ланцюжку робить так само й читає поле через
 `payload.get`: у черзі можуть лежати задачі без нього.

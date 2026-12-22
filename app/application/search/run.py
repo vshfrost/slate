@@ -18,11 +18,17 @@ from application.ports.media import (
     TitleMatch,
     WorkDetails,
 )
-from application.ports.messenger import Messenger, OutgoingMessage
+from application.ports.messenger import (
+    Messenger,
+    OutgoingMessage,
+    Subject,
+    SubjectKind,
+)
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.owned import Owned, OwnedLookup
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.ownership import magnet_hash
@@ -90,7 +96,9 @@ class DeliverSearch:
                 text=text,
                 buttons=buttons,
                 image=None if record.match is None else record.match.poster,
-                mention=record.user_id,
+                # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
+                mention=None if record.channel is Channel.BOARD else record.user_id,
+                subject=Subject(SubjectKind.SEARCH, record.id.hex),
             )
         )
         async with self.uow() as tx:
@@ -125,12 +133,13 @@ class RunSearch:
                     search_id,
                     query,
                     None if author is None else UserId.parse(str(author)),
+                    Channel.parse(payload.get("channel")),
                 )
             except IndexUnavailable:
-                await self._fail(query, INDEX_DOWN)
+                await self._fail(query, INDEX_DOWN, search_id)
                 return
             except Exception as error:
-                await self._fail(query, SEARCH_FAILED)
+                await self._fail(query, SEARCH_FAILED, search_id)
                 # Людині вже відповіли: повтор надіслав би помилку ще раз.
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
         if not record.message_id:
@@ -154,7 +163,11 @@ class RunSearch:
             )
 
     async def _prepare(
-        self, search_id: UUID, query: str, user_id: UserId | None
+        self,
+        search_id: UUID,
+        query: str,
+        user_id: UserId | None,
+        channel: Channel | None,
     ) -> SearchRecord:
         """Шукає й зберігає результат ще без повідомлення."""
         match: TitleMatch | None = None
@@ -183,6 +196,7 @@ class RunSearch:
             user_id=user_id,
             title=work.ua or work.en,
             year=work.year,
+            channel=channel,
         )
         # Запис є до перевірок: вони пишуть у нього висновки.
         await self._save(record)
@@ -197,8 +211,8 @@ class RunSearch:
         except CatalogUnavailable:
             return WorkDetails()
 
-    async def _fail(self, query: str, reason: str) -> None:
-        await self.messenger.send(replies.search_failed(query, reason))
+    async def _fail(self, query: str, reason: str, search_id: UUID) -> None:
+        await self.messenger.send(replies.search_failed(query, reason, search_id.hex))
 
     async def _save(self, record: SearchRecord) -> None:
         async with self.uow() as tx:

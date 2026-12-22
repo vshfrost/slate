@@ -2,7 +2,7 @@
 
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
-from application.ports.job_queue import JobQueue
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger
 from application.search import replies
 from domain.identity.channel import Channel
@@ -30,12 +30,13 @@ class StartSearch:
         self, text: str, user_id: UserId, channel: Channel | None = None
     ) -> None:
         query = " ".join(text.split())[:MAX_QUERY]
-        await self._messenger.send(replies.accepted(query))
-        await self._queue.enqueue(
-            SEARCH_JOB,
-            {
-                "search_id": self._ids.new().hex,
-                "query": query,
-                "user_id": str(user_id),
-            },
-        )
+        search_id = self._ids.new().hex
+        await self._messenger.send(replies.accepted(query, search_id))
+        payload: dict[str, JsonValue] = {
+            "search_id": search_id,
+            "query": query,
+            "user_id": str(user_id),
+        }
+        if channel is not None:
+            payload["channel"] = channel.value
+        await self._queue.enqueue(SEARCH_JOB, payload)

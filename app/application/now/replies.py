@@ -85,7 +85,7 @@ def listing(
     ]
     keyboard = _rows(buttons) + ((tuple(turn),) if turn else ())
     return OutgoingMessage(
-        title=TITLE, text="\n".join(lines + warnings), buttons=keyboard
+        title=TITLE, text="\n".join(lines + warnings), buttons=keyboard, local=True
     )
 
 
@@ -99,6 +99,7 @@ def confirm(info_hash: str, title: str, *, until: int, page: int) -> OutgoingMes
                 Button("Ні", Action.NOW, {"p": page}),
             ),
         ),
+        local=True,
     )
 
 
