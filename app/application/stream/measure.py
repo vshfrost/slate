@@ -1,7 +1,8 @@
 """Задача заміру швидкості рою після додавання на стрім.
 
 Замір триває 60 с відрізками по 2 с: кожен — окрема задача, тож він не займає місце воркера надовго.
-Пік, менший за 5 Мбіт/с, у журнал не пишеться: це не швидкість рою, а простій.
+Пік записується в запис журналу `views` завжди, коли його виміряли. У журнал замірів для порад він
+потрапляє, лише коли не менший за 5 Мбіт/с: менший — не швидкість рою, а простій.
 """
 
 from collections.abc import Callable, Mapping
@@ -33,7 +34,7 @@ def measure_payload(
         "seeders": None if row.seeders < 0 else row.seeders,
         "leechers": row.leechers,
         "until": (added_at + MEASURE_FOR).isoformat(),
-        "peak": 0.0,
+        "peak": None,
         "step": 0,
     }
 
@@ -49,7 +50,8 @@ class MeasureSpeed:
         sample_id = UUID(str(payload["sample_id"]))
         info_hash = str(payload["info_hash"])
         until = datetime.fromisoformat(str(payload["until"]))
-        peak = float(str(payload["peak"]))
+        seen = payload["peak"]
+        peak = None if seen is None else float(str(seen))  # None — ще не виміряно
         left = until - self.clock.now()
         gone = False
         if left > timedelta(0):
@@ -58,7 +60,8 @@ class MeasureSpeed:
                     info_hash, min(left, STEP).total_seconds()
                 )
                 gone = speed is None
-                peak = max(peak, speed or 0.0)
+                if speed is not None:
+                    peak = speed if peak is None else max(peak, speed)
             except TorrentsUnavailable:
                 pass  # наступний відрізок спробує знову
         if not gone and self.clock.now() < until:
@@ -69,15 +72,15 @@ class MeasureSpeed:
                 unique_key=f"measure:{sample_id.hex}:{step}",
             )
             return
-        if peak < MIN_PEAK_MBPS:
-            return
         seeders, leechers = payload["seeders"], payload["leechers"]
-        sample = SpeedSample(
-            tracker=str(payload["tracker"]),
-            seeders=None if seeders is None else int(str(seeders)),
-            leechers=None if leechers is None else int(str(leechers)),
-            mbps=peak,
-        )
         async with self.uow() as tx:
-            await tx.viewing.add_sample(sample_id, sample, self.clock.now())
+            await tx.viewing.set_peak_speed(sample_id, peak)
+            if peak is not None and peak >= MIN_PEAK_MBPS:
+                sample = SpeedSample(
+                    tracker=str(payload["tracker"]),
+                    seeders=None if seeders is None else int(str(seeders)),
+                    leechers=None if leechers is None else int(str(leechers)),
+                    mbps=peak,
+                )
+                await tx.viewing.add_sample(sample_id, sample, self.clock.now())
             await tx.commit()

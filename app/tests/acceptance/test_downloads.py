@@ -247,6 +247,7 @@ def watched(
 @when("воркер перевіряє готовність")
 def checks_ready(
     portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
     queue: PostgresJobQueue,
     clock: FakeClock,
     downloads: FakeDownloads,
@@ -259,6 +260,7 @@ def checks_ready(
         queue=queue,
         clock=clock,
         media_server=media_server,
+        viewing=uow,
     )
     _run_due(portal, queue, READY_JOB, watch.execute)
 

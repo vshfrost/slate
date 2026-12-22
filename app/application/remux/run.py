@@ -252,7 +252,11 @@ class AutoRemux:
         return record
 
     async def _finish(self, record: Remux, state: RemuxState, note: str = "") -> None:
-        await self._save(replace(record, state=state, note=note, attempts=0))
+        """Остаточний стан: його ж бачить журнал (`views.remux_result`)."""
+        async with self.remuxes() as tx:
+            await tx.remuxes.save(replace(record, state=state, note=note, attempts=0))
+            await tx.viewing.set_remux_result(record.info_hash, state.value)
+            await tx.commit()
 
     async def _save(self, record: Remux) -> None:
         async with self.remuxes() as tx:

@@ -1,6 +1,10 @@
-"""Задача, що чекає кінця скачування й каже про це в чат."""
+"""Задача, що чекає кінця скачування й каже про це в чат.
 
-from collections.abc import Mapping
+Кожна перевірка запам'ятовує пікову швидкість скачування в задачі; по кінці чи по зникненні торента
+вона йде в запис журналу разом із тривалістю (від додавання, тож перезапуск її не збиває).
+"""
+
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -10,9 +14,11 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import MediaServer, MediaServerUnavailable
 from application.ports.messenger import Messenger
 from application.ports.torrents import Downloads, TorrentsUnavailable
+from application.ports.viewing import ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from domain.identity.ids import UserId
 from domain.releases.ownership import DOWNLOAD_CATEGORY
+from domain.viewing.download_result import MEGA, finished, unfinished
 
 READY_JOB = "download_ready"
 CHECK_EVERY = timedelta(seconds=30)
@@ -28,6 +34,7 @@ def ready_payload(
         "title": title,
         "step": 0,
         "user_id": user_id,
+        "peak": None,
     }
 
 
@@ -38,6 +45,7 @@ class WatchDownload:
     queue: JobQueue
     clock: Clock
     media_server: MediaServer
+    viewing: Callable[[], ViewingUnitOfWork]
     remux: AutoRemux | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
@@ -56,11 +64,14 @@ class WatchDownload:
             ),
             None,
         )
+        peak = _peak(payload, None if torrent is None else torrent.speed)
         if torrent is None:
+            await self._record(str(payload["info_hash"]), peak)
             return
         if torrent.progress < 1:
-            await self._again(payload)
+            await self._again({**payload, "peak": peak})
             return
+        await self._record(torrent.info_hash, peak, size=torrent.size)
         if self.remux is not None:
             await self.remux.request(
                 torrent.info_hash,
@@ -83,6 +94,21 @@ class WatchDownload:
             )
         )
 
+    async def _record(
+        self, info_hash: str, peak: float | None, *, size: int | None = None
+    ) -> None:
+        """Кінець скачування в журнал; `size` нема — торент прибрали до завершення."""
+        now = self.clock.now()
+        async with self.viewing() as tx:
+            for download in await tx.viewing.unfinished_downloads(info_hash):
+                result = (
+                    unfinished(peak)
+                    if size is None
+                    else finished(download.started_at, now, size or download.size, peak)
+                )
+                await tx.viewing.finish_download(download.view_id, result)
+            await tx.commit()
+
     async def _again(self, payload: Mapping[str, JsonValue]) -> None:
         step = int(str(payload["step"])) + 1
         await self.queue.enqueue(
@@ -91,3 +117,13 @@ class WatchDownload:
             unique_key=f"ready:{payload['view_id']}:{step}",
             run_at=self.clock.now() + CHECK_EVERY,
         )
+
+
+def _peak(payload: Mapping[str, JsonValue], speed: int | None) -> float | None:
+    """Найбільша швидкість за перевірки, Мбіт/с; `None` — швидкості ще не бачили."""
+    seen = payload.get("peak")
+    peak = None if seen is None else float(str(seen))
+    if speed is None or speed <= 0:
+        return peak
+    now = speed * 8 / MEGA
+    return now if peak is None else max(peak, now)

@@ -10,6 +10,7 @@ from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts
 from domain.viewing.authorship import Addition
+from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 
 
@@ -51,6 +52,15 @@ class JournalEntry:
     role: str
 
 
+@dataclass(frozen=True, slots=True)
+class UnfinishedDownload:
+    """Скачування в журналі, чий кінець ще не записано."""
+
+    view_id: UUID
+    started_at: datetime
+    size: int  # байт, як знали при додаванні; 0 — невідомо
+
+
 class ViewingRepository(Protocol):
     async def add_view(self, view: View) -> bool:
         """Повторний запис з тим самим id нічого не додає й повертає `False`."""
@@ -82,6 +92,20 @@ class ViewingRepository(Protocol):
         self, sample_id: UUID, sample: SpeedSample, measured_at: datetime
     ) -> bool:
         """Повторний запис з тим самим id нічого не додає."""
+        ...
+
+    async def set_peak_speed(self, view_id: UUID, peak_mbps: float | None) -> None:
+        """Пікова швидкість заміру стріму в записі журналу; `None` — не виміряно."""
+        ...
+
+    async def unfinished_downloads(self, info_hash: str) -> list[UnfinishedDownload]:
+        """Скачування цього торента, чий кінець ще не записано."""
+        ...
+
+    async def finish_download(self, view_id: UUID, result: DownloadResult) -> None: ...
+
+    async def set_remux_result(self, info_hash: str, result: str) -> None:
+        """Результат авторемуксу в усіх записах скачування цього торента."""
         ...
 
 
