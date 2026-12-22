@@ -22,6 +22,7 @@ from application.ports.setup import (
     LibrarySpec,
     LidPower,
     Network,
+    PortProbe,
     ProwlarrAccess,
     ProwlarrServer,
     QBittorrentApi,
@@ -1036,6 +1037,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
     power: LidPower | None = None,
     system: SystemInfo | None = None,
     legacy: LegacyImport | None = None,
+    ports: PortProbe | None = None,
     group_wait_seconds: float = 60.0,
     service_user: str = "slate",
 ) -> Sequence[Step]:

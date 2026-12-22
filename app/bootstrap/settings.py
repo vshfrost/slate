@@ -49,6 +49,8 @@ class Settings(BaseSettings):
     environment: Literal["dev", "test", "staging", "prod"] = "dev"
     api_host: str = "127.0.0.1"
     api_port: int = Field(default=8000, ge=1, le=65535)
+    lan_ip: str | None = None
+    allowed_hosts: tuple[str, ...] = ()
     # Публічний префікс за reverse proxy: https://<host>/slate/…
     base_path: str = Field(
         default="/slate",
