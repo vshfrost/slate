@@ -3,9 +3,10 @@
 import shutil
 from collections.abc import Sequence
 from dataclasses import dataclass, replace
-from datetime import date
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
+from uuid import uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -15,15 +16,26 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.ports.played import Played
+from application.ports.viewing import View
+from application.works.poster import POSTER_JOB, FetchPoster, WorkPoster
 from bootstrap.import_legacy import main
+from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from infrastructure.clock import SystemClock
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.ids import SequentialIds
 from tests.support.legacy_catalog import LegacyJellyfin
+from tests.support.posters import FakePosters
 from tests.support.telegram import register_person
 
-scenarios("features/legacy_import.feature", "features/legacy_import_errors.feature")
+scenarios(
+    "features/legacy_import.feature",
+    "features/legacy_import_errors.feature",
+    "features/legacy_import_works.feature",
+)
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
 OWNER = ["--waitlist-owner", "ivan"]
@@ -391,3 +403,165 @@ def imported_for_mapped(
 ) -> Outcome:
     arguments = [str(folder), "--waitlist-owner", owner, flag, value]
     return run(capsys, arguments)
+
+
+# --- Старі записи отримують твір і постер (features/legacy_import_works.feature) ---
+
+
+@given(
+    parsers.parse(
+        'Jellyfin знає фільм "{title}" з id {tmdb:d}, українською "{ua}", '
+        '{year:d} року, постер "{poster}"'
+    )
+)
+def jellyfin_knows(
+    jellyfin: LegacyJellyfin, title: str, tmdb: int, ua: str, year: int, poster: str
+) -> None:
+    jellyfin.add(title, "movie", tmdb, year, ua, poster)
+
+
+@given(parsers.parse('у базі є додавання "{title}" без твору'))
+def view_without_work(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, title: str
+) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.viewing.add_view(
+                View(
+                    id=uuid4(),
+                    user_id=UserId(uuid4()),
+                    title=title,
+                    quality="1080p",
+                    tracker="Toloka",
+                    info_hash="",
+                    watched_at=datetime(2026, 4, 1, tzinfo=UTC),
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(
+    parsers.parse(
+        'у базі є запис «переглянуто» фільм "{title}" {year:d} року без твору'
+    )
+)
+def played_without_work(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, title: str, year: int
+) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.played.add(
+                Played(
+                    id=uuid4(),
+                    key=f"movie:{title}:{year}",
+                    kind="movie",
+                    title=title,
+                    year=year,
+                    season=None,
+                    last_episode=None,
+                    played_at=datetime(2026, 4, 2, tzinfo=UTC),
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given("Jellyfin знову відповідає")
+@when("Jellyfin знову відповідає")
+def jellyfin_up(jellyfin: LegacyJellyfin) -> None:
+    jellyfin.down = False
+
+
+@when("запускаємо імпорт без старих файлів", target_fixture="outcome")
+def imported_without_files(capsys: pytest.CaptureFixture[str]) -> Outcome:
+    return run(capsys, [])
+
+
+@given("воркер виконує задачі постерів")
+@when("воркер виконує задачі постерів")
+def runs_posters(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    posters: FakePosters,
+) -> None:
+    queue = PostgresJobQueue(engine, SystemClock())
+    fetch = FetchPoster(uow=uow, posters=posters)
+
+    async def run_all() -> None:
+        while (job := await queue.claim("test")) is not None:
+            if job.kind == POSTER_JOB:
+                await fetch.execute(job.payload)
+            await queue.complete(job.id, attempt=job.attempts)
+
+    portal.call(run_all)
+
+
+@pytest.fixture
+def posters() -> FakePosters:
+    return FakePosters()
+
+
+def _work_of(
+    portal: BlockingPortal, engine: AsyncEngine, table: str, column: str, value: str
+) -> Any:
+    [found] = rows(
+        portal,
+        engine,
+        f"SELECT r.work_id, w.tmdb_id FROM {table} r "  # noqa: S608 - значення з тексту сценарію
+        f"LEFT JOIN works w ON w.id = r.work_id WHERE r.{column} = '{value}'",
+    )
+    return found
+
+
+@then(parsers.parse('запис історії "{title}" належить твору з id {tmdb:d}'))
+def view_has_work(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, tmdb: int
+) -> None:
+    assert _work_of(portal, engine, "views", "title", title).tmdb_id == tmdb
+
+
+@then(parsers.parse('запис історії "{title}" без твору'))
+def view_has_no_work(portal: BlockingPortal, engine: AsyncEngine, title: str) -> None:
+    assert _work_of(portal, engine, "views", "title", title).work_id is None
+
+
+@then(parsers.parse('запис «переглянуто» "{title}" належить твору з id {tmdb:d}'))
+def played_has_work(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, tmdb: int
+) -> None:
+    assert _work_of(portal, engine, "played", "title", title).tmdb_id == tmdb
+
+
+@then(parsers.parse("в журналі творів {count:d}"))
+def works_count(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    [found] = rows(portal, engine, "SELECT count(*) AS n FROM works")
+    assert found.n == count
+
+
+@then(parsers.parse("slate віддає копію постера твору з id {tmdb:d}"))
+def serves_copy(
+    portal: BlockingPortal, engine: AsyncEngine, uow: UnitOfWorkFactory, tmdb: int
+) -> None:
+    [found] = rows(
+        portal,
+        engine,
+        f"SELECT id, poster_url FROM works WHERE tmdb_id = {tmdb}",  # noqa: S608
+    )
+    full = portal.call(lambda: WorkPoster(uow=uow).execute(found.id))
+    small = portal.call(lambda: WorkPoster(uow=uow).execute(found.id, small=True))
+    assert full == f"image:{found.poster_url}".encode()
+    assert small is not None
+
+
+@then("задач постера в черзі немає")
+def no_poster_jobs(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    [found] = rows(
+        portal,
+        engine,
+        f"SELECT count(*) AS n FROM jobs WHERE kind = '{POSTER_JOB}' AND state = 'queued'",  # noqa: S608
+    )
+    assert found.n == 0
