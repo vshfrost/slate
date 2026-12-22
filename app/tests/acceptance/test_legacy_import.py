@@ -443,7 +443,7 @@ def board_author_is(
         str(row.user_id): row.name
         for row in rows(portal, engine, "SELECT user_id, name FROM telegram_users")
     }
-    assert names[str(author.id)] == name
+    assert names[str(author.id.value)] == name
 
 
 @then("всі записи історії й листа очікування належать автору дій з борди")
@@ -453,4 +453,4 @@ def owned_by_board_author(
     author = _board_author(portal, uow)
     for sql in ("SELECT user_id FROM views", "SELECT user_id FROM waitlist"):
         owners = {row.user_id for row in rows(portal, engine, sql)}
-        assert owners == {author.id}, sql
+        assert owners == {author.id.value}, sql
