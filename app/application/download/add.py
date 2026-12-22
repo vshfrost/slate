@@ -33,6 +33,7 @@ from application.stream.naming import (
     history_quality,
     is_series,
     named_by_files,
+    release_facts,
     release_names,
     release_title,
     verify_files,
@@ -196,6 +197,7 @@ class DownloadRelease:
                     downloaded=True,
                     size=row.size,
                     series=_is_tv(record.match) or is_series(row.title),
+                    **release_facts(row),
                 )
             )
             await tx.commit()
