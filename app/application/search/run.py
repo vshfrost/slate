@@ -3,7 +3,6 @@
 Після останньої перевірки `DeliverSearch` надсилає результат новим повідомленням.
 """
 
-import asyncio
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -249,10 +248,8 @@ class RunSearch:
         episodes: dict[int, int | None] = {}
         if match is not None and ranked:
             try:
-                runtime, original = await asyncio.gather(
-                    self.catalog.runtime_min(match),
-                    self.catalog.original_language(match),
-                )
+                runtime = await self.catalog.runtime_min(match)
+                original = await self.catalog.original_language(match)
                 episodes = await self._season_episodes(match, ranked)
             except CatalogUnavailable:
                 catalog_down = True
