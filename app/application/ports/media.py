@@ -34,6 +34,7 @@ class WorkDetails:
     ua: str = ""
     en: str = ""
     year: int | None = None
+    overview: str = ""
 
 
 class ReleaseIndex(Protocol):

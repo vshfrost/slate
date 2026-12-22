@@ -42,6 +42,7 @@ from application.stream.naming import (
     release_title,
     verify_files,
 )
+from application.works.link import LinkWork
 from domain.identity.ids import UserId
 from domain.releases.library import (
     StrmEntry,
@@ -88,6 +89,7 @@ class StreamRelease:
     series: RegisterSeries
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
+    works: LinkWork | None = None  # без нього додавання не звʼязується з твором
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""

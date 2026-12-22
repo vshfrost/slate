@@ -39,6 +39,7 @@ from application.stream.naming import (
     verify_files,
 )
 from application.temporary_torrents import TemporaryTorrents
+from application.works.link import LinkWork
 from domain.identity.ids import UserId
 from domain.releases.library import feature_files
 from domain.releases.ownership import DOWNLOAD_CATEGORY
@@ -75,6 +76,7 @@ class DownloadRelease:
     remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
+    works: LinkWork | None = None  # без нього додавання не звʼязується з твором
     # Перевірка місця й додавання — по одному: інакше двоє разом перевищили б ліміт.
     turn: AbstractAsyncContextManager[object] = field(default_factory=nullcontext)
 

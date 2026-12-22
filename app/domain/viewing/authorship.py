@@ -9,6 +9,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from domain.identity.ids import UserId
 
@@ -26,6 +27,7 @@ class Addition:
     title: str
     series: bool  # роздача серіалу
     added_at: datetime
+    work_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
