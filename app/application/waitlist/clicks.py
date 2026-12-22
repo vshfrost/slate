@@ -65,7 +65,7 @@ class WaitClicks:
         number: int,
         user_id: UserId,
     ) -> None:
-        """Ті самі задачі, що й із картки пошуку; запис прибере задача, коли вдасться."""
+        """Ті самі задачі, що й з номера пошуку; запис прибере задача, коли вдасться."""
         stream = action is Action.WAIT_STREAM
         adding = stream_replies.adding if stream else search_replies.downloading
         sent = await self.messenger.send(adding(number))

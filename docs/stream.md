@@ -1,6 +1,6 @@
 # Стрім у Jellyfin
 
-«▶️ Стрім» на картці роздачі → задача `stream` (`application/stream/run.py`): торент назовсім у TorrServer →
+Номер із ▶️ (або «▶️ Стрім» у питанні про роздачу, [search.md](search.md)) → задача `stream` (`application/stream/run.py`): торент назовсім у TorrServer →
 `.strm` у теку бібліотеки → запис в історію → оновлення бібліотек Jellyfin. Далі задачі `measure` заміряють швидкість.
 
 ## Файли

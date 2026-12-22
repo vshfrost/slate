@@ -18,7 +18,7 @@ from application.ports.torrents import (
 
 logger = logging.getLogger(__name__)
 
-_TIMEOUT = 5.0  # повільний qBittorrent не гальмує пошук і картку
+_TIMEOUT = 5.0  # повільний qBittorrent не гальмує пошук і відповідь на номер
 _ETA_UNKNOWN = 8_640_000  # так qBittorrent позначає «нескінченність»
 _PIECE_READY = 2
 _BOUNDARY = "slate-qbit-upload"

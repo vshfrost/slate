@@ -47,7 +47,7 @@
 - `Scheduler.tick()` викликається в циклі воркера. Для кожного запису `ScheduleEntry` бере останній слот cron-виразу не пізніше за «зараз» у зоні `SLATE_TIMEZONE` (за замовчуванням `Europe/Kyiv`) і ставить задачу з ключем `schedule:<назва>:<слот у UTC>`. Ключ унікальний, тож два воркери ставлять рівно одну задачу на слот.
 - Слот, що минув давніше за `SLATE_SCHEDULE_GRACE_SECONDS`, не наздоганяємо: воркер після простою не запускає давно минулі слоти.
 - Cron: п'ять полів, `*`, числа, діапазони, кроки, списки; без імен місяців і днів. Година, якої нема через перехід на літній час, пропускається; година, що повторюється, рахується один раз.
-- Записи розкладу і обробники задач реєструються в `bootstrap/worker.py` (`SCHEDULE` і `schedule`, `job_handlers`). Зараз є задачі `search` (пошук із чату), `search_check` (перевірка роздачі під час пошуку), `search_deliver` (надсилання результату), `check` (кнопка «🔎 Перевірити»), `stream` і `measure` ([stream.md](stream.md)), `stream_remove` ([now.md](now.md)), `remux` ([remux.md](remux.md), окрема смуга), `download` і `download_ready` ([download.md](download.md)), `wait_scan` і `wait_check` ([waitlist.md](waitlist.md)), `series_scan`, `series_check` і `series_notify` ([series.md](series.md)). За розкладом — `wait_scan` о 09:00 і 18:00 та `series_scan`.
+- Записи розкладу і обробники задач реєструються в `bootstrap/worker.py` (`SCHEDULE` і `schedule`, `job_handlers`). Зараз є задачі `search` (пошук із чату), `search_check` (перевірка роздачі під час пошуку), `search_deliver` (надсилання результату), `stream` і `measure` ([stream.md](stream.md)), `stream_remove` ([now.md](now.md)), `remux` ([remux.md](remux.md), окрема смуга), `download` і `download_ready` ([download.md](download.md)), `wait_scan` і `wait_check` ([waitlist.md](waitlist.md)), `series_scan`, `series_check` і `series_notify` ([series.md](series.md)). За розкладом — `wait_scan` о 09:00 і 18:00 та `series_scan`.
 
 ### Запуск
 
@@ -56,6 +56,6 @@
 ## Автор у пошуках і задачах
 
 `searches.user_id` і `waitlist.user_id` — хто додав; NULL — записано до появи авторів. Задачі `search`,
-`search_check`, `check`, `stream`, `download`, `download_ready`, `remux`, `wait_check` несуть `user_id` у
+`search_check`, `stream`, `download`, `download_ready`, `remux`, `wait_check` несуть `user_id` у
 payload і передають його далі. Нова задача в цьому ланцюжку робить так само й читає поле через
 `payload.get`: у черзі можуть лежати задачі без нього.

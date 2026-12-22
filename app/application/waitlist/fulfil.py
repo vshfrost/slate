@@ -13,7 +13,7 @@ class FulfilWait:
     uow: Callable[[], WaitlistUnitOfWork]
 
     async def __call__(self, payload: Mapping[str, JsonValue]) -> None:
-        """Задачі з картки пошуку не мають `wait_id` і лист не чіпають."""
+        """Задачі з номера пошуку не мають `wait_id` і лист не чіпають."""
         if "wait_id" not in payload:
             return
         async with self.uow() as tx:

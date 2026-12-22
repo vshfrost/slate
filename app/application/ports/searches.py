@@ -14,7 +14,7 @@ SEARCH_TTL = timedelta(hours=24)
 
 @dataclass(frozen=True, slots=True, kw_only=True)
 class SearchRow:
-    """Рядок видачі: усе для повідомлення й картки. `link` — без apikey, у чат не йде."""
+    """Рядок видачі: усе для видачі й запуску стріму чи скачування. `link` — без apikey, у чат не йде."""
 
     title: str
     link: str
