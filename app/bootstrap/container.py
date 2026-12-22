@@ -46,6 +46,8 @@ from application.watched.clicks import WatchedClicks
 from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
+from application.works.link import LinkWork
+from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings, TelegramChat
 from domain.identity.channel import Channel
@@ -61,6 +63,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
+from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
@@ -106,6 +109,8 @@ class Container:
     scan_series: ScanSeries
     check_series: CheckSeries
     record_playback: RecordPlayback
+    fetch_poster: FetchPoster
+    work_poster: WorkPoster
 
 
 def build_container(settings: Settings) -> Container:
@@ -209,6 +214,7 @@ def build_container(settings: Settings) -> Container:
         queue=queue,
         owned=owned,
     )
+    link_work = LinkWork(uow=unit_of_work, ids=UuidGenerator(), queue=queue)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
     watched_list = WatchedList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
@@ -335,6 +341,7 @@ def build_container(settings: Settings) -> Container:
                 times=settings.series_check_times,
             ),
             fulfilled=fulfil_wait,
+            works=link_work,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -352,6 +359,7 @@ def build_container(settings: Settings) -> Container:
             temporary=temporary_torrents,
             remux=auto_remux,
             fulfilled=fulfil_wait,
+            works=link_work,
             turn=asyncio.Lock(),
         ),
         watch_download=WatchDownload(
@@ -399,6 +407,11 @@ def build_container(settings: Settings) -> Container:
             chain=chain,
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
+        fetch_poster=FetchPoster(
+            uow=unit_of_work,
+            posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
+        ),
+        work_poster=WorkPoster(uow=unit_of_work),
         scan_series=ScanSeries(
             uow=unit_of_work,
             queue=queue,

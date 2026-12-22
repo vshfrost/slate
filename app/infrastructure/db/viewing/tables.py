@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import BigInteger, DateTime, String, Text, false, text
+from sqlalchemy import BigInteger, DateTime, ForeignKey, String, Text, false, text
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -39,6 +39,10 @@ class ViewRow(Base):
     download_seconds: Mapped[float | None]
     download_complete: Mapped[bool | None]
     remux_result: Mapped[str | None] = mapped_column(Text)
+    # NULL — додавання без твору (старі записи).
+    work_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("works.id", ondelete="SET NULL"), index=True
+    )
     # Звідки додали: board, telegram чи notificator. NULL — невідомо (записи до появи колонки).
     channel: Mapped[str | None] = mapped_column(String(16))
 

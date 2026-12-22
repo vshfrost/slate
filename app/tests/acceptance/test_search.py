@@ -9,7 +9,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
-from datetime import time, timedelta
+from datetime import UTC, datetime, time, timedelta
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -28,6 +28,7 @@ from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
 from application.now.show import NowList
+from application.played.record import PlaybackEvent, RecordPlayback
 from application.ports.job_queue import Job
 from application.ports.media import MovieRuntimes, TitleMatch, WorkDetails
 from application.ports.messenger import (
@@ -52,6 +53,8 @@ from application.search.start import SEARCH_JOB, StartSearch
 from application.series.register import RegisterSeries
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
 from application.stream.run import STREAM_JOB, StreamRelease
+from application.works.link import LinkWork
+from application.works.poster import POSTER_JOB, FetchPoster, WorkPoster
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.identity.access import Action
@@ -61,6 +64,7 @@ from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
+from domain.works.work import Work as JournalWork
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.runtimes.repository import StoredMovieRuntimes
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
@@ -79,6 +83,7 @@ from tests.support.jellyfin_catalog import (
 )
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.posters import FakePosters
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
 from tests.support.torrents import (
@@ -132,6 +137,8 @@ scenarios(
     "features/search_other_options.feature",
     "features/stream_files.feature",
     "features/download_files.feature",
+    "features/journal_works.feature",
+    "features/journal_works_merge.feature",
 )
 
 GB = 1024**3
@@ -905,7 +912,9 @@ def clicks_button(
     label: str,
 ) -> None:
     button = next((b for b in _buttons(messenger) if b.text == label), None)
-    assert button is not None, f"кнопки {label!r} нема"
+    assert button is not None, (
+        f"кнопки {label!r} нема, є {[b.text for b in _buttons(messenger)]}"
+    )
     data = {"action": button.action.value, **button.args}
     portal.call(clicks.execute, ChatPerson("1002"), data)
 
@@ -1456,6 +1465,13 @@ def stream_setup(tmp_path: Path) -> StreamSetup:
 
 
 @pytest.fixture
+def works(
+    uow: UnitOfWorkFactory, ids: SequentialIds, queue: PostgresJobQueue
+) -> LinkWork:
+    return LinkWork(uow=uow, ids=ids, queue=queue)
+
+
+@pytest.fixture
 def media_server() -> FakeMediaServer:
     return FakeMediaServer()
 
@@ -1469,6 +1485,7 @@ def _stream_release(
     catalog: FakeCatalog,
     streamer: FakeStreamer,
     media_server: FakeMediaServer,
+    works: LinkWork,
 ) -> StreamRelease:
     return StreamRelease(
         searches=uow,
@@ -1484,6 +1501,7 @@ def _stream_release(
         series=RegisterSeries(
             uow=uow, catalog=catalog, clock=clock, times=(time(9), time(18))
         ),
+        works=works,
     )
 
 
@@ -1503,6 +1521,7 @@ def run_stream(
     catalog: FakeCatalog,
     streamer: FakeStreamer,
     media_server: FakeMediaServer,
+    works: LinkWork,
     portal: BlockingPortal,
     last_payloads: dict[str, Any],
 ) -> Callable[..., None]:
@@ -1520,6 +1539,7 @@ def run_stream(
             catalog,
             streamer,
             media_server,
+            works,
         )
         portal.call(use_case.execute, last_payloads[STREAM_JOB])
 
@@ -1801,6 +1821,7 @@ def run_download(
     catalog: FakeCatalog,
     streamer: FakeStreamer,
     downloads: FakeDownloads,
+    works: LinkWork,
     portal: BlockingPortal,
     last_payloads: dict[str, Any],
 ) -> Callable[..., None]:
@@ -1820,6 +1841,7 @@ def run_download(
             streamer=streamer,
             downloads=downloads,
             fulfilled=None,
+            works=works,
         )
         portal.call(use_case.execute, last_payloads[DOWNLOAD_JOB])
 
@@ -1970,6 +1992,14 @@ def release_episodes(streamer: FakeStreamer, first: int, last: int) -> None:
     streamer.file_list = [
         TorrentFile(n, 900 * 1024**2, f"Dune/Dune.S01E{n:02d}.mkv")
         for n in range(first, last + 1)
+    ]
+
+
+@given(parsers.parse('у роздачі "{link}" серії сезону {season:d}'))
+def season_files(streamer: FakeStreamer, link: str, season: int) -> None:
+    streamer.files_by_hash[info_hash_of(link)] = [
+        TorrentFile(n, 900 * 1024**2, f"Dune/Dune.S{season:02d}E{n:02d}.mkv")
+        for n in (1, 2)
     ]
 
 
@@ -2229,6 +2259,7 @@ def two_downloads(
     catalog: FakeCatalog,
     streamer: FakeStreamer,
     downloads: FakeDownloads,
+    works: LinkWork,
 ) -> None:
     _click(portal, clicks, _first_pick(messenger, Action.DOWNLOAD))
     job = portal.call(_claim, queue, DOWNLOAD_JOB)
@@ -2244,6 +2275,7 @@ def two_downloads(
         downloads=downloads,
         remux=None,
         fulfilled=None,
+        works=works,
     )
     listing = downloads.torrents
 
@@ -2747,3 +2779,270 @@ def journal_average(portal: BlockingPortal, engine: AsyncEngine, value: str) -> 
     assert _journal_number(entry, "average_mbps") == pytest.approx(
         _expected_number(value)
     )
+
+
+# --- Журнал привʼязує додавання до твору (features/journal_works*.feature) ---
+
+
+@pytest.fixture
+def posters() -> FakePosters:
+    return FakePosters()
+
+
+@pytest.fixture
+def record(uow: UnitOfWorkFactory, ids: SequentialIds) -> RecordPlayback:
+    return RecordPlayback(uow=uow, ids=ids)
+
+
+@given(
+    parsers.parse(
+        'TMDB знає "{title}" мовою "{language}" як "{other}" з id {tmdb:d} і постером "{poster}"'
+    )
+)
+def tmdb_knows_with_id(
+    catalog: FakeCatalog,
+    title: str,
+    language: str,
+    other: str,
+    tmdb: int,
+    poster: str,
+) -> None:
+    catalog.matches[title, language] = TitleMatch(
+        tmdb_id=tmdb, kind="movie", title=other, poster=poster
+    )
+
+
+@given(parsers.parse('опис твору за TMDB: "{overview}"'))
+def tmdb_overview(catalog: FakeCatalog, overview: str) -> None:
+    catalog.work = replace(catalog.work, overview=overview)
+
+
+@given("TMDB знову працює")
+def tmdb_up(catalog: FakeCatalog) -> None:
+    catalog.down = False
+
+
+@given("завантаження постерів не працює")
+def posters_down(posters: FakePosters) -> None:
+    posters.down = True
+
+
+@when("завантаження постерів знову працює")
+def posters_up(posters: FakePosters) -> None:
+    posters.down = False
+
+
+@when("минає час до повтору задачі постера")
+def poster_retry_time(clock: FakeClock) -> None:
+    clock.advance(timedelta(hours=1))
+
+
+@when("воркер виконує задачу постера")
+def runs_poster(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    uow: UnitOfWorkFactory,
+    posters: FakePosters,
+    clock: FakeClock,
+) -> None:
+    fetch = FetchPoster(uow=uow, posters=posters)
+    processor = JobProcessor(
+        queue=queue,
+        handlers={POSTER_JOB: fetch.execute},
+        retry=RetryPolicy(
+            max_attempts=5,
+            base_delay=timedelta(minutes=1),
+            max_delay=timedelta(minutes=1),
+        ),
+        clock=clock,
+        worker_id="test",
+    )
+
+    async def run() -> None:
+        while (job := await queue.claim("test")) is not None:
+            if job.kind == POSTER_JOB:
+                await processor.execute(job)
+                return
+            await queue.complete(job.id, attempt=job.attempts)
+        raise AssertionError("задачі постера нема в черзі")
+
+    portal.call(run)
+
+
+@then("задача постера чекає повтору")
+def poster_waits(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    rows = _rows(
+        portal, engine, "SELECT state, attempts FROM jobs WHERE kind = 'poster'"
+    )
+    assert rows == [("queued", 1)]
+
+
+def _works(portal: BlockingPortal, uow: UnitOfWorkFactory) -> list[JournalWork]:
+    async def read() -> list[JournalWork]:
+        async with uow() as tx:
+            return await tx.works.listing()
+
+    return portal.call(read)
+
+
+def _one_work(portal: BlockingPortal, uow: UnitOfWorkFactory) -> JournalWork:
+    found = _works(portal, uow)
+    assert len(found) == 1, f"творів у журналі: {len(found)}"
+    return found[0]
+
+
+@then(
+    parsers.re(
+        r'у журналі один твір: (?P<kind>фільм|серіал) "(?P<title>[^"]+)" / "(?P<other>[^"]+)"'
+        r"(?:, рік (?P<year>\d+))?, id TMDB (?P<tmdb>\d+)$"
+    )
+)
+def one_work(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    kind: str,
+    title: str,
+    other: str,
+    year: str | None,
+    tmdb: str,
+) -> None:
+    work = _one_work(portal, uow)
+    assert (work.kind, work.title, work.other_title, work.tmdb_id) == (
+        "movie" if kind == "фільм" else "tv",
+        title,
+        other,
+        int(tmdb),
+    )
+    if year is not None:
+        assert work.year == int(year)
+
+
+@then(parsers.parse('у журналі один твір без id TMDB і постера: фільм "{title}"'))
+def one_work_unknown(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, title: str
+) -> None:
+    work = _one_work(portal, uow)
+    assert (work.kind, work.title, work.tmdb_id, work.poster_url) == (
+        "movie",
+        title,
+        None,
+        None,
+    )
+
+
+@then(parsers.parse('опис твору "{overview}"'))
+def work_overview(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, overview: str
+) -> None:
+    assert _one_work(portal, uow).overview == overview
+
+
+@then(parsers.parse('адреса постера твору "{url}"'))
+def work_poster_url(portal: BlockingPortal, uow: UnitOfWorkFactory, url: str) -> None:
+    assert _one_work(portal, uow).poster_url == url
+
+
+@then(parsers.re(r"додавань у журналі: (?P<count>\d+), усі належать цьому твору$"))
+def additions_linked(
+    portal: BlockingPortal, engine: AsyncEngine, uow: UnitOfWorkFactory, count: str
+) -> None:
+    work = _one_work(portal, uow)
+    view_ids = [row[0] for row in _rows(portal, engine, "SELECT id FROM views")]
+    assert len(view_ids) == int(count)
+
+    async def linked() -> list[UUID | None]:
+        async with uow() as tx:
+            return [
+                None
+                if (found := await tx.works.of_view(UUID(str(v)))) is None
+                else found.id
+                for v in view_ids
+            ]
+
+    assert portal.call(linked) == [work.id] * int(count)
+
+
+def _served(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, *, small: bool
+) -> bytes | None:
+    work = _one_work(portal, uow)
+    return portal.call(lambda: WorkPoster(uow=uow).execute(work.id, small=small))
+
+
+@then(parsers.parse('slate віддає постер твору "{image}"'))
+def serves_poster(portal: BlockingPortal, uow: UnitOfWorkFactory, image: str) -> None:
+    assert _served(portal, uow, small=False) == image.encode()
+
+
+@then(parsers.parse('slate віддає менший постер твору "{image}"'))
+def serves_small_poster(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, image: str
+) -> None:
+    assert _served(portal, uow, small=True) == image.encode()
+
+
+@then("постера твору slate не віддає")
+def no_poster(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
+    assert _served(portal, uow, small=False) is None
+    assert _served(portal, uow, small=True) is None
+
+
+@given(parsers.parse('фільм "{title}" {year:d} додивились до кінця "{at}"'))
+@when(parsers.parse('фільм "{title}" {year:d} додивились до кінця "{at}"'))
+def movie_finished(
+    portal: BlockingPortal, record: RecordPlayback, title: str, year: int, at: str
+) -> None:
+    event = PlaybackEvent(
+        notification_type="PlaybackStop",
+        item_type="Movie",
+        played_to_completion=True,
+        name=title,
+        year=year,
+        at=datetime.strptime(at, "%Y-%m-%d %H:%M").replace(tzinfo=UTC),
+    )
+    portal.call(record.execute, event)
+
+
+@given(parsers.parse('людина залишила нотатку "{note}" до переглянутого'))
+def leaves_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> None:
+    async def write() -> None:
+        async with uow() as tx:
+            (played,) = await tx.played.recent(limit=5, offset=0)
+            assert played.added_by is not None
+            assert await tx.played.set_note(played.id, note, author=played.added_by)
+            await tx.commit()
+
+    portal.call(write)
+
+
+@then("запис переглянутого належить цьому твору")
+def played_has_work(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
+    work = _one_work(portal, uow)
+
+    async def read() -> UUID | None:
+        async with uow() as tx:
+            (played,) = await tx.played.recent(limit=5, offset=0)
+            found = await tx.works.of_played(played.id)
+            return None if found is None else found.id
+
+    assert portal.call(read) == work.id
+
+
+@then("запис переглянутого без твору")
+def played_without_work(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
+    async def read() -> JournalWork | None:
+        async with uow() as tx:
+            (played,) = await tx.played.recent(limit=5, offset=0)
+            return await tx.works.of_played(played.id)
+
+    assert portal.call(read) is None
+
+
+@then(parsers.parse('нотатка переглянутого "{note}"'))
+def played_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> None:
+    async def read() -> str:
+        async with uow() as tx:
+            (played,) = await tx.played.recent(limit=5, offset=0)
+            return played.note
+
+    assert portal.call(read) == note

@@ -2,7 +2,7 @@
 
 from collections.abc import Sequence
 from contextlib import suppress
-from dataclasses import replace
+from dataclasses import dataclass, replace
 from typing import Any
 
 from application.ports.media import CatalogUnavailable, TitleCatalog, WorkDetails
@@ -14,6 +14,7 @@ from domain.releases.seasons import SEASON, title_episodes
 from domain.releases.stream_title import StreamRow, WorkNames, build_title
 from domain.search.file_names import Chosen, FilesVerdict, check_files
 from domain.search.releases import other_language
+from domain.works.work import WorkFacts
 
 _SHOWN = 3  # файлів у поясненні відмови
 _NAME = 100
@@ -35,13 +36,20 @@ def release_title(row: SearchRow, names: WorkNames, year: int | None) -> str:
     )
 
 
-async def release_names(
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ReleaseWork:
+    names: WorkNames
+    year: int | None
+    work: WorkFacts  # твір для журналу; без id TMDB, коли збіг не певний
+
+
+async def release_work(
     catalog: TitleCatalog, record: SearchRecord, row: SearchRow
-) -> tuple[WorkNames, int | None]:
-    """Назви двома мовами й рік.
+) -> ReleaseWork:
+    """Назви двома мовами, рік і твір для журналу.
 
     Каталог знайшов твір за запитом, а не за обраною роздачею: якщо збіг сумнівний чи тип або рік фільму
-    не збігаються, назву й рік беремо з роздачі, щоб вона не лягла в чужу теку.
+    не збігаються, назву й рік беремо з роздачі, щоб вона не лягла в чужу теку; твір тоді без id і постера.
     """
     match = record.match
     released = release_year(row.title)
@@ -65,8 +73,36 @@ async def release_names(
             and abs(released - work.year) > 1
         )
         if not other_film and (work.ua or work.en):
-            return WorkNames(work.ua, work.en), work.year or released
-    return WorkNames(en=library_name(WorkNames(), row.title)), released
+            year = work.year or released
+            return ReleaseWork(
+                names=WorkNames(work.ua, work.en),
+                year=year,
+                work=WorkFacts(
+                    kind=match.kind,
+                    title=work.ua or work.en,
+                    other_title=work.en if work.ua else "",
+                    year=year,
+                    tmdb_id=match.tmdb_id,
+                    imdb_id=match.imdb_id,
+                    overview=work.overview,
+                    poster_url=match.poster,
+                ),
+            )
+    names = WorkNames(en=library_name(WorkNames(), row.title))
+    series = (match is not None and match.kind == "tv") or is_series(row.title)
+    return ReleaseWork(
+        names=names,
+        year=released,
+        work=WorkFacts(kind="tv" if series else "movie", title=names.en, year=released),
+    )
+
+
+async def release_names(
+    catalog: TitleCatalog, record: SearchRecord, row: SearchRow
+) -> tuple[WorkNames, int | None]:
+    """Назви двома мовами й рік (див. `release_work`)."""
+    resolved = await release_work(catalog, record, row)
+    return resolved.names, resolved.year
 
 
 def is_series(release: str) -> bool:

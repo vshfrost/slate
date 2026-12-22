@@ -24,6 +24,7 @@ class Played:
     played_at: datetime
     note: str = ""
     added_by: UserId | None = None  # хто додав роздачу; None — невідомо
+    work_id: UUID | None = None  # твір додавання; None — невідомо
 
 
 class PlayedRepository(Protocol):

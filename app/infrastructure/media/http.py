@@ -45,6 +45,24 @@ def _read_json(service: str, request: urllib.request.Request, timeout: float) ->
     raise RequestFailed(f"{service} не відповідає: {reason}", status) from None
 
 
+def get_bytes(service: str, url: str, *, timeout: float) -> bytes:
+    """GET без розбору: картинка. Лише https; текст помилок без адреси."""
+    if not url.startswith("https://"):
+        raise RequestFailed(f"{service}: адреса не https")
+    request = urllib.request.Request(url)  # noqa: S310 (лише https, перевірено вище)
+    try:
+        with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
+            body: bytes = response.read(MAX_BODY)
+            return body
+    except urllib.error.HTTPError as error:
+        reason, status = f"HTTP {error.code}", error.code
+        error.close()
+    except (OSError, http.client.HTTPException) as error:
+        reason, status = type(error).__name__, None
+    logger.warning("%s не відповідає: %s", service, reason)
+    raise RequestFailed(f"{service} не відповідає: {reason}", status) from None
+
+
 def post_json(
     service: str,
     url: str,

@@ -17,6 +17,7 @@ from infrastructure.db.series import tables as _series_tables  # noqa: F401
 from infrastructure.db.telegram_updates import tables as _update_tables  # noqa: F401
 from infrastructure.db.viewing import tables as _viewing_tables  # noqa: F401
 from infrastructure.db.waitlist import tables as _waitlist_tables  # noqa: F401
+from infrastructure.db.works import tables as _works_tables  # noqa: F401
 
 metadata = Base.metadata
 

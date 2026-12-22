@@ -7,7 +7,7 @@ from datetime import datetime
 from application.ports.ids import IdGenerator
 from application.ports.played import Played, WatchedUnitOfWork
 from domain.shared.errors import InvalidValue
-from domain.viewing.authorship import author
+from domain.viewing.authorship import matching_addition
 
 STOPPED = "PlaybackStop"
 
@@ -48,7 +48,7 @@ class RecordPlayback:
         key = f"movie|{title}|{event.year or ''}|{at.isoformat()}"
         async with self.uow() as tx:
             if await tx.played.find(key) is None:
-                added_by = author(
+                added = matching_addition(
                     await tx.viewing.additions(until=at),
                     title=title,
                     year=event.year,
@@ -64,7 +64,8 @@ class RecordPlayback:
                         season=None,
                         last_episode=None,
                         played_at=at,
-                        added_by=added_by,
+                        added_by=None if added is None else added.user_id,
+                        work_id=None if added is None else added.work_id,
                     )
                 )
                 await tx.commit()
@@ -79,12 +80,14 @@ class RecordPlayback:
         key = f"season|{series}|{event.season}"
         async with self.uow() as tx:
             found = await tx.played.find(key)
-            added_by = author(
+            added = matching_addition(
                 await tx.viewing.additions(until=at),
                 title=series,
                 year=event.year,
                 season=event.season,
             )
+            added_by = None if added is None else added.user_id
+            work_id = None if added is None else added.work_id
             if found is None:
                 await tx.played.add(
                     Played(
@@ -97,6 +100,7 @@ class RecordPlayback:
                         last_episode=event.episode,
                         played_at=at,
                         added_by=added_by,
+                        work_id=work_id,
                     )
                 )
             elif at > found.played_at:
@@ -107,6 +111,7 @@ class RecordPlayback:
                         last_episode=event.episode,
                         played_at=at,
                         added_by=added_by,
+                        work_id=work_id or found.work_id,
                     )
                 )
             else:

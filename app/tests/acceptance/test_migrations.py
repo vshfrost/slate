@@ -414,3 +414,21 @@ def view_unknown_fields(portal: BlockingPortal, scratch_url: str, title: str) ->
     assert {key: entry.get(key, "нема колонки") for key in fields} == dict.fromkeys(
         fields
     )
+
+
+@then("є таблиця творів, а views і played мають посилання на твір")
+def works_exist(portal: BlockingPortal, scratch_url: str) -> None:
+    async def work(scratch: AsyncEngine) -> dict[str, list[str]]:
+        async with scratch.connect() as conn:
+            return await conn.run_sync(
+                lambda c: {
+                    "tables": _tables(c),
+                    "views": [x["name"] for x in inspect(c).get_columns("views")],
+                    "played": [x["name"] for x in inspect(c).get_columns("played")],
+                }
+            )
+
+    found = _on_scratch(portal, scratch_url, work)
+    assert "works" in found["tables"]
+    assert "work_id" in found["views"]
+    assert "work_id" in found["played"]

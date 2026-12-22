@@ -119,6 +119,8 @@ class JellyfinCatalog:
             year=None
             if dated is None
             else release_year(dated.production_year, dated.premiere_date),
+            overview=(ukrainian.overview if ukrainian else "")
+            or (english.overview if english else ""),
         )
 
     async def facts(self, match: TitleMatch) -> Work:
@@ -239,4 +241,5 @@ def _title(kind: Kind, item: Any) -> RemoteTitle | None:
         image_url=str(item["ImageUrl"]) if item.get("ImageUrl") else None,
         imdb_id=str(ids.get("Imdb") or "") or None,
         tvdb_id=str(ids.get("Tvdb") or "") or None,
+        overview=str(item.get("Overview") or "").strip(),
     )

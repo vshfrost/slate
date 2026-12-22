@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, String, Text, text
+from sqlalchemy import DateTime, ForeignKey, String, Text, text
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.db.base import Base
@@ -23,3 +23,6 @@ class PlayedRow(Base):
     played_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     added_by: Mapped[UUID | None]
+    work_id: Mapped[UUID | None] = mapped_column(
+        ForeignKey("works.id", ondelete="SET NULL"), index=True
+    )
