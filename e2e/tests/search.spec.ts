@@ -58,7 +58,7 @@ test("назва в чаті → підтвердження → результа
   expect(result).toContain("Українською");
   expect(result).toContain("▶️ стрім");
   const labels = photo.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
-  expect(labels).toEqual(["1", "Інші варіанти"]);
+  expect(labels).toEqual(["1", "Інші варіанти", "⏳ Чекати"]);
   expect(await acknowledgementEdits(query)).toEqual([]);
 
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
