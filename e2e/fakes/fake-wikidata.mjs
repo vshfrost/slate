@@ -1,7 +1,7 @@
 // Фейковий Wikidata Query Service для E2E (без ключа): тривалість фільму за IMDb-id.
 //   POST /__titles   → {id, runtime}: фільм з IMDb-id "tt<id>" (як віддає фейковий Jellyfin) і тривалістю в хвилинах
 //                      {id, silent: true}: на цей фільм не відповідати (запит висить, поки клієнт не кине)
-//   GET  /__requests → прийняті запити [{imdb, userAgent}]; DELETE — очистити журнал
+//   GET  /__requests → прийняті запити про тривалість [{imdb, userAgent}]; DELETE — очистити журнал
 //   GET  /sparql?query=…&format=json → SPARQL-відповідь {results: {bindings: [{d: {value}}]}}
 import { createServer } from "node:http";
 
@@ -29,7 +29,10 @@ createServer((req, res) => {
       return send(res, 200, { ok: true });
     }
     if (url.pathname !== "/sparql") return send(res, 404, {});
-    const imdb = /wdt:P345\s+"(tt\d+)"/.exec(url.searchParams.get("query") ?? "")?.[1];
+    const query = url.searchParams.get("query") ?? "";
+    const imdb = /wdt:P345\s+"(tt\d+)"/.exec(query)?.[1];
+    // Мова оригіналу (P364) — окремий запит: журнал `requests` — про тривалість; мови фейк не знає.
+    if (query.includes("wdt:P364")) return send(res, 200, { results: { bindings: [] } });
     requests.push({ imdb, userAgent: req.headers["user-agent"] ?? "" });
     const found = titles.findLast((t) => `tt${t.id}` === imdb);
     if (found?.silent) return; // не відповідаємо: клієнт кине за своїм таймаутом
