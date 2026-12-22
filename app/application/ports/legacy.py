@@ -5,11 +5,13 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Protocol
 
+from application.ports.played import PlayedRepository
 from application.ports.series import SeriesRepository
 from application.ports.unit_of_work import UnitOfWork
 from application.ports.users import UserRepository
 from application.ports.viewing import ViewingRepository
 from application.ports.waitlist import WaitlistRepository
+from application.ports.works import WorksRepository
 from domain.viewing.speed_calibration import SpeedSample
 
 
@@ -83,3 +85,9 @@ class LegacyUnitOfWork(UnitOfWork, Protocol):
 
     @property
     def waitlist(self) -> WaitlistRepository: ...
+
+    @property
+    def played(self) -> PlayedRepository: ...
+
+    @property
+    def works(self) -> WorksRepository: ...
