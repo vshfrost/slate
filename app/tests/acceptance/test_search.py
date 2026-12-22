@@ -2,6 +2,7 @@
 
 import asyncio
 import contextlib
+import json
 import logging
 import time as time_module
 import urllib.request
@@ -110,6 +111,7 @@ scenarios(
     "features/stream_torrserver.feature",
     "features/stream_library.feature",
     "features/stream_history.feature",
+    "features/journal_release.feature",
     "features/download_add.feature",
     "features/series_register.feature",
     "features/search_author.feature",
@@ -1226,6 +1228,11 @@ def file_dv(probe: FakeProbe, profile: int) -> None:
     probe.dv_profile = profile
 
 
+@given("у файлі доріжки без роздільності, кадрів, каналів і бітрейту")
+def file_bare(probe: FakeProbe) -> None:
+    probe.bare = True
+
+
 @given("ffprobe не читає файл")
 def probe_fails(probe: FakeProbe) -> None:
     probe.failing = True
@@ -1443,6 +1450,12 @@ def _stream_release(
 
 
 @pytest.fixture
+def last_payloads() -> dict[str, Any]:
+    """Остання виконана задача кожного виду: щоб виконати її ще раз, як після збою."""
+    return {}
+
+
+@pytest.fixture
 def run_stream(
     stream_setup: StreamSetup,
     uow: UnitOfWorkFactory,
@@ -1453,11 +1466,13 @@ def run_stream(
     streamer: FakeStreamer,
     media_server: FakeMediaServer,
     portal: BlockingPortal,
-) -> Callable[[], None]:
+    last_payloads: dict[str, Any],
+) -> Callable[..., None]:
     """Виконує наступну задачу стріму; налаштування читаються в мить виконання."""
 
-    def run() -> None:
-        job = portal.call(_claim, queue, STREAM_JOB)
+    def run(*, again: bool = False) -> None:
+        if not again:
+            last_payloads[STREAM_JOB] = portal.call(_claim, queue, STREAM_JOB).payload
         use_case = _stream_release(
             stream_setup,
             uow,
@@ -1468,7 +1483,7 @@ def run_stream(
             streamer,
             media_server,
         )
-        portal.call(use_case.execute, job.payload)
+        portal.call(use_case.execute, last_payloads[STREAM_JOB])
 
     return run
 
@@ -1711,9 +1726,13 @@ def run_download(
     streamer: FakeStreamer,
     downloads: FakeDownloads,
     portal: BlockingPortal,
-) -> Callable[[], None]:
-    def run() -> None:
-        job = portal.call(_claim, queue, DOWNLOAD_JOB)
+    last_payloads: dict[str, Any],
+) -> Callable[..., None]:
+    def run(*, again: bool = False) -> None:
+        if not again:
+            last_payloads[DOWNLOAD_JOB] = portal.call(
+                _claim, queue, DOWNLOAD_JOB
+            ).payload
         use_case = replace(
             server.download_release,
             searches=uow,
@@ -1726,7 +1745,7 @@ def run_download(
             downloads=downloads,
             fulfilled=None,
         )
-        portal.call(use_case.execute, job.payload)
+        portal.call(use_case.execute, last_payloads[DOWNLOAD_JOB])
 
     return run
 
@@ -2424,3 +2443,101 @@ def two_searches_check(
 @when("перевірка першого пошуку закінчується")
 def first_search_check_finishes(portal: BlockingPortal, held: Held) -> None:
     _finish(portal, held)
+
+
+# --- Журнал зберігає повні дані роздачі (features/journal_release) ---
+
+
+def _journal(portal: BlockingPortal, engine: AsyncEngine) -> dict[str, Any]:
+    rows = _rows(portal, engine, "SELECT to_jsonb(v) FROM views v")
+    assert len(rows) == 1, f"записів у журналі: {len(rows)}"
+    entry: dict[str, Any] = rows[0][0]  # type: ignore[assignment]
+    return entry
+
+
+@when("задачу стріму виконано ще раз")
+def reruns_stream(run_stream: Callable[..., None]) -> None:
+    run_stream(again=True)
+
+
+@when("задачу скачування виконано ще раз")
+def reruns_download(run_download: Callable[..., None]) -> None:
+    run_download(again=True)
+
+
+@when(parsers.parse('торент "{link}" прибрано з qBittorrent'))
+def download_removed(downloads: FakeDownloads, link: str) -> None:
+    downloads.items.pop(info_hash_of(link))
+
+
+@then(
+    parsers.parse(
+        'у журналі роздача: назва "{name}", трекер "{tracker}", хеш роздачі "{link}", '
+        "розмір {size:d} ГБ, сіди {seeders:d}, лічери {leechers:d}"
+    )
+)
+def journal_release(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    name: str,
+    tracker: str,
+    link: str,
+    size: int,
+    seeders: int,
+    leechers: int,
+) -> None:
+    entry = _journal(portal, engine)
+    assert {
+        key: entry.get(key)
+        for key in (
+            "original_title",
+            "tracker",
+            "info_hash",
+            "release_size",
+            "seeders",
+            "leechers",
+        )
+    } == {
+        "original_title": name,
+        "tracker": tracker,
+        "info_hash": info_hash_of(link),
+        "release_size": size * GB,
+        "seeders": seeders,
+        "leechers": leechers,
+    }
+
+
+@then(parsers.parse('у журналі порада "{advice}" і висновок перевірки "{check}"'))
+def journal_advice(
+    portal: BlockingPortal, engine: AsyncEngine, advice: str, check: str
+) -> None:
+    entry = _journal(portal, engine)
+    assert (entry.get("advice"), entry.get("check_verdict")) == (advice, check)
+
+
+@then("у журналі нема посилання з ключем трекера")
+def journal_no_link(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    entry = _journal(portal, engine)
+    assert "original_title" in entry  # запис уже має нові поля
+    dumped = str(entry)
+    assert "apikey" not in dumped
+    assert "download?link" not in dumped
+
+
+@then(parsers.parse("у журналі файл: {expected}"))
+def journal_file(portal: BlockingPortal, engine: AsyncEngine, expected: str) -> None:
+    entry = _journal(portal, engine)
+    assert "file" in entry
+    assert entry["file"] == json.loads(expected)
+
+
+@then("у журналі файл невідомий")
+def journal_file_unknown(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    entry = _journal(portal, engine)
+    assert "file" in entry
+    assert entry["file"] is None
+
+
+@then("в журналі один запис")
+def journal_single(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    _journal(portal, engine)

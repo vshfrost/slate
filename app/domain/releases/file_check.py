@@ -5,6 +5,8 @@ from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
 
+from domain.releases.file_facts import FileFacts
+
 # Звук і відео в один момент часу далі одне від одного за цей поріг → погане переплетення.
 MAX_INTERLEAVE_GAP = 100 * 1024 * 1024
 SAMPLE_SECONDS = 10
@@ -48,6 +50,7 @@ class FileAnalysis:
     slow: bool = False  # погане переплетення чи moov у кінці: лікується ремуксом
     duration: float | None = None  # секунд
     frame_rate: str = ""  # «24000/1001»
+    facts: FileFacts | None = None  # для журналу; None — файл не читали
 
 
 def _streams(info: Mapping[str, Any], kind: str) -> list[Mapping[str, Any]]:

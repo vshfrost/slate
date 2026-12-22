@@ -389,3 +389,28 @@ def played_without_author(portal: BlockingPortal, scratch_url: str, count: int) 
     assert columns == [("added_by",)], "у played нема колонки added_by"
     sql = "SELECT count(*), count(added_by) FROM played"
     assert _rows(portal, scratch_url, sql) == [(count, 0)]
+
+
+@then(
+    parsers.re(
+        r'в таблиці views запис "(?P<title>[^"]*)" має невідомі дані роздачі й файлу$'
+    )
+)
+def view_unknown_fields(portal: BlockingPortal, scratch_url: str, title: str) -> None:
+    rows = _rows(
+        portal, scratch_url, "SELECT to_jsonb(v) FROM views v WHERE title = :t", t=title
+    )
+    assert len(rows) == 1
+    entry = rows[0][0]
+    fields = (
+        "original_title",
+        "release_size",
+        "seeders",
+        "leechers",
+        "advice",
+        "check_verdict",
+        "file",
+    )
+    assert {key: entry.get(key, "нема колонки") for key in fields} == dict.fromkeys(
+        fields
+    )
