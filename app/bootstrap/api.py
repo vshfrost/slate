@@ -15,6 +15,7 @@ from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
 from infrastructure.http.jellyfin import install_jellyfin_webhook
+from infrastructure.http.works import install_work_posters
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
@@ -50,6 +51,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             secret=secret.get_secret_value(),
             record=container.record_playback,
         )
+    install_work_posters(app, poster=container.work_poster)
     return app
 
 

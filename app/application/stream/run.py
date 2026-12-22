@@ -38,8 +38,8 @@ from application.stream.naming import (
     is_series,
     named_by_files,
     release_facts,
-    release_names,
     release_title,
+    release_work,
     verify_files,
 )
 from application.works.link import LinkWork
@@ -56,6 +56,7 @@ from domain.releases.library import (
 from domain.releases.ownership import CHECK_TITLE
 from domain.releases.stream_title import WorkNames
 from domain.search.file_names import FilesVerdict
+from domain.works.work import WorkFacts
 
 STREAM_JOB = "stream"
 LOAD_SECONDS = 10.0
@@ -72,6 +73,7 @@ class _Added:
     info_hash: str
     title: str
     series: StreamedSeries | None  # None — фільм
+    work: WorkFacts
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -112,6 +114,7 @@ class StreamRelease:
         if added is None:
             return
 
+        work_id = None if self.works is None else await self.works.execute(added.work)
         now = self.clock.now()
         async with self.viewing() as tx:
             await tx.viewing.add_view(
@@ -124,6 +127,7 @@ class StreamRelease:
                     info_hash=added.info_hash,
                     watched_at=now,
                     series=added.series is not None,
+                    work_id=work_id,
                     **release_facts(row),
                 )
             )
@@ -165,7 +169,8 @@ class StreamRelease:
             present = await self.streamer.listed()
             source = await self.streamer.load(row.link, LOAD_SECONDS)
             info_hash = source.info_hash
-            names, year = await release_names(self.catalog, record, row)
+            resolved = await release_work(self.catalog, record, row)
+            names, year = resolved.names, resolved.year
             title = release_title(row, names, year)
             series = (
                 record.match is not None and record.match.kind == "tv"
@@ -181,7 +186,8 @@ class StreamRelease:
             named = named_by_files(row, verdict)
             if named != row:
                 added_as = title
-                names, year = await release_names(self.catalog, record, named)
+                resolved = await release_work(self.catalog, record, named)
+                names, year = resolved.names, resolved.year
                 title = release_title(named, names, year)
                 if ours or existing == added_as:
                     await self.streamer.rename(info_hash, title)
@@ -205,6 +211,7 @@ class StreamRelease:
                 info_hash=info_hash,
                 title=title,
                 series=streamed if series else None,
+                work=resolved.work,
             )
         except (TorrentsUnavailable, LibraryUnavailable, _Failed) as error:
             reason = str(error)

@@ -36,6 +36,7 @@ from application.stream.naming import (
     release_facts,
     release_names,
     release_title,
+    release_work,
     verify_files,
 )
 from application.temporary_torrents import TemporaryTorrents
@@ -162,8 +163,8 @@ class DownloadRelease:
             if present is not None and present.category != DOWNLOAD_CATEGORY:
                 await self._say(sent, replies.FOREIGN)
                 return None
-            names, year = await release_names(self.catalog, record, row)
-            title = release_title(row, names, year)
+            resolved = await release_work(self.catalog, record, row)
+            title = release_title(row, resolved.names, resolved.year)
             if present is None:
                 refusal = await self._refusal(row.size, torrents)
                 if refusal:
@@ -186,6 +187,9 @@ class DownloadRelease:
             await self._say(sent, replies.failed(str(error)))
             return None
 
+        work_id = (
+            None if self.works is None else await self.works.execute(resolved.work)
+        )
         async with self.viewing() as tx:
             await tx.viewing.add_view(
                 View(
@@ -199,6 +203,7 @@ class DownloadRelease:
                     downloaded=True,
                     size=row.size,
                     series=_is_tv(record.match) or is_series(row.title),
+                    work_id=work_id,
                     **release_facts(row),
                 )
             )

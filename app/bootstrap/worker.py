@@ -41,6 +41,7 @@ from application.waitlist.check import (
     WAIT_CRON,
     WAIT_SCAN_JOB,
 )
+from application.works.poster import POSTER_JOB
 from bootstrap.container import Container, build_container, series_crons
 from bootstrap.settings import Settings
 from domain.jobs.retry import RetryPolicy
@@ -100,6 +101,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_SCAN_JOB: container.scan_series.execute,
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,
+        POSTER_JOB: container.fetch_poster.execute,
     }
 
 
