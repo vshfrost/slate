@@ -118,9 +118,11 @@
 Лінк роздачі з ключем трекера не зберігається.
 
 `file`: `duration` (с), `video` (`codec`, `width`, `height`, `hdr`, `frame_rate`, `bitrate` біт/с), `audio[]` (`language`,
-`codec`, `channels`, `bitrate`, `title`), `subtitles[]` (`language`, `format`, `title`). `hdr` — `HDR10`, `HLG`,
+`codec`, `spatial`, `channels`, `bitrate`, `title`), `subtitles[]` (`language`, `format`, `title`). `hdr` — `HDR10`, `HLG`,
 `Dolby Vision P8` (профіль із DOVI-запису) або `SDR`; нема `color_transfer` і DOVI — `NULL`. Бітрейт без `bit_rate`
 береться з тегу `BPS` (mkv). Поле, якого ffprobe не віддав, — `null`, а не 0.
+`spatial` — обʼємний звук доріжки за її `profile` у ffprobe: `Dolby Atmos` (TrueHD чи E-AC-3 з Atmos), `DTS:X`; звичайна доріжка
+й запис до появи поля — `null`. У картці `/log` позначка стоїть у рядку доріжки після кодека.
 
 Дані файлу беруться з перевірки пошуку (`SearchRow.file`) — окремого читання файлу при додаванні нема, тож роздача,
 додана без перевірки, має `file = NULL`. Той самий `view_id` пише запис один раз: повтор задачі після збою нічого не

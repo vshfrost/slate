@@ -67,6 +67,7 @@ def _audio(track: AudioFacts) -> str:
         [
             track.language,
             track.codec,
+            track.spatial,
             None if track.channels is None else f"{track.channels} кан.",
             None if track.bitrate is None else f"{track.bitrate // _KILO} кбіт/с",
             track.title,
