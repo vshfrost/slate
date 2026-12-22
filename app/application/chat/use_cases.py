@@ -32,6 +32,7 @@ from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from domain.identity.access import ACTION_ROLES, Action, allowed
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
@@ -57,6 +58,8 @@ class _ChatUseCase:
     ids: IdGenerator
     version: str
     policy: Mapping[Action, Role] = field(default_factory=lambda: ACTION_ROLES)
+    # Канал, з якого приходять повідомлення цього обробника; `None` — не відомо.
+    channel: Channel | None = None
 
     async def _sender(
         self, person: ChatPerson, *, register: bool = True
