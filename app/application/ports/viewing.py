@@ -39,6 +39,7 @@ class View:
     advice: str | None = None
     check_verdict: str | None = None  # короткий висновок перевірки файлу
     file: FileFacts | None = None
+    work_id: UUID | None = None  # твір, до якого належить додавання
     channel: Channel | None = None  # звідки додали; None — невідомо (старі записи)
 
 

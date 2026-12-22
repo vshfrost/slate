@@ -50,6 +50,7 @@ class SqlAlchemyViewingRepository:
                 advice=view.advice,
                 check_verdict=view.check_verdict,
                 file=None if view.file is None else facts_to_json(view.file),
+                work_id=view.work_id,
                 channel=None if view.channel is None else view.channel.value,
             )
             .on_conflict_do_nothing()
@@ -128,6 +129,7 @@ class SqlAlchemyViewingRepository:
                 title=row.title,
                 series=row.series,
                 added_at=row.watched_at,
+                work_id=row.work_id,
             )
             for row in rows
         ]

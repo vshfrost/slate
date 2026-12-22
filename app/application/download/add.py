@@ -36,9 +36,11 @@ from application.stream.naming import (
     release_facts,
     release_names,
     release_title,
+    release_work,
     verify_files,
 )
 from application.temporary_torrents import TemporaryTorrents
+from application.works.link import LinkWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.library import feature_files
@@ -76,6 +78,7 @@ class DownloadRelease:
     remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
+    works: LinkWork | None = None  # без нього додавання не звʼязується з твором
     # Перевірка місця й додавання — по одному: інакше двоє разом перевищили б ліміт.
     turn: AbstractAsyncContextManager[object] = field(default_factory=nullcontext)
 
@@ -161,8 +164,8 @@ class DownloadRelease:
             if present is not None and present.category != DOWNLOAD_CATEGORY:
                 await self._say(sent, replies.FOREIGN)
                 return None
-            names, year = await release_names(self.catalog, record, row)
-            title = release_title(row, names, year)
+            resolved = await release_work(self.catalog, record, row)
+            title = release_title(row, resolved.names, resolved.year)
             if present is None:
                 refusal = await self._refusal(row.size, torrents)
                 if refusal:
@@ -189,6 +192,9 @@ class DownloadRelease:
             await self._say(sent, replies.failed(str(error)))
             return None
 
+        work_id = (
+            None if self.works is None else await self.works.execute(resolved.work)
+        )
         async with self.viewing() as tx:
             await tx.viewing.add_view(
                 View(
@@ -202,6 +208,7 @@ class DownloadRelease:
                     downloaded=True,
                     size=row.size,
                     series=_is_tv(record.match) or is_series(row.title),
+                    work_id=work_id,
                     channel=Channel.parse(payload.get("channel")),
                     **release_facts(row),
                 )

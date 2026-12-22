@@ -10,7 +10,7 @@
 - [remux.md](remux.md) — авторемукс скачаного: умови, смуга worker, налаштування, Dolby Vision.
 - [now.md](now.md) — `/now`: стріми й скачування одним списком, самооновлення, прибирання.
 - [waitlist.md](waitlist.md) — лист очікування: «⏳ Чекати», `/wait`, перевірка за розкладом, кнопки повідомлення.
-- [watched.md](watched.md) — `/watched` з історії Jellyfin, нотатки, перенесення старих `views`, `/log` — журнал додавань.
+- [watched.md](watched.md) — `/watched` з історії Jellyfin, нотатки, перенесення старих `views`, `/log` — журнал додавань, твір і постер у журналі.
 - [played.md](played.md) — вебхук Jellyfin: що пишеться в історію переглянутого, секрет, тіло запиту.
 - [jellyfin-play.md](jellyfin-play.md) — як відкрити тайтл у веб-клієнті Jellyfin, знайти його id і дізнатися про перекодування (`PlaybackInfo`).
 - [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.

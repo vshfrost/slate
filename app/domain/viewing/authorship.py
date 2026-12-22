@@ -9,6 +9,7 @@ import unicodedata
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime
+from uuid import UUID
 
 from domain.identity.ids import UserId
 
@@ -26,6 +27,7 @@ class Addition:
     title: str
     series: bool  # роздача серіалу
     added_at: datetime
+    work_id: UUID | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,12 +41,20 @@ class _Named:
 def author(
     additions: Sequence[Addition], *, title: str, year: int | None, season: int | None
 ) -> UserId | None:
-    """Хто останнім додав переглянуте; `None` — невідомо.
+    """Хто останнім додав переглянуте; `None` — невідомо."""
+    found = matching_addition(additions, title=title, year=year, season=season)
+    return None if found is None else found.user_id
+
+
+def matching_addition(
+    additions: Sequence[Addition], *, title: str, year: int | None, season: int | None
+) -> Addition | None:
+    """Останнє додавання переглянутого; `None` — невідомо.
 
     `additions` — лише зроблені до перегляду. `season` `None` — фільм, і `year` — його рік.
     Для серіалу `year` — рік серії: серіал почався не пізніше, з однойменних береться найближчий.
     """
-    wanted = _plain(title)
+    wanted = plain_name(title)
     found = [n for n in map(_read, additions) if wanted and wanted in n.names]
     if season is None:
         found = [n for n in found if not n.seasons and not n.addition.series]
@@ -66,7 +76,7 @@ def author(
         return None  # у роздачі нема року: це може бути однойменний фільм
     if not found:
         return None
-    return max(found, key=lambda n: n.addition.added_at).addition.user_id
+    return max(found, key=lambda n: n.addition.added_at).addition
 
 
 def _read(addition: Addition) -> _Named:
@@ -78,11 +88,11 @@ def _read(addition: Addition) -> _Named:
     for part in parts:
         if match := _SEASONS.fullmatch(part):
             seasons = range(int(match[1]), int(match[2] or match[1]) + 1)
-    names = frozenset(_plain(name) for name in head.split(" / "))
+    names = frozenset(plain_name(name) for name in head.split(" / "))
     return _Named(addition, names, year, seasons)
 
 
-def _plain(name: str) -> str:
+def plain_name(name: str) -> str:
     """Лише літери й цифри: Jellyfin і назва теки різняться розділовими знаками."""
     text = unicodedata.normalize("NFC", name).casefold().replace(_APOSTROPHE, "")
     return "".join(c for c in text if c.isalnum())

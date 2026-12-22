@@ -23,6 +23,7 @@ from infrastructure.db.telegram_updates.repository import (
 )
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.db.waitlist.repository import SqlAlchemyWaitlistRepository
+from infrastructure.db.works.repository import SqlAlchemyWorksRepository
 
 
 class SqlAlchemyUnitOfWork:
@@ -79,6 +80,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def played(self) -> SqlAlchemyPlayedRepository:
         return SqlAlchemyPlayedRepository(self.session)
+
+    @property
+    def works(self) -> SqlAlchemyWorksRepository:
+        return SqlAlchemyWorksRepository(self.session)
 
     async def __aenter__(self) -> Self:
         self._session = self._sessions()
