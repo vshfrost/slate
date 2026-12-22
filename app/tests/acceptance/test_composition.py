@@ -1,13 +1,17 @@
 """Кроки для features/composition.feature."""
 
+from collections.abc import Mapping
+
 import pytest
 from fastapi import FastAPI
 from pydantic import ValidationError
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from application.jobs.processor import JobHandler
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
+from bootstrap.worker import job_handlers
 
 scenarios("features/composition.feature")
 
@@ -243,3 +247,13 @@ def settings_without_tmdb(settings_result: Settings | ValidationError) -> None:
 def container_builds(settings_result: Settings | ValidationError) -> None:
     assert isinstance(settings_result, Settings), str(settings_result)
     assert build_container(settings_result).settings is settings_result
+
+
+@when("збираємо обробники задач воркера", target_fixture="handlers")
+def worker_handlers() -> Mapping[str, JobHandler]:
+    return job_handlers(build_container(Settings()))
+
+
+@then(parsers.parse('серед них є "{first}" і "{second}"'))
+def has_handlers(handlers: Mapping[str, JobHandler], first: str, second: str) -> None:
+    assert {first, second} <= set(handlers)

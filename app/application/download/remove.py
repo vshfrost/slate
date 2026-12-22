@@ -5,12 +5,16 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from application.download import replies
+from application.library_refresh import refresh_or_later
 from application.ports.clock import Clock
-from application.ports.messenger import Messenger
+from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.library import DownloadsFolder, MediaServer
+from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from domain.identity.access import Action
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
+DOWNLOAD_REMOVE_JOB = "download_remove"
 CONFIRM_FOR = timedelta(minutes=10)  # старе «Так» не видаляє
 
 
@@ -19,6 +23,7 @@ class DownloadClicks:
     downloads: Downloads
     messenger: Messenger
     clock: Clock
+    queue: JobQueue
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
@@ -63,12 +68,61 @@ class DownloadClicks:
                         page=page,
                     )
                 )
-            elif type(files) is int:
-                await self.downloads.remove(info_hash, with_files=bool(files))
-                await self._say(replies.removed(torrent.name, files=files))
+            elif files == 1:
+                # Файли видаляє worker: лише він бачить теку скачувань.
+                sent = await self.messenger.send(replies.message(replies.REMOVING))
+                await self.queue.enqueue(
+                    DOWNLOAD_REMOVE_JOB, {"h": info_hash, "message_id": sent.id}
+                )
+            else:
+                await self.downloads.remove(info_hash, with_files=False)
+                await self._say(replies.removed(torrent.name, files=0))
         except TorrentsUnavailable:
             await self._say(replies.UNAVAILABLE)
         return True
 
     async def _say(self, text: str) -> None:
         await self.messenger.send(replies.message(text))
+
+
+@dataclass(frozen=True, kw_only=True)
+class RemoveDownload:
+    downloads: Downloads
+    folder: DownloadsFolder | None
+    messenger: Messenger
+    media_server: MediaServer
+    queue: JobQueue
+    clock: Clock
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        """Мітка в теці → видалення з файлами → оновлення Jellyfin. Повтор безпечний."""
+        info_hash = str(payload["h"])
+        sent = SentMessage(str(payload["message_id"]))
+        try:
+            torrent = next(
+                (
+                    t
+                    for t in await self.downloads.torrents()
+                    if t.info_hash == info_hash and t.category == DOWNLOAD_CATEGORY
+                ),
+                None,
+            )
+            if torrent is not None:
+                # До видалення: поки файли на місці, видно, що диск примонтовано.
+                if self.folder is not None:
+                    await self.folder.keep_scanned()
+                await self.downloads.remove(info_hash, with_files=True)
+        except TorrentsUnavailable:
+            await self._say(sent, replies.UNAVAILABLE)
+            return
+        # Торента вже нема (повтор після збою) — оновлення однаково потрібне.
+        refreshed = await refresh_or_later(self.media_server, self.queue, self.clock)
+        await self._say(
+            sent,
+            replies.GONE
+            if torrent is None
+            else replies.removed(torrent.name, files=1, refreshed=refreshed),
+        )
+
+    async def _say(self, sent: SentMessage, text: str) -> None:
+        await self.messenger.edit(sent, MessageEdit(text=text))

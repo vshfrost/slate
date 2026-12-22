@@ -1,7 +1,9 @@
 """Кроки для features/now_list, now_refresh, now_download_remove і now_numbers."""
 
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import timedelta
+from pathlib import Path
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -10,10 +12,18 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.remove import DownloadClicks
+from application.download.remove import (
+    DOWNLOAD_REMOVE_JOB,
+    DownloadClicks,
+    RemoveDownload,
+)
 from application.identity.provision import ProvisionEntry, ProvisionUsers
+from application.jobs.processor import JobHandler
+from application.library_refresh import LIBRARY_REFRESH_JOB, RefreshLibraries
 from application.now.remove import NowClicks
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB, NowList
+from application.ports.job_queue import Job, JsonValue
+from application.ports.library import MediaServerUnavailable
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.remux import Remux
 from application.search.clicks import SearchClicks
@@ -25,8 +35,10 @@ from domain.releases.remux import RemuxState
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.downloads import FilesystemDownloadsFolder
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
+from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
@@ -137,6 +149,7 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
+            queue=queue,
             downloads=downloads,
             messenger=messenger,
             clock=clock,
@@ -420,3 +433,164 @@ def nothing_removed(downloads: FakeDownloads, messenger: FakeMessenger) -> None:
 )
 def removed_one(downloads: FakeDownloads, name: str, how: str) -> None:
     assert downloads.removed == [(info_hash_of(name), how == "з файлами")]
+
+
+@pytest.fixture
+def media_server() -> FakeMediaServer:
+    return FakeMediaServer()
+
+
+@pytest.fixture
+def disk(tmp_path: Path) -> Path:
+    """Тека скачувань, як її бачить worker; `media` поруч — фільми людини."""
+    root = tmp_path / "downloads"
+    for folder in (root / "movies", root / "shows", tmp_path / "media" / "movies"):
+        folder.mkdir(parents=True)
+    return root
+
+
+@given("Jellyfin недоступний")
+def jellyfin_down(media_server: FakeMediaServer) -> None:
+    media_server.down = True
+
+
+@when("Jellyfin знову відповідає")
+def jellyfin_back(media_server: FakeMediaServer) -> None:
+    media_server.down = False
+
+
+def _pending(portal: BlockingPortal, engine: AsyncEngine, kind: str) -> list[object]:
+    async def read() -> list[object]:
+        async with engine.connect() as conn:
+            query = text(
+                "SELECT run_at FROM jobs WHERE kind = :kind AND state = 'queued'"
+            )
+            return [row[0] for row in await conn.execute(query, {"kind": kind})]
+
+    return portal.call(read)
+
+
+def _claim(portal: BlockingPortal, queue: PostgresJobQueue, kind: str) -> Job:
+    """Бере задачу потрібного виду; оновлення `/now`, що стоять перед нею, закриває."""
+    while True:
+        job = portal.call(queue.claim, "test")
+        assert job is not None, f"задачі {kind} нема"
+        if job.kind == kind:
+            return job
+
+        async def skip(skipped: Job = job) -> None:
+            await queue.complete(skipped.id, attempt=skipped.attempts)
+
+        portal.call(skip)
+
+
+def _run_due(
+    portal: BlockingPortal, queue: PostgresJobQueue, kind: str, handler: JobHandler
+) -> None:
+    job = _claim(portal, queue, kind)
+    portal.call(handler, job.payload)
+
+    async def done() -> None:
+        await queue.complete(job.id, attempt=job.attempts)
+
+    portal.call(done)
+
+
+@when("воркер видаляє скачане")
+def removes_download(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+    disk: Path,
+) -> None:
+    async def handle(payload: Mapping[str, JsonValue]) -> None:
+        await RemoveDownload(
+            downloads=downloads,
+            folder=FilesystemDownloadsFolder(str(disk)),
+            messenger=messenger,
+            media_server=media_server,
+            queue=queue,
+            clock=clock,
+        ).execute(payload)
+
+    _run_due(portal, queue, DOWNLOAD_REMOVE_JOB, handle)
+
+
+@then("задачі видалення скачаного нема")
+def no_removal_job(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert _pending(portal, engine, DOWNLOAD_REMOVE_JOB) == []
+
+
+@then(parsers.parse("Jellyfin перечитав бібліотеки {count:d} раз"))
+def reread(media_server: FakeMediaServer, count: int) -> None:
+    assert media_server.refreshes == count
+
+
+@then(parsers.parse('у тому самому повідомленні про видалення "{fragment}"'))
+def removal_says(messenger: FakeMessenger, fragment: str) -> None:
+    assert messenger.edits, "редагування нема"
+    sent, change = messenger.edits[-1]
+    assert sent.id == f"m{len(messenger.sent)}"
+    assert fragment in (change.text or "")
+
+
+@then(parsers.parse('у повідомленні про видалення нема "{fragment}"'))
+def removal_silent(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment not in (messenger.edits[-1][1].text or "")
+
+
+@given(parsers.parse('у теці скачувань є "{path}" роздачі "{name}"'))
+def on_disk(downloads: FakeDownloads, disk: Path, path: str, name: str) -> None:
+    target = disk / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_bytes(b"video")
+    downloads.files.setdefault(info_hash_of(name), []).append(target)
+
+
+@then(parsers.re(r"у теці скачувань лише файли: (?P<paths>.+)$"))
+def disk_files(disk: Path, paths: str) -> None:
+    found = [p.relative_to(disk).as_posix() for p in disk.rglob("*") if p.is_file()]
+    assert sorted(found) == sorted(_quoted(paths))
+
+
+@then("у теці скачувань нема жодного файлу")
+def disk_empty(disk: Path) -> None:
+    assert [p for p in disk.rglob("*") if p.is_file()] == []
+
+
+@then("у фільмах людини нічого не зʼявилось")
+def human_untouched(disk: Path) -> None:
+    assert [p for p in (disk.parent / "media").rglob("*") if p.is_file()] == []
+
+
+@then(parsers.parse("повтор оновлення Jellyfin заплановано через {seconds:d} секунд"))
+def retry_planned(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, seconds: int
+) -> None:
+    expected = [clock.now() + timedelta(seconds=seconds)]
+    assert _pending(portal, engine, LIBRARY_REFRESH_JOB) == expected
+
+
+@when("воркер повторює оновлення Jellyfin")
+def retries_refresh(
+    portal: BlockingPortal, queue: PostgresJobQueue, media_server: FakeMediaServer
+) -> None:
+    handler = RefreshLibraries(media_server=media_server).execute
+    _run_due(portal, queue, LIBRARY_REFRESH_JOB, handler)
+
+
+@then("повтор оновлення Jellyfin кидає збій")
+def retry_fails(
+    portal: BlockingPortal, queue: PostgresJobQueue, media_server: FakeMediaServer
+) -> None:
+    job = _claim(portal, queue, LIBRARY_REFRESH_JOB)
+    with pytest.raises(MediaServerUnavailable):
+        portal.call(RefreshLibraries(media_server=media_server).execute, job.payload)
+
+
+@when("qBittorrent зник")
+def qbittorrent_down(downloads: FakeDownloads) -> None:
+    downloads.down = True

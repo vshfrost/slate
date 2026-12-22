@@ -22,6 +22,12 @@ class StrmLibrary(Protocol):
         ...
 
 
+class DownloadsFolder(Protocol):
+    async def keep_scanned(self) -> None:
+        """Лишає мітку в непорожніх `movies/` і `shows/`: порожню теку Jellyfin пропускає."""
+        ...
+
+
 class MediaServer(Protocol):
     async def refresh(self) -> None:
         """Просить перечитати бібліотеки."""

@@ -8,6 +8,7 @@ from pathlib import Path
 
 from application.ports.library import LibraryUnavailable
 from domain.releases.library import links_to
+from infrastructure.library.marker import keep_scanned
 
 logger = logging.getLogger(__name__)
 
@@ -40,6 +41,7 @@ class FilesystemStrmLibrary:
                 if path.is_file() and links_to(
                     path.read_text(errors="ignore"), info_hash
                 ):
+                    keep_scanned(self._root / path.relative_to(self._root).parts[0])
                     path.unlink()
                     removed += 1
                     self._prune(path.parent)
