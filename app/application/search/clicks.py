@@ -18,7 +18,6 @@ from application.ports.searches import (
 )
 from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
-from application.search.check import CHECK_JOB
 from application.search.owned import OwnedLookup
 from application.stream import replies as stream_replies
 from application.stream.run import STREAM_JOB
@@ -26,7 +25,7 @@ from application.waitlist.add import AddToWaitlist
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 
-LOAD_SECONDS = 5.0  # картка відповідає одразу: .torrent чекаємо недовго
+LOAD_SECONDS = 5.0  # відповідь на номер одразу: .torrent чекаємо недовго
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -64,34 +63,38 @@ class SearchClicks:
     async def _release(
         self, action: Action, record: SearchRecord, number: int, user_id: UserId
     ) -> None:
-        """Кнопки одної роздачі: картка та дії під нею."""
+        """Номер роздачі: стрім чи скачування одразу; без поради рядка — спершу питання."""
+        row = await self._with_owned(record.rows[number - 1])
         if action is Action.PICK:
-            row = await self._with_owned(record.rows[number - 1])
-            await self.messenger.send(replies.release_card(record, number, row))
-        elif action is Action.CHECK:
-            sent = await self.messenger.send(replies.checking(number))
-            await self.queue.enqueue(
-                CHECK_JOB,
-                {
-                    "search_id": record.id.hex,
-                    "number": number,
-                    "message_id": sent.id,
-                    "user_id": str(user_id),
-                },
-            )
+            await self.messenger.send(replies.question(record, number, row))
+        elif row.owned:
+            await self.messenger.send(replies.already_have(number, row))
         else:
-            stream = action is Action.STREAM
-            adding = stream_replies.adding if stream else replies.downloading
-            sent = await self.messenger.send(adding(number))
-            await self.queue.enqueue(
-                STREAM_JOB if stream else DOWNLOAD_JOB,
-                {
-                    "search_id": record.id.hex,
-                    "number": number,
-                    "message_id": sent.id,
-                    "view_id": self.ids.new().hex,
-                    "user_id": str(user_id),
-                },
+            await self._start(action, record, number, user_id)
+
+    async def _start(
+        self, action: Action, record: SearchRecord, number: int, user_id: UserId
+    ) -> None:
+        stream = action is Action.STREAM
+        adding = stream_replies.adding if stream else replies.downloading
+        sent = await self.messenger.send(adding(number))
+        job = STREAM_JOB if stream else DOWNLOAD_JOB
+        # Ключ — на хвилину: подвійне натискання додає один раз, а повтор після відмови можливий.
+        minute = int(self.clock.now().timestamp()) // 60
+        queued = await self.queue.enqueue(
+            job,
+            {
+                "search_id": record.id.hex,
+                "number": number,
+                "message_id": sent.id,
+                "view_id": self.ids.new().hex,
+                "user_id": str(user_id),
+            },
+            unique_key=f"{job}:{record.id.hex}:{number}:{minute}",
+        )
+        if queued is None:
+            await self.messenger.edit(
+                sent, MessageEdit(text=replies.already_adding(number).text)
             )
 
     async def _with_owned(self, row: SearchRow) -> SearchRow:

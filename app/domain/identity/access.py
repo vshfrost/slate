@@ -10,11 +10,10 @@ class Action(StrEnum):
     VERSION = "version"
     SEARCH = "search"  # будь-який текст, що не команда
     PAGE = "page"  # «◀️ ▶️» під результатом пошуку
-    PICK = "pick"  # номер роздачі
+    PICK = "pick"  # номер роздачі, яку рядок не радить: питання «стрім, скачати чи ні»
     WAIT = "wait"  # «⏳ Чекати» і `/wait`
-    CHECK = "check"  # «🔎 Перевірити» на картці
-    STREAM = "stream"  # «▶️ Стрім»
-    DOWNLOAD = "download"  # «⬇️ Скачати»
+    STREAM = "stream"  # номер із ▶️ і «▶️ Стрім» у питанні
+    DOWNLOAD = "download"  # номер із ⬇️ і «⬇️ Скачати» у питанні
     ITEM = "item"  # номер у списку скачувань
     REMOVE = "remove"  # «🧹 Видалити з файлами» і «лише торент»
     REMOVE_YES = "remove_yes"  # «Так» під питанням про видалення
