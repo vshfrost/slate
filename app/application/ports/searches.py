@@ -8,6 +8,7 @@ from uuid import UUID
 
 from application.ports.media import TitleMatch
 from application.ports.unit_of_work import UnitOfWork
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json
 
@@ -67,6 +68,7 @@ class SearchRecord:
     original: str = (
         ""  # мова, якою знято фільм (ISO 639-3); порожньо — невідома чи серіал
     )
+    channel: Channel | None = None  # звідки шукали; None — невідомо (старі пошуки)
 
 
 class SearchRepository(Protocol):

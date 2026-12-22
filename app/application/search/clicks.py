@@ -23,6 +23,7 @@ from application.stream import replies as stream_replies
 from application.stream.run import STREAM_JOB
 from application.waitlist.add import AddToWaitlist
 from domain.identity.access import Action
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 
 LOAD_SECONDS = 5.0  # відповідь на номер одразу: .torrent чекаємо недовго
@@ -40,7 +41,11 @@ class SearchClicks:
     waiting: AddToWaitlist
 
     async def execute(
-        self, action: Action, data: Mapping[str, object], user_id: UserId
+        self,
+        action: Action,
+        data: Mapping[str, object],
+        user_id: UserId,
+        channel: Channel | None = None,
     ) -> bool:
         """`False` — дані кнопки хибні."""
         if action in (Action.WAIT_ADD, Action.WAIT_NONE):

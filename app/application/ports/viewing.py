@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts
 from domain.viewing.authorship import Addition
@@ -38,6 +39,7 @@ class View:
     advice: str | None = None
     check_verdict: str | None = None  # короткий висновок перевірки файлу
     file: FileFacts | None = None
+    channel: Channel | None = None  # звідки додали; None — невідомо (старі записи)
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +82,7 @@ class JournalCard:
     download_seconds: float | None
     download_complete: bool | None
     remux_result: str | None
+    channel: Channel | None = None  # звідки додали; None — невідомо
 
 
 @dataclass(frozen=True, slots=True)
