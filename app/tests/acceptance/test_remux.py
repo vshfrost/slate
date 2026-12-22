@@ -12,9 +12,9 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from application.download.progress import REFRESH_JOB, DownloadsList
 from application.download.watch import WatchDownload, ready_payload
 from application.jobs.processor import JobHandler, JobProcessor
+from application.now.show import NowList
 from application.ports.remux import Remux
 from application.remux.run import REMUX_JOB, AutoRemux
 from domain.jobs.retry import RetryPolicy
@@ -28,7 +28,7 @@ from tests.support.jobs import snapshots
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.remux import ContentProbe, Tools
-from tests.support.torrents import FakeDownloads
+from tests.support.torrents import FakeDownloads, FakeStreamer
 
 scenarios(
     "features/remux_run.feature",
@@ -114,8 +114,9 @@ def _remux(
 
 def _listing(
     world: World, uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock
-) -> DownloadsList:
-    return DownloadsList(
+) -> NowList:
+    return NowList(
+        streamer=FakeStreamer(clock),
         downloads=world.downloads,
         messenger=world.messenger,
         queue=queue,
@@ -486,23 +487,6 @@ def list_has(
     fragment: str,
 ) -> None:
     assert fragment in _list_text(portal, world, uow, queue, clock)
-
-
-@when("людина відкриває список")
-def open_list(
-    portal: BlockingPortal,
-    world: World,
-    uow: UnitOfWorkFactory,
-    queue: PostgresJobQueue,
-    clock: FakeClock,
-) -> None:
-    portal.call(_listing(world, uow, queue, clock).show)
-
-
-@then("оновлення списку заплановано")
-def refresh_planned(portal: BlockingPortal, engine: AsyncEngine) -> None:
-    jobs = portal.call(snapshots, engine)
-    assert [j.state for j in jobs if j.kind == REFRESH_JOB] == ["queued"]
 
 
 @then(parsers.parse('під час кроків список показував "{first}", потім "{second}"'))

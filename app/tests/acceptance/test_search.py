@@ -21,7 +21,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import CHECK_EVERY, READY_JOB, WatchDownload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
@@ -287,18 +286,6 @@ def _capture_logs(caplog: pytest.LogCaptureFixture) -> None:
 
 
 @pytest.fixture
-def listing(
-    downloads: FakeDownloads,
-    messenger: FakeMessenger,
-    queue: PostgresJobQueue,
-    clock: FakeClock,
-) -> DownloadsList:
-    return DownloadsList(
-        downloads=downloads, messenger=messenger, queue=queue, clock=clock
-    )
-
-
-@pytest.fixture
 def chat(
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
@@ -306,13 +293,11 @@ def chat(
     queue: PostgresJobQueue,
     ids: SequentialIds,
     clock: FakeClock,
-    listing: DownloadsList,
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
             messenger=messenger, queue=queue, ids=ids, clock=clock
         ),
-        downloads_list=listing,
         now_list=NowList(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
@@ -344,7 +329,6 @@ def clicks(
     streamer: FakeStreamer,
     ids: SequentialIds,
     downloads: FakeDownloads,
-    listing: DownloadsList,
 ) -> HandleChatClick:
     return HandleChatClick(
         search_clicks=SearchClicks(
@@ -358,7 +342,7 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, ids, catalog),
         ),
         download_clicks=DownloadClicks(
-            downloads=downloads, messenger=messenger, clock=clock, listing=listing
+            downloads=downloads, messenger=messenger, clock=clock
         ),
         now_clicks=NowClicks(
             streamer=streamer,

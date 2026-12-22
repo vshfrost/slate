@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.scheduler import Scheduler
@@ -114,7 +113,6 @@ class World:
                 ids=self.ids,
                 clock=self.clock,
             ),
-            downloads_list=self._downloads_list(),
             now_list=self._now_list(),
             waitlist=wait_list(self.uow, self.messenger),
             watched_list=self._watched().listing,
@@ -146,7 +144,6 @@ class World:
                 downloads=self.downloads,
                 messenger=self.messenger,
                 clock=self.clock,
-                listing=self._downloads_list(),
             ),
             now_clicks=NowClicks(
                 streamer=self.streamer,
@@ -199,14 +196,6 @@ class World:
 
     def scan(self) -> ScanWaitlist:
         return ScanWaitlist(uow=self.uow, queue=self.queue, clock=self.clock, zone=KYIV)
-
-    def _downloads_list(self) -> DownloadsList:
-        return DownloadsList(
-            downloads=self.downloads,
-            messenger=self.messenger,
-            queue=self.queue,
-            clock=self.clock,
-        )
 
     def _watched(self) -> Watched:
         return watched_parts(

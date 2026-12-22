@@ -11,7 +11,6 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
@@ -81,9 +80,6 @@ def chat(
             ids=ids,
             clock=clock,
         ),
-        downloads_list=DownloadsList(
-            downloads=FakeDownloads(), messenger=messenger, queue=queue, clock=clock
-        ),
         now_list=NowList(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
@@ -129,9 +125,6 @@ def clicks(
             downloads=downloads,
             messenger=messenger,
             clock=clock,
-            listing=DownloadsList(
-                downloads=downloads, messenger=messenger, queue=queue, clock=clock
-            ),
         ),
         now_clicks=NowClicks(
             streamer=streamer,

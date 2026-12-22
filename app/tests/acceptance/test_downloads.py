@@ -11,7 +11,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat import replies
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
-from application.download.progress import DownloadsList
 from application.download.remove import DownloadClicks
 from application.download.watch import READY_JOB, WatchDownload, ready_payload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
@@ -66,25 +65,12 @@ def media_server() -> FakeMediaServer:
 
 
 @pytest.fixture
-def listing(
-    downloads: FakeDownloads,
-    messenger: FakeMessenger,
-    queue: PostgresJobQueue,
-    clock: FakeClock,
-) -> DownloadsList:
-    return DownloadsList(
-        downloads=downloads, messenger=messenger, queue=queue, clock=clock
-    )
-
-
-@pytest.fixture
 def chat(
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     queue: PostgresJobQueue,
     ids: SequentialIds,
     clock: FakeClock,
-    listing: DownloadsList,
 ) -> HandleChatMessage:
     return HandleChatMessage(
         start_search=StartSearch(
@@ -93,7 +79,6 @@ def chat(
             ids=ids,
             clock=clock,
         ),
-        downloads_list=listing,
         now_list=NowList(
             streamer=FakeStreamer(clock),
             downloads=FakeDownloads(),
@@ -122,7 +107,6 @@ def clicks(
     ids: SequentialIds,
     clock: FakeClock,
     downloads: FakeDownloads,
-    listing: DownloadsList,
 ) -> HandleChatClick:
     streamer = FakeStreamer(clock)
     return HandleChatClick(
@@ -137,7 +121,7 @@ def clicks(
             waiting=add_to_waitlist(uow, messenger, clock, ids),
         ),
         download_clicks=DownloadClicks(
-            downloads=downloads, messenger=messenger, clock=clock, listing=listing
+            downloads=downloads, messenger=messenger, clock=clock
         ),
         now_clicks=NowClicks(
             streamer=streamer,
