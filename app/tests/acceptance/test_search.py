@@ -101,6 +101,7 @@ scenarios(
     "features/search_failures.feature",
     "features/file_check.feature",
     "features/search_number_start.feature",
+    "features/search_number_advice.feature",
     "features/search_old_buttons.feature",
     "features/file_advice.feature",
     "features/file_speed.feature",
