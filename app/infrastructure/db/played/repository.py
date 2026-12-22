@@ -69,4 +69,5 @@ def _played(row: PlayedRow) -> Played:
         played_at=row.played_at,
         note=row.note,
         added_by=None if row.added_by is None else UserId(row.added_by),
+        work_id=row.work_id,
     )

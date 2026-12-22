@@ -78,7 +78,7 @@ class SqlAlchemyUnitOfWork:
 
     @property
     def works(self) -> SqlAlchemyWorksRepository:
-        raise NotImplementedError
+        return SqlAlchemyWorksRepository(self.session)
 
     async def __aenter__(self) -> Self:
         self._session = self._sessions()

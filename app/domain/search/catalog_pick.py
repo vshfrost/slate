@@ -19,6 +19,7 @@ class RemoteTitle:
     image_url: str | None = None
     imdb_id: str | None = None
     tvdb_id: str | None = None
+    overview: str = ""
 
 
 def pick_title(
