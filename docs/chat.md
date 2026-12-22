@@ -1,15 +1,20 @@
 # Чат
 
-Канал обирає `SLATE_CHAT_CHANNEL`:
+Зовнішній канал необов'язковий: борда є завжди, а Telegram чи notificator — другий канал. Обирає його `SLATE_CHAT_CHANNEL`:
 
 | Канал | Обов'язкові змінні | Стан |
 |---|---|---|
-| `notificator` (типово, також порожнє значення) | `SLATE_CHAT_TOKEN`, `SLATE_NOTIFICATOR_URL`, `SLATE_NOTIFICATOR_TOKEN`, `SLATE_CHAT_CALLBACK_URL` | працює |
+| порожній чи не заданий | — | slate працює лише з бордою; `slate-telegram` не запускається, `/chat/*` нема |
+| `notificator` | `SLATE_CHAT_TOKEN`, `SLATE_NOTIFICATOR_URL`, `SLATE_NOTIFICATOR_TOKEN`, `SLATE_CHAT_CALLBACK_URL` | працює |
 | `telegram` (свій бот slate) | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID` | працює; вхідні читає окремий процес `python -m bootstrap.telegram` ([нижче](#канал-telegram)) |
 
-Поля іншого каналу не потрібні. Без поля свого каналу slate не стартує й називає поле; невідоме значення каналу — помилка
+Порожній канал, але поля notificator заповнені (так було до того, як канал став необов'язковим) — це `notificator`: наявні
+налаштування працюють без змін. Поля Telegram без `SLATE_CHAT_CHANNEL=telegram` канал не вмикають. Поля іншого каналу не
+потрібні. Без поля свого каналу slate не стартує й називає поле; невідоме значення каналу — помилка
 з переліком допустимих. Токен бота задає лише людина в `infra/.env`; у `repr` налаштувань і в логах його нема.
-Канал перевіряється в `bootstrap/settings.py` (`Settings.chat()`), адаптер обирає `build_messenger` у `bootstrap/container.py`.
+Канал перевіряється в `bootstrap/settings.py` (`Settings.chat()`, `None` — каналу нема), адаптер обирає `build_messenger` у
+`bootstrap/container.py` (без каналу `Container.messenger` і `Container.delivery` — `None`, воркер не бере задач `channel_deliver`).
+Telegram підключають пізніше: `slate setup telegram` ([setup.md](setup.md#крок-telegram-за-бажанням)).
 
 ## Канал telegram
 
@@ -64,7 +69,7 @@ slate не знає Telegram: людина пише боту, notificator вик
 
 ## Розсилка в усі канали
 
-Борда є завжди, Telegram чи notificator — другий канал. Застосунок, як і раніше, шле в один `Messenger`, а це
+Борда є завжди, Telegram чи notificator — необов'язковий другий канал. Застосунок, як і раніше, шле в один `Messenger`, а це
 `Broadcast` (`application/chat/broadcast.py`); адаптер вибраного каналу (`build_messenger`) стоїть за ним і лишається
 `Container.messenger`. Борда не має адаптера: її подія — це рядок `board_events`, а `Container.delivery` лише передає її
 у зовнішній канал. Підключена лише борда (`ChannelDelivery` нема) — подія зберігається, помилок нема.
