@@ -399,6 +399,5 @@ def _keyboard(
                 if 1 <= target <= page_count(record)
             )
         )
-    if page == 1 and not layout.groups:
-        keyboard.append((Button("⏳ Чекати", Action.WAIT, {"search": search}),))
+    keyboard.append((Button("⏳ Чекати", Action.WAIT, {"search": search}),))
     return tuple(keyboard)
