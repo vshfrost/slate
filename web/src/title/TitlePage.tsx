@@ -13,6 +13,7 @@ import { Tabs } from "../ui/Tabs";
 import { FileTab } from "./FileTab";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
+import { SeriesStatus } from "./SeriesStatus";
 import type { TitleCard } from "./types";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
@@ -67,7 +68,15 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
     return () => { controller.abort(); };
   }, [id, preset]);
 
-  if (state.kind === "ready") return <Content card={state.data as TitleCard} />;
+  // Після змін на сервері (стеження знято) картку беремо знову, не показуючи «Завантаження…».
+  const reload = () => {
+    loadSection(cardPath(id), new AbortController().signal).then(
+      (loaded) => { setState(loaded); },
+      () => { setState({ kind: "error" }); },
+    );
+  };
+
+  if (state.kind === "ready") return <Content card={state.data as TitleCard} onChanged={reload} />;
   // Поки картки нема, розділ усе одно має заголовок: назва тайтла невідома.
   return (
     <>
@@ -86,7 +95,7 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
 
 const plain = (known: string | null, label: string): ReactNode => known ?? `${label}: ${fmt.UNKNOWN}`;
 
-function Content({ card }: { card: TitleCard }) {
+function Content({ card, onChanged }: { card: TitleCard; onChanged: () => void }) {
   const [selected, setSelected] = useState(0);
   const release = card.releases[selected] ?? card.releases[0];
   const languages = release?.audio_languages;
@@ -119,8 +128,10 @@ function Content({ card }: { card: TitleCard }) {
           {card.available && <Badge state="available" />}
           {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
           {card.watched && <Badge state="watched" />}
+          {card.running && <span className="rounded-full bg-secondary px-2 text-sm">Ще виходить</span>}
           {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
         </div>
+        {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
         {card.releases.length > 1 && (
           <div role="group" aria-label="Роздача" className="mt-6 flex flex-wrap gap-2">
             {card.releases.map((r, index) => (
@@ -130,6 +141,7 @@ function Content({ card }: { card: TitleCard }) {
             ))}
           </div>
         )}
+        {release !== undefined && <SeriesStatus release={release} onChanged={onChanged} />}
         <div className="mt-6">
           <Tabs
             label="Дані тайтла"
