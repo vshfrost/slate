@@ -1,0 +1,639 @@
+"""Кроки для features/board_title.feature."""
+
+import socket
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+import pytest
+from anyio.from_thread import BlockingPortal
+from pydantic import AnyHttpUrl, SecretStr
+from pytest_bdd import given, parsers, scenarios, then, when
+from starlette.testclient import TestClient
+
+from application.ports.played import Played
+from application.ports.viewing import View
+from bootstrap.api import create_app
+from bootstrap.settings import Settings
+from domain.identity.channel import Channel
+from domain.identity.ids import UserId
+from domain.identity.role import Role
+from domain.identity.user import ChatUserId, User
+from domain.releases.file_facts import AudioFacts, FileFacts, SubtitleFacts, VideoFacts
+from domain.viewing.download_result import DownloadResult
+from domain.works.work import Work
+from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from tests.support.clock import FakeClock
+from tests.support.search import FakeCatalog
+from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
+
+scenarios("features/board_title.feature")
+
+_DEFAULT_USER = UserId(UUID(int=1))
+
+
+@dataclass
+class World:
+    response: Any = None
+    works: dict[str, UUID] = field(default_factory=dict)
+    users: dict[str, UserId] = field(default_factory=dict)
+    counter: int = 0
+
+    def next_id(self) -> UUID:
+        self.counter += 1
+        return UUID(int=0xB000 + self.counter)
+
+
+@pytest.fixture
+def world() -> World:
+    return World()
+
+
+@pytest.fixture
+def uow(engine: Any) -> UnitOfWorkFactory:
+    return unit_of_work_factory(engine)
+
+
+@pytest.fixture
+def streamer(clock: FakeClock) -> FakeStreamer:
+    return FakeStreamer(clock)
+
+
+@pytest.fixture
+def downloads() -> FakeDownloads:
+    return FakeDownloads()
+
+
+@pytest.fixture
+def client(
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+) -> TestClient:
+    # Зовнішні сервіси — фейки: мережі в BDD нема.
+    monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
+    monkeypatch.setattr("bootstrap.container.TorrServer", lambda **_: streamer)
+    monkeypatch.setattr(
+        "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
+    )
+    monkeypatch.setattr(socket, "gethostname", lambda: "slate-box")
+    settings = Settings(
+        environment="test",
+        database_url=SecretStr(database_url),
+        lan_ip="192.168.1.20",
+        chat_token=SecretStr("c" * 16),
+        notificator_url=AnyHttpUrl("http://notificator.invalid"),
+        notificator_token=SecretStr("n" * 16),
+        chat_callback_url=AnyHttpUrl("http://notificator.invalid/chat/action"),
+    )
+    return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
+
+
+def _at(stamp: str) -> datetime:
+    return datetime.strptime(stamp, "%Y-%m-%d %H:%M").replace(tzinfo=UTC)
+
+
+def _work(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    title: str,
+    year: int,
+    kind: str,
+) -> UUID:
+    if title in world.works:
+        return world.works[title]
+    work_id = world.next_id()
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.works.add(
+                Work(
+                    id=work_id,
+                    kind="tv" if kind == "tv" else "movie",
+                    title=title,
+                    year=year,
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+    world.works[title] = work_id
+    return work_id
+
+
+def _user(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str
+) -> UserId:
+    if name in world.users:
+        return world.users[name]
+    user_id = UserId(world.next_id())
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.users.add(
+                User(
+                    id=user_id,
+                    chat_user_id=ChatUserId(f"chat-{len(world.users)}"),
+                    role=Role.ADMIN,
+                ),
+                name=name,
+            )
+            await tx.commit()
+
+    portal.call(add)
+    world.users[name] = user_id
+    return user_id
+
+
+_FULL_FILE = FileFacts(
+    duration=9300,
+    video=VideoFacts(
+        codec="hevc", width=3840, height=2160, hdr="HDR10", frame_rate=23.976,
+        bitrate=45_000_000,
+    ),
+    audio=(
+        AudioFacts(language="UA", codec="ac3", channels=6, bitrate=640_000),
+        AudioFacts(
+            language="EN", codec="truehd", channels=8, spatial="Dolby Atmos"
+        ),
+    ),
+    subtitles=(SubtitleFacts(language="UA", format="srt"),),
+)  # fmt: skip
+_NO_SUBTITLES = FileFacts(
+    duration=6000,
+    video=VideoFacts(codec="h264", width=1920, height=1080, hdr="SDR"),
+    audio=(AudioFacts(language="UA", codec="aac", channels=2),),
+    subtitles=(),
+)
+
+
+def _view(
+    world: World,
+    *,
+    link: str,
+    title: str,
+    at: str,
+    work_id: UUID,
+    series: bool,
+    options: list[str],
+    user: UserId,
+) -> View:
+    full = "повні дані" in options
+    channel = next(
+        (Channel(o.split()[1]) for o in options if o.startswith("канал ")), None
+    )
+    return View(
+        id=world.next_id(),
+        user_id=user,
+        title=title,
+        quality="2160p" if full else "1080p",
+        tracker="Toloka",
+        info_hash=info_hash_of(link),
+        watched_at=_at(at),
+        series=series,
+        work_id=work_id,
+        downloaded="скачування" in options,
+        channel=channel,
+        original_title="Dune.2021.2160p.UHD.BluRay" if full else None,
+        release_size=58_000_000_000 if full else None,
+        seeders=12 if full else None,
+        leechers=3 if full else None,
+        advice="брати" if full else None,
+        check_verdict="файл у порядку" if full else None,
+        file=_FULL_FILE
+        if full
+        else _NO_SUBTITLES
+        if "файл без субтитрів" in options
+        else None,
+    )
+
+
+def _add(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    *,
+    link: str,
+    title: str,
+    year: int,
+    at: str,
+    options: str,
+    series: bool,
+) -> None:
+    work_id = _work(portal, uow, world, title, year, "tv" if series else "movie")
+    parts = [part.strip() for part in options.split(",") if part.strip()]
+    author = next((p for p in parts if p.startswith("автор ")), None)
+    user = (
+        _DEFAULT_USER
+        if author is None
+        else _user(portal, uow, world, author.split('"')[1])
+    )
+    view = _view(
+        world,
+        link=link,
+        title=title,
+        at=at,
+        work_id=work_id,
+        series=series,
+        options=parts,
+        user=user,
+    )
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.viewing.add_view(view)
+            if "повні дані" in parts:
+                await tx.viewing.finish_download(
+                    view.id,
+                    DownloadResult(
+                        complete=True,
+                        seconds=5400,
+                        average_mbps=35.2,
+                        peak_mbps=41.5,
+                    ),
+                )
+                await tx.viewing.set_remux_result(view.info_hash, "clean")
+            await tx.commit()
+
+    portal.call(add)
+
+
+_OPTIONS = r"(?: — (?P<options>.+))?"
+
+
+@given(
+    parsers.re(
+        r'роздача "(?P<link>[^"]+)" додана як "(?P<title>[^"]+)" (?P<year>\d+) '
+        r'"(?P<at>[^"]+)"' + _OPTIONS
+    ),
+    converters={"year": int},
+)
+def movie_added(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    title: str,
+    year: int,
+    at: str,
+    options: str | None,
+) -> None:
+    _add(
+        portal, uow, world, link=link, title=title, year=year, at=at,
+        options=options or "", series=False,
+    )  # fmt: skip
+
+
+@given(
+    parsers.re(
+        r'роздача "(?P<link>[^"]+)" додана як серіал "(?P<title>[^"]+)" '
+        r'(?P<year>\d+) "(?P<at>[^"]+)"' + _OPTIONS
+    ),
+    converters={"year": int},
+)
+def series_added(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    title: str,
+    year: int,
+    at: str,
+    options: str | None,
+) -> None:
+    _add(
+        portal, uow, world, link=link, title=title, year=year, at=at,
+        options=options or "", series=True,
+    )  # fmt: skip
+
+
+@given(parsers.parse('у твору "{title}" є копія постера'))
+def has_poster(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.works.save_poster(world.works[title], b"full", b"small")
+            await tx.commit()
+
+    portal.call(save)
+
+
+@given(parsers.parse('у TorrServer є торент "{name}"'))
+def torrserver_has(streamer: FakeStreamer, name: str) -> None:
+    streamer.torrents[info_hash_of(name)] = name
+
+
+@given("TorrServer не відповідає")
+def torrserver_down(streamer: FakeStreamer) -> None:
+    streamer.down = True
+
+
+@given(parsers.parse('у історії переглянуто фільм "{title}" {year:d} "{at}"'))
+def played_movie(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    title: str,
+    year: int,
+    at: str,
+) -> None:
+    played = Played(
+        id=world.next_id(),
+        key=f"movie:{title}:{at}",
+        kind="movie",
+        title=title,
+        year=year,
+        season=None,
+        last_episode=None,
+        played_at=_at(at),
+    )
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.played.add(played)
+            await tx.commit()
+
+    portal.call(add)
+
+
+@when(parsers.parse('відкривають картку "{title}"'))
+def open_card(client: TestClient, world: World, title: str) -> None:
+    wall = client.get("/board/titles").json()["items"]
+    found = [item for item in wall if item["title"] == title]
+    assert len(found) == 1, [item["title"] for item in wall]
+    world.response = client.get(f"/board/titles/{found[0]['id']}")
+
+
+@when(parsers.parse('відкривають картку за id "{title_id}"'))
+def open_card_by_id(client: TestClient, world: World, title_id: str) -> None:
+    world.response = client.get(f"/board/titles/{title_id}")
+
+
+@then(parsers.parse("відповідь {status:d}"))
+def status_is(world: World, status: int) -> None:
+    assert world.response.status_code == status, world.response.text
+
+
+def _card(world: World) -> dict[str, Any]:
+    assert world.response.status_code == 200, world.response.text
+    card: dict[str, Any] = world.response.json()
+    return card
+
+
+def _release(world: World, number: int) -> dict[str, Any]:
+    releases = _card(world)["releases"]
+    assert len(releases) >= number, releases
+    release: dict[str, Any] = releases[number - 1]
+    return release
+
+
+@then(parsers.re(r'тайтл "(?P<title>[^"]+)"(?: (?P<year>\d+))?, (?P<state>.+)'))
+def title_state(world: World, title: str, year: str | None, state: str) -> None:
+    card = _card(world)
+    assert card["title"] == title
+    if year is not None:
+        assert card["year"] == int(year)
+    flags = {
+        "доступний": card["available"],
+        "переглянутий": card["watched"],
+    }
+    assert flags[state] is True, card
+
+
+@then(parsers.parse('у роздачі {number:d} якість "{quality}"'))
+def quality_is(world: World, number: int, quality: str) -> None:
+    assert _release(world, number)["quality"] == quality
+
+
+@then(parsers.parse("у роздачі {number:d} мови аудіо: {languages}"))
+def languages_are(world: World, number: int, languages: str) -> None:
+    expected = [part.strip() for part in languages.split(",")]
+    assert _release(world, number)["audio_languages"] == expected
+
+
+@then(parsers.parse("у роздачі {number:d} мови аудіо невідомі"))
+def languages_unknown(world: World, number: int) -> None:
+    assert _release(world, number)["audio_languages"] is None
+
+
+@then(
+    parsers.parse(
+        'у роздачі {number:d} відео: "{codec}" {width:d}×{height:d}, "{hdr}", '
+        "{fps:g} к/с, {bitrate:d} біт/с"
+    )
+)
+def video_is(
+    world: World,
+    number: int,
+    codec: str,
+    width: int,
+    height: int,
+    hdr: str,
+    fps: float,
+    bitrate: int,
+) -> None:
+    assert _release(world, number)["video"] == {
+        "codec": codec,
+        "width": width,
+        "height": height,
+        "hdr": hdr,
+        "frame_rate": fps,
+        "bitrate": bitrate,
+    }
+
+
+@then(
+    parsers.parse(
+        'у роздачі {number:d} аудіодоріжка {track:d}: "{language}" "{codec}" '
+        '{channels:d} каналів, "{spatial}"'
+    )
+)
+def audio_is(
+    world: World,
+    number: int,
+    track: int,
+    language: str,
+    codec: str,
+    channels: int,
+    spatial: str,
+) -> None:
+    found = _release(world, number)["audio"][track - 1]
+    assert (found["language"], found["codec"], found["channels"]) == (
+        language,
+        codec,
+        channels,
+    )
+    assert found["spatial"] == spatial
+
+
+@then(parsers.parse("у роздачі {number:d} аудіодоріжка {track:d} без Atmos і DTS:X"))
+def audio_plain(world: World, number: int, track: int) -> None:
+    assert _release(world, number)["audio"][track - 1]["spatial"] is None
+
+
+@then(parsers.parse("у роздачі {number:d} аудіодоріжок {count:d}"))
+def audio_count(world: World, number: int, count: int) -> None:
+    assert len(_release(world, number)["audio"]) == count
+
+
+@then(parsers.parse('у роздачі {number:d} субтитрів 1, перший "{lang}" "{fmt}"'))
+def subtitles_first(world: World, number: int, lang: str, fmt: str) -> None:
+    subtitles = _release(world, number)["subtitles"]
+    assert len(subtitles) == 1
+    assert (subtitles[0]["language"], subtitles[0]["format"]) == (lang, fmt)
+
+
+@then(parsers.parse("у роздачі {number:d} субтитрів 0"))
+def subtitles_empty(world: World, number: int) -> None:
+    assert _release(world, number)["subtitles"] == []
+
+
+@then(parsers.parse("у роздачі {number:d} тривалість {seconds:d} с"))
+def duration_is(world: World, number: int, seconds: int) -> None:
+    assert _release(world, number)["duration"] == seconds
+
+
+@then(parsers.parse("у роздачі {number:d} розмір {size:d} байт"))
+def size_is(world: World, number: int, size: int) -> None:
+    assert _release(world, number)["size"] == size
+
+
+@then(parsers.parse('у роздачі {number:d} назва роздачі "{name}"'))
+def release_name_is(world: World, number: int, name: str) -> None:
+    assert _release(world, number)["release_name"] == name
+
+
+@then(parsers.parse('у роздачі {number:d} трекер "{tracker}"'))
+def tracker_is(world: World, number: int, tracker: str) -> None:
+    assert _release(world, number)["tracker"] == tracker
+
+
+@then(parsers.parse('у роздачі {number:d} хеш за лінком "{link}"'))
+def hash_is(world: World, number: int, link: str) -> None:
+    assert _release(world, number)["hash"] == info_hash_of(link)
+
+
+@then(parsers.parse('роздача {number:d} має хеш за лінком "{link}"'))
+def release_hash_is(world: World, number: int, link: str) -> None:
+    assert _release(world, number)["hash"] == info_hash_of(link)
+
+
+@then(parsers.parse("у роздачі {number:d} роздають {seeders:d}, качають {leechers:d}"))
+def peers_are(world: World, number: int, seeders: int, leechers: int) -> None:
+    release = _release(world, number)
+    assert (release["seeders"], release["leechers"]) == (seeders, leechers)
+
+
+@then(parsers.parse('у роздачі {number:d} порада "{advice}"'))
+def advice_is(world: World, number: int, advice: str) -> None:
+    assert _release(world, number)["advice"] == advice
+
+
+@then(parsers.parse('у роздачі {number:d} перевірка "{verdict}"'))
+def check_is(world: World, number: int, verdict: str) -> None:
+    assert _release(world, number)["check"] == verdict
+
+
+@then(parsers.parse("у роздачі {number:d} швидкості {peak:g} і {average:g} Мбіт/с"))
+def speeds_are(world: World, number: int, peak: float, average: float) -> None:
+    release = _release(world, number)
+    assert (release["peak_mbps"], release["average_mbps"]) == (peak, average)
+
+
+@then(parsers.parse("у роздачі {number:d} скачування тривало {seconds:d} с, завершено"))
+def download_is(world: World, number: int, seconds: int) -> None:
+    release = _release(world, number)
+    assert release["download_seconds"] == seconds
+    assert release["download_complete"] is True
+
+
+@then(parsers.parse('у роздачі {number:d} ремукс "{result}"'))
+def remux_is(world: World, number: int, result: str) -> None:
+    assert _release(world, number)["remux"] == result
+
+
+_UNKNOWN = {
+    "відео": "video",
+    "аудіо": "audio",
+    "субтитри": "subtitles",
+    "тривалість": "duration",
+    "розмір": "size",
+    "назва роздачі": "release_name",
+    "роздають": "seeders",
+    "качають": "leechers",
+    "порада": "advice",
+    "перевірка": "check",
+    "швидкості": "peak_mbps",
+    "ремукс": "remux",
+}
+
+
+@then(parsers.parse("у роздачі {number:d} невідомо: {fields}"))
+def unknown_fields(world: World, number: int, fields: str) -> None:
+    release = _release(world, number)
+    for name in (part.strip() for part in fields.split(",")):
+        assert release[_UNKNOWN[name]] is None, name
+    if "швидкості" in fields:
+        assert release["average_mbps"] is None
+
+
+@then(parsers.parse("у картці роздач {count:d}"))
+def release_count(world: World, count: int) -> None:
+    assert len(_card(world)["releases"]) == count
+
+
+@then(parsers.parse("в історії {count:d} додавання"))
+@then(parsers.parse("в історії {count:d} додавань"))
+def history_count(world: World, count: int) -> None:
+    assert len(_card(world)["history"]) == count
+
+
+@then("історія по порядку:")
+def history_is(world: World, datatable: list[list[str]]) -> None:
+    expected = [
+        {"at": at, "who": who, "channel": channel, "method": method}
+        for at, who, channel, method in datatable[1:]
+    ]
+    actual = [
+        {k: item[k] for k in ("at", "who", "channel", "method")}
+        for item in _card(world)["history"]
+    ]
+    assert [{**e, "at": e["at"].replace("Z", "+00:00")} for e in expected] == [
+        {**a, "at": datetime.fromisoformat(a["at"]).isoformat()} for a in actual
+    ]
+
+
+@then("в історії автор і канал невідомі")
+def history_unknown(world: World) -> None:
+    for item in _card(world)["history"]:
+        assert item["who"] is None
+        assert item["channel"] is None
+
+
+@then(parsers.parse('походження "{origin}"'))
+def origin_is(world: World, origin: str) -> None:
+    assert _card(world)["origin"] == origin
+
+
+@then("постер картки — повна копія slate")
+def poster_full(world: World) -> None:
+    poster = _card(world)["poster"]
+    assert poster is not None
+    assert poster.endswith("/poster")
+    assert "small" not in poster
+
+
+@then("у картки нема постера")
+def poster_none(world: World) -> None:
+    assert _card(world)["poster"] is None
+
+
+@then(parsers.parse("недоступне: {sources}"))
+def unavailable_is(world: World, sources: str) -> None:
+    names = {"TorrServer": "torrserver", "qBittorrent": "qbittorrent"}
+    expected = sorted(names[part.strip()] for part in sources.split(","))
+    assert sorted(_card(world)["unavailable"]) == expected
