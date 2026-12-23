@@ -2,6 +2,7 @@ import { Link, Outlet, useParams, type RouteObject } from "react-router";
 
 import { Menu } from "./Menu";
 import { Section } from "./Section";
+import { Wall } from "./Wall";
 
 function Layout() {
   return (
@@ -15,7 +16,6 @@ function Layout() {
   );
 }
 
-const Wall = () => <Section title="Тайтли" path="/board/titles" />;
 const Wait = () => <Section title="Лист очікування" path="/board/waitlist" />;
 const Account = () => <Section title="Кабінет" path="/board/account" />;
 function Title() {
