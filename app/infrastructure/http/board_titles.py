@@ -55,6 +55,15 @@ class SubtitleBody(BaseModel):
     title: str | None
 
 
+class DownloadBody(BaseModel):
+    percent: int  # 0..100; 99 — ще не скачано
+    speed: int  # байт/с
+    eta: int | None  # секунд; `null` — невідомо
+    remux: (
+        str | None
+    )  # waiting, analyzing, remuxing, deferred, done, clean, skipped, failed
+
+
 class ReleaseBody(BaseModel):
     """Роздача тайтла й дані її файлу; `null` — невідомо, `[]` — перевірено, нічого нема."""
 
@@ -79,6 +88,9 @@ class ReleaseBody(BaseModel):
     download_seconds: float | None
     download_complete: bool | None
     remux: str | None  # done, clean, skipped, failed
+    streaming: bool  # торент є в TorrServer
+    kept: bool  # торент прибрано, файли лишились у Jellyfin
+    download: DownloadBody | None  # скачування slate у qBittorrent; `null` — нема
 
 
 class HistoryBody(BaseModel):
@@ -118,7 +130,7 @@ def _release(release: Release) -> ReleaseBody:
     fields = {
         name: getattr(release, name)
         for name in ReleaseBody.model_fields
-        if name not in {"video", "audio", "subtitles"}
+        if name not in {"video", "audio", "subtitles", "download"}
     }
     return ReleaseBody(
         **fields,
@@ -127,6 +139,9 @@ def _release(release: Release) -> ReleaseBody:
         subtitles=None
         if release.subtitles is None
         else [_subtitle(t) for t in release.subtitles],
+        download=None
+        if release.download is None
+        else DownloadBody(**asdict(release.download)),
     )
 
 
