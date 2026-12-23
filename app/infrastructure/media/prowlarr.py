@@ -48,6 +48,35 @@ class ProwlarrIndex:
             raise IndexUnavailable("Prowlarr відповів не списком")
         return [found for item in answer if (found := _release(item)) is not None]
 
+    async def names(self) -> list[str]:
+        if not self._api_key:
+            raise IndexUnavailable("Ключ Prowlarr не задано")
+        try:
+            answer = await asyncio.to_thread(
+                get_json,
+                "Prowlarr",
+                f"{self._base_url}/api/v1/indexer",
+                headers={"X-Api-Key": self._api_key},
+                timeout=self._timeout,
+            )
+        except RequestFailed as error:
+            raise IndexUnavailable(str(error)) from None
+        if not isinstance(answer, list):
+            raise IndexUnavailable("Prowlarr відповів не списком")
+        return _tracker_names(answer)
+
+
+def _tracker_names(answer: list[Any]) -> list[str]:
+    """Назви увімкнених індексаторів Prowlarr."""
+    return [
+        item["name"].strip()
+        for item in answer
+        if isinstance(item, dict)
+        and item.get("enable")
+        and isinstance(item.get("name"), str)
+        and item["name"].strip()
+    ]
+
 
 def _release(item: Any) -> FoundRelease | None:
     """Рядок відповіді; без назви чи лінка роздача не потрібна."""
