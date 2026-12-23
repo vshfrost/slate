@@ -232,6 +232,9 @@ class Settings(BaseSettings):
     qbit_url: AnyHttpUrl = AnyHttpUrl("http://127.0.0.1:8091")
     qbit_user: str = "admin"
     qbit_password: SecretStr = SecretStr("")
+    # qBittorrent з борди (docs/qbittorrent-board.md): окремий порт проксі; без нього чи без пароля кнопки в кабінеті нема.
+    qbit_proxy_port: int | None = None
+    qbit_web_timeout_seconds: float = 30
 
     # «▶️ Стрім» (docs/stream.md). Адреса потоку в `.strm` — та, яку відкривають і ТВ, і Jellyfin;
     # з `torrserver_url` вона не виводиться навмисно.

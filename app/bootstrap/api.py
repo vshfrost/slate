@@ -146,3 +146,8 @@ def proxy_of(app: FastAPI) -> Starlette:
     if not isinstance(proxy, FastAPI | Starlette):
         raise TypeError("app.state.prowlarr_proxy не є застосунком")
     return proxy
+
+
+def qbittorrent_proxy_of(app: FastAPI) -> Starlette:
+    """Проксі qBittorrent цього застосунку: окремий ASGI-застосунок для окремого порту."""
+    raise NotImplementedError

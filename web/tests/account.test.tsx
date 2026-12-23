@@ -26,6 +26,7 @@ const account = (extra: Record<string, unknown> = {}) => ({
     remux_dv: false,
   },
   prowlarr: { available: true, command: null },
+  qbittorrent: { available: true, command: null },
   problems: [],
   ...extra,
 });

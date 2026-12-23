@@ -17,6 +17,7 @@ const account = (prowlarr: unknown = { available: true, command: null }) => ({
     { id: "torrserver", name: "TorrServer", description: "Перевіряти стріми.", url: "http://192.168.1.20:8090" },
   ],
   prowlarr,
+  qbittorrent: { available: true, command: null },
   disk: null,
   telegram: { connected: false, group: null, bot: null, command: "slate setup telegram" },
   settings: { disabled_trackers: [], wait_times: ["09:00"], series_times: ["08:00"], timezone: "Europe/Kyiv", remux: true, remux_dv: false },
