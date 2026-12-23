@@ -72,6 +72,10 @@ class WallRepository(Protocol):
 
     async def played(self) -> list[WallPlayed]: ...
 
+    async def kept(self) -> set[str]:
+        """Hash (нижній регістр) роздач, чий торент прибрано, а файли лишились у Jellyfin."""
+        ...
+
     async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
         """Усі додавання цих роздач (hash у нижньому регістрі), найновіші першими."""
         ...
