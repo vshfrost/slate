@@ -29,6 +29,10 @@ export type Release = {
 
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
 
+export type FoundRow = { n: number; quality: string; ua: boolean; size: number; seeders: number | null };
+// Знайдене з листа очікування: `id` — запис листа, за ним дії.
+export type Found = { id: string; rows: FoundRow[] };
+
 export type TitleCard = {
   id: string;
   title: string;
@@ -37,7 +41,9 @@ export type TitleCard = {
   available: boolean;
   downloading: number | null;
   watched: boolean;
-  origin: "slate" | "outside" | "watched";
+  wishlist: boolean;
+  origin: "slate" | "outside" | "watched" | "found";
+  found: Found | null;
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];

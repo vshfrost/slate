@@ -11,6 +11,7 @@ import { EmptyState } from "../ui/EmptyState";
 import { NoPoster } from "../ui/NoPoster";
 import { Tabs } from "../ui/Tabs";
 import { FileTab } from "./FileTab";
+import { FoundActions } from "./FoundActions";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
 import type { TitleCard } from "./types";
@@ -90,7 +91,7 @@ function Content({ card }: { card: TitleCard }) {
   const [selected, setSelected] = useState(0);
   const release = card.releases[selected] ?? card.releases[0];
   const languages = release?.audio_languages;
-  const hasState = card.available || card.downloading !== null || card.watched;
+  const hasState = card.available || card.downloading !== null || card.watched || card.found !== null || card.wishlist;
 
   return (
     <article aria-labelledby="title-name" className="title-grid">
@@ -119,8 +120,11 @@ function Content({ card }: { card: TitleCard }) {
           {card.available && <Badge state="available" />}
           {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
           {card.watched && <Badge state="watched" />}
+          {card.found !== null && <Badge state="found" />}
+          {card.wishlist && <Badge state="wishlist" />}
           {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
         </div>
+        {card.found !== null && <FoundActions found={card.found} />}
         {card.releases.length > 1 && (
           <div role="group" aria-label="Роздача" className="mt-6 flex flex-wrap gap-2">
             {card.releases.map((r, index) => (

@@ -26,6 +26,8 @@ export type WallItem = {
   available: boolean;
   downloading: number | null;
   watched: boolean;
+  found: boolean; // знайшлося з листа очікування й чекає рішення
+  wishlist: boolean; // додано з листа очікування
 };
 export type WallPage = { items: WallItem[]; total: number; unavailable: string[] };
 
