@@ -13,6 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 from infrastructure.db.board.repository import SqlAlchemyBoardRepository
 from infrastructure.db.chat_messages.repository import SqlAlchemyChatMessageRepository
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
+from infrastructure.db.notes.repository import SqlAlchemyNotesRepository
 from infrastructure.db.played.repository import SqlAlchemyPlayedRepository
 from infrastructure.db.questions.repository import SqlAlchemyQuestionRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
@@ -81,6 +82,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def board(self) -> SqlAlchemyBoardRepository:
         return SqlAlchemyBoardRepository(self.session)
+
+    @property
+    def notes(self) -> SqlAlchemyNotesRepository:
+        raise NotImplementedError
 
     @property
     def played(self) -> SqlAlchemyPlayedRepository:

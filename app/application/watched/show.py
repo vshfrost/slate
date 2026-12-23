@@ -4,6 +4,7 @@ from collections.abc import Callable
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
+from application.board.note import PlayedNotes
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.played import WatchedUnitOfWork
 from application.watched import replies
@@ -14,6 +15,7 @@ class WatchedList:
     uow: Callable[[], WatchedUnitOfWork]
     messenger: Messenger
     zone: ZoneInfo
+    titles: PlayedNotes | None = None
 
     async def show(self) -> None:
         """Нове повідомлення. Кнопки несуть його id, тож зʼявляються редагуванням."""

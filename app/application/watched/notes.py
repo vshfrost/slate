@@ -10,6 +10,7 @@ from datetime import timedelta
 from typing import Protocol
 from uuid import UUID
 
+from application.board.note import PlayedNotes
 from application.ports.clock import Clock
 from application.ports.messenger import Messenger, Questioner
 from application.ports.played import Played, WatchedUnitOfWork
@@ -29,6 +30,7 @@ class WatchedNotes:
     uow: Callable[[], NotesUnitOfWork]
     messenger: Messenger
     clock: Clock
+    titles: PlayedNotes | None = None
     questioner: Questioner | None = None
 
     async def ask(self, user_id: UserId, view_id: UUID) -> None:

@@ -11,6 +11,8 @@ afterEach(() => {
 const open = async (card: TitleCard) => {
   openAt(`/title/${card.id}`, board(card));
   await screen.findByRole("heading", { level: 1, name: card.title });
+  // Першою відкривається «Нотатка»; ці тести дивляться на дані файлу.
+  await userEvent.click(screen.getByRole("tab", { name: "Файл" }));
 };
 // Значення рядка вкладки «Файл» за підписом.
 const row = (label: string): HTMLElement => {
@@ -87,9 +89,9 @@ describe("картка: перемикач роздач", () => {
 });
 
 describe("картка: вкладка «Файл»", () => {
-  it("вкладки «Файл» та «Історія»; «Файл» відкрита першою", async () => {
+  it("вкладки «Нотатка», «Файл» та «Історія»", async () => {
     await open(cardOf());
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Файл", "Історія"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Нотатка", "Файл", "Історія"]);
     expect(screen.getByRole("tab", { name: "Файл" })).toHaveAttribute("aria-selected", "true");
   });
 
