@@ -37,6 +37,10 @@ from application.series.check import (
 )
 from application.stream.measure import MEASURE_JOB
 from application.stream.run import STREAM_JOB
+from application.torrent_file.jobs import (
+    TORRENT_FILE_CLEAN_JOB,
+    TORRENT_FILE_MEASURE_JOB,
+)
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
     WAIT_CRON,
@@ -106,6 +110,8 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,
         POSTER_JOB: container.fetch_poster.execute,
+        TORRENT_FILE_MEASURE_JOB: container.measure_torrent_file.execute,
+        TORRENT_FILE_CLEAN_JOB: container.clean_torrent_file.execute,
     }
 
 
@@ -129,7 +135,7 @@ class Worker:
             queue=PostgresJobQueue(
                 container.engine,
                 container.clock,
-                skip=(REMUX_JOB, SEARCH_CHECK_JOB),
+                skip=(REMUX_JOB, SEARCH_CHECK_JOB, TORRENT_FILE_MEASURE_JOB),
             ),
             handlers=handlers,
             retry=retry,
@@ -152,10 +158,16 @@ class Worker:
         )
         self._has_lane = bool(remux_handlers)
         # Перевірок у пошуку сотні: вони мають свої місця, щоб решта задач їх не чекала.
-        check_handlers = {k: v for k, v in handlers.items() if k == SEARCH_CHECK_JOB}
+        check_handlers = {
+            k: v
+            for k, v in handlers.items()
+            if k in (SEARCH_CHECK_JOB, TORRENT_FILE_MEASURE_JOB)
+        }
         self._checks = JobProcessor(
             queue=PostgresJobQueue(
-                container.engine, container.clock, only=(SEARCH_CHECK_JOB,)
+                container.engine,
+                container.clock,
+                only=(SEARCH_CHECK_JOB, TORRENT_FILE_MEASURE_JOB),
             ),
             handlers=check_handlers,
             retry=retry,

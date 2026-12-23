@@ -17,6 +17,7 @@ from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
 from infrastructure.http.jellyfin import install_jellyfin_webhook
 from infrastructure.http.lan_guard import LanGuard
+from infrastructure.http.torrent_files import install_torrent_files
 from infrastructure.http.works import install_work_posters
 
 _LOOPBACK = ("localhost", "127.0.0.1", "::1")
@@ -72,6 +73,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             record=container.record_playback,
         )
     install_work_posters(app, poster=container.work_poster)
+    install_torrent_files(
+        app, desk=container.torrent_files, author=container.board_author
+    )
     return app
 
 

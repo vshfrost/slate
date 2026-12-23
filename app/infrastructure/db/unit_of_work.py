@@ -21,6 +21,9 @@ from infrastructure.db.series.repository import SqlAlchemySeriesRepository
 from infrastructure.db.telegram_updates.repository import (
     SqlAlchemyUpdateOffsetRepository,
 )
+from infrastructure.db.torrent_files.repository import (
+    SqlAlchemyTorrentFileRepository,
+)
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.db.waitlist.repository import SqlAlchemyWaitlistRepository
 from infrastructure.db.works.repository import SqlAlchemyWorksRepository
@@ -80,6 +83,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def played(self) -> SqlAlchemyPlayedRepository:
         return SqlAlchemyPlayedRepository(self.session)
+
+    @property
+    def torrent_files(self) -> SqlAlchemyTorrentFileRepository:
+        return SqlAlchemyTorrentFileRepository(self.session)
 
     @property
     def works(self) -> SqlAlchemyWorksRepository:

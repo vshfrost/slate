@@ -49,6 +49,10 @@ class TemporaryTorrents:
             raise
         return bool(ours)
 
+    def holding(self, info_hash: str) -> bool:
+        """Чи читає торент хтось у цьому застосунку просто зараз."""
+        return self._holders[info_hash] > 0
+
     async def release(self, streamer: TorrentStreamer, info_hash: str) -> None:
         async with self._lock:
             self._holders[info_hash] -= 1
