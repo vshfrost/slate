@@ -1,0 +1,53 @@
+// Відповіді API пошуку з борди (app/infrastructure/http/board_searches.py). Лінків роздач у них нема.
+export type Action = "stream" | "download";
+
+export type Row = {
+  n: number;
+  mark: Action | null;
+  quality: string;
+  source: string;
+  badge: string | null;
+  best_download: boolean;
+  action: Action | "ask";
+  reason: string;
+  warning: string | null;
+  have_mbps: number | null;
+  need_mbps: number | null;
+  size: number;
+  added: string | null;
+  title: string | null;
+  checked: boolean;
+  ua: boolean;
+};
+
+export type Group = { heading: string; rows: Row[] };
+
+export type Status = "searching" | "checking" | "ready" | "failed" | "expired";
+
+export type SearchView = {
+  id: string;
+  query: string;
+  title: string;
+  year: number | null;
+  status: Status;
+  checked: number;
+  total: number;
+  message: string | null;
+  notes: string[];
+  on_tv: { hint: string } | null;
+  groups: Group[];
+  best_download: Row | null;
+  others: Row[];
+};
+
+export type Work = { tmdb_id: number; kind: "movie" | "tv"; title: string; year: number | null };
+
+export type WaitProposal =
+  | { status: "confirm"; work: Work; season: number | null }
+  | { status: "choose"; options: Work[] }
+  | { status: "unknown"; message: string }
+  | { status: "catalog_down"; message: string };
+
+export type WaitResult = { status: "added" | "already" | "catalog_down"; message: string | null };
+
+export type RowResult = { status: "adding" } | { status: "already"; added: string };

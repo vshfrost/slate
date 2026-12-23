@@ -125,21 +125,23 @@ class RunSearch:
         search_id = UUID(str(payload["search_id"]))
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
+        channel = Channel.parse(payload.get("channel"))
         async with self.uow() as tx:
             record = await tx.searches.get(search_id)
-        if record is None:
+        # Запис борди без рядків (`pending`) лише чекає воркера; готові висновки не шукаються вдруге.
+        if record is None or record.pending:
             try:
                 record = await self._prepare(
                     search_id,
                     query,
                     None if author is None else UserId.parse(str(author)),
-                    Channel.parse(payload.get("channel")),
+                    channel,
                 )
             except IndexUnavailable:
-                await self._fail(query, INDEX_DOWN, search_id)
+                await self._fail(query, INDEX_DOWN, search_id, channel)
                 return
             except Exception as error:
-                await self._fail(query, SEARCH_FAILED, search_id)
+                await self._fail(query, SEARCH_FAILED, search_id, channel)
                 # Людині вже відповіли: повтор надіслав би помилку ще раз.
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
         if not record.message_id:
@@ -211,8 +213,20 @@ class RunSearch:
         except CatalogUnavailable:
             return WorkDetails()
 
-    async def _fail(self, query: str, reason: str, search_id: UUID) -> None:
-        await self.messenger.send(replies.search_failed(query, reason, search_id.hex))
+    async def _fail(
+        self, query: str, reason: str, search_id: UUID, channel: Channel | None
+    ) -> None:
+        """Людині відповідь: у чат — повідомлення, на борді — текст у самому пошуку."""
+        if channel is not Channel.BOARD:
+            await self.messenger.send(
+                replies.search_failed(query, reason, search_id.hex)
+            )
+            return
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id, for_update=True)
+            if record is not None:
+                await tx.searches.save(replace(record, pending=False, failure=reason))
+                await tx.commit()
 
     async def _save(self, record: SearchRecord) -> None:
         async with self.uow() as tx:
@@ -369,6 +383,8 @@ class RunSearch:
             leechers=found.leechers,
             doubt=ranked.doubt,
             on_disk=not found.size or found.size <= self.space_bytes,
+            speed_mbps=advice.speed_mbps,
+            bitrate_mbps=advice.bitrate_mbps,
         )
 
 

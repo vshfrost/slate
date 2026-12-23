@@ -1,0 +1,164 @@
+"""Пошук з борди: запуск, стан, дії з рядком і «Чекати». Результат той самий, що й у чаті, лише без кнопок."""
+
+from collections.abc import Callable
+from dataclasses import dataclass
+from typing import Literal, Protocol
+from uuid import UUID
+
+from application.ports.clock import Clock
+from application.ports.ids import IdGenerator
+from application.ports.job_queue import JobQueue
+from application.ports.media import CatalogUnavailable, TitleMatch
+from application.ports.searches import SearchRecord, SearchUnitOfWork
+from application.ports.viewing import ViewingUnitOfWork
+from application.search import board_view
+from application.search.board_view import SearchView
+from application.search.clicks import SearchClicks
+from application.search.owned import Owned, OwnedLookup
+from application.search.start import MAX_QUERY, SEARCH_JOB
+from application.waitlist import replies as wait_replies
+from application.waitlist.add import AddToWaitlist, Proposal
+from domain.identity.access import Action
+from domain.identity.channel import Channel
+from domain.identity.ids import UserId
+from domain.search.errors import NeedsConfirmation
+from domain.shared.errors import Conflict, InvalidValue, NotFound
+
+NO_QUERY = "Напиши, що шукати"
+NO_SEARCH = "Пошук не знайдено"
+NO_ROW = "Такої роздачі нема"
+QUESTION = "Роздача не перевірена чи не радить цю дію: підтверди, що додати"
+STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще раз"
+
+
+class DeskUnitOfWork(SearchUnitOfWork, ViewingUnitOfWork, Protocol):
+    """Пошук і твори додавань в одній транзакції."""
+
+
+@dataclass(frozen=True, slots=True)
+class Added:
+    """`added` порожньо — задачу поставлено; інакше роздача вже є, і це її позначка."""
+
+    added: str
+
+
+@dataclass(frozen=True, slots=True)
+class WaitResult:
+    status: Literal["added", "already", "catalog_down"]
+    message: str = ""
+
+
+@dataclass(frozen=True, kw_only=True)
+class SearchDesk:
+    uow: Callable[[], DeskUnitOfWork]
+    queue: JobQueue
+    ids: IdGenerator
+    clock: Clock
+    owned: OwnedLookup
+    clicks: SearchClicks
+    waiting: AddToWaitlist
+
+    async def start(self, text: str, user_id: UserId) -> UUID:
+        """Записує пошук і ставить задачу: трекерів питає воркер, а не людина, що друкує."""
+        query = " ".join(text.split())[:MAX_QUERY]
+        if not query:
+            raise InvalidValue("query", NO_QUERY)
+        search_id = self.ids.new()
+        record = SearchRecord(
+            id=search_id,
+            query=query,
+            created_at=self.clock.now(),
+            message_id="",
+            rows=(),
+            user_id=user_id,
+            channel=Channel.BOARD,
+            pending=True,
+        )
+        async with self.uow() as tx:
+            await tx.searches.save(record)
+            await tx.commit()
+        await self.queue.enqueue(
+            SEARCH_JOB,
+            {
+                "search_id": search_id.hex,
+                "query": query,
+                "user_id": str(user_id),
+                "channel": Channel.BOARD.value,
+            },
+        )
+        return search_id
+
+    async def view(self, search_id: UUID) -> SearchView:
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id)
+        if record is None:
+            raise NotFound(NO_SEARCH)
+        status = board_view.status_of(record, self.clock.now())
+        if status in ("ready", "checking"):
+            owned = await self.owned.snapshot()
+            on_tv = await self._on_tv(record, owned)
+        else:
+            owned, on_tv = Owned(frozenset(), {}), False
+        return board_view.view_of(record, status=status, owned=owned, on_tv=on_tv)
+
+    async def add(
+        self,
+        search_id: UUID,
+        number: int,
+        action: Action,
+        *,
+        confirmed: bool,
+        user_id: UserId,
+    ) -> Added:
+        """Стрім чи скачування; проти поради рядка — лише з підтвердженням. Дубля не додає."""
+        record = await self._fresh(search_id)
+        if not 1 <= number <= len(record.rows):
+            raise NotFound(NO_ROW)
+        if not confirmed and board_view.needs_question(action, record.rows[number - 1]):
+            raise NeedsConfirmation(QUESTION)
+        label = await self.clicks.add(action, record, number, user_id, Channel.BOARD)
+        return Added(label)
+
+    async def proposal(self, search_id: UUID) -> Proposal:
+        return await self.waiting.propose(await self._fresh(search_id))
+
+    async def wait(
+        self, search_id: UUID, tmdb_id: int, kind: str, user_id: UserId
+    ) -> WaitResult:
+        """Лист очікування: лише твір, який сам пошук щойно запропонував."""
+        proposal = await self.proposal(search_id)
+        if proposal.problem:
+            return WaitResult("catalog_down", proposal.problem)
+        offered = [proposal.sure] if proposal.sure is not None else proposal.options
+        match = next(
+            (m for m in offered if (m.tmdb_id, m.kind) == (tmdb_id, kind)), None
+        )
+        if match is None:
+            raise Conflict(STALE_PROPOSAL)
+        try:
+            _, created = await self.waiting.add_work(match, user_id)
+        except CatalogUnavailable:
+            return WaitResult("catalog_down", wait_replies.CATALOG_DOWN)
+        return WaitResult("added" if created else "already")
+
+    async def _fresh(self, search_id: UUID) -> SearchRecord:
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id)
+        if record is None:
+            raise NotFound(NO_SEARCH)
+        if board_view.status_of(record, self.clock.now()) == "expired":
+            raise Conflict(board_view.EXPIRED)
+        return record
+
+    async def _on_tv(self, record: SearchRecord, owned: Owned) -> bool:
+        """Тайтл уже на телевізорі: його роздача, яку slate додавав раніше, ще на стрімі чи в скачуваннях, або це одна з знайдених."""
+        if any(row.info_hash and owned.label(row.info_hash) for row in record.rows):
+            return True
+        match: TitleMatch | None = record.match
+        if match is None:
+            return False
+        async with self.uow() as tx:
+            hashes = await tx.viewing.hashes_of_work(
+                kind=match.kind, tmdb_id=match.tmdb_id
+            )
+        return any(owned.label(h) for h in hashes)

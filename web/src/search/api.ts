@@ -1,0 +1,56 @@
+import type { Action, RowResult, SearchView, WaitProposal, WaitResult, Work } from "./types";
+
+// Помилка API slate: `code` і `message` з єдиного тіла помилок.
+export class ApiError extends Error {
+  constructor(
+    readonly status: number,
+    readonly code: string,
+    message: string,
+  ) {
+    super(message);
+  }
+}
+
+const FAILED = "Не вдалося виконати. Спробуй ще раз.";
+
+async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(path, {
+    method,
+    signal,
+    headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
+    body: body === undefined ? undefined : JSON.stringify(body),
+  });
+  if (!response.ok) {
+    const error = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
+    throw new ApiError(response.status, error.code ?? "", error.message ?? FAILED);
+  }
+  return (await response.json()) as T;
+}
+
+const base = (id: string) => `/board/searches/${encodeURIComponent(id)}`;
+
+export async function startSearch(query: string): Promise<string> {
+  return (await call<{ id: string }>("POST", "/board/searches", { query })).id;
+}
+
+// `null` — такого пошуку нема (або його вже прибрано).
+export async function loadSearch(id: string, signal: AbortSignal): Promise<SearchView | null> {
+  try {
+    return await call<SearchView>("GET", base(id), undefined, signal);
+  } catch (error) {
+    if (error instanceof ApiError && error.status === 404) return null;
+    throw error;
+  }
+}
+
+export function addRow(id: string, n: number, action: Action, confirmed: boolean): Promise<RowResult> {
+  return call("POST", `${base(id)}/rows/${String(n)}`, { action, confirmed });
+}
+
+export function loadProposal(id: string): Promise<WaitProposal> {
+  return call("GET", `${base(id)}/wait`);
+}
+
+export function confirmWork(id: string, work: Work): Promise<WaitResult> {
+  return call("POST", `${base(id)}/wait`, { tmdb_id: work.tmdb_id, kind: work.kind });
+}

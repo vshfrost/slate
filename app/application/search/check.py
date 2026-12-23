@@ -199,7 +199,12 @@ class CheckFile:
             ),
             self.advisor,
         )
-        return replace(row, advice=advice.advice)
+        return replace(
+            row,
+            advice=advice.advice,
+            speed_mbps=advice.speed_mbps,
+            bitrate_mbps=advice.bitrate_mbps,
+        )
 
 
 @dataclass(frozen=True, kw_only=True)

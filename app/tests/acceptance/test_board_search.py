@@ -1,0 +1,717 @@
+"""Кроки для features/board_search*.feature: пошук з борди через HTTP, воркер — задачі з черги."""
+
+import socket
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import timedelta
+from typing import Any
+from uuid import UUID
+
+import pytest
+from pydantic import AnyHttpUrl, SecretStr
+from pytest_bdd import given, parsers, scenarios, then, when
+from starlette.testclient import TestClient
+
+from application.ports.media import TitleMatch, WorkDetails
+from application.ports.viewing import View
+from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
+from application.search.start import SEARCH_JOB
+from bootstrap.api import container_of, create_app
+from bootstrap.container import Container
+from bootstrap.settings import Settings
+from bootstrap.worker import job_handlers
+from domain.search.releases import FoundRelease
+from domain.works.work import Work
+from infrastructure.jobs.queue import PostgresJobQueue
+from tests.support.clock import FakeClock
+from tests.support.messenger import FakeMessenger
+from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.torrents import (
+    FakeDownloads,
+    FakeProbe,
+    FakeStreamer,
+    info_hash_of,
+)
+
+scenarios(
+    "features/board_search.feature",
+    "features/board_search_actions.feature",
+)
+
+GB = 1024**3
+SEARCH_KINDS = (SEARCH_JOB, SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB)
+BOARD_PATH = "/board/searches"
+
+
+@dataclass
+class World:
+    client: TestClient
+    container: Container
+    clock: FakeClock
+    index: FakeIndex
+    catalog: FakeCatalog
+    streamer: FakeStreamer
+    probe: FakeProbe
+    channel: FakeMessenger
+    ids: dict[str, str] = field(default_factory=dict)  # запит → id пошуку
+    response: Any = None
+    views: list[Any] = field(default_factory=list)
+
+    def queue(self, *kinds: str) -> PostgresJobQueue:
+        return PostgresJobQueue(self.container.engine, self.clock, only=kinds)
+
+    def run_jobs(self, kinds: tuple[str, ...], limit: int | None = None) -> None:
+        """Бере задачі з черги й виконує їх, як воркер; `limit` — не більше стількох."""
+        handlers = job_handlers(self.container)
+
+        async def work() -> None:
+            queue = self.queue(*kinds)
+            done = 0
+            while limit is None or done < limit:
+                job = await queue.claim("test")
+                if job is None:
+                    return
+                await handlers[job.kind](job.payload)
+                await queue.complete(job.id, attempt=job.attempts)
+                done += 1
+
+        self.client.portal.call(work)  # type: ignore[union-attr]
+
+    def run_everything(self) -> None:
+        """Пошук, перевірки й надсилання результату — доки є що виконувати."""
+        for _ in range(3):
+            self.run_jobs(SEARCH_KINDS)
+
+    def get(self, query: str) -> dict[str, Any]:
+        assert query in self.ids, f"пошук «{query}» не запущено"
+        response = self.client.get(f"{BOARD_PATH}/{self.ids[query]}")
+        assert response.status_code == 200, response.text
+        self.response = response
+        body: dict[str, Any] = response.json()
+        return body
+
+    def rows(self, body: dict[str, Any]) -> dict[int, dict[str, Any]]:
+        """Усі рядки пошуку за номером: групи, інші варіанти й «найкраще для скачування»."""
+        found: dict[int, dict[str, Any]] = {}
+        for group in body["groups"]:
+            for row in group["rows"]:
+                found[row["n"]] = row
+        for row in body["others"]:
+            found[row["n"]] = row
+        if body["best_download"] is not None:
+            found[body["best_download"]["n"]] = body["best_download"]
+        return found
+
+    def row(self, query: str, quality: str, source: str) -> dict[str, Any]:
+        matches = [
+            row
+            for row in self.rows(self.get(query)).values()
+            if row["quality"] == quality and row["source"] == source
+        ]
+        assert len(matches) == 1, f"{quality} {source}: знайдено {len(matches)}"
+        return matches[0]
+
+
+@pytest.fixture
+def index() -> FakeIndex:
+    return FakeIndex()
+
+
+@pytest.fixture
+def catalog() -> FakeCatalog:
+    return FakeCatalog()
+
+
+@pytest.fixture
+def probe() -> FakeProbe:
+    return FakeProbe()
+
+
+@pytest.fixture
+def world(
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    clock: FakeClock,
+    index: FakeIndex,
+    catalog: FakeCatalog,
+    probe: FakeProbe,
+) -> Iterator[World]:
+    # Зовнішні сервіси — фейки: мережі в BDD нема. Зовнішній канал чату — теж фейк.
+    streamer, downloads, channel = FakeStreamer(clock), FakeDownloads(), FakeMessenger()
+    monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: catalog)
+    monkeypatch.setattr("bootstrap.container.TorrServer", lambda **_: streamer)
+    monkeypatch.setattr(
+        "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
+    )
+    monkeypatch.setattr("bootstrap.container.ProwlarrIndex", lambda **_: index)
+    monkeypatch.setattr("bootstrap.container.Ffprobe", lambda **_: probe)
+    monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
+    monkeypatch.setattr("bootstrap.container.build_messenger", lambda *_: channel)
+    monkeypatch.setattr(socket, "gethostname", lambda: "slate-box")
+    settings = Settings(
+        environment="test",
+        database_url=SecretStr(database_url),
+        lan_ip="192.168.1.20",
+        chat_token=SecretStr("c" * 16),
+        notificator_url=AnyHttpUrl("http://notificator.invalid"),
+        notificator_token=SecretStr("n" * 16),
+        chat_callback_url=AnyHttpUrl("http://notificator.invalid/chat/action"),
+    )
+    app = create_app(settings)
+    with TestClient(app, base_url="http://192.168.1.20:8000") as client:
+        yield World(
+            client, container_of(app), clock, index, catalog, streamer, probe, channel
+        )
+
+
+# --- Дано ---
+
+
+@given(parsers.parse('каталог знає "{title}" як "{other}" з постером "{poster}"'))
+def catalog_knows(catalog: FakeCatalog, title: str, other: str, poster: str) -> None:
+    catalog.matches[title, "en-US"] = TitleMatch(
+        tmdb_id=1, kind="movie", title=other, poster=poster
+    )
+
+
+@given(
+    parsers.parse(
+        'назви твору за каталогом: українською "{ua}", англійською "{en}", рік {year:d}'
+    )
+)
+def work_names(catalog: FakeCatalog, ua: str, en: str, year: int) -> None:
+    catalog.work = WorkDetails(ua=ua, en=en, year=year)
+
+
+@given(parsers.parse("тривалість твору за каталогом {minutes:d} хвилин"))
+def runtime(catalog: FakeCatalog, minutes: int) -> None:
+    catalog.runtime = minutes
+
+
+@given("тривалість твору за каталогом невідома")
+def runtime_unknown(catalog: FakeCatalog) -> None:
+    catalog.runtime = None
+
+
+@given(parsers.parse('каталог пропонує для «Чекати» твір "{title}" з id {tmdb_id:d}'))
+def catalog_offers(catalog: FakeCatalog, title: str, tmdb_id: int) -> None:
+    """Точний збіг із запитом: тоді «Чекати» питає «це той твір?», а не дає вибирати."""
+    catalog.options[title, "en-US"] = [
+        TitleMatch(tmdb_id=tmdb_id, kind="movie", title=title)
+    ]
+
+
+@given("каталог недоступний")
+def catalog_down(catalog: FakeCatalog) -> None:
+    catalog.down = True
+
+
+@given(parsers.parse('Prowlarr за запитом "{query}" віддає роздачі:'))
+def prowlarr_releases(index: FakeIndex, query: str, datatable: list[list[str]]) -> None:
+    header, *rows = datatable
+    index.releases[query] = [
+        FoundRelease(
+            title=row["назва"],
+            indexer=row["трекер"],
+            link=row["лінк"],
+            info_hash=info_hash_of(row["лінк"]),
+            seeders=int(row["сіди"]),
+            size=int(row.get("ГБ", "10")) * GB,
+        )
+        for row in (dict(zip(header, values, strict=True)) for values in rows)
+    ]
+
+
+@given("Prowlarr не відповідає")
+def prowlarr_down(index: FakeIndex) -> None:
+    index.down = True
+
+
+@given(parsers.parse('у файлі роздачі "{link}" мови аудіодоріжок: "{language}"'))
+def release_language(probe: FakeProbe, link: str, language: str) -> None:
+    probe.audio_languages[info_hash_of(link)] = (language,)
+
+
+@given("ffprobe не читає файли")
+def probe_failing(probe: FakeProbe) -> None:
+    probe.failing = True
+
+
+@given(
+    parsers.parse('людина запустила пошук "{query}" на борді й дочекалась результату')
+)
+def search_done(world: World, query: str) -> None:
+    start(world, query)
+    assert world.response.status_code == 202, world.response.text
+    world.run_everything()
+
+
+@given(parsers.parse('роздача "{link}" уже на стрімі'))
+def release_streaming(world: World, link: str) -> None:
+    world.streamer.torrents[info_hash_of(link)] = "Дюна"
+
+
+@given(
+    parsers.parse(
+        'твір "{title}" з id {tmdb_id:d} уже на стрімі роздачею "{link}", якої нема у видачі'
+    )
+)
+def work_on_tv(world: World, title: str, tmdb_id: int, link: str) -> None:
+    container = world.container
+
+    async def add() -> None:
+        author = await container.board_author.resolve()
+        work = Work(id=UUID(int=7), kind="movie", title=title, tmdb_id=tmdb_id)
+        async with container.unit_of_work() as tx:
+            await tx.works.add(work)
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(int=8),
+                    user_id=author.id,
+                    title=title,
+                    quality="1080p",
+                    tracker="Toloka",
+                    info_hash=info_hash_of(link),
+                    watched_at=world.clock.now(),
+                    work_id=work.id,
+                )
+            )
+            await tx.commit()
+
+    world.client.portal.call(add)  # type: ignore[union-attr]
+    world.streamer.torrents[info_hash_of(link)] = title
+
+
+# --- Коли ---
+
+
+def _last(world: World) -> str:
+    """Запит останнього запущеного пошуку."""
+    assert world.ids, "пошук не запущено"
+    return next(reversed(world.ids))
+
+
+def start(world: World, query: str) -> None:
+    world.response = world.client.post(BOARD_PATH, json={"query": query})
+    if world.response.status_code == 202:
+        world.ids[query] = world.response.json()["id"]
+
+
+@when(parsers.parse('людина запускає пошук "{query}" на борді'))
+def search_started(world: World, query: str) -> None:
+    start(world, query)
+
+
+@when("воркер виконує пошук")
+def run_search(world: World) -> None:
+    world.run_jobs((SEARCH_JOB,))
+
+
+@when(parsers.parse("воркер виконує {count:d} перевірки роздач"))
+def run_checks(world: World, count: int) -> None:
+    world.run_jobs((SEARCH_CHECK_JOB,), limit=count)
+
+
+@when("воркер виконує всі задачі пошуку")
+def run_all(world: World) -> None:
+    world.run_everything()
+
+
+@given(parsers.parse("проходить {hours:d} годин"))
+@when(parsers.parse("проходить {hours:d} годин"))
+def hours_pass(world: World, hours: int) -> None:
+    world.clock.advance(timedelta(hours=hours))
+
+
+@when(parsers.parse('борда читає пошук "{query}"'))
+def read_search(world: World, query: str) -> None:
+    world.views.append(world.get(query))
+
+
+@when(parsers.parse('борда читає пошук "{query}" ще раз'))
+def read_search_again(world: World, query: str) -> None:
+    world.views.append(world.get(query))
+
+
+@when(parsers.parse('борда читає пошук з ідентифікатором "{search_id}"'))
+def read_unknown(world: World, search_id: str) -> None:
+    world.response = world.client.get(f"{BOARD_PATH}/{search_id}")
+
+
+def press(world: World, number: int, action: str, *, confirmed: bool = False) -> None:
+    last = _last(world)
+    world.response = world.client.post(
+        f"{BOARD_PATH}/{world.ids[last]}/rows/{number}",
+        json={"action": action, "confirmed": confirmed},
+    )
+
+
+def _number(world: World, quality: str, source: str) -> int:
+    last = _last(world)
+    return int(world.row(last, quality, source)["n"])
+
+
+@when(parsers.parse('людина тисне «Стрімити» в рядку "{quality}" "{source}"'))
+def stream_row(world: World, quality: str, source: str) -> None:
+    press(world, _number(world, quality, source), "stream")
+
+
+@when(
+    parsers.parse(
+        'людина тисне «Стрімити» в рядку "{quality}" "{source}" з підтвердженням'
+    )
+)
+def stream_row_confirmed(world: World, quality: str, source: str) -> None:
+    press(world, _number(world, quality, source), "stream", confirmed=True)
+
+
+@when(
+    parsers.parse(
+        'людина тисне «Скачати» в рядку "{quality}" "{source}" з підтвердженням'
+    )
+)
+def download_row_confirmed(world: World, quality: str, source: str) -> None:
+    press(world, _number(world, quality, source), "download", confirmed=True)
+
+
+@when(parsers.parse("людина тисне «Стрімити» в рядку з номером {number:d}"))
+def stream_number(world: World, number: int) -> None:
+    press(world, number, "stream")
+
+
+@when("людина тисне «Чекати»")
+def wait_pressed(world: World) -> None:
+    last = _last(world)
+    world.response = world.client.get(f"{BOARD_PATH}/{world.ids[last]}/wait")
+
+
+@when(parsers.parse("людина підтверджує «Чекати» для твору з id {tmdb_id:d}"))
+def wait_confirmed(world: World, tmdb_id: int) -> None:
+    last = _last(world)
+    world.response = world.client.post(
+        f"{BOARD_PATH}/{world.ids[last]}/wait",
+        json={"tmdb_id": tmdb_id, "kind": "movie"},
+    )
+
+
+# --- Тоді ---
+
+
+@then("відповідь 202 з ідентифікатором пошуку")
+def accepted(world: World) -> None:
+    assert world.response.status_code == 202, world.response.text
+    assert len(world.response.json()["id"]) == 32
+
+
+@then("Prowlarr ще не питали")
+def index_untouched(world: World) -> None:
+    assert world.index.queries == []
+
+
+@then(parsers.parse('відповідь 422 з текстом "{text}"'))
+def refused(world: World, text: str) -> None:
+    assert world.response.status_code == 422
+    assert world.response.json()["message"] == text
+
+
+@then(parsers.parse("відповідь {status:d}"))
+def status_is(world: World, status: int) -> None:
+    assert world.response.status_code == status, world.response.text
+
+
+@then(parsers.parse('стан пошуку "{query}" — "{state}"'))
+def state_is(world: World, query: str, state: str) -> None:
+    assert world.get(query)["status"] == state
+
+
+@then(
+    parsers.parse(
+        'стан пошуку "{query}" — "{state}", перевірено {checked:d} зі {total:d}'
+    )
+)
+def progress_is(world: World, query: str, state: str, checked: int, total: int) -> None:
+    body = world.get(query)
+    assert (body["status"], body["checked"], body["total"]) == (state, checked, total)
+
+
+@then("обидві відповіді однакові")
+def same_views(world: World) -> None:
+    assert world.views[-1] == world.views[-2]
+
+
+@then(parsers.parse('заголовок пошуку "{title}" {year:d} з постером "{poster}"'))
+def heading(world: World, title: str, year: int, poster: str) -> None:
+    body = world.views[-1]
+    assert (body["title"], body["year"], body["poster"]) == (title, year, poster)
+
+
+@then(parsers.parse('пошук "{query}" має {count:d} роздач'))
+def row_count(world: World, query: str, count: int) -> None:
+    assert len(world.rows(world.get(query))) == count
+
+
+@then(parsers.parse("пошук має {count:d} роздач"))
+def last_row_count(world: World, count: int) -> None:
+    last = _last(world)
+    assert len(world.rows(world.get(last))) == count
+
+
+@then(parsers.parse('групи пошуку "{query}":'))
+def groups_are(world: World, query: str, datatable: list[list[str]]) -> None:
+    header, *rows = datatable
+    expected = [dict(zip(header, values, strict=True)) for values in rows]
+    actual = []
+    for group in world.get(query)["groups"]:
+        picks = {row["mark"]: row["quality"] for row in group["rows"]}
+        actual.append(
+            {
+                "група": group["heading"],
+                "▶️ стрім": picks.get("stream", ""),
+                "⬇️ скачати": picks.get("download", ""),
+            }
+        )
+    assert actual == expected
+
+
+@then(parsers.parse('в інших варіантах "{q1}" "{s1}", "{q2}" "{s2}" і "{q3}" "{s3}"'))
+def others_are(
+    world: World, q1: str, s1: str, q2: str, s2: str, q3: str, s3: str
+) -> None:
+    last = _last(world)
+    actual = sorted(
+        (row["quality"], row["source"]) for row in world.get(last)["others"]
+    )
+    assert actual == sorted([(q1, s1), (q2, s2), (q3, s3)])
+
+
+@then(parsers.parse('роздача "{quality}" "{source}" має відзнаку "{badge}"'))
+def has_badge(world: World, quality: str, source: str, badge: str) -> None:
+    last = _last(world)
+    assert world.row(last, quality, source)["badge"] == badge
+
+
+@then(parsers.parse('роздача "{quality}" "{source}" без відзнаки'))
+def no_badge(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    assert world.row(last, quality, source)["badge"] is None
+
+
+@then(parsers.parse('роздача "{quality}" "{source}" є серед інших варіантів'))
+def among_others(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    others = world.get(last)["others"]
+    assert any(r["quality"] == quality and r["source"] == source for r in others)
+
+
+@then("жодна роздача не має відзнаки")
+def nothing_badged(world: World) -> None:
+    last = _last(world)
+    rows = world.rows(world.get(last))
+    assert rows
+    assert all(row["badge"] is None for row in rows.values())
+
+
+@then(
+    parsers.parse('роздача "{quality}" "{source}" має попередження про можливі паузи')
+)
+def has_pauses(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    assert "паузи" in (world.row(last, quality, source)["warning"] or "")
+
+
+@then(parsers.parse('роздача "{quality}" "{source}" без попередження про паузи'))
+def no_pauses(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    assert world.row(last, quality, source)["warning"] is None
+
+
+@then(parsers.parse('«Найкраще для скачування» — одна роздача "{quality}" "{source}"'))
+def best_download(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    body = world.get(last)
+    best = body["best_download"]
+    assert (best["quality"], best["source"]) == (quality, source)
+    flagged = [r for r in world.rows(body).values() if r["best_download"]]
+    assert [r["n"] for r in flagged] == [best["n"]]
+
+
+@then("поради «скачати» мають дві роздачі, а позначена лише одна")
+def download_advice(world: World) -> None:
+    last = _last(world)
+    rows = world.rows(world.get(last)).values()
+    assert sum("скачати" in r["reason"] for r in rows) == 2
+
+
+@then(
+    parsers.parse(
+        'роздача "{quality}" "{source}" показує швидкість {have:d} і потребу {need} Мбіт/с, '
+        'розмір {size:d} ГБ і причину "{reason}"'
+    )
+)
+def row_details(
+    world: World,
+    quality: str,
+    source: str,
+    have: int,
+    need: str,
+    size: int,
+    reason: str,
+) -> None:
+    last = _last(world)
+    row = world.row(last, quality, source)
+    assert row["have_mbps"] == have
+    assert row["need_mbps"] == float(need)
+    assert row["size"] == size * GB
+    assert row["reason"] == reason
+
+
+@then(parsers.parse('текст пошуку "{text}"'))
+def search_text(world: World, text: str) -> None:
+    last = _last(world)
+    assert world.get(last)["message"] == text
+
+
+@then("у відповіді нема лінків, ключів і трекерів")
+def no_secrets(world: World) -> None:
+    text = world.response.text
+    for forbidden in ("link", "apikey", "Toloka", info_hash_of("a"), "indexer"):
+        assert forbidden not in text, forbidden
+
+
+@then(parsers.parse('у Telegram прийшов результат "{title}"'))
+def telegram_got(world: World, title: str) -> None:
+    assert title in [message.title for message in world.channel.sent]
+
+
+@when(parsers.parse('роздачу "{link}" додали на стрім у Telegram'))
+def added_in_telegram(world: World, link: str) -> None:
+    world.streamer.torrents[info_hash_of(link)] = "Дюна"
+
+
+@then(parsers.parse('роздача "{quality}" "{source}" позначена як додана'))
+def marked_added(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    assert world.row(last, quality, source)["added"] == "✅ вже на стрімі"
+
+
+@then(parsers.parse('роздача "{quality}" "{source}" не позначена як додана'))
+def not_marked_added(world: World, quality: str, source: str) -> None:
+    last = _last(world)
+    assert world.row(last, quality, source)["added"] is None
+
+
+@then(parsers.parse('відповідь {status:d} зі станом "{state}"'))
+def status_and_state(world: World, status: int, state: str) -> None:
+    assert world.response.status_code == status, world.response.text
+    assert world.response.json()["status"] == state
+
+
+@then(parsers.parse('відповідь {status:d} зі станом "{state}" і позначкою "{label}"'))
+def status_state_label(world: World, status: int, state: str, label: str) -> None:
+    assert world.response.status_code == status, world.response.text
+    body = world.response.json()
+    assert (body["status"], body["added"]) == (state, label)
+
+
+@then(parsers.parse('відповідь 409 з кодом "{code}"'))
+def conflict_code(world: World, code: str) -> None:
+    assert world.response.status_code == 409, world.response.text
+    assert world.response.json()["code"] == code
+
+
+@then(parsers.parse('відповідь 409 з текстом "{text}"'))
+def conflict_text(world: World, text: str) -> None:
+    assert world.response.status_code == 409, world.response.text
+    assert world.response.json()["message"] == text
+
+
+@then(
+    parsers.parse('в черзі одна задача "{kind}" для цього пошуку з каналом "{channel}"')
+)
+def one_job(world: World, kind: str, channel: str) -> None:
+    last = _last(world)
+    jobs = _queued(world, kind)
+    assert len(jobs) == 1, jobs
+    assert jobs[0]["search_id"] == world.ids[last]
+    assert jobs[0]["channel"] == channel
+
+
+@then(parsers.parse('у черзі нема задач "{kind}"'))
+def no_jobs(world: World, kind: str) -> None:
+    assert _queued(world, kind) == []
+
+
+def _queued(world: World, kind: str) -> list[dict[str, Any]]:
+    async def read() -> list[dict[str, Any]]:
+        queue = world.queue(kind)
+        found: list[dict[str, Any]] = []
+        claimed = []
+        while (job := await queue.claim("peek")) is not None:
+            found.append(dict(job.payload))
+            claimed.append(job)
+        for job in claimed:
+            await queue.requeue(job.id, attempt=job.attempts)
+        return found
+
+    return world.client.portal.call(read)  # type: ignore[union-attr]
+
+
+@then(parsers.parse('у пошуку підказка "{hint}"'))
+def has_hint(world: World, hint: str) -> None:
+    last = _last(world)
+    assert world.get(last)["on_tv"] == {"hint": hint}
+
+
+@then("у пошуку нема підказки «Уже на телевізорі»")
+def no_hint(world: World) -> None:
+    last = _last(world)
+    assert world.get(last)["on_tv"] is None
+
+
+@then(parsers.parse('пропозиція «Чекати»: підтвердити твір "{title}" з id {tmdb_id:d}'))
+def wait_proposal(world: World, title: str, tmdb_id: int) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert body["status"] == "confirm"
+    assert (body["work"]["title"], body["work"]["tmdb_id"]) == (title, tmdb_id)
+
+
+@then(
+    parsers.parse(
+        'пропозиція «Чекати»: вибрати з варіантів, перший "{title}" з id {tmdb_id:d}'
+    )
+)
+def wait_choice(world: World, title: str, tmdb_id: int) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert body["status"] == "choose"
+    assert (body["options"][0]["title"], body["options"][0]["tmdb_id"]) == (
+        title,
+        tmdb_id,
+    )
+
+
+@then(parsers.parse('пропозиція «Чекати» не вдалась зі словами "{text}"'))
+def wait_failed(world: World, text: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert body["status"] == "catalog_down"
+    assert text in body["message"]
+
+
+@then("у листі очікування нема записів")
+def waitlist_empty(world: World) -> None:
+    async def read() -> int:
+        async with world.container.unit_of_work() as tx:
+            return len(await tx.waitlist.all())
+
+    assert world.client.portal.call(read) == 0  # type: ignore[union-attr]
+
+
+@then("у листі очікування один запис")
+def waitlist_has_one(world: World) -> None:
+    async def read() -> int:
+        async with world.container.unit_of_work() as tx:
+            return len(await tx.waitlist.all())
+
+    assert world.client.portal.call(read) == 1  # type: ignore[union-attr]

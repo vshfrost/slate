@@ -30,6 +30,7 @@ from application.ports.messenger import Messenger, Questioner
 from application.remux.run import AutoRemux
 from application.search.check import CheckFile, SearchCheck
 from application.search.clicks import SearchClicks
+from application.search.desk import SearchDesk
 from application.search.owned import OwnedLookup
 from application.search.run import DeliverSearch, RunSearch
 from application.search.start import StartSearch
@@ -101,6 +102,7 @@ class Container:
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
     run_search: RunSearch
+    search_desk: SearchDesk
     search_check: SearchCheck
     deliver_search: DeliverSearch
     stream_release: StreamRelease
@@ -258,6 +260,24 @@ def build_container(settings: Settings) -> Container:
         chain=chain,
     )
 
+    add_to_waitlist = AddToWaitlist(
+        uow=unit_of_work,
+        catalog=catalog,
+        messenger=messenger,
+        clock=clock,
+        ids=UuidGenerator(),
+    )
+    search_clicks = SearchClicks(
+        uow=unit_of_work,
+        messenger=messenger,
+        clock=clock,
+        queue=queue,
+        owned=owned,
+        streamer=torrserver,
+        ids=UuidGenerator(),
+        waiting=add_to_waitlist,
+    )
+
     async def added(payload: Mapping[str, JsonValue]) -> None:
         """Роздачу додано: її запис у листі очікування й збережений `.torrent` більше не потрібні."""
         await fulfil_wait(payload)
@@ -297,22 +317,7 @@ def build_container(settings: Settings) -> Container:
             channel=chat_channel,
         ),
         handle_chat_click=HandleChatClick(
-            search_clicks=SearchClicks(
-                uow=unit_of_work,
-                messenger=messenger,
-                clock=clock,
-                queue=queue,
-                owned=owned,
-                streamer=torrserver,
-                ids=UuidGenerator(),
-                waiting=AddToWaitlist(
-                    uow=unit_of_work,
-                    catalog=catalog,
-                    messenger=messenger,
-                    clock=clock,
-                    ids=UuidGenerator(),
-                ),
-            ),
+            search_clicks=search_clicks,
             wait_clicks=WaitClicks(
                 uow=unit_of_work,
                 searches=unit_of_work,
@@ -347,6 +352,15 @@ def build_container(settings: Settings) -> Container:
             channel=chat_channel,
         ),
         run_search=run_search,
+        search_desk=SearchDesk(
+            uow=unit_of_work,
+            queue=queue,
+            ids=UuidGenerator(),
+            clock=clock,
+            owned=owned,
+            clicks=search_clicks,
+            waiting=add_to_waitlist,
+        ),
         search_check=SearchCheck(
             uow=unit_of_work,
             messenger=messenger,

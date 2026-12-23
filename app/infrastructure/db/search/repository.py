@@ -42,6 +42,8 @@ class SqlAlchemySearchRepository:
                     "original": record.original,
                     "channel": None if record.channel is None else record.channel.value,
                     "match": None if record.match is None else asdict(record.match),
+                    "pending": record.pending,
+                    "failure": record.failure,
                 },
             )
         )
@@ -72,4 +74,6 @@ class SqlAlchemySearchRepository:
             original=row.data.get("original", ""),
             channel=Channel(row.data["channel"]) if row.data.get("channel") else None,
             match=TitleMatch(**match) if (match := row.data.get("match")) else None,
+            pending=row.data.get("pending", False),
+            failure=row.data.get("failure", ""),
         )

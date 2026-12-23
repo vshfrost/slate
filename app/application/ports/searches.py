@@ -39,6 +39,10 @@ class SearchRow:
     langs: str = ""  # мови аудіодоріжок файлу через пробіл; порожньо — файл не читали
     on_disk: bool = True  # влізе на диск
     file: FileFacts | None = None  # дані файлу для журналу; None — файл не читали
+    speed_mbps: float | None = (
+        None  # виміряна чи оцінена швидкість, Мбіт/с; None — невідома
+    )
+    bitrate_mbps: float | None = None  # скільки потрібно для перегляду; None — невідомо
 
     @classmethod
     def restore(cls, data: Mapping[str, Any]) -> SearchRow:
@@ -69,6 +73,8 @@ class SearchRecord:
         ""  # мова, якою знято фільм (ISO 639-3); порожньо — невідома чи серіал
     )
     channel: Channel | None = None  # звідки шукали; None — невідомо (старі пошуки)
+    pending: bool = False  # борда запустила пошук, воркер ще не шукав: рядків нема
+    failure: str = ""  # чому пошук не вдався (лише пошук з борди); порожньо — вдався
 
 
 class SearchRepository(Protocol):

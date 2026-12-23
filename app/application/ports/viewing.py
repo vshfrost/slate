@@ -151,6 +151,10 @@ class ViewingRepository(Protocol):
 
     async def finish_download(self, view_id: UUID, result: DownloadResult) -> None: ...
 
+    async def hashes_of_work(self, *, kind: str, tmdb_id: int) -> set[str]:
+        """hash усіх додавань твору (стрім і скачування): чи він ще на телевізорі, каже TorrServer і qBittorrent."""
+        ...
+
     async def without_work(self) -> list[UnlinkedView]:
         """Додавання, що ще не належать твору."""
         ...

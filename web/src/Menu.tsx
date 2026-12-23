@@ -1,6 +1,7 @@
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 
+import { SearchPanel } from "./search/SearchPanel";
 import { Window } from "./ui/Window";
 
 const ICON = "size-6 fill-none stroke-current stroke-[1.25]";
@@ -47,7 +48,8 @@ export function Menu({ unread = 0 }: { unread?: number }) {
         {panelButton("Сповіщення", BELL, unread)}
         <NavLink to="/account" aria-label="Кабінет" className={ITEM}>{USER}</NavLink>
       </nav>
-      {open !== null && (
+      {open === "Пошук" && <SearchPanel onClose={() => { setOpen(null); }} />}
+      {open !== null && open !== "Пошук" && (
         <Window title={open} onClose={() => { setOpen(null); }}>
           <p className="text-muted">Ця частина з’явиться пізніше.</p>
         </Window>

@@ -34,7 +34,7 @@ ACCEPTED_TITLE = "🔎 Пошук"
 OTHERS_BUTTON = "Інші варіанти"
 
 _RES = {"2160p": "4K", "1080p": "1080p", "720p": "720p"}
-_SOURCE = {
+SOURCE = {
     "remux": "Remux",
     "web-dl": "WEB-DL",
     "webrip": "WEBRip",
@@ -101,10 +101,10 @@ def already_adding(number: int) -> OutgoingMessage:
 
 def question(record: SearchRecord, number: int, row: SearchRow) -> OutgoingMessage:
     """Номер роздачі, яку рядок не радить: питаємо, що з нею робити."""
-    if not _checked(row):
+    if not is_checked(row):
         status = _SHORT_VERDICT[Verdict.UNKNOWN]
     else:
-        status = " · ".join(part for part in (row.advice, *_not_playable(row)) if part)
+        status = " · ".join(part for part in (row.advice, *not_playable(row)) if part)
     args: dict[str, str | int] = {"search": record.id.hex, "n": number}
     buttons = (
         Button("▶️ Стрім", Action.STREAM, args),
@@ -137,12 +137,12 @@ def short_verdict(verdict: Verdict) -> str:
     return _SHORT_VERDICT[verdict]
 
 
-def _not_playable(row: SearchRow) -> tuple[str, ...]:
+def not_playable(row: SearchRow) -> tuple[str, ...]:
     """Висновок перевірки, через який стрім не радимо; порожньо — файл у порядку."""
-    return (row.check,) if row.check in _NOT_PLAYABLE else ()
+    return (row.check,) if row.check in NOT_PLAYABLE else ()
 
 
-def _checked(row: SearchRow) -> bool:
+def is_checked(row: SearchRow) -> bool:
     """Чи прочитано файл: лише такій роздачі можна вірити як придатній."""
     return row.check not in ("", _SHORT_VERDICT[Verdict.UNKNOWN])
 
@@ -171,16 +171,16 @@ def query_title(query: str) -> str:
 
 def page_count(record: SearchRecord) -> int:
     """Сторінка 1 — вибір за мовами, далі — «Інші варіанти» по `PAGE_SIZE`."""
-    return 1 + -(-len(_layout(record).others) // PAGE_SIZE)
+    return 1 + -(-len(build_layout(record).others) // PAGE_SIZE)
 
 
 def quality(res: str, hdr: str, source: str) -> str:
     """«4K Dolby Vision · WEB-DL» — для історії переглянутого."""
     screen = " ".join(w for w in (_RES.get(res, ""), "" if hdr == "SDR" else hdr) if w)
-    return " · ".join(p for p in (screen, _SOURCE.get(source, "")) if p)
+    return " · ".join(p for p in (screen, SOURCE.get(source, "")) if p)
 
 
-def _screen(row: SearchRow) -> str:
+def screen_text(row: SearchRow) -> str:
     """Якість на екрані: «4K Dolby Vision», «1080p»."""
     screen = "" if row.hdr == "SDR" else row.hdr
     return (
@@ -199,18 +199,18 @@ def _line(row: SearchRow) -> str:
     """Рядок «Інших варіантів»: якість із джерелом, вага, сідери, прапорець і порада."""
     seeders = "?" if row.seeders < 0 else str(row.seeders)
     words = (_RES.get(row.res, ""), "" if row.hdr == "SDR" else row.hdr)
-    source = _SOURCE.get(row.source, "")
+    source = SOURCE.get(row.source, "")
     parts = [" ".join(w for w in (*words, source) if w) or "якість невідома"]
     parts += [size_text(row.size), f"👤{seeders}", "🇺🇦" if row.ua else ""]
-    if _checked(row):
-        parts += [row.owned or row.advice, *_not_playable(row)]
+    if is_checked(row):
+        parts += [row.owned or row.advice, *not_playable(row)]
     else:
         parts += [row.owned, _SHORT_VERDICT[Verdict.UNKNOWN]]
     return " · ".join(part for part in parts if part)
 
 
-_STREAM, _DOWNLOAD = "▶️", "⬇️"
-_NOT_PLAYABLE = (
+STREAM_MARK, DOWNLOAD_MARK = "▶️", "⬇️"
+NOT_PLAYABLE = (
     _SHORT_VERDICT[Verdict.SLOW],
     _SHORT_VERDICT[Verdict.BETTER_RELEASE],
 )
@@ -224,7 +224,7 @@ _RES_RANK = {"2160p": 3, "1080p": 2, "720p": 1}
 _SOURCE_RANK = {"remux": 2, "web-dl": 1}
 
 
-def _quality(row: SearchRow) -> tuple[int, int, int]:
+def quality_rank(row: SearchRow) -> tuple[int, int, int]:
     return (
         _HDR_RANK.get(row.hdr, 0),
         _RES_RANK.get(row.res, 0),
@@ -236,17 +236,17 @@ def _can_stream(row: SearchRow) -> bool:
     """Перевірена, порада 🟢/🟡, файл не гальмує."""
     advice = row.advice
     return (
-        _checked(row)
+        is_checked(row)
         and advice.startswith(("🟢", "🟡"))
         and "скачати" not in advice
-        and row.check not in _NOT_PLAYABLE
+        and row.check not in NOT_PLAYABLE
     )
 
 
-def _can_download(row: SearchRow) -> bool:
+def can_download(row: SearchRow) -> bool:
     """Перевірена, не 🔴, не AV1, влізе на диск."""
     return (
-        _checked(row)
+        is_checked(row)
         and row.on_disk
         and not row.advice.startswith("🔴")
         and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE]
@@ -258,7 +258,7 @@ def recommended(row: SearchRow) -> Action | None:
     if _can_stream(row):
         return Action.STREAM
     slow = row.check == _SHORT_VERDICT[Verdict.SLOW]
-    if _can_download(row) and ("скачати" in row.advice or slow):
+    if can_download(row) and ("скачати" in row.advice or slow):
         return Action.DOWNLOAD
     return None
 
@@ -268,26 +268,26 @@ def _candidate(row: SearchRow) -> Candidate:
     quality = is_quality(row)
     return Candidate(
         languages=tuple(row.langs.split()),
-        quality=_quality(row),
+        quality=quality_rank(row),
         streamable=quality and _can_stream(row),
-        downloadable=quality and _can_download(row),
+        downloadable=quality and can_download(row),
     )
 
 
 @dataclass(frozen=True, slots=True)
-class _Entry:
+class Entry:
     number: int  # номер у видачі: на кнопці й у рядку
     index: int  # місце роздачі в `record.rows`
     mark: str  # ▶️ чи ⬇️; порожньо — «інші варіанти»
 
 
 @dataclass(frozen=True, slots=True)
-class _Layout:
-    groups: tuple[tuple[str, tuple[_Entry, ...]], ...]  # (назва групи, рядки)
-    others: tuple[_Entry, ...]
+class Layout:
+    groups: tuple[tuple[str, tuple[Entry, ...]], ...]  # (назва групи, рядки)
+    others: tuple[Entry, ...]
 
     @property
-    def picks(self) -> list[_Entry]:
+    def picks(self) -> list[Entry]:
         return [entry for _, entries in self.groups for entry in entries]
 
 
@@ -305,23 +305,26 @@ def _trimmed(groups: list[Group]) -> list[Group]:
     return [g for g in groups if g.stream is not None or g.download is not None]
 
 
-def _layout(record: SearchRecord) -> _Layout:
+def build_layout(record: SearchRecord) -> Layout:
     groups = _trimmed(language_groups([_candidate(row) for row in record.rows]))
     number = 0
     shown = []
     picked: set[int] = set()
     for group in groups:
         entries = []
-        for index, mark in ((group.stream, _STREAM), (group.download, _DOWNLOAD)):
+        for index, mark in (
+            (group.stream, STREAM_MARK),
+            (group.download, DOWNLOAD_MARK),
+        ):
             if index is None:
                 continue
             number += 1
             picked.add(index)
-            entries.append(_Entry(number, index, mark))
+            entries.append(Entry(number, index, mark))
         shown.append((heading(group.language, record.original), tuple(entries)))
     rest = [i for i in range(len(record.rows)) if i not in picked]
-    others = tuple(_Entry(number + n, i, "") for n, i in enumerate(rest, 1))
-    return _Layout(tuple(shown), others)
+    others = tuple(Entry(number + n, i, "") for n, i in enumerate(rest, 1))
+    return Layout(tuple(shown), others)
 
 
 def _joined(blocks: Sequence[Sequence[str]]) -> str:
@@ -334,18 +337,20 @@ def _name(title: str, width: int) -> str:
 
 def _text(
     record: SearchRecord,
-    layout: _Layout,
+    layout: Layout,
     page: int,
-    entries: Sequence[_Entry],
+    entries: Sequence[Entry],
     width: int | None,
 ) -> str:
     """Текст сторінки; `width` — скільки лишити від назви сумнівної роздачі (`None` — без назв)."""
 
-    def line(entry: _Entry) -> str:
+    def line(entry: Entry) -> str:
         row = record.rows[entry.index]
         if entry.mark:
-            tip = row.advice.split(" ", 1)[1] if entry.mark == _STREAM else "скачати"
-            text = f"{entry.number}. {_screen(row)} · {entry.mark} {tip}"
+            tip = (
+                row.advice.split(" ", 1)[1] if entry.mark == STREAM_MARK else "скачати"
+            )
+            text = f"{entry.number}. {screen_text(row)} · {entry.mark} {tip}"
         else:
             text = f"{entry.number}. {_line(row)}"
         return f"{text}\n{_name(row.title, width)}" if width and row.doubt else text
@@ -369,7 +374,7 @@ def _nothing(record: SearchRecord) -> str:
 
 def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     """Текст і кнопки сторінки `page` (з 1): 1 — за мовами, далі — «Інші варіанти»."""
-    layout = _layout(record)
+    layout = build_layout(record)
     page = min(max(page, 1), page_count(record))
     if page == 1:
         entries = layout.picks
@@ -385,15 +390,15 @@ def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
     return text, _keyboard(record, layout, page, entries)
 
 
-def _pick_action(entry: _Entry, row: SearchRow) -> Action:
+def _pick_action(entry: Entry, row: SearchRow) -> Action:
     """Номер ▶️ стрімить, ⬇️ скачує; в «Інших варіантах» — що радить рядок, а без поради — питання."""
     if entry.mark:
-        return Action.STREAM if entry.mark == _STREAM else Action.DOWNLOAD
+        return Action.STREAM if entry.mark == STREAM_MARK else Action.DOWNLOAD
     return recommended(row) or Action.PICK
 
 
 def _keyboard(
-    record: SearchRecord, layout: _Layout, page: int, entries: Sequence[_Entry]
+    record: SearchRecord, layout: Layout, page: int, entries: Sequence[Entry]
 ) -> Keyboard:
     search = record.id.hex
     picks = [
