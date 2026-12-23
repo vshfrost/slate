@@ -33,3 +33,6 @@ export type Account = {
   settings: Settings;
   problems: { service: string; text: string }[];
 };
+
+// Відповідь `GET` і `PUT /board/settings` (app/infrastructure/http/board_settings.py): `trackers: null` — Prowlarr не відповів.
+export type SettingsData = { revision: string; settings: Settings; trackers: string[] | null };

@@ -1,0 +1,195 @@
+import { useId, useState, type SyntheticEvent } from "react";
+
+import { Button } from "../ui/Button";
+import { Field } from "../ui/Field";
+import { loadSettings, saveSettings, type FieldError } from "./settingsApi";
+import type { SettingsData } from "./types";
+
+const ZONES: [string, string][] = [
+  ["Europe/Kyiv", "Київ"],
+  ["Europe/Warsaw", "Варшава"],
+  ["Europe/Berlin", "Берлін"],
+  ["Europe/London", "Лондон"],
+  ["UTC", "UTC"],
+];
+
+const NO_TRACKER = "Виберіть хоча б один трекер.";
+const CHANGED = "Налаштування вже змінили. Нижче нові значення: перевірте їх і збережіть ще раз.";
+const NOT_SAVED = "Не вдалося зберегти. Спробуйте ще раз.";
+
+type Pair = [string, string];
+type Draft = { enabled: string[]; wait: Pair; series: Pair; timezone: string; remux: boolean; dv: boolean };
+// Ключі — місця біля полів: кожен час окремо, решта за назвою.
+type Errors = Partial<Record<"trackers" | "wait0" | "wait1" | "series0" | "series1" | "timezone" | "dv", string>>;
+
+function draftOf({ settings, trackers }: SettingsData): Draft {
+  return {
+    enabled: (trackers ?? []).filter((name) => !settings.disabled_trackers.some((off) => off.toLowerCase() === name.toLowerCase())),
+    wait: [settings.wait_times[0] ?? "", settings.wait_times[1] ?? ""],
+    series: [settings.series_times[0] ?? "", settings.series_times[1] ?? ""],
+    timezone: settings.timezone,
+    remux: settings.remux,
+    // Без ремуксу перетворення Dolby Vision недоступне, тож і не вважається увімкненим.
+    dv: settings.remux && settings.remux_dv,
+  };
+}
+
+// Те саме перевіряє сервер; тут — щоб пояснення з'явилося біля поля без запиту.
+function mistakes(draft: Draft, known: boolean): Errors {
+  const errors: Errors = {};
+  if (known && draft.enabled.length === 0) errors.trackers = NO_TRACKER;
+  const pair = (values: Pair, key: "wait" | "series", what: string) => {
+    const empty = values.findIndex((time) => time === "");
+    if (empty >= 0) errors[`${key}${String(empty)}` as keyof Errors] = `Вкажіть час перевірки ${what}.`;
+    else if (values[0] === values[1]) errors[`${key}1`] = `Вкажіть два різні часи перевірки ${what}.`;
+  };
+  pair(draft.wait, "wait", "листа");
+  pair(draft.series, "series", "серій");
+  return errors;
+}
+
+function fromServer(refusals: FieldError[]): { errors: Errors; notice: string | null } {
+  const errors: Errors = {};
+  let notice: string | null = null;
+  for (const { field, message } of refusals) {
+    if (field === "disabled_trackers") errors.trackers = message;
+    else if (field === "wait_times") errors.wait1 = message;
+    else if (field === "series_times") errors.series1 = message;
+    else if (field === "timezone") errors.timezone = message;
+    else if (field === "remux_dv" || field === "remux") errors.dv = message;
+    else notice = message;
+  }
+  return { errors, notice: notice ?? (refusals.length === 0 ? NOT_SAVED : null) };
+}
+
+const withZone = (current: string): [string, string][] => (ZONES.some(([value]) => value === current) ? ZONES : [...ZONES, [current, current]]);
+
+export function SettingsForm({ data: first, onSaved, onClose }: { data: SettingsData; onSaved: (data: SettingsData) => void; onClose: () => void }) {
+  const [data, setData] = useState(first);
+  const [draft, setDraft] = useState(() => draftOf(first));
+  const [errors, setErrors] = useState<Errors>({});
+  const [notice, setNotice] = useState<string | null>(null);
+  const [saving, setSaving] = useState(false);
+  const trackersId = useId();
+  const known = data.trackers !== null;
+
+  const change = (patch: Partial<Draft>) => { setDraft((now) => ({ ...now, ...patch })); };
+  const setTime = (key: "wait" | "series", index: 0 | 1, value: string) => {
+    const times: Pair = [...draft[key]];
+    times[index] = value;
+    change({ [key]: times });
+  };
+  const toggle = (name: string) => {
+    change({ enabled: draft.enabled.includes(name) ? draft.enabled.filter((one) => one !== name) : [...draft.enabled, name] });
+  };
+
+  const submit = async (event: SyntheticEvent) => {
+    event.preventDefault();
+    const found = mistakes(draft, known);
+    setErrors(found);
+    setNotice(null);
+    if (Object.keys(found).length > 0) return;
+    setSaving(true);
+    const result = await saveSettings({
+      revision: data.revision,
+      ...(data.trackers === null ? {} : { disabled_trackers: data.trackers.filter((name) => !draft.enabled.includes(name)) }),
+      wait_times: draft.wait,
+      series_times: draft.series,
+      timezone: draft.timezone,
+      remux: draft.remux,
+      remux_dv: draft.remux && draft.dv,
+    });
+    if (result.kind === "saved") {
+      onSaved(result.data);
+      return;
+    }
+    if (result.kind === "refused") {
+      const shown = fromServer(result.errors);
+      setErrors(shown.errors);
+      setNotice(shown.notice);
+    } else if (result.kind === "changed") {
+      try {
+        const fresh = await loadSettings();
+        setData(fresh);
+        setDraft(draftOf(fresh));
+        setNotice(CHANGED);
+      } catch {
+        setNotice(NOT_SAVED);
+      }
+    } else {
+      setNotice(NOT_SAVED);
+    }
+    setSaving(false);
+  };
+
+  const times = (key: "wait" | "series", label: string) => (
+    <div className="grid grid-cols-2 gap-4">
+      {([0, 1] as const).map((index) => (
+        <Field key={index} type="time" label={`${label} · перевірка ${String(index + 1)}`} value={draft[key][index]}
+          error={errors[`${key}${String(index)}` as keyof Errors]} onChange={(event) => { setTime(key, index, event.target.value); }} />
+      ))}
+    </div>
+  );
+  const zoneErrorId = `${trackersId}-zone`;
+  const dvErrorId = `${trackersId}-dv`;
+
+  return (
+    <form noValidate onSubmit={(event) => { void submit(event); }} className="grid gap-6">
+      <fieldset className="grid gap-2" aria-describedby={errors.trackers === undefined ? undefined : `${trackersId}-error`}>
+        <legend className="mb-2 text-muted">Трекери для пошуку</legend>
+        {data.trackers === null ? (
+          <p>Перелік трекерів зараз недоступний: Prowlarr не відповідає.</p>
+        ) : (
+          <div className="flex flex-wrap gap-x-6 gap-y-2">
+            {data.trackers.map((name) => (
+              <label key={name} className="flex min-h-11 items-center gap-2">
+                <input type="checkbox" checked={draft.enabled.includes(name)} onChange={() => { toggle(name); }} className="size-5 accent-accent" />
+                {name}
+              </label>
+            ))}
+          </div>
+        )}
+        <small className="text-muted">Додавати нові трекери можна в Prowlarr.</small>
+        {errors.trackers !== undefined && <p id={`${trackersId}-error`} role="alert" className="text-danger">{errors.trackers}</p>}
+      </fieldset>
+
+      <section className="grid gap-4">
+        <h3 className="text-lg">Щоденні перевірки</h3>
+        {times("wait", "Лист очікування")}
+        {times("series", "Нові серії")}
+        <div className="grid gap-2">
+          <label htmlFor={`${trackersId}-tz`} className="text-muted">Часовий пояс</label>
+          <select id={`${trackersId}-tz`} className="field" value={draft.timezone} aria-invalid={errors.timezone === undefined ? undefined : true}
+            aria-describedby={errors.timezone === undefined ? undefined : zoneErrorId} onChange={(event) => { change({ timezone: event.target.value }); }}>
+            {withZone(draft.timezone).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+          </select>
+          {errors.timezone !== undefined && <p id={zoneErrorId} role="alert" className="text-danger">{errors.timezone}</p>}
+        </div>
+      </section>
+
+      <fieldset className="grid gap-2">
+        <legend className="mb-2 text-muted">Підготовка відео</legend>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={draft.remux} onChange={(event) => { change({ remux: event.target.checked, dv: event.target.checked && draft.dv }); }} className="size-5 accent-accent" />
+          Автоматичний ремукс після скачування
+        </label>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={draft.remux && draft.dv} disabled={!draft.remux} onChange={(event) => { change({ dv: event.target.checked }); }}
+            aria-describedby={errors.dv === undefined ? undefined : dvErrorId} className="size-5 accent-accent" />
+          Перетворювати Dolby Vision P7 на P8.1
+        </label>
+        <small className="text-muted">Перетворення Dolby Vision доступне під час ремуксу.</small>
+        {errors.dv !== undefined && <p id={dvErrorId} role="alert" className="text-danger">{errors.dv}</p>}
+      </fieldset>
+
+      {notice !== null && <p role="alert" className="text-danger">{notice}</p>}
+      <footer className="flex flex-wrap items-center justify-between gap-4">
+        <small className="text-muted">Налаштування спільні для всіх і діють одразу.</small>
+        <div className="flex gap-2">
+          <Button type="submit" variant="primary" disabled={saving}>Зберегти</Button>
+          <Button onClick={onClose}>Скасувати</Button>
+        </div>
+      </footer>
+    </form>
+  );
+}
