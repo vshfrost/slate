@@ -13,8 +13,8 @@
 
   Сценарій: Установлення ставить таймер, що стежить за адресою сервера
     Коли виконують установлення сервісів
-    Тоді є файли "/etc/systemd/system/slate-address.service, /etc/systemd/system/slate-address.timer, slate-torrserver-watch.timer"
-    І запущено таймер "slate-address.timer, slate-torrserver-watch.timer"
+    Тоді є файли "/etc/systemd/system/slate-address.service, /etc/systemd/system/slate-address.timer"
+    І запущено таймер "slate-address.timer"
 
   Сценарій: Канал telegram вмикає процес Telegram
     Коли виконують установлення сервісів для каналу "telegram"
