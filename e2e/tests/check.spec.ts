@@ -20,8 +20,8 @@ async function search(releases: Record<string, unknown>[]) {
   await catalog.title({ query, id: 1, title: query, runtime: 100 });
   // Роздачу з чужою назвою пошук відсіює, тож назва твору стоїть першою.
   await prowlarr.releases(query, releases.map((r) => ({ ...r, title: `${query} / ${r.title}` })));
-  await telegram.say(USER_ID, query);
-  // Правки результату саме цього пошуку: notificator може донести правку попереднього тесту вже після reset.
+  await telegram.say(USER_ID, `/find ${query}`);
+  // Правки результату саме цього пошуку: worker може донести правку попереднього тесту вже після reset.
   const results = async (fragment: string) =>
     (await calls(/^(send|editMessage)/, fragment)).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await results("Українською")).length, wait).toBeGreaterThan(0);
@@ -47,7 +47,7 @@ test("роздача перевіряється сама під час пошу�
   expect(uploads.map((r) => [r.title, r.save])).toEqual([["slate-check", false]]);
 
   expect(JSON.stringify(await telegram.calls())).not.toContain(PROWLARR_API_KEY);
-  expect(serviceLog("app") + serviceLog("worker")).not.toContain(PROWLARR_API_KEY);
+  expect(serviceLog("app") + serviceLog("telegram") + serviceLog("worker")).not.toContain(PROWLARR_API_KEY);
 });
 
 test("magnet-роздача перевіряється без збереження в TorrServer; скачане в qBittorrent номер не додає вдруге", async () => {

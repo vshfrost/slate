@@ -28,7 +28,7 @@ test("тривалість фільму з Wikidata за IMDb-id: порада �
   await catalog.title({ query, id, title: query, poster_path: "/dune.jpg", runtime: 155 });
   await prowlarr.releases(query, [remux("w1")]);
 
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
 
   await expect.poll(resultCaption, { timeout: 20_000 }).toContain("▶️ стрім");
   expect(await resultCaption()).not.toContain("мало даних");
@@ -44,7 +44,7 @@ test("Wikidata мовчить: результат приходить, порад
   await wikidata.silent(id);
   await prowlarr.releases(query, [remux("w2")]);
 
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
 
   await expect.poll(resultCaption, { timeout: 20_000 }).toContain("▶️ стрім");
 });

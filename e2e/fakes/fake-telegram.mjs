@@ -1,8 +1,8 @@
-// Фейковий Telegram Bot API для E2E slate: читач чату (справжній notificator або `bootstrap.telegram` slate) опитує
-// його (getUpdates), а відповіді йдуть у нього ж.
+// Фейковий Telegram Bot API для E2E slate: читач чату (`bootstrap.telegram`) опитує його (getUpdates),
+// а відповіді йдуть у нього ж.
 //   POST /bot<токен>/<метод>  → відповідь у форматі Telegram; токен звіряється з FAKE_TELEGRAM_TOKEN (інакше 401)
 //   POST /__say               → людина пише в чат: {user_id, name?, text, reply_to?} → update `message` у черзі getUpdates
-//   POST /__press             → людина тисне кнопку: {user_id, message_id, data} → update `callback_query`
+//   POST /__press             → людина тисне кнопку: {user_id, name?, message_id, data} → update `callback_query`
 //   GET  /__requests          → прийняті виклики (крім getUpdates) [{method, body}] у порядку надходження
 //   DELETE /__requests        → очистити журнал і чергу update-ів
 // Чат один: FAKE_TELEGRAM_CHAT_ID (бот слухає лише свій чат).
@@ -84,12 +84,12 @@ function say({ user_id, name = "E2E User", text, reply_to }) {
   wake.forEach((w) => w());
 }
 
-function press({ user_id, message_id, data }) {
+function press({ user_id, name = "E2E User", message_id, data }) {
   updates.push({
     update_id: ++updateId,
     callback_query: {
       id: String(updateId),
-      from: { id: Number(user_id), is_bot: false, first_name: "E2E User" },
+      from: { id: Number(user_id), is_bot: false, first_name: name },
       message: { message_id: Number(message_id), chat: chat(), date: 0 },
       data,
     },

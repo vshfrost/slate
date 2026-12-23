@@ -1,10 +1,7 @@
-import { createHash } from "node:crypto";
-
 import { expect, test } from "@playwright/test";
 
-import {
-  PROWLARR_API_KEY, prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID,
-} from "../support/stack";
+import { episode, hashOf, streamIncompleteSeries } from "../support/series";
+import { prowlarr, runInApp, strmFiles, telegram, torrserver, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -15,10 +12,6 @@ const calls = async (method: RegExp, fragment: string) =>
   (await telegram.calls()).filter((call) => method.test(call.method) && text(call.body).includes(fragment));
 const wait = { timeout: 30_000 };
 const STREAM_BASE = "http://tv-lan.e2e.test:8090"; // SLATE_STREAM_BASE_URL з infra/e2e.env
-
-/** hash .torrent фейкового Prowlarr з таким імʼям усередині. */
-const hashOf = (name: string) =>
-  createHash("sha1").update(`d6:lengthi1e4:name${Buffer.byteLength(name)}:${name}e`).digest("hex");
 
 /** Планова перевірка, не чекаючи 09:00 чи 18:00. */
 const SCAN = `
@@ -38,27 +31,10 @@ test("неповний серіал оновлюється: нова розда�
   const id = uniqueMarker("show").replaceAll("-", "");
   const [first, second] = [`${id}-v1`, `${id}-v2`];
   const [oldHash, newHash] = [hashOf(first), hashOf(second)];
-  const episode = (n: number, fileId: number) => ({ id: fileId, path: `Show/${id}.S01E0${n}.mkv`, length: 1000 });
-  await torrserver.files(oldHash, [episode(1, 1), episode(2, 2)]);
-  await torrserver.files(newHash, [episode(1, 4), episode(2, 5), episode(3, 6)]);
-  await catalog.title({
-    query: id, id: Number.parseInt(oldHash.slice(0, 7), 16), title: id, media_type: "tv", runtime: 0,
-    names: { "uk-UA": id, "en-US": id }, release_date: "2021-09-15", seasons: [{ season_number: 1, episode_count: 10 }],
-  });
-  await prowlarr.torrent(id, first);
-  await prowlarr.releases(id, [{
-    title: `${id} S01 2021 1080p WEB-DL Ukr`, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3,
-    categories: [{ id: 5000 }], infoHash: oldHash,
-    downloadUrl: `http://fake-prowlarr:9696/1/download?apikey=${PROWLARR_API_KEY}&link=${id}`,
-  }]);
-
-  await telegram.say(USER_ID, id);
-  const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
-  await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await result()).at(-1)!, "1");
+  await torrserver.files(newHash, [episode(id, 1, 4), episode(id, 2, 5), episode(id, 3, 6)]);
+  await streamIncompleteSeries(id, first);
   /** Повідомлення саме цього серіалу. */
   const own = async (method: RegExp, fragment: string) => (await calls(method, fragment)).filter((call) => text(call.body).includes(id));
-  await expect.poll(async () => (await own(/^editMessage/, "📺 серіал неповний (2 з 10)")).length, wait).toBeGreaterThan(0);
 
   await torrserver.view(oldHash, 1);
   await prowlarr.torrent(id, second);
