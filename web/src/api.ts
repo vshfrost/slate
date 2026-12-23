@@ -36,5 +36,8 @@ export async function loadWall(offset: number, signal: AbortSignal): Promise<Wal
   const response = await fetch(`/board/titles?${query}`, { signal, headers: { Accept: "application/json" } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
-  return (await response.json()) as WallPage;
+  const page = (await response.json()) as Partial<WallPage> | null;
+  // Порожня відповідь (`[]`, `{}`, `null`) — як і скрізь на борді, «Тут поки нічого немає».
+  if (!Array.isArray(page?.items)) return null;
+  return page as WallPage;
 }
