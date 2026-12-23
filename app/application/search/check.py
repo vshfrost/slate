@@ -20,12 +20,13 @@ from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
 from application.search.language_picks import canonical
 from application.search.owned import OwnedLookup
+from application.settings.profile import CurrentProfile, ViewProfile
 from application.temporary_torrents import TemporaryTorrents
 from domain.releases import ownership
-from domain.releases.chain_profile import ChainConfig, effective_hdr
+from domain.releases.chain_profile import effective_hdr
 from domain.releases.file_check import FileAnalysis, Verdict, analyze
 from domain.releases.release_parse import DvProfile, parse_release
-from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
+from domain.viewing.advisor import AdviceRequest, advise
 
 SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
@@ -56,9 +57,7 @@ class CheckFile:
     probe: FileProbe
     owned: OwnedLookup
     clock: Clock
-    chain: ChainConfig
-    advisor: AdvisorConfig
-    space_bytes: int
+    profile: CurrentProfile
     temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
 
     async def execute(self, row: SearchRow) -> FileCheck:
@@ -143,8 +142,9 @@ class CheckFile:
             return None
         return peak or None
 
-    def apply(self, row: SearchRow, check: FileCheck) -> SearchRow:
+    async def apply(self, row: SearchRow, check: FileCheck) -> SearchRow:
         """Рядок видачі з висновком: порада й мова — з файлу, профіль Dolby Vision виправляє HDR."""
+        profile = await self.profile.current()
         row = replace(
             row,
             check=replies.short_verdict(check.analysis.verdict),
@@ -152,21 +152,25 @@ class CheckFile:
             owned=row.owned if check.owned is None else check.owned,
         )
         if check.analysis.verdict is not Verdict.UNKNOWN:
-            row = replace(self._from_file(row, check), file=check.analysis.facts)
+            row = replace(
+                self._from_file(row, check, profile), file=check.analysis.facts
+            )
         found = check.analysis.dv_profile
         named = parse_release(row.title, row.indexer)
         if found is None:
             return row
         if found == named.dv_profile:
-            return replace(row, hdr=effective_hdr(named, self.chain).hdr, dv_note="")
+            return replace(row, hdr=effective_hdr(named, profile.chain).hdr, dv_note="")
         real = replace(named, dv_profile=cast(DvProfile, found))
-        was = effective_hdr(named, self.chain).hdr
-        now = effective_hdr(real, self.chain).hdr
+        was = effective_hdr(named, profile.chain).hdr
+        now = effective_hdr(real, profile.chain).hdr
         return replace(
             row, hdr=now, dv_note=replies.dv_note(named, found, was=was, now=now)
         )
 
-    def _from_file(self, row: SearchRow, check: FileCheck) -> SearchRow:
+    def _from_file(
+        self, row: SearchRow, check: FileCheck, profile: ViewProfile
+    ) -> SearchRow:
         """Мова — з доріжок файлу; порада — з його тривалості, розміру й заміру.
 
         Без тривалості у файлі порада лишається з пошуку.
@@ -193,11 +197,11 @@ class CheckFile:
                 leechers=row.leechers,
                 runtime_min=analysis.duration / 60,
                 episodes=1,
-                space_bytes=self.space_bytes,
+                space_bytes=profile.limit_bytes,
                 file_bytes=check.file_bytes,
                 measured_mbps=check.measured_mbps,
             ),
-            self.advisor,
+            profile.advisor,
         )
         return replace(
             row,
@@ -229,9 +233,9 @@ class _CheckJob:
             # Перечитуємо під замком: поруч пишуть інші перевірки, людина гортає.
             record = await tx.searches.get(search_id, for_update=True)
             if record is None:
-                return None, self.check_file.apply(row, check)
+                return None, await self.check_file.apply(row, check)
             rows = list(record.rows)
-            rows[index] = updated = self.check_file.apply(rows[index], check)
+            rows[index] = updated = await self.check_file.apply(rows[index], check)
             record = replace(record, rows=tuple(rows))
             await tx.searches.save(record)
             await tx.commit()

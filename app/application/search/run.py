@@ -28,9 +28,10 @@ from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.owned import Owned, OwnedLookup
+from application.settings.profile import CurrentProfile, ViewProfile
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.releases.chain_profile import ChainConfig, effective_hdr
+from domain.releases.chain_profile import effective_hdr
 from domain.releases.ownership import magnet_hash
 from domain.releases.quality_sort import RankedRow, sort_by_quality
 from domain.releases.release_parse import parse_release
@@ -43,7 +44,7 @@ from domain.search.releases import (
 )
 from domain.search.relevance import Fit, judge
 from domain.series.series_check import analyze_series
-from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
+from domain.viewing.advisor import AdviceRequest, advise
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
 MAX_SEASONS = 5  # скільки різних сезонів питаємо в каталозі за один пошук
@@ -61,6 +62,14 @@ _CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
 class _Ranked(RankedRow):
     found: FoundRelease
     doubt: bool
+
+
+@dataclass(frozen=True, slots=True)
+class _Basis:
+    """Що відомо на мить пошуку й однаково для всіх рядків: чим володіємо і чинний ліміт з профілем ТВ."""
+
+    owned: Owned
+    profile: ViewProfile
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -113,9 +122,7 @@ class RunSearch:
     catalog: TitleCatalog
     messenger: Messenger
     clock: Clock
-    chain: ChainConfig
-    advisor: AdvisorConfig
-    space_bytes: int
+    profile: CurrentProfile
     queue: JobQueue
     owned: OwnedLookup
 
@@ -252,6 +259,7 @@ class RunSearch:
             except IndexUnavailable:
                 notes.append(NO_SECOND_LANGUAGE)
 
+        profile = await self.profile.current()
         releases, trailers = merge_releases(releases)
         fits, catalog_down = await self._judge(releases, query, match, catalog_down)
         wanted = [
@@ -268,7 +276,7 @@ class RunSearch:
                 )
                 for r, fit in wanted
             ],
-            self.chain,
+            profile.chain,
         )[:MAX_ROWS]
 
         runtime: int | None = None
@@ -286,7 +294,10 @@ class RunSearch:
 
         owned = await self.owned.snapshot()
         return Found(
-            rows=tuple(self._row(r, match, runtime, episodes, owned) for r in ranked),
+            rows=tuple(
+                self._row(r, match, runtime, episodes, _Basis(owned, profile))
+                for r in ranked
+            ),
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
@@ -340,9 +351,10 @@ class RunSearch:
         match: TitleMatch | None,
         runtime: int | None,
         episodes: Mapping[int, int | None],
-        owned: Owned,
+        basis: _Basis,
     ) -> SearchRow:
         found, release = ranked.found, ranked.release
+        owned, profile = basis.owned, basis.profile
         series = analyze_series(
             found.title,
             found.category,
@@ -360,10 +372,10 @@ class RunSearch:
                 leechers=found.leechers,
                 runtime_min=runtime if fits and count else None,
                 episodes=count or 1,
-                space_bytes=self.space_bytes,
+                space_bytes=profile.limit_bytes,
                 release=release,
             ),
-            self.advisor,
+            profile.advisor,
         )
         info_hash = found.info_hash or magnet_hash(found.link)
         return SearchRow(
@@ -374,7 +386,7 @@ class RunSearch:
             seeders=found.seeders,
             res=release.res,
             source=release.source,
-            hdr=effective_hdr(release, self.chain).hdr,
+            hdr=effective_hdr(release, profile.chain).hdr,
             ua=release.ua_audio,
             advice=advice.advice,
             info_hash=info_hash,
@@ -382,7 +394,7 @@ class RunSearch:
             owned=owned.label(info_hash),
             leechers=found.leechers,
             doubt=ranked.doubt,
-            on_disk=not found.size or found.size <= self.space_bytes,
+            on_disk=not found.size or found.size <= profile.limit_bytes,
             speed_mbps=advice.speed_mbps,
             bitrate_mbps=advice.bitrate_mbps,
         )

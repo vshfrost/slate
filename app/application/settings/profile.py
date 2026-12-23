@@ -1,0 +1,42 @@
+"""Ліміт місця й профіль ТВ, як їх бачать пошук, скачування й лист очікування: читаються з бази щоразу."""
+
+from dataclasses import dataclass, replace
+from typing import Protocol
+
+from application.settings.desk import AppSettings, CurrentSettings
+from domain.releases.chain_profile import ChainConfig, load_chain_config
+from domain.viewing.advisor import AdvisorConfig, load_advisor_config
+
+GIB = 1024**3
+
+
+@dataclass(frozen=True, slots=True)
+class ViewProfile:
+    limit_bytes: int
+    chain: ChainConfig
+    advisor: AdvisorConfig
+
+
+class CurrentProfile(Protocol):
+    async def current(self) -> ViewProfile: ...
+
+
+def profile_of(settings: AppSettings) -> ViewProfile:
+    chain = replace(
+        load_chain_config({}),
+        dv=settings.tv_dolby_vision,
+        link_mbps=settings.tv_max_mbps,
+    )
+    return ViewProfile(
+        limit_bytes=settings.download_limit_gb * GIB,
+        chain=chain,
+        advisor=replace(load_advisor_config({}), client_mbps=chain.link_mbps),
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class LiveProfile:
+    settings: CurrentSettings
+
+    async def current(self) -> ViewProfile:
+        return profile_of(await self.settings.current())
