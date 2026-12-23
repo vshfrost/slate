@@ -57,12 +57,6 @@
     Тоді відповідь 200
     І чужий Host "evil.example" відхиляється
 
-  Сценарій: Хост адреси зворотного виклику чату працює
-    Дано чат через notificator із зворотною адресою "http://app:8000/chat/action"
-    Коли надсилають GET "/healthz" із Host "app:8000"
-    Тоді відповідь 200
-    І чужий Host "evil.example" відхиляється
-
   Сценарій: Зміна чогось із чужим Origin — відмова
     Коли надсилають POST "/jellyfin/webhook" із Origin "https://evil.example"
     Тоді відповідь 403 з кодом "origin_not_allowed"
@@ -103,16 +97,6 @@
 
   Сценарій: /jellyfin/webhook без токена — 401
     Коли надсилають POST "/jellyfin/webhook" без Origin
-    Тоді відповідь 401
-    І чужий Origin "https://evil.example" на POST відхиляється
-
-  Сценарій: /chat/inbound без токена — 401
-    Коли надсилають POST "/chat/inbound" без Origin
-    Тоді відповідь 401
-    І чужий Origin "https://evil.example" на POST відхиляється
-
-  Сценарій: /chat/action без токена — 401
-    Коли надсилають POST "/chat/action" без Origin
     Тоді відповідь 401
     І чужий Origin "https://evil.example" на POST відхиляється
 

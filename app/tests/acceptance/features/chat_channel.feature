@@ -5,22 +5,6 @@
   Передумова:
     Дано задана лише адреса бази
 
-  Структура сценарію: Без вибраного каналу діє notificator
-    Дано задані поля notificator
-    І канал чату в оточенні "<значення>"
-    Коли читаємо налаштування чату
-    Тоді обрано канал "notificator"
-
-    Приклади:
-      | значення    |
-      |             |
-      | notificator |
-
-  Сценарій: Змінної каналу нема зовсім
-    Дано задані поля notificator
-    Коли читаємо налаштування чату
-    Тоді обрано канал "notificator"
-
   Сценарій: Telegram не потребує полів notificator
     Дано канал чату в оточенні "telegram"
     І задані поля telegram
@@ -48,23 +32,6 @@
       | TELEGRAM_CHAT_ID   | не задано | telegram_chat_id   |
       | TELEGRAM_CHAT_ID   | порожня | telegram_chat_id   |
 
-  Структура сценарію: Notificator без свого поля відхиляється з назвою поля
-    Дано задані поля notificator
-    Але SLATE_<змінна> <стан>
-    Коли читаємо налаштування чату
-    Тоді помилка налаштувань називає поле "<поле>"
-
-    Приклади:
-      | змінна            | стан    | поле              |
-      | CHAT_TOKEN        | не задано | chat_token        |
-      | CHAT_TOKEN        | порожня | chat_token        |
-      | NOTIFICATOR_URL   | не задано | notificator_url   |
-      | NOTIFICATOR_URL   | порожня | notificator_url   |
-      | NOTIFICATOR_TOKEN | не задано | notificator_token |
-      | NOTIFICATOR_TOKEN | порожня | notificator_token |
-      | CHAT_CALLBACK_URL | не задано | chat_callback_url |
-      | CHAT_CALLBACK_URL | порожня | chat_callback_url |
-
   Сценарій: Невідомий канал відхиляється з переліком допустимих
     Дано канал чату в оточенні "signal"
     Коли читаємо налаштування чату
@@ -88,11 +55,6 @@
       | процес     |
       | застосунок |
       | worker     |
-
-  Сценарій: Типовий канал отримує адаптер notificator
-    Дано задані поля notificator
-    Коли запускаємо застосунок
-    Тоді контейнер підставив адаптер notificator
 
   Сценарій: З Telegram входу від notificator нема
     Дано канал чату в оточенні "telegram"

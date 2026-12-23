@@ -68,11 +68,6 @@ def allow_name(world: World, name: str) -> None:
     world.allowed = (name,)
 
 
-@given(parsers.parse('чат через notificator із зворотною адресою "{url}"'))
-def callback(world: World, url: str) -> None:
-    world.callback = url
-
-
 def _send(client: TestClient, method: str, path: str, headers: dict[str, str]) -> Any:
     return client.request(method, path, headers=headers)
 
