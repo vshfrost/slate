@@ -18,6 +18,7 @@ from infrastructure.http.board import install_board
 from infrastructure.http.board_account import install_board_account
 from infrastructure.http.board_prowlarr import install_board_prowlarr
 from infrastructure.http.board_qbittorrent import install_board_qbittorrent
+from infrastructure.http.board_remove import install_board_remove
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_settings import install_board_settings
 from infrastructure.http.board_titles import install_board_titles
@@ -137,6 +138,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             record=container.record_playback,
         )
     install_board_titles(app, wall=container.board_wall, title=container.board_title)
+    install_board_remove(app, remove=container.board_remove)
     install_work_posters(app, poster=container.work_poster)
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author

@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
+from application.board.remove import RemoveRelease
 from application.board.title import BuildTitle
 from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
@@ -137,6 +138,7 @@ class Container:
     work_poster: WorkPoster
     board_wall: BuildWall
     board_title: BuildTitle
+    board_remove: RemoveRelease
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -377,6 +379,7 @@ def build_container(settings: Settings) -> Container:
                 downloads=qbittorrent,
                 messenger=messenger,
                 clock=clock,
+                viewing=unit_of_work,
             ),
             now_clicks=NowClicks(
                 streamer=torrserver,
@@ -481,6 +484,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             queue=queue,
             clock=clock,
+            viewing=unit_of_work,
         ),
         refresh_libraries=RefreshLibraries(media_server=jellyfin),
         auto_remux=auto_remux,
@@ -502,7 +506,17 @@ def build_container(settings: Settings) -> Container:
         ),
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
-        board_title=BuildTitle(uow=unit_of_work, wall=board_wall),
+        board_title=BuildTitle(
+            uow=unit_of_work,
+            wall=board_wall,
+            remuxes=unit_of_work,
+        ),
+        board_remove=RemoveRelease(
+            streamer=torrserver,
+            downloads=qbittorrent,
+            queue=queue,
+            viewing=unit_of_work,
+        ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
             catalog=catalog,
