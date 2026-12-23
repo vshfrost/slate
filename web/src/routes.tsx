@@ -1,5 +1,7 @@
 import { Link, Outlet, useParams, type RouteObject } from "react-router";
 
+import { AccountPage } from "./account/AccountPage";
+import type { Account as AccountData } from "./account/types";
 import { Menu } from "./Menu";
 import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
@@ -18,7 +20,9 @@ function Layout() {
 }
 
 const Wait = () => <Section title="Лист очікування" path="/board/waitlist" />;
-const Account = () => <Section title="Кабінет" path="/board/account" />;
+const Account = () => (
+  <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />
+);
 function Title() {
   const { id = "" } = useParams();
   return <Section title="Тайтл" path={`/board/titles/${encodeURIComponent(id)}`} />;
