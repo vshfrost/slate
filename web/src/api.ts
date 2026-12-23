@@ -31,8 +31,8 @@ export type WallPage = { items: WallItem[]; total: number; unavailable: string[]
 
 export const WALL_PART = 48;
 
-export async function loadWall(offset: number, signal: AbortSignal): Promise<WallPage | null> {
-  const query = `limit=${String(WALL_PART)}&offset=${String(offset)}`;
+export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART): Promise<WallPage | null> {
+  const query = `limit=${String(limit)}&offset=${String(offset)}`;
   const response = await fetch(`/board/titles?${query}`, { signal, headers: { Accept: "application/json" } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
