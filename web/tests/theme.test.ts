@@ -134,4 +134,24 @@ describe("фокус і контраст", () => {
       expect(light).toContain(name);
     }
   });
+
+  it("значок і смуга прогресу у світлому вікні: контраст не нижче AA", () => {
+    const light = media("prefers-color-scheme: light");
+    const value = (name: string): string => new RegExp(`${name}:\\s*(#[0-9a-f]{6})`, "i").exec(light)?.[1] ?? "";
+    const lum = (hex: string): number => {
+      const [r, g, b] = [1, 3, 5].map((i) => {
+        const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+        return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+      });
+      return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+    };
+    const ratio = (a: string, b: string): number => {
+      const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+      return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+    };
+    const secondary = value("--color-secondary");
+    expect(secondary).not.toBe("");
+    expect(ratio(value("--color-text"), secondary)).toBeGreaterThanOrEqual(4.5);
+    expect(ratio(value("--color-accent"), secondary)).toBeGreaterThanOrEqual(3);
+  });
 });
