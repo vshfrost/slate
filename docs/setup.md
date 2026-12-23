@@ -39,7 +39,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
-| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
+| `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, `SLATE_PROWLARR_PROXY_PORT`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс (часова зона й `SLATE_REMUX_DV_CONVERT` після першого оновлення переносяться в базу) | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
@@ -160,6 +160,12 @@ slate працює без Telegram: борда й API не потребують 
 8. Вхід за формою: логін `slate` і випадковий пароль (майстер про це не питає; пароль не виводиться) → `SLATE_PROWLARR_USER`,
    `SLATE_PROWLARR_PASSWORD` у `slate.env`. Якщо в Prowlarr уже є свій вхід (не «None»), slate його не змінює й пароля не пише.
 9. Повторний крок не міняє пароль і не закриває Prowlarr, відкритий через `slate prowlarr` (є правило ufw на 9696).
+10. Prowlarr з кабінету ([prowlarr-board.md](prowlarr-board.md)): коли пароль Prowlarr знає slate і відома локальна мережа
+    (`SLATE_LAN_CIDR`), майстер пише `SLATE_PROWLARR_PROXY_PORT` (типово `8092`; уже задане не міняється) і додає правило ufw
+    на цей порт лише для `SLATE_LAN_CIDR` (повтор правило не дублює). Порт 9696 цей пункт не чіпає. Вхід задав сам користувач
+    чи мережу ще не пройдено → порт не відкривається, кнопка Prowlarr у кабінеті показує команду `slate prowlarr`.
+    Порт зайнятий іншою програмою → slate працює далі, у журналі `journalctl -u slate-api` попередження; задай вільний
+    `SLATE_PROWLARR_PROXY_PORT` у `slate.env`, додай правило ufw (`ufw allow from <SLATE_LAN_CIDR> to any port <порт> proto tcp`) і перезапусти API.
 
 ### `slate prowlarr`: відкрити Prowlarr у браузері
 
