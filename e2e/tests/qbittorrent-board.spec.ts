@@ -19,13 +19,15 @@ async function click(request: import("@playwright/test").APIRequestContext) {
 
 test.beforeEach(async () => {
   await fetch(`${FAKE_QBIT_URL}/__requests`, { method: "DELETE" });
+  await fetch(`${FAKE_QBIT_URL}/__web`, { method: "DELETE" });
 });
 
 test("без натискання адреса qBittorrent закрита, а qBittorrent нічого не бачить", async ({ request }) => {
   const response = await request.get(`${QBIT_PROXY_URL}/`);
   expect(response.status()).toBe(403);
   expect(await response.text()).toContain("Доступ до qBittorrent закрито");
-  expect(await webRequests()).toEqual([]);
+  // Власні виклики slate (вхід, опитування черги) бувають завжди; перевіряємо, що запит із проксі не дійшов.
+  expect((await webRequests()).filter((entry) => entry.path === "/")).toEqual([]);
 });
 
 test("натискання → qBittorrent без другого входу; закриття → знову закрито", async ({ request }) => {
