@@ -8,6 +8,7 @@ from infrastructure.db.board import tables as _board_tables  # noqa: F401
 from infrastructure.db.chat_messages import tables as _chat_tables  # noqa: F401
 from infrastructure.db.identity import tables as _identity_tables  # noqa: F401
 from infrastructure.db.jobs.tables import JobRow
+from infrastructure.db.notes import tables as _notes_tables  # noqa: F401
 from infrastructure.db.played import tables as _played_tables  # noqa: F401
 from infrastructure.db.questions import tables as _question_tables  # noqa: F401
 from infrastructure.db.remux import tables as _remux_tables  # noqa: F401

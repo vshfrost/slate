@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
+from application.board.note import PlayedNotes
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.messenger import Messenger
@@ -24,8 +25,11 @@ class Watched:
 def watched(
     uow: UnitOfWorkFactory, messenger: Messenger, clock: Clock, ids: IdGenerator
 ) -> Watched:
-    listing = WatchedList(uow=uow, messenger=messenger, zone=ZoneInfo("Europe/Kyiv"))
-    notes = WatchedNotes(uow=uow, messenger=messenger, clock=clock)
+    titles = PlayedNotes()
+    listing = WatchedList(
+        uow=uow, messenger=messenger, zone=ZoneInfo("Europe/Kyiv"), titles=titles
+    )
+    notes = WatchedNotes(uow=uow, messenger=messenger, clock=clock, titles=titles)
     log = LogList(uow=uow, messenger=messenger, zone=ZoneInfo("Europe/Kyiv"))
     return Watched(
         listing=listing,

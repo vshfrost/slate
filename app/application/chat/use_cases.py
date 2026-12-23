@@ -204,7 +204,7 @@ class HandleChatMessage(_ChatUseCase):
 
     async def _write_note(self, user: User, view_id: UUID, text: str) -> None:
         if await self._permitted(user, Action.NOTE):
-            await self.watched_notes.write(user.id, view_id, text)
+            await self.watched_notes.write(view_id, text)
 
     async def _search(self, user: User, query: str) -> None:
         if await self._permitted(user, Action.SEARCH):

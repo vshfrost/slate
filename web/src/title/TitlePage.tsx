@@ -15,6 +15,7 @@ import { DownloadBlock } from "./DownloadBlock";
 import { FileTab } from "./FileTab";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
+import { NoteTab } from "./NoteTab";
 import { ReleaseActions } from "./ReleaseActions";
 import type { TitleCard } from "./types";
 
@@ -159,6 +160,7 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
           <Tabs
             label="Дані тайтла"
             tabs={[
+              { id: "note", label: "Нотатка", content: <NoteTab id={card.id} note={card.note} /> },
               { id: "file", label: "Файл", content: release === undefined ? <p>Роздач немає</p> : <FileTab release={release} /> },
               { id: "history", label: "Історія", content: <HistoryTab card={card} /> },
             ]}

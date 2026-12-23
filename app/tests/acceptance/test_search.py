@@ -88,6 +88,7 @@ from tests.support.messenger import FakeMessenger
 from tests.support.posters import FakePosters
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
+from tests.support.title_notes import played_notes
 from tests.support.torrents import (
     FakeDownloads,
     FakeProbe,
@@ -3011,8 +3012,7 @@ def leaves_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def write() -> None:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            assert played.added_by is not None
-            assert await tx.played.set_note(played.id, note, author=played.added_by)
+            await played_notes().write(tx, played, note)
             await tx.commit()
 
     portal.call(write)
@@ -3046,6 +3046,7 @@ def played_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def read() -> str:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            return played.note
+            (shown,) = await played_notes().overlay(tx, [played])
+            return shown.note
 
     assert portal.call(read) == note

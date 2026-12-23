@@ -51,11 +51,14 @@ test("/watched читає історію вебхука Jellyfin: довга у�
   const list = await shown(/^edit/, `1. ${own} `, "📝 нотатка 1–10");
   expect(text(sent.body)).not.toContain("E2E User");
 
-  // Admin роздачу не додавав: йому відмова.
+  // Нотатку до тайтла пише будь-хто: admin, що роздачу не додавав, теж, а нотатка одна — друга заміняє першу.
   await telegram.press(ADMIN_ID, { ...list, message_id: Number(list.body["message_id"]) }, "📝 нотатка 1–10");
   const numbers = await shown(/^edit/, `1. ${own} `, "📝 1");
   await telegram.press(ADMIN_ID, { ...numbers, message_id: Number(numbers.body["message_id"]) }, "📝 1");
-  await shown(/^send/, "Нотатку може залишити лише той, хто додав");
+  await shown(/^send/, "Напиши нотатку");
+  await telegram.say(ADMIN_ID, `нотатка адміна ${marker}`);
+  await shown(/^send/, "нотатку записано");
+  await telegram.reset();
 
   await telegram.press(USER_ID, { ...numbers, message_id: Number(numbers.body["message_id"]) }, "📝 1");
   await shown(/^send/, "Напиши нотатку");

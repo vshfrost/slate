@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
+from application.board.note import PlayedNotes, TitleNotes
 from application.board.remove import RemoveRelease
 from application.board.title import BuildTitle
 from application.board.wall import BuildWall
@@ -138,6 +139,7 @@ class Container:
     work_poster: WorkPoster
     board_wall: BuildWall
     board_title: BuildTitle
+    title_notes: TitleNotes
     board_remove: RemoveRelease
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
@@ -251,13 +253,18 @@ def build_container(settings: Settings) -> Container:
     )
     link_work = LinkWork(uow=unit_of_work, ids=UuidGenerator(), queue=queue)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
+    played_notes = PlayedNotes()
     watched_list = WatchedList(
-        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+        uow=unit_of_work,
+        messenger=messenger,
+        zone=ZoneInfo(settings.timezone),
+        titles=played_notes,
     )
     watched_notes = WatchedNotes(
         uow=unit_of_work,
         messenger=messenger,
         clock=clock,
+        titles=played_notes,
         questioner=_questioner(channel_messenger),
     )
     log_list = LogList(
@@ -506,6 +513,7 @@ def build_container(settings: Settings) -> Container:
         ),
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
+        title_notes=TitleNotes(uow=unit_of_work, wall=board_wall),
         board_title=BuildTitle(
             uow=unit_of_work,
             wall=board_wall,
