@@ -13,6 +13,7 @@ from zoneinfo import ZoneInfo
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.board.author import BoardAuthor
+from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
@@ -118,6 +119,7 @@ class Container:
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
+    board_wall: BuildWall
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -440,6 +442,9 @@ def build_container(settings: Settings) -> Container:
             posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
         ),
         work_poster=WorkPoster(uow=unit_of_work),
+        board_wall=BuildWall(
+            uow=unit_of_work, streamer=torrserver, downloads=qbittorrent
+        ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
             catalog=catalog,
