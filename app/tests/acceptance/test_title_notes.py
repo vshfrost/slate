@@ -185,6 +185,11 @@ def writes(
     portal.call(save)
 
 
+@given(
+    parsers.re(
+        r'правка тайтла "(?P<title>[^"]+)" зі старою ревізією (?P<revision>\d+): "(?P<text>[^"]*)"$'
+    )
+)
 @when(
     parsers.re(
         r'правка тайтла "(?P<title>[^"]+)" зі старою ревізією (?P<revision>\d+): "(?P<text>[^"]*)"$'
