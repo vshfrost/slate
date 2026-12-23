@@ -555,7 +555,13 @@ def _open_board_proxy(ctx: StepContext, firewall: Firewall) -> None:
     Доступ на порту дає лише кнопка в кабінеті, а ufw пускає лише домашню мережу.
     """
     cidr = ctx.current.get(LAN_CIDR)
-    if not ctx.current.get(PROWLARR_PASSWORD) or not cidr:
+    if not ctx.current.get(PROWLARR_PASSWORD):
+        ctx.say("Порт проксі Prowlarr не відкрито: slate не знає пароля Prowlarr.")
+        return
+    if not cidr:
+        ctx.say(
+            "Порт проксі Prowlarr не відкрито: не знаю домашньої мережі (SLATE_LAN_CIDR)."
+        )
         return
     port = ctx.current.get(PROWLARR_PROXY_PORT) or _DEFAULT_PROXY_PORT
     ctx.save({PROWLARR_PROXY_PORT: port})
