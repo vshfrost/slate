@@ -191,3 +191,77 @@ html::-webkit-scrollbar {
     animation: none !important;
   }
 }
+
+/* Стіна: постери 2:3 без проміжків і заокруглень, 6 колонок від 1024 px, 8 — від 1101 px (docs/web-board). */
+.wall {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 0;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+@media (min-width: 1101px) {
+  .wall {
+    grid-template-columns: repeat(8, minmax(0, 1fr));
+  }
+}
+
+/* У спокої холодний дуотон: чорно-біле зображення на синьому тлі картки. */
+.wall-card {
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  isolation: isolate;
+  background: #253e6d;
+}
+.wall-card:focus-visible {
+  outline: 2px solid var(--color-accent);
+  outline-offset: -2px;
+}
+.wall-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: grayscale(1);
+  mix-blend-mode: luminosity;
+  transition: transform 350ms cubic-bezier(0.19, 0.85, 0.22, 1), filter 200ms;
+}
+.wall-card:hover .wall-poster,
+.wall-card:focus-visible .wall-poster {
+  filter: none;
+  mix-blend-mode: normal;
+  transform: scale(1.075);
+}
+
+/* Назву видно лише при наведенні чи фокусі, але читач екрана має її завжди. */
+.wall-title {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 32px 12px 12px;
+  background: linear-gradient(transparent, #060d1bd9);
+  font-weight: 360;
+  opacity: 0;
+  pointer-events: none;
+  transition: opacity 200ms;
+}
+.wall-card:hover .wall-title,
+.wall-card:focus-visible .wall-title {
+  opacity: 1;
+}
+
+/* Значки внизу ліворуч; при наведенні зникають, але лишаються в тексті для читача екрана. */
+.wall-badges {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  display: flex;
+  gap: 4px;
+  transition: opacity 200ms;
+}
+.wall-card:hover .wall-badges,
+.wall-card:focus-visible .wall-badges {
+  opacity: 0;
+}
