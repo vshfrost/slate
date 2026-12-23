@@ -9,15 +9,17 @@ import logging
 import time
 import urllib.error
 import urllib.request
+from collections.abc import Awaitable, Callable
 from typing import Any
 from urllib.parse import urlencode
 
+from application.ports.torrent_files import STORED_LINK
 from application.ports.torrents import (
     TorrentFile,
     TorrentSource,
     TorrentsUnavailable,
 )
-from infrastructure.torrents.torrent_file import load_source
+from infrastructure.torrents.torrent_file import info_hash_of, load_source
 
 logger = logging.getLogger(__name__)
 
@@ -34,10 +36,19 @@ class _NotFound(TorrentsUnavailable):
 
 
 class TorrServer:
-    def __init__(self, *, base_url: str, prowlarr_url: str, api_key: str) -> None:
+    def __init__(
+        self,
+        *,
+        base_url: str,
+        prowlarr_url: str,
+        api_key: str,
+        # Вміст `.torrent`, який slate зберіг сам: лінк `slate-file:<id>` читається звідси.
+        stored: Callable[[str], Awaitable[bytes | None]] | None = None,
+    ) -> None:
         self._base_url = base_url.rstrip("/")
         self._prowlarr_url = prowlarr_url
         self._api_key = api_key
+        self._stored = stored
 
     async def listed(self) -> dict[str, str]:
         answer = await self._torrents({"action": "list"}, _CALL_TIMEOUT / 2)
@@ -50,6 +61,13 @@ class TorrServer:
         }
 
     async def load(self, link: str, within: float) -> TorrentSource:
+        if link.startswith(STORED_LINK):
+            content = None if self._stored is None else await self._stored(link)
+            if content is None:
+                raise TorrentsUnavailable("файл .torrent уже прибрано")
+            return TorrentSource(
+                info_hash=info_hash_of(content), link=link, content=content
+            )
         try:
             return await asyncio.to_thread(
                 load_source,

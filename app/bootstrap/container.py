@@ -6,6 +6,7 @@
 
 import asyncio
 import logging
+from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from zoneinfo import ZoneInfo
 
@@ -23,7 +24,7 @@ from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
-from application.ports.job_queue import JobQueue
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger, Questioner
 from application.remux.run import AutoRemux
 from application.search.check import CheckFile, SearchCheck
@@ -37,6 +38,10 @@ from application.series.show import SeriesList
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
 from application.temporary_torrents import TemporaryTorrents
+from application.torrent_file.desk import TorrentFileDesk
+from application.torrent_file.measure import CleanTorrentFile, MeasureTorrentFile
+from application.torrent_file.start import StartTorrentFile
+from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.check import CheckWaiting, ScanWaitlist
 from application.waitlist.clicks import WaitClicks
@@ -111,6 +116,9 @@ class Container:
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
+    torrent_files: TorrentFileDesk
+    measure_torrent_file: MeasureTorrentFile
+    clean_torrent_file: CleanTorrentFile
 
 
 def build_container(settings: Settings) -> Container:
@@ -145,10 +153,12 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work, ids=UuidGenerator(), clock=clock, delivery=delivery
     )
     catalog = build_catalog(settings, engine)
+    stored_files = StoredTorrentFiles(uow=unit_of_work)
     torrserver = TorrServer(
         base_url=str(settings.torrserver_url),
         prowlarr_url=str(settings.prowlarr_url),
         api_key=settings.prowlarr_api_key.get_secret_value(),
+        stored=stored_files.content,
     )
     qbittorrent = QBittorrentDownloads(
         base_url=str(settings.qbit_url),
@@ -231,6 +241,20 @@ def build_container(settings: Settings) -> Container:
     zone = ZoneInfo(settings.timezone)
     series_list = SeriesList(uow=unit_of_work, messenger=messenger, zone=zone)
     stream_base = str(settings.stream_base_url or "").rstrip("/")
+    start_torrent_file = StartTorrentFile(
+        uow=unit_of_work,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        ids=UuidGenerator(),
+        chain=chain,
+    )
+
+    async def added(payload: Mapping[str, JsonValue]) -> None:
+        """Роздачу додано: її запис у листі очікування й збережений `.torrent` більше не потрібні."""
+        await fulfil_wait(payload)
+        await stored_files.forget(payload)
+
     return Container(
         settings=settings,
         engine=engine,
@@ -340,7 +364,7 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
                 times=settings.series_check_times,
             ),
-            fulfilled=fulfil_wait,
+            fulfilled=added,
             works=link_work,
         ),
         measure_speed=MeasureSpeed(
@@ -358,7 +382,7 @@ def build_container(settings: Settings) -> Container:
             limit_bytes=download_limit_bytes,
             temporary=temporary_torrents,
             remux=auto_remux,
-            fulfilled=fulfil_wait,
+            fulfilled=added,
             works=link_work,
             turn=asyncio.Lock(),
         ),
@@ -412,6 +436,34 @@ def build_container(settings: Settings) -> Container:
             posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
         ),
         work_poster=WorkPoster(uow=unit_of_work),
+        torrent_files=TorrentFileDesk(
+            uow=unit_of_work,
+            catalog=catalog,
+            owned=owned,
+            downloads=qbittorrent,
+            queue=queue,
+            clock=clock,
+            ids=UuidGenerator(),
+            starter=start_torrent_file,
+            limit_bytes=download_limit_bytes,
+        ),
+        measure_torrent_file=MeasureTorrentFile(
+            uow=unit_of_work,
+            streamer=torrserver,
+            probe=Ffprobe(),
+            clock=clock,
+            advisor=advisor,
+            space_bytes=download_limit_bytes,
+            starter=start_torrent_file,
+            temporary=temporary_torrents,
+            warn=logger.warning,
+        ),
+        clean_torrent_file=CleanTorrentFile(
+            uow=unit_of_work,
+            streamer=torrserver,
+            temporary=temporary_torrents,
+            warn=logger.warning,
+        ),
         scan_series=ScanSeries(
             uow=unit_of_work,
             queue=queue,

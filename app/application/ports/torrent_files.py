@@ -1,7 +1,7 @@
 """Порт сховища файлів `.torrent`, які людина дала slate: живуть, поки ними користуються (до 15 хв без вибору)."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from enum import StrEnum
 from typing import Protocol
 from uuid import UUID
@@ -12,6 +12,8 @@ from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts
 from domain.releases.library import TorrentFile
 
+TORRENT_FILE_TTL = timedelta(minutes=15)  # без вибору файл прибирається
+KEEP_RECORD = timedelta(hours=24)  # стільки живе запис без вмісту
 STORED_LINK = "slate-file:"  # лінк роздачі в рядку пошуку: вміст береться зі сховища
 TRACKER = "файл .torrent"  # «трекер» запису журналу
 
@@ -44,7 +46,7 @@ class TorrentFileRecord:
     files: tuple[TorrentFile, ...]
     size: int
     content: bytes | None
-    stage: Stage
+    stage: Stage = Stage.CONNECTING
     owned: str = ""  # «✅ вже на стрімі»; порожньо — ще не додано
     fits: bool = True  # влізе на диск
     match: TitleMatch | None = None  # твір, який пропонуємо

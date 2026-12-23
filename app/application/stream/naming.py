@@ -119,8 +119,9 @@ def release_facts(row: SearchRow) -> dict[str, Any]:
     return {
         "original_title": row.title,
         "release_size": row.size,
-        "seeders": row.seeders,
-        "leechers": row.leechers,
+        # Мінус — невідомо (файл `.torrent` без індексатора).
+        "seeders": row.seeders if row.seeders >= 0 else None,
+        "leechers": row.leechers if row.seeders >= 0 else None,
         "advice": row.advice or None,
         "check_verdict": row.check or None,
         "file": row.file,
