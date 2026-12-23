@@ -30,6 +30,12 @@ linkage="$(ldd "$root/uv" 2>&1 || true)"
 [[ $linkage == *"statically linked"* || $linkage == *"not a dynamic executable"* ]] || fail "uv не статичний"
 
 [ -f "$root/wheelhouse/slate-$version-py3-none-any.whl" ] || fail "нема wheel slate $version"
+# Борда зібрана й лежить у wheel: сторінка, скрипт і стилі.
+wheel="$root/wheelhouse/slate-$version-py3-none-any.whl"
+listing="$("$root/python/bin/python3" -I -c 'import sys, zipfile; print("\n".join(zipfile.ZipFile(sys.argv[1]).namelist()))' "$wheel")"
+grep -qx "bootstrap/board/index.html" <<<"$listing" || fail "у wheel нема bootstrap/board/index.html"
+grep -Eqx "bootstrap/board/assets/[^/]+\.js" <<<"$listing" || fail "у wheel нема скрипта борди"
+grep -Eqx "bootstrap/board/assets/[^/]+\.css" <<<"$listing" || fail "у wheel нема стилів борди"
 count=0
 while read -r requirement; do
   package="${requirement%%==*}"

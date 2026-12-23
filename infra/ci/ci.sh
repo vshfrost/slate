@@ -31,6 +31,17 @@ uv run coverage report
 
 cd "$repo"
 
+step "web: залежності (строго за package-lock.json)"
+npm --prefix web ci --no-audit --no-fund
+
+step "web: типи, лінт, тести"
+npm --prefix web run typecheck
+npm --prefix web run lint
+npm --prefix web test
+
+step "web: збірка борди"
+npm --prefix web run build
+
 step "red-check: тести PR були червоними до коду (лише pull_request)"
 uv run --no-project python infra/ci/red_check.py
 

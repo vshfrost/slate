@@ -2,6 +2,14 @@
 # Образ backend (app/). Контекст збірки — корінь репо.
 FROM ghcr.io/astral-sh/uv:0.12.23 AS uv
 
+# Борда (web/): збирається тут, у образі лишаються лише готові файли — Node у ньому нема.
+FROM node:24.21.0-alpine AS board
+WORKDIR /board
+COPY web/package.json web/package-lock.json ./
+RUN npm ci --no-audit --no-fund
+COPY web/ ./
+RUN npm run build
+
 FROM python:3.14.8-slim-trixie AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
@@ -16,6 +24,7 @@ COPY app/domain domain
 COPY app/application application
 COPY app/infrastructure infrastructure
 COPY app/bootstrap bootstrap
+COPY --from=board /board/dist bootstrap/board
 RUN uv sync --locked --no-default-groups --no-editable
 
 FROM python:3.14.8-slim-trixie

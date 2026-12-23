@@ -6,6 +6,7 @@
 
 from dataclasses import dataclass
 from datetime import time
+from pathlib import Path
 from typing import Annotated, Literal
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
@@ -73,6 +74,8 @@ class Settings(BaseSettings):
         default="/slate",
         pattern=r"^/[a-z0-9-]+$",
     )
+    # Тека з готовою бордою (index.html і assets/). Не задано — тека `bootstrap/board` з релізу, якщо вона є.
+    web_dir: Path | None = None
     # postgresql+psycopg://user:password@host:5432/db — секрет: у repr і логах прихований.
     database_url: SecretStr
     # Часова зона cron-розкладу (назва IANA).
@@ -277,7 +280,11 @@ class Settings(BaseSettings):
         return tuple(item.strip().lower() for item in raw.split(",") if item.strip())
 
     @field_validator(
-        "stream_base_url", "jellyfin_webhook_secret", "lan_ip", mode="before"
+        "stream_base_url",
+        "jellyfin_webhook_secret",
+        "lan_ip",
+        "web_dir",
+        mode="before",
     )
     @classmethod
     def _empty_stream_base_is_unset(cls, raw: object) -> object:

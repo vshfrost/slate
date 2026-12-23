@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # Архів релізу для linux amd64: dist/slate-server-<версія>-linux-amd64.tar.gz і dist/SHA256SUMS.
 #   infra/release/bundle.sh <версія або тег>     (1.2.0, v1.2.0, v1.2.0-rc1)
-# Потрібні Linux x86_64, curl і доступ до GitHub та PyPI. Системний Python не потрібен.
+# Потрібні Linux x86_64, curl, Node.js з npm (лише для збірки борди) і доступ до GitHub, PyPI та npm.
+# Системний Python не потрібен; на сервері, де стоїть архів, Node теж не потрібен.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 
@@ -53,6 +54,11 @@ mkdir "$work/src"
 for part in pyproject.toml domain application infrastructure bootstrap; do
   cp -a "$repo/app/$part" "$work/src/"
 done
+# Борда (web/) збирається тут і їде в wheel як bootstrap/board: на сервері Node не потрібен.
+npm --prefix "$repo/web" ci --no-audit --no-fund --silent
+npm --prefix "$repo/web" run build --silent
+[ -f "$repo/web/dist/index.html" ] || { echo "борда не зібралася: нема web/dist/index.html" >&2; exit 1; }
+cp -a "$repo/web/dist" "$work/src/bootstrap/board"
 find "$work/src" -name __pycache__ -prune -exec rm -rf {} +
 sed -i "s/^version = \"0\.0\.0\"$/version = \"$version\"/" "$work/src/pyproject.toml"
 grep -qx "version = \"$version\"" "$work/src/pyproject.toml" || { echo "не вдалося задати версію в pyproject.toml" >&2; exit 1; }

@@ -2,7 +2,7 @@
 # Швидка локальна перевірка (≤ ~2 хв), одна синхронна команда. Повний CI — infra/ci/ci.sh (лише на GitHub).
 #   infra/ci/check.sh                 → тести лише зі змінених файлів відносно origin/main
 #   infra/ci/check.sh <файл>...       → ті самі перевірки, але тести лише з указаних шляхів
-# Потрібен uv.
+# Потрібен uv; для змін у web/ ще Node.js і `npm --prefix web ci`.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
@@ -46,6 +46,23 @@ if [ -d app ]; then
     step "app: pytest пропущено (нема змінених тестових файлів)"
   fi
   cd "$repo"
+fi
+
+if [ -d web ] && [ -d web/node_modules ]; then
+  web_changed=0
+  for f in ${changed[@]+"${changed[@]}"}; do
+    case "$f" in web/*) web_changed=1 ;; esac
+  done
+  if [ "$web_changed" = 1 ]; then
+    step "web: типи, лінт, тести"
+    npm --prefix web run typecheck
+    npm --prefix web run lint
+    npm --prefix web test
+  else
+    step "web: пропущено (нема змінених файлів web/)"
+  fi
+elif [ -d web ]; then
+  step "web: пропущено (нема web/node_modules; npm --prefix web ci)"
 fi
 
 printf '\n\033[1;32m✔ Локальна перевірка пройдена\033[0m (повний CI — на GitHub)\n'
