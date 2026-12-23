@@ -15,6 +15,7 @@ from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.remux import MediaFiles, Remux, RemuxFailed, RemuxUnitOfWork
 from application.ports.torrents import Downloads, DownloadTorrent, TorrentsUnavailable
 from application.remux import replies
+from application.settings.desk import CurrentSettings
 from domain.releases.file_check import FileAnalysis, analyze
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 from domain.releases.remux import (
@@ -54,19 +55,26 @@ class AutoRemux:
     messenger: Messenger
     queue: JobQueue
     clock: Clock
-    dv_convert: bool = False
+    settings: CurrentSettings
 
     async def expect(self, info_hash: str) -> None:
-        """Скачування почалось: після 100% буде аналіз."""
+        """Скачування почалось: після 100% буде аналіз. Авторемукс вимкнено — нічого не чекаємо."""
+        if not (await self.settings.current()).remux:
+            return
         await self._save(Remux(info_hash=info_hash, state=RemuxState.WAITING))
 
     async def request(
         self, info_hash: str, view_id: str, title: str, user_id: JsonValue = None
     ) -> None:
-        """Докачалось: ставить задачу аналізу. Повтор стану наявного запису не чіпає."""
+        """Докачалось: ставить задачу аналізу. Повтор стану наявного запису не чіпає.
+
+        Авторемукс вимкнено: нове скачане не чіпаємо, а те, що вже мало запис, доходить до кінця.
+        """
         async with self.remuxes() as tx:
             record = await tx.remuxes.get(info_hash)
         if record is None:
+            if not (await self.settings.current()).remux:
+                return
             await self.expect(info_hash)
         await self._enqueue(
             {
@@ -111,7 +119,11 @@ class AutoRemux:
                 await self._finish(record, RemuxState.CLEAN)
             return
         before = await self._analyze(main.path)
-        wanted = plan(before, dv_enabled=self.dv_convert, path=main.path)
+        current = await self.settings.current()
+        # Без ремуксу немає й перетворення Dolby Vision.
+        wanted = plan(
+            before, dv_enabled=current.remux and current.remux_dv, path=main.path
+        )
         if not (wanted.remux or wanted.dv):
             await self._finish(record, RemuxState.CLEAN)
             return

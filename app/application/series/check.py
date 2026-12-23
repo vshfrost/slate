@@ -1,10 +1,10 @@
 """Планова перевірка неповних серіалів: задача на кожен, заміна роздачі, мертві роздачі."""
 
 import contextlib
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import tzinfo
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from application.keep_torrent import keep_torrent
 from application.ports.clock import Clock
@@ -22,8 +22,10 @@ from application.ports.torrents import (
     TorrentStreamer,
     TorrentsUnavailable,
 )
+from application.search.trackers import is_disabled
 from application.series import replies
-from domain.jobs.cron import CronSchedule
+from application.settings.desk import CurrentSettings
+from domain.jobs.cron import daily
 from domain.releases.library import StrmEntry, series_entries, stream_line
 from domain.releases.ownership import CHECK_TITLE
 from domain.series.updates import (
@@ -49,13 +51,14 @@ class ScanSeries:
     uow: Callable[[], SeriesUnitOfWork]
     queue: JobQueue
     clock: Clock
-    crons: Sequence[CronSchedule]
-    zone: tzinfo
+    settings: CurrentSettings
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         now = self.clock.now()
         # Ключ слота: повтор цієї задачі не ставить перевірки вдруге.
-        slot = max(cron.latest_slot(now, self.zone) for cron in self.crons)
+        current = await self.settings.current()
+        zone = ZoneInfo(current.timezone)
+        slot = max(cron.latest_slot(now, zone) for cron in daily(current.series_times))
         async with self.uow() as tx:
             watches = await tx.series.all()
         for watch in watches:
@@ -78,11 +81,17 @@ class CheckSeries:
     stream_base: str
     media_server: MediaServer
     messenger: Messenger
+    settings: CurrentSettings
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:
             watch = await tx.series.get(UUID(hex=str(payload["watch_id"])))
         if watch is None:
+            return
+        # Вимкнений трекер: роздачу не питаємо, мертвою не рахуємо — вона чекає, доки його ввімкнуть.
+        if is_disabled(
+            watch.indexer, (await self.settings.current()).disabled_trackers
+        ):
             return
         listed = await self.streamer.listed()
         source = await self._load(watch)

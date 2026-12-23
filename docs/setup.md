@@ -42,7 +42,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
-| `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
+| `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс (часова зона й `SLATE_REMUX_DV_CONVERT` після першого оновлення переносяться в базу) | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
 | `lid` | лише на ноутбуці: «Не засинати, коли закрита кришка?» | `SLATE_LID_IGNORE` |
 | `import` | лише `slate setup import`: перенесення даних старого агента ([import.md](import.md)) | — |
 | `launch` | останній: перезапускає служби slate з новими налаштуваннями й показує підсумок для ТВ | — |
@@ -319,6 +319,31 @@ Jellyfin міняє пароль двома запитами: скидання (
 
 Питання для `--answers`: `import:run`, `IMPORT_FOLDER`, `IMPORT_USER:<старе імʼя>`, `IMPORT_WAITLIST_OWNER`.
 Імпорту переглядів Jellyfin нема.
+
+## Налаштування в базі
+
+`slate.env` змінює лише root, а API працює від `slate` і писати туди не може. Тому шість налаштувань пошуку й перегляду
+живуть у таблиці `settings` і діють без перезапуску (`application/settings/`):
+
+| Ключ у базі | Було в `slate.env` | Типове |
+|---|---|---|
+| `series_times` | `SLATE_SERIES_CHECK_TIMES` | `09:00,18:00` |
+| `wait_times` | зашито в код (`0 9,18 * * *`) | `09:00,18:00` |
+| `timezone` | `SLATE_TIMEZONE` | `Europe/Kyiv` |
+| `remux_dv` | `SLATE_REMUX_DV_CONVERT` | `false` |
+| `remux` | немає (авторемукс працював, коли задано теку скачувань) | `true` |
+| `disabled_trackers` | немає | порожньо: усі трекери ввімкнені |
+
+- Воркер при кожному старті додає в базу ключі, яких там ще нема, зі значень `slate.env` (`bootstrap/settings_seed.py`).
+  Перший старт після оновлення так переносить чинні значення, і поведінка не міняється. Ключ, що вже є в базі,
+  не перезаписується: далі діє база.
+- Тому правка `SLATE_TIMEZONE`, `SLATE_SERIES_CHECK_TIMES` чи `SLATE_REMUX_DV_CONVERT` у `slate.env` (і повторний
+  `slate setup params`) уже нічого не змінює для розкладів і ремуксу. Змінюй значення в базі: `SettingsDesk.change`
+  (форма на борді — окремою задачею).
+- Значення перевіряється до запису: час `ГГ:ХХ`, зона з бази IANA, прапорець — лише `true`/`false`, трекери — список
+  назв. Неправильне → `InvalidValue` з поясненням, нічого не змінюється (запит приймається цілком чи не приймається).
+- `SLATE_TIMEZONE` зону дат у `/watched`, `/log` і `/series` досі задає сам: у базі зона лише для розкладів.
+- Ліміт місця, профіль ТВ, адреси й ключі лишаються в `slate.env`.
 
 ## Без розмови (тести)
 

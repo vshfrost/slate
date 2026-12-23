@@ -2,7 +2,6 @@
 
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
-from datetime import time
 from uuid import UUID
 
 from application.ports.clock import Clock
@@ -10,6 +9,7 @@ from application.ports.media import CatalogUnavailable, TitleCatalog
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.series import replies
+from application.settings.desk import CurrentSettings
 from domain.releases.library import TorrentFile, series_entries
 from domain.releases.seasons import season_of
 from domain.series.series_check import COMPLETE, INCOMPLETE, analyze_series
@@ -32,7 +32,7 @@ class RegisterSeries:
     uow: Callable[[], SeriesUnitOfWork]
     catalog: TitleCatalog
     clock: Clock
-    times: tuple[time, ...]
+    settings: CurrentSettings
 
     async def execute(
         self, streamed: StreamedSeries, record: SearchRecord, row: SearchRow
@@ -65,7 +65,8 @@ class RegisterSeries:
             if not url:
                 line = replies.not_updatable(have, total)
             else:
-                line = replies.watching(have, total, self.times)
+                times = (await self.settings.current()).series_times
+                line = replies.watching(have, total, times)
                 now = self.clock.now()
                 watch = SeriesWatch(
                     id=streamed.watch_id,
@@ -79,6 +80,7 @@ class RegisterSeries:
                     total=total,
                     added_at=now,
                     changed_at=now,
+                    indexer=row.indexer,
                 )
         async with self.uow() as tx:
             for old in await tx.series.all():

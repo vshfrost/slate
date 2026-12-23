@@ -3,7 +3,6 @@
 import logging
 from collections.abc import Callable
 from dataclasses import dataclass, field
-from datetime import time
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -19,6 +18,7 @@ from application.ports.media import TitleMatch, WorkDetails
 from application.ports.torrents import TorrentsUnavailable
 from application.search.owned import OwnedLookup
 from application.series.register import RegisterSeries
+from application.settings.desk import FixedSettings
 from application.stream.run import STREAM_JOB, StreamRelease
 from application.temporary_torrents import TemporaryTorrents
 from application.torrent_file.desk import TorrentFileDesk, TorrentFileView
@@ -223,7 +223,7 @@ def run_jobs(
         stream_base="http://slate.test",
         media_server=FakeMediaServer(),
         series=RegisterSeries(
-            uow=uow, catalog=catalog, clock=clock, times=(time(9), time(18))
+            uow=uow, catalog=catalog, clock=clock, settings=FixedSettings()
         ),
         fulfilled=stored.forget,
         works=works,

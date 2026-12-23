@@ -7,7 +7,7 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from application.jobs.processor import JobProcessor
-from application.jobs.scheduler import Scheduler
+from application.jobs.scheduler import Ticker
 from application.ports.job_queue import Job, JobSignal
 from infrastructure.jobs.lane import ExclusiveLane
 
@@ -28,7 +28,7 @@ class Pace:
 async def run_worker(
     *,
     processor: JobProcessor,
-    scheduler: Scheduler,
+    scheduler: Ticker,
     signal: JobSignal,
     pace: Pace,
     stop: asyncio.Event,

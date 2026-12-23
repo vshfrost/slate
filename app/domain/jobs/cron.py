@@ -6,6 +6,7 @@
 збігся будь-який із них (як у класичному cron).
 """
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import UTC, date, datetime, time, timedelta, tzinfo
 
@@ -125,3 +126,8 @@ class CronSchedule:
             if slot.astimezone(zone).replace(tzinfo=None) == wall.replace(tzinfo=None)
             else None
         )
+
+
+def daily(times: Sequence[time]) -> tuple[CronSchedule, ...]:
+    """Cron на кожен час доби: по виразу на час."""
+    return tuple(CronSchedule.parse(f"{at.minute} {at.hour} * * *") for at in times)

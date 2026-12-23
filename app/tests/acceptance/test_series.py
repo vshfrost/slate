@@ -16,7 +16,6 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
-from application.jobs.scheduler import Scheduler
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.media import TitleMatch
@@ -33,9 +32,8 @@ from application.series.check import (
     ScanSeries,
 )
 from application.series.register import RegisterSeries, StreamedSeries
-from bootstrap.container import series_crons
-from bootstrap.settings import Settings
-from bootstrap.worker import schedule
+from application.settings.desk import AppSettings, FixedSettings, SettingsDesk
+from application.settings.schedule import ConfiguredScheduler
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.library import TorrentFile, series_entries, stream_line
@@ -181,7 +179,7 @@ def watched_show(
     catalog.episodes = total
     record = replace(record, match=TitleMatch(tmdb_id=1, kind="tv", title=name))
     register = RegisterSeries(
-        uow=uow, catalog=catalog, clock=clock, times=(time(9), time(18))
+        uow=uow, catalog=catalog, clock=clock, settings=FixedSettings()
     )
 
     streamed = StreamedSeries(
@@ -201,29 +199,19 @@ def configured(world: World, times: str, zone: str) -> None:
     world.times, world.zone = times, zone
 
 
-def _settings(world: World) -> Settings:
-    return Settings(
-        database_url="postgresql+psycopg://unused",
-        chat_token="x" * 16,
-        notificator_url="http://notificator.test",
-        notificator_token="y" * 16,
-        chat_callback_url="http://app.test/chat/action",
-        series_check_times=world.times,
-        timezone=world.zone,
+def _settings(world: World) -> FixedSettings:
+    return FixedSettings(
+        AppSettings(
+            series_times=tuple(time.fromisoformat(at) for at in world.times.split(",")),
+            timezone=world.zone,
+        )
     )
 
 
 def _scan(
     uow: UnitOfWorkFactory, queue: PostgresJobQueue, clock: FakeClock, world: World
 ) -> ScanSeries:
-    settings = _settings(world)
-    return ScanSeries(
-        uow=uow,
-        queue=queue,
-        clock=clock,
-        crons=series_crons(settings),
-        zone=ZoneInfo(settings.timezone),
-    )
+    return ScanSeries(uow=uow, queue=queue, clock=clock, settings=_settings(world))
 
 
 @pytest.fixture
@@ -245,6 +233,7 @@ def check(
         stream_base=BASE,
         media_server=media_server,
         messenger=messenger,
+        settings=SettingsDesk(uow=uow, clock=clock),
     )
 
 
@@ -292,13 +281,11 @@ def tick(
 ) -> None:
     at = datetime.strptime(moment, "%Y-%m-%d %H:%M").replace(tzinfo=KYIV)
     clock.advance(at - clock.now())
-    settings = _settings(world)
     scan = _scan(uow, queue, clock, world)
-    scheduler = Scheduler(
+    scheduler = ConfiguredScheduler(
+        settings=_settings(world),
         queue=queue,
         clock=clock,
-        zone=ZoneInfo(settings.timezone),
-        entries=schedule(settings),
         grace=timedelta(minutes=10),
     )
 
@@ -306,9 +293,11 @@ def tick(
         await scheduler.tick()
         # Виконуємо лише розклад: задачі серіалів лишаються в черзі.
         while (job := await queue.claim("test")) is not None:
-            if job.kind != SERIES_SCAN_JOB:
+            if job.kind == SERIES_SCAN_JOB:
+                await scan.execute(job.payload)
+            elif job.kind == SERIES_CHECK_JOB:
                 break
-            await scan.execute(job.payload)
+            # Розклад з бази ставить і перевірку листа: тут вона не потрібна.
             await queue.complete(job.id, attempt=job.attempts)
 
     portal.call(run)

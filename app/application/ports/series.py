@@ -27,6 +27,7 @@ class SeriesWatch:
     fresh: tuple[str, ...] = ()  # нові непереглянуті серії (шляхи `.strm`)
     checked_at: datetime | None = None
     dead_at: datetime | None = None  # коли поставлено ❗
+    indexer: str = ""  # трекер роздачі; порожньо — записано до появи поля
 
 
 class SeriesRepository(Protocol):

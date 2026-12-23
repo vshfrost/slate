@@ -13,10 +13,13 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 from testcontainers.community.postgres import PostgresContainer
 
+from application.settings.desk import SettingsDesk
 from application.setup.wizard import SetupError
+from domain.settings.values import TRACKERS_OFF
 from infrastructure.db.engine import create_engine
 from infrastructure.db.migrate import upgrade
 from infrastructure.db.schema import metadata
+from infrastructure.db.unit_of_work import unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
 from tests.support.core_conftest import clock, ids, portal
@@ -187,3 +190,33 @@ def env_lacks(session: Session, key: str) -> None:
 def env_empty_value(session: Session, key: str) -> None:
     assert session.error is None, session.error
     assert session.settings.read()[key] == ""
+
+
+def _desk(engine: AsyncEngine, clock: FakeClock) -> SettingsDesk:
+    return SettingsDesk(uow=unit_of_work_factory(engine), clock=clock)
+
+
+@given(parsers.parse('трекер "{name}" вимкнено'))
+def tracker_off(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, name: str
+) -> None:
+    desk = _desk(engine, clock)
+
+    async def run() -> None:
+        off = (await desk.current()).disabled_trackers
+        await desk.change({TRACKERS_OFF: sorted({*off, name})})
+
+    portal.call(run)
+
+
+@given(parsers.parse('трекер "{name}" знову ввімкнено'))
+def tracker_on(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, name: str
+) -> None:
+    desk = _desk(engine, clock)
+
+    async def run() -> None:
+        off = (await desk.current()).disabled_trackers
+        await desk.change({TRACKERS_OFF: sorted(off - {name})})
+
+    portal.call(run)

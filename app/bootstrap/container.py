@@ -32,9 +32,11 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import DeliverSearch, RunSearch
 from application.search.start import StartSearch
+from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.settings.desk import SettingsDesk
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
 from application.temporary_torrents import TemporaryTorrents
@@ -56,7 +58,6 @@ from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings, TelegramChat
 from domain.identity.channel import Channel
-from domain.jobs.cron import CronSchedule
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
@@ -88,6 +89,7 @@ class Container:
     unit_of_work: UnitOfWorkFactory
     clock: Clock
     job_queue: JobQueue
+    settings_desk: SettingsDesk
     # Канал чату, який вибрано в налаштуваннях (Telegram чи notificator), сам по собі. Use case-и шлють
     # через `Broadcast`, що розсилає в нього й на борду.
     # `None` — зовнішнього каналу нема, slate працює лише з бордою.
@@ -138,6 +140,7 @@ def build_container(settings: Settings) -> Container:
     )
     advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
+    settings_desk = SettingsDesk(uow=unit_of_work, clock=clock)
     delivery = (
         None
         if channel_messenger is None or chat_channel is None
@@ -185,7 +188,7 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             queue=queue,
             clock=clock,
-            dv_convert=settings.remux_dv_convert,
+            settings=settings_desk,
         )
     temporary_torrents = TemporaryTorrents(asyncio.Lock())
     check_file = CheckFile(
@@ -210,10 +213,13 @@ def build_container(settings: Settings) -> Container:
     fulfil_wait = FulfilWait(uow=unit_of_work)
     run_search = RunSearch(
         uow=unit_of_work,
-        index=ProwlarrIndex(
-            base_url=str(settings.prowlarr_url),
-            api_key=settings.prowlarr_api_key.get_secret_value(),
-            timeout=settings.prowlarr_timeout_seconds,
+        index=EnabledTrackers(
+            index=ProwlarrIndex(
+                base_url=str(settings.prowlarr_url),
+                api_key=settings.prowlarr_api_key.get_secret_value(),
+                timeout=settings.prowlarr_timeout_seconds,
+            ),
+            settings=settings_desk,
         ),
         catalog=catalog,
         messenger=messenger,
@@ -261,6 +267,7 @@ def build_container(settings: Settings) -> Container:
         unit_of_work=unit_of_work,
         clock=clock,
         job_queue=queue,
+        settings_desk=settings_desk,
         messenger=channel_messenger,
         delivery=delivery,
         board_author=BoardAuthor(
@@ -362,7 +369,7 @@ def build_container(settings: Settings) -> Container:
                 uow=unit_of_work,
                 catalog=catalog,
                 clock=clock,
-                times=settings.series_check_times,
+                settings=settings_desk,
             ),
             fulfilled=added,
             works=link_work,
@@ -417,10 +424,7 @@ def build_container(settings: Settings) -> Container:
         refresh_libraries=RefreshLibraries(media_server=jellyfin),
         auto_remux=auto_remux,
         scan_waitlist=ScanWaitlist(
-            uow=unit_of_work,
-            queue=queue,
-            clock=clock,
-            zone=ZoneInfo(settings.timezone),
+            uow=unit_of_work, queue=queue, clock=clock, settings=settings_desk
         ),
         check_waiting=CheckWaiting(
             uow=unit_of_work,
@@ -465,11 +469,7 @@ def build_container(settings: Settings) -> Container:
             warn=logger.warning,
         ),
         scan_series=ScanSeries(
-            uow=unit_of_work,
-            queue=queue,
-            clock=clock,
-            crons=series_crons(settings),
-            zone=zone,
+            uow=unit_of_work, queue=queue, clock=clock, settings=settings_desk
         ),
         check_series=CheckSeries(
             uow=unit_of_work,
@@ -480,6 +480,7 @@ def build_container(settings: Settings) -> Container:
             stream_base=stream_base,
             media_server=jellyfin,
             messenger=messenger,
+            settings=settings_desk,
         ),
     )
 
@@ -527,11 +528,3 @@ def build_find_question(
 def _questioner(messenger: Messenger | None) -> Questioner | None:
     """Питати вміє лише свій бот Telegram."""
     return messenger if isinstance(messenger, TelegramMessenger) else None
-
-
-def series_crons(settings: Settings) -> tuple[CronSchedule, ...]:
-    """Cron на кожен час перевірки серіалів."""
-    return tuple(
-        CronSchedule.parse(f"{at.minute} {at.hour} * * *")
-        for at in settings.series_check_times
-    )

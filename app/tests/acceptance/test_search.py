@@ -9,7 +9,7 @@ import urllib.request
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Any, cast
 from uuid import UUID, uuid4
@@ -50,7 +50,9 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import DeliverSearch, RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
+from application.search.trackers import EnabledTrackers
 from application.series.register import RegisterSeries
+from application.settings.desk import FixedSettings, SettingsDesk
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
 from application.stream.run import STREAM_JOB, StreamRelease
 from application.works.link import LinkWork
@@ -101,6 +103,7 @@ from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_trackers.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
     "features/search_original_wikidata.feature",
@@ -394,7 +397,7 @@ def run_search(
     return replace(
         server.run_search,
         uow=uow,
-        index=index,
+        index=EnabledTrackers(index=index, settings=SettingsDesk(uow=uow, clock=clock)),
         catalog=catalog,
         messenger=messenger,
         clock=clock,
@@ -1499,7 +1502,7 @@ def _stream_release(
         stream_base=setup.base,
         media_server=media_server,
         series=RegisterSeries(
-            uow=uow, catalog=catalog, clock=clock, times=(time(9), time(18))
+            uow=uow, catalog=catalog, clock=clock, settings=FixedSettings()
         ),
         works=works,
     )
