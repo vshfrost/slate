@@ -94,6 +94,7 @@ def client(
     database_url: str,
     streamer: FakeStreamer,
     downloads: FakeDownloads,
+    clock: FakeClock,
 ) -> TestClient:
     # Зовнішні сервіси — фейки: мережі в BDD нема.
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
@@ -102,6 +103,7 @@ def client(
         "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
     )
     monkeypatch.setattr(socket, "gethostname", lambda: "slate-box")
+    monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
     settings = Settings(
         environment="test",
         database_url=SecretStr(database_url),
