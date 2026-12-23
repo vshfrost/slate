@@ -19,6 +19,7 @@ from infrastructure.http.board_account import install_board_account
 from infrastructure.http.board_prowlarr import install_board_prowlarr
 from infrastructure.http.board_qbittorrent import install_board_qbittorrent
 from infrastructure.http.board_searches import install_board_searches
+from infrastructure.http.board_settings import install_board_settings
 from infrastructure.http.board_titles import install_board_titles
 from infrastructure.http.chat import install_chat
 from infrastructure.http.correlation import CorrelationIdMiddleware
@@ -150,6 +151,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         prowlarr_connected=container.prowlarr_board.connected,
         qbittorrent_connected=container.qbittorrent_board.connected,
     )
+    install_board_settings(app, board=container.settings_board)
     install_board_prowlarr(app, board=container.prowlarr_board)
     install_board_qbittorrent(app, board=container.qbittorrent_board)
     install_board_searches(

@@ -3,13 +3,16 @@
 from collections.abc import Mapping
 from datetime import datetime
 
-from sqlalchemy import select
+from sqlalchemy import func, select
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.job_queue import JsonValue
 from application.ports.settings import StoredSetting
 from infrastructure.db.settings.tables import SettingRow
+
+# Довільне число: один замок на всі правки налаштувань.
+SETTINGS_LOCK = 0x534C_5345_5454
 
 
 class SqlAlchemySettingsRepository:
@@ -22,6 +25,9 @@ class SqlAlchemySettingsRepository:
             row.key: StoredSetting(value=row.value, changed_at=row.changed_at)
             for row in rows
         }
+
+    async def lock(self) -> None:
+        await self._session.execute(select(func.pg_advisory_xact_lock(SETTINGS_LOCK)))
 
     async def add_missing(self, values: Mapping[str, JsonValue]) -> None:
         if not values:

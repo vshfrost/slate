@@ -41,6 +41,12 @@ class ReleaseIndex(Protocol):
     async def search(self, query: str) -> list[FoundRelease]: ...
 
 
+class TrackerDirectory(Protocol):
+    async def names(self) -> list[str]:
+        """Назви трекерів, які зараз шукають у Prowlarr; `IndexUnavailable`, якщо Prowlarr не відповів."""
+        ...
+
+
 class MovieRuntimes(Protocol):
     async def runtime_min(self, imdb_id: str) -> int | None:
         """Тривалість фільму за IMDb-id, хвилини; `None` — невідомо чи джерело не відповіло вчасно."""

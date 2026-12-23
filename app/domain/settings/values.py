@@ -14,6 +14,7 @@ TIMEZONE = "timezone"
 REMUX = "remux"
 REMUX_DV = "remux_dv"
 
+PAIR = 2
 DEFAULT_TIMES = (time(9), time(18))
 DEFAULT_TIMEZONE = "Europe/Kyiv"
 
@@ -45,6 +46,16 @@ def parse_times(field: str, raw: object) -> tuple[time, ...]:
             raise InvalidValue(field, f"Час «{item}» не підходить: пиши його як ГГ:ХХ")
         times.add(_clock(field, item.strip()))
     return tuple(sorted(times))
+
+
+def parse_pair(field: str, raw: object) -> tuple[time, time]:
+    """Рівно два різні часи ГГ:ХХ: так задають щоденні перевірки у формі."""
+    if not isinstance(raw, list | tuple) or len(raw) != PAIR:
+        raise InvalidValue(field, "Потрібні два часи ГГ:ХХ, наприклад 09:00 і 18:00")
+    first, *rest = parse_times(field, list(raw))
+    if not rest:
+        raise InvalidValue(field, "Вкажіть два різні часи")
+    return first, rest[0]
 
 
 def parse_timezone(raw: object) -> str:

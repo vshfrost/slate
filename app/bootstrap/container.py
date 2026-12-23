@@ -43,6 +43,7 @@ from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
@@ -107,6 +108,7 @@ class Container:
     delivery: ChannelDelivery | None
     board_author: BoardAuthor
     account_desk: AccountDesk
+    settings_board: SettingsBoard
     prowlarr_board: ProwlarrBoard
     qbittorrent_board: QBittorrentBoard
     # Use case-и без власного стану: UoW створюється на кожну операцію.
@@ -226,16 +228,14 @@ def build_container(settings: Settings) -> Container:
     )
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
     fulfil_wait = FulfilWait(uow=unit_of_work)
+    prowlarr_index = ProwlarrIndex(
+        base_url=str(settings.prowlarr_url),
+        api_key=settings.prowlarr_api_key.get_secret_value(),
+        timeout=settings.prowlarr_timeout_seconds,
+    )
     run_search = RunSearch(
         uow=unit_of_work,
-        index=EnabledTrackers(
-            index=ProwlarrIndex(
-                base_url=str(settings.prowlarr_url),
-                api_key=settings.prowlarr_api_key.get_secret_value(),
-                timeout=settings.prowlarr_timeout_seconds,
-            ),
-            settings=settings_desk,
-        ),
+        index=EnabledTrackers(index=prowlarr_index, settings=settings_desk),
         catalog=catalog,
         messenger=messenger,
         clock=clock,
@@ -328,6 +328,7 @@ def build_container(settings: Settings) -> Container:
             ),
             proxy_port=settings.qbit_proxy_port,
         ),
+        settings_board=SettingsBoard(desk=settings_desk, directory=prowlarr_index),
         account_desk=AccountDesk(
             version=settings.version,
             limit_bytes=download_limit_bytes,
