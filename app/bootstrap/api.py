@@ -91,7 +91,14 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author
     )
-    install_board_account(app, desk=container.account_desk, settings=container.settings)
+    install_board_account(
+        app,
+        desk=container.account_desk,
+        ports={
+            "jellyfin": container.settings.jellyfin_url.port or 80,
+            "torrserver": container.settings.torrserver_url.port or 80,
+        },
+    )
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )

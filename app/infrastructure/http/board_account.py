@@ -4,12 +4,12 @@
 Посилання на сервіси ведуть на ту адресу, за якою людина відкрила slate, і порт сервісу.
 """
 
+from collections.abc import Mapping
 from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 
 from application.account.desk import AccountDesk, AccountView
-from bootstrap.settings import Settings
 
 SERVICES = (
     (
@@ -25,14 +25,10 @@ SERVICES = (
 )
 
 
-def _services(request: Request, settings: Settings) -> list[dict[str, str]]:
+def _services(request: Request, ports: Mapping[str, int]) -> list[dict[str, str]]:
     host = request.url.hostname or "localhost"
     if ":" in host:
         host = f"[{host}]"
-    ports = {
-        "jellyfin": settings.jellyfin_url.port,
-        "torrserver": settings.torrserver_url.port,
-    }
     return [
         {
             "id": key,
@@ -81,12 +77,13 @@ def _body(view: AccountView, services: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def install_board_account(
-    app: FastAPI, *, desk: AccountDesk, settings: Settings
+    app: FastAPI, *, desk: AccountDesk, ports: Mapping[str, int]
 ) -> None:
+    """`ports` — порт кожного сервісу з `SERVICES` за його id."""
     router = APIRouter(prefix="/board/account", tags=["board-account"])
 
     @router.get("")
     async def show(request: Request) -> dict[str, Any]:
-        return _body(await desk.view(), _services(request, settings))
+        return _body(await desk.view(), _services(request, ports))
 
     app.include_router(router)
