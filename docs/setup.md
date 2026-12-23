@@ -36,7 +36,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `folders` | теки медіа, скачувань і `.strm`; власник `slate`, група qBittorrent, права `2775` | `SLATE_MEDIA_DIR`, `SLATE_DOWNLOADS_DIR`, `SLATE_STRM_DIR`, `SLATE_QBIT_GROUP` |
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer, плюс `7359/udp` — автопошук Jellyfin: застосунок на ТВ сам знаходить сервер | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
 | `api` (після `telegram`) | відкриває API slate для домашньої мережі: порт (типово 8000), `SLATE_API_HOST=0.0.0.0`, `ufw allow from <LAN> to any port <порт> proto tcp`; зайнятий порт → пояснення, нічого не міняється | `SLATE_API_HOST`, `SLATE_API_PORT` (бере `SLATE_LAN_IP` і `SLATE_LAN_CIDR` з `network`) |
-| `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
+| `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` (+ `SLATE_QBIT_PROXY_PORT`, якщо відома локальна мережа) |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, `SLATE_PROWLARR_PROXY_PORT`, якщо вхід задав slate) |
@@ -98,7 +98,7 @@ slate працює без Telegram: борда й API не потребують 
 Спершу `slate install` (сервіси мають стояти), краще й `folders` (типова тека збереження — `SLATE_DOWNLOADS_DIR`), `network` (порт TorrServer).
 
 1. `qbittorrent`: логін (типово `admin`), пароль (окремо запущений крок питає без відлуння, від 6 символів; у загальному проході — випадковий) і тека збереження. Конфіг
-   `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
+   `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Address` (`127.0.0.1`: власний порт qBittorrent слухає лише сервер), `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
    (PBKDF2-SHA512, відкритого пароля в конфігу нема), `Downloads\SavePath`, `Session\DefaultSavePath`. Решта рядків лишається.
    Працюючий qBittorrent спершу зупиняється (він перезаписує конфіг при виході), потім запис і старт. Конфіг не змінився —
    перезапуску нема. Порт веб-інтерфейсу — 8080, той самий, що в юніті (`--webui-port`); `SLATE_QBIT_URL=http://127.0.0.1:8080`.
@@ -110,6 +110,13 @@ slate працює без Telegram: борда й API не потребують 
    помилка, у `slate.env` нічого не пишеться. Неправильний логін чи пароль, відмова запису в TorrServer — так само.
 4. Повторний запуск не чіпає торенти (профіль qBittorrent і торенти TorrServer не змінюються) і чужі налаштування TorrServer.
    Той самий пароль лишає наявний хеш.
+5. qBittorrent з кабінету ([qbittorrent-board.md](qbittorrent-board.md)): коли відома локальна мережа (`SLATE_LAN_CIDR`), крок
+   `qbittorrent` пише `SLATE_QBIT_PROXY_PORT` (типово `8093`; уже задане не міняється) і додає правило ufw на цей порт лише для
+   `SLATE_LAN_CIDR` (повтор правило не дублює). Власний порт qBittorrent (8080) у ufw не відкривається ніколи. Мережу ще не пройдено
+   → порт не відкривається, кнопка qBittorrent у кабінеті показує команду `slate setup qbittorrent`. Порт зайнятий іншою програмою →
+   slate працює далі, у журналі `journalctl -u slate-api` попередження; задай вільний `SLATE_QBIT_PROXY_PORT` у `slate.env`, додай
+   правило ufw (`ufw allow from <SLATE_LAN_CIDR> to any port <порт> proto tcp`) і перезапусти API. Повторний крок на вже налаштованому
+   qBittorrent перезапускає його один раз: у конфіг додається `WebUI\Address`.
 
 Ключ питання повтору — `retry:qbittorrent` / `retry:torrserver` (для `--answers`).
 

@@ -74,20 +74,21 @@
 
 ## Кабінет
 
-Код — `web/src/account/`, API — `GET /board/account` і `/board/prowlarr/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `application/account/desk.py`). Налаштування лише для перегляду: полів нема, єдина кнопка — Prowlarr; зміна налаштувань — окрема задача (SL-119).
+Код — `web/src/account/`, API — `GET /board/account`, `/board/prowlarr/access` і `/board/qbittorrent/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `board_qbittorrent.py`, `application/account/desk.py`). Налаштування лише для перегляду: полів нема, кнопки лише дві — Prowlarr і qBittorrent; зміна налаштувань — окрема задача (SL-119).
 
 | Що | Звідки |
 |---|---|
 | версія slate | `SLATE_VERSION`/встановлений реліз, `dev` без релізу |
 | «Сервіси» | Jellyfin і TorrServer з описом, `target="_blank"`. Адреса — хост, за яким людину відкрито slate (`Host`), і порт із `SLATE_JELLYFIN_URL` / `SLATE_TORRSERVER_URL`. Адреси самої борди нема |
 | Prowlarr | третя картка «Сервісів», але кнопка, а не посилання: відкриває вкладку, просить доступ і тримає його сигналом, поки вкладка відкрита ([prowlarr-board.md](prowlarr-board.md)). `prowlarr: {available, command}` у відповіді: `available: false` — картка без кнопки з командою `slate prowlarr` |
+| qBittorrent | четверта картка «Сервісів», теж кнопка: той самий доступ із сигналом, але відкрито лише чергу, паузу, продовження й обмеження швидкості, налаштування й плагіни пошуку закриті сервером ([qbittorrent-board.md](qbittorrent-board.md)). `qbittorrent: {available, command}` у відповіді: `available: false` — картка без кнопки з командою `slate setup qbittorrent` |
 | «Місце на диску» | `used_bytes` — скачування категорії `slate` у qBittorrent (магнет без метаданих — розмір з історії, як у [скачуванні](download.md)); `limit_bytes` — `SLATE_DOWNLOAD_LIMIT_GB`; `available_bytes` — менше з «межа мінус зайняте (не менше 0)» і вільного на диску, вільне невідоме → лише залишок межі |
 | Telegram | свій бот (`SLATE_CHAT_CHANNEL=telegram`): `getMe` і `getChat` дають бота й назву групи. Інакше (канал не вибрано чи notificator) — «Не підключено» і команда `slate setup telegram` |
 | «Пошук і перегляд» | чинні [налаштування з бази](setup.md): вимкнені трекери, час листа й серій, часовий пояс, ремукс, перетворення Dolby Vision |
 
 - Збій сервісу не закриває кабінет: відповідь 200, частина сервісу `null` (`disk`) чи без назв (`telegram.group`/`bot`), у `problems` — `{service, text}` (qBittorrent, Telegram), на борді вони в блоці `role="alert"` угорі, а місце й назви читаються «невідоме»/«невідомо». Не відповів сам slate — звичайна помилка розділу з «Повторити».
 - У відповідях API токенів, ключів і паролів нема: кожне поле названо явно, налаштування середовища цілком не віддаються. Нове поле додавай, лише переконавшись, що воно не секрет; тест «Токенів, ключів і паролів нема у відповіді» (`board_account.feature`) стереже це.
-- Тести — BDD `board_account.feature` (API з фейками qBittorrent і Telegram Bot API) і `web/tests/account.test.tsx`.
+- Тести — BDD `board_account.feature` (API з фейками qBittorrent і Telegram Bot API), `web/tests/account.test.tsx`, `prowlarr.test.tsx` і `qbittorrent.test.tsx`. Доступ до обох сервісів — один код `web/src/access/ServiceAccess.tsx`, у кожного свій стан.
 
 ## Файл .torrent
 
