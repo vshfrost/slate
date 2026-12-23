@@ -13,17 +13,20 @@ export class ApiError extends Error {
 
 const FAILED = "Не вдалося виконати. Спробуй ще раз.";
 
-async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
+// Тіло відповіді з помилкою — у `ApiError` (текст slate або загальний).
+export async function failure(response: Response): Promise<ApiError> {
+  const error = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
+  return new ApiError(response.status, error.code ?? "", error.message ?? FAILED);
+}
+
+export async function call<T>(method: string, path: string, body?: unknown, signal?: AbortSignal): Promise<T> {
   const response = await fetch(path, {
     method,
     signal,
     headers: { Accept: "application/json", ...(body === undefined ? {} : { "Content-Type": "application/json" }) },
     body: body === undefined ? undefined : JSON.stringify(body),
   });
-  if (!response.ok) {
-    const error = (await response.json().catch(() => ({}))) as { code?: string; message?: string };
-    throw new ApiError(response.status, error.code ?? "", error.message ?? FAILED);
-  }
+  if (!response.ok) throw await failure(response);
   return (await response.json()) as T;
 }
 

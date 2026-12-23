@@ -27,6 +27,7 @@ from infrastructure.db.torrent_files.repository import (
 )
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.db.waitlist.repository import SqlAlchemyWaitlistRepository
+from infrastructure.db.wall.repository import SqlAlchemyWallRepository
 from infrastructure.db.works.repository import SqlAlchemyWorksRepository
 
 
@@ -92,6 +93,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def settings(self) -> SqlAlchemySettingsRepository:
         return SqlAlchemySettingsRepository(self.session)
+
+    @property
+    def wall(self) -> SqlAlchemyWallRepository:
+        return SqlAlchemyWallRepository(self.session)
 
     @property
     def works(self) -> SqlAlchemyWorksRepository:

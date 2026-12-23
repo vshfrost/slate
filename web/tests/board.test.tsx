@@ -123,12 +123,12 @@ describe("стани розділу", () => {
   });
 
   it("порожній список → «Тут поки нічого немає»", async () => {
-    open("/", () => json([]));
+    open("/wait", () => json([]));
     expect(await screen.findByRole("status")).toHaveTextContent("Тут поки нічого немає");
   });
 
   it("є два записи → «Записів: 2»", async () => {
-    open("/", () => json([{ id: 1 }, { id: 2 }]));
+    open("/wait", () => json([{ id: 1 }, { id: 2 }]));
     expect(await screen.findByRole("status")).toHaveTextContent("Записів: 2");
   });
 
@@ -145,7 +145,7 @@ describe("стани розділу", () => {
 
   it("«Повторити» питає API ще раз, і дані з'являються", async () => {
     let calls = 0;
-    open("/", () => {
+    open("/wait", () => {
       calls += 1;
       return calls === 1 ? new TypeError("Failed to fetch") : json([{ id: 1 }]);
     });
