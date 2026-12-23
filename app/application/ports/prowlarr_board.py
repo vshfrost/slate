@@ -1,6 +1,7 @@
 """Порт веб-інтерфейсу Prowlarr для борди: вхід і проксі запитів браузера. Не плутати з пошуком (`ports/search.py`)."""
 
 from collections.abc import Callable, Iterator, Sequence
+from dataclasses import dataclass, field
 from typing import Protocol
 
 
@@ -12,18 +13,17 @@ class ProwlarrLoginRefused(Exception):
     """Prowlarr не прийняв логін і пароль slate."""
 
 
+def _nothing() -> None:
+    return None
+
+
+@dataclass(slots=True)
 class WebResponse:
-    def __init__(
-        self,
-        status: int,
-        headers: list[tuple[str, str]],
-        body: Iterator[bytes],
-        close: Callable[[], None] | None = None,
-    ) -> None:
-        self.status = status
-        self.headers = headers
-        self.body = body
-        self.close = close
+    status: int
+    headers: list[tuple[str, str]]
+    body: Iterator[bytes]
+    # Закриває з'єднання з Prowlarr; браузер міг піти, не дочитавши відповідь.
+    close: Callable[[], None] = field(default=_nothing)
 
 
 class ProwlarrWeb(Protocol):
