@@ -31,10 +31,21 @@
 | `SLATE_DOWNLOADS_HOST_DIR` | compose: тека скачувань на хості; монтується у worker як `/downloads` (`SLATE_DOWNLOADS_DIR`). Порожньо — авторемуксу нема |
 | `SLATE_QBIT_SAVE_PATH` | та сама тека очима qBittorrent; типово `/downloads` |
 | `SLATE_WORKER_USER` | compose: `uid:gid` worker; має писати в теки скачувань і `.strm` |
-| `SLATE_REMUX_DV_CONVERT` | `true` — Dolby Vision P7 → P8.1 (лише mkv) |
+
+Два налаштування живуть у базі (таблиця `settings`) і діють без перезапуску:
+
+| Ключ | Призначення |
+|---|---|
+| `remux` | авторемукс; типово `true`. Теки скачувань нема — авторемуксу нема за будь-якого значення |
+| `remux_dv` | `true` — Dolby Vision P7 → P8.1 (лише mkv); типово `false`. Без `remux` не працює |
+
+- Перше оновлення переносить із `slate.env` `SLATE_REMUX_DV_CONVERT` у `remux_dv`; далі `slate.env` його не читає.
+  `remux` у `slate.env` не було: лишається `true`.
+- `remux` вимкнено: нове скачане не змінюється (запис ремуксу не створюється й задачі аналізу нема). Ремукс, що вже мав
+  запис (скачування почалось, поки авторемукс був увімкнений), доходить до кінця, але без Dolby Vision.
 
 ## Dolby Vision
 
-- В образі нема `dovi_tool`: з увімкненою змінною файл лишається HDR10, людині приходить причина.
+- В образі нема `dovi_tool`: з увімкненим `remux_dv` файл лишається HDR10, людині приходить причина.
 - Збірка після `dovi_tool` робиться `ffmpeg` з потоку без часових міток. Відео з B-кадрами (майже всі UHD
   Remux) ffmpeg так у mkv не збирає («unknown timestamp»): спрацьовує відкат на HDR10. Потрібен `mkvmerge`.
