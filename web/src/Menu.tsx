@@ -21,7 +21,7 @@ const CLOCK = <Svg><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3 2" /></S
 const USER = <Svg><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></Svg>;
 
 // Меню завжди праворуч. Підписів нема на екрані, але назва кожного пункту є в доступному імені.
-export function Menu() {
+export function Menu(_props: { unread?: number }) {
   const [open, setOpen] = useState<string | null>(null);
   const trigger = useRef<HTMLButtonElement | null>(null);
 
