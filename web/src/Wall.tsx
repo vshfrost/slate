@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { loadWall, type WallItem, type WallPage } from "./api";
+import { loadWall, reloadWall, type WallItem, type WallPage } from "./api";
 import { OUTAGES } from "./outages";
 import { POLL_MS } from "./poll";
 import { preloadCard, withinWait } from "./title/preload";
@@ -70,7 +70,7 @@ function WallData({ retry }: { retry: () => void }) {
       const current = signal.current;
       if (current === null || busy.current || loaded.current === 0 || document.hidden) return;
       busy.current = true;
-      loadWall(0, current, loaded.current).then(
+      reloadWall(loaded.current, current).then(
         (page) => {
           busy.current = false;
           if (page === null) return;
