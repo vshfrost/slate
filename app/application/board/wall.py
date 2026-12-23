@@ -13,6 +13,7 @@ from typing import Final
 from uuid import UUID
 
 from application.ports.torrents import Downloads, TorrentStreamer, TorrentsUnavailable
+from application.ports.waitlist import WaitEntry
 from application.ports.wall import WallUnitOfWork, WallWork
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.viewing.authorship import plain_name
@@ -31,6 +32,8 @@ class WallItem:
     available: bool
     downloading: int | None  # відсоток 0..99 найповільнішої роздачі, що качається
     watched: bool
+    found: bool  # знайшлося з листа очікування, чекає рішення людини
+    wishlist: bool  # додано з листа очікування
 
 
 @dataclass(frozen=True, slots=True)
@@ -50,10 +53,13 @@ class Entry:
     played_at: datetime | None = None
     hashes: set[str] = field(default_factory=set)
     watched: bool = False
+    found: WaitEntry | None = None  # запис листа з роздачами, що чекає рішення
+    wishlist: bool = False
 
     @property
     def moment(self) -> datetime | None:
-        return self.added_at or self.played_at
+        found_at = None if self.found is None else self.found.added_at
+        return self.added_at or self.played_at or found_at
 
 
 @dataclass(frozen=True, slots=True)
@@ -89,6 +95,8 @@ class BuildWall:
             works = await tx.wall.works()
             additions = await tx.wall.additions()
             played = await tx.wall.played()
+            from_waitlist = await tx.wall.from_waitlist()
+            waiting = [e for e in await tx.waitlist.all() if e.found]
         unavailable: list[str] = []
         try:
             streaming = await self.streamer.listed()
@@ -114,6 +122,12 @@ class BuildWall:
             entry = entries.of(record.work_id, record.title, record.year, release=False)
             entry.watched = True
             entry.played_at = max(entry.played_at or record.played_at, record.played_at)
+        for wait in waiting:
+            entries.of_wait(wait).found = wait
+        for entry in entries.all():
+            work = entry.work
+            if work is not None and (work.kind, work.tmdb_id) in from_waitlist:
+                entry.wishlist = True
         known = {h for entry in entries.all() for h in entry.hashes}
         streams = {h.lower(): title for h, title in streaming.items()}
         outside = {
@@ -151,6 +165,9 @@ class Entries:
         self._by_key: dict[str, Entry] = {}
         self._works = {work.id: work for work in works}
         self._by_name: dict[str, WallWork] = {}
+        self._by_tmdb = {
+            (work.kind, work.tmdb_id): work for work in works if work.tmdb_id
+        }
         for work in works:
             for name in (work.title, work.other_title):
                 if plain := plain_name(name):
@@ -158,6 +175,16 @@ class Entries:
 
     def all(self) -> list[Entry]:
         return list(self._by_key.values())
+
+    def of_wait(self, wait: WaitEntry) -> Entry:
+        """Знайдене з листа: до твору з тим самим id TMDB чи назвою, інакше — окремий тайтл."""
+        work = self._by_tmdb.get((wait.kind, wait.tmdb_id))
+        for name in (wait.ua, wait.en):
+            if work is None and (plain := plain_name(name)):
+                work = self._by_name.get(plain)
+        if work is not None:
+            return self._entry(f"work:{work.id}", work.title, work.year, work)
+        return self._entry(f"name:{plain_name(wait.name)}", wait.name, wait.year, None)
 
     def of(
         self, work_id: UUID | None, title: str, year: int | None, *, release: bool
@@ -198,10 +225,19 @@ def wall_item(
         id=title_id(entry),
         title=entry.title,
         year=entry.year,
-        poster=f"/works/{entry.work.id}/poster?size=small"
-        if entry.work and entry.work.has_poster
-        else None,
+        poster=poster_of(entry, "?size=small"),
         available=available,
         downloading=min(int(min(loading) * 100 + 1e-6), 99) if loading else None,
         watched=entry.watched,
+        found=entry.found is not None,
+        wishlist=entry.wishlist,
     )
+
+
+def poster_of(entry: Entry, suffix: str) -> str | None:
+    """Копія постера твору; нема її — постер із листа очікування; нема й його — `None`."""
+    if entry.work is not None and entry.work.has_poster:
+        return f"/works/{entry.work.id}/poster{suffix}"
+    if entry.found is not None and entry.found.poster:
+        return f"/board/waitlist/{entry.found.id.hex}/poster"
+    return None

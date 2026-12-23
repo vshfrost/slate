@@ -7,15 +7,21 @@
 from collections.abc import Callable
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Final, Literal
+from typing import Literal
 
-from application.board.wall import BuildWall, Entry, WallItem, title_id, wall_item
+from application.board.wall import (
+    BuildWall,
+    Entry,
+    WallItem,
+    poster_of,
+    title_id,
+    wall_item,
+)
 from application.ports.wall import WallRelease, WallUnitOfWork
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 
-Origin = Literal["slate", "outside", "watched"]
-POSTER: Final = "/works/{}/poster"
+Origin = Literal["slate", "outside", "watched", "found"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,10 +58,30 @@ class HistoryItem:
 
 
 @dataclass(frozen=True, slots=True)
+class FoundRow:
+    """Роздача зі знайденого: за номером її додають."""
+
+    n: int
+    quality: str
+    ua: bool
+    size: int
+    seeders: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class Found:
+    """Знайдене з листа очікування: що запропоновано й чий це запис."""
+
+    id: str
+    rows: list[FoundRow]
+
+
+@dataclass(frozen=True, slots=True)
 class TitleCard:
     item: WallItem
     poster: str | None
     origin: Origin
+    found: Found | None
     unavailable: list[str]
     releases: list[Release]
     history: list[HistoryItem]
@@ -147,6 +173,7 @@ class BuildTitle:
             item=wall_item(entry, gathered.streams.keys(), gathered.progress),
             poster=_poster(entry),
             origin=_origin(entry, additions),
+            found=_found(entry),
             unavailable=gathered.unavailable,
             releases=releases,
             history=[
@@ -162,11 +189,31 @@ class BuildTitle:
 
 
 def _poster(entry: Entry) -> str | None:
-    work = entry.work
-    return POSTER.format(work.id) if work is not None and work.has_poster else None
+    return poster_of(entry, "")
+
+
+def _found(entry: Entry) -> Found | None:
+    wait = entry.found
+    if wait is None or wait.offer is None:
+        return None
+    return Found(
+        id=wait.id.hex,
+        rows=[
+            FoundRow(
+                n=n,
+                quality=" ".join(p for p in (row.res, row.source, row.hdr) if p),
+                ua=row.ua,
+                size=row.size,
+                seeders=None if row.seeders < 0 else row.seeders,
+            )
+            for n, row in enumerate(wait.offer.rows, 1)
+        ],
+    )
 
 
 def _origin(entry: Entry, additions: list[WallRelease]) -> Origin:
     if additions:
         return "slate"
-    return "outside" if entry.hashes else "watched"
+    if entry.hashes:
+        return "outside"
+    return "found" if entry.found is not None else "watched"
