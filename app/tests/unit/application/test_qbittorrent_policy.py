@@ -10,8 +10,14 @@ ALLOWED = [
     ("GET", "/scripts/client.js"),
     ("GET", "/css/style.css"),
     ("GET", "/images/qbittorrent32.png"),
-    ("GET", "/views/downloadlimit.html"),
-    ("GET", "/views/uploadlimit.html"),
+    ("GET", "/views/transferlist.html?v=1"),
+    ("GET", "/views/filters.html"),
+    ("GET", "/views/properties.html"),
+    ("GET", "/views/propertiesToolbar.html"),
+    ("GET", "/downloadlimit.html"),
+    ("GET", "/uploadlimit.html"),
+    ("GET", "/speedlimit.html"),
+    ("GET", "/views/globalspeedlimits.html"),
     # перегляд черги
     ("GET", "/api/v2/sync/maindata?rid=0"),
     ("GET", "/api/v2/torrents/info?filter=all&sort=name"),
@@ -40,6 +46,10 @@ ALLOWED = [
 DENIED = [
     # налаштування: екран і прямі запити
     ("GET", "/views/preferences.html"),
+    ("GET", "/views/downloadlimit.html"),
+    ("GET", "/views/uploadlimit.html"),
+    ("GET", "/views/log.html"),
+    ("GET", "/views/rss.html"),
     ("GET", "/api/v2/app/preferences"),
     ("POST", "/api/v2/app/setPreferences"),
     ("POST", "/api/v2/app/setCookies"),
