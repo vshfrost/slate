@@ -13,8 +13,8 @@ from fastapi import FastAPI
 from bootstrap.container import Container, build_container
 from bootstrap.settings import NotificatorChat, Settings
 from infrastructure.http.board import install_board
-from infrastructure.http.board_titles import install_board_titles
 from infrastructure.http.board_searches import install_board_searches
+from infrastructure.http.board_titles import install_board_titles
 from infrastructure.http.chat import install_chat
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
