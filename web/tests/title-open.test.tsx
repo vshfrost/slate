@@ -5,7 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import css from "../src/styles.css?raw";
 import { board, cardOf, openAt, requests } from "./support/title";
 
-type Step = { named: string[] };
+type Step = { named: string[]; done?: string[] };
 const named = () => [...document.querySelectorAll('[data-vt="poster"]')].map((node) => node.tagName + ":" + (node.getAttribute("src") ?? ""));
 
 // Підміна View Transitions: пише, що було названо в мить виклику й після оновлення.
@@ -16,6 +16,7 @@ function stubTransitions() {
     const step: Step = { named: named() };
     calls.push(step);
     const updated = Promise.resolve(update());
+    void updated.then(() => { step.done = named(); });
     return { updateCallbackDone: updated, ready: updated, finished: new Promise<void>((resolve) => { finish.push(resolve); }), skipTransition: vi.fn() };
   });
   vi.stubGlobal("document", Object.assign(document, { startViewTransition: start }));
@@ -72,6 +73,19 @@ describe("відкриття: без переходу", () => {
 });
 
 describe("відкриття: постер розгортається в картку", () => {
+  it("у мить, коли оновлення завершилось (новий знімок), у картці вже є постер, а не «Завантаження…»", async () => {
+    reduceMotion(false);
+    const { calls } = stubTransitions();
+    const slow = async (url: URL) => {
+      if (url.pathname.startsWith("/board/titles/")) await new Promise((resolve) => setTimeout(resolve, 100));
+      return board(cardOf())(url);
+    };
+    openAt("/", slow);
+    await userEvent.click(await wallLink());
+    expect(await cardHeading()).toBeInTheDocument();
+    expect(calls[0]?.done).toEqual(["IMG:/works/t1/poster"]);
+  });
+
   it("клік по постеру запускає перехід: у мить старту названо лише постер стіни, після — лише постер картки", async () => {
     reduceMotion(false);
     const { start, calls } = stubTransitions();
