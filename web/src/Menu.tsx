@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 
 import { SearchPanel } from "./search/SearchPanel";
+import { AddTorrent } from "./torrent/AddTorrent";
 import { Window } from "./ui/Window";
 
 const ICON = "size-6 fill-none stroke-current stroke-[1.25]";
@@ -49,7 +50,8 @@ export function Menu({ unread = 0 }: { unread?: number }) {
         <NavLink to="/account" aria-label="Кабінет" className={ITEM}>{USER}</NavLink>
       </nav>
       {open === "Пошук" && <SearchPanel onClose={() => { setOpen(null); }} />}
-      {open !== null && open !== "Пошук" && (
+      <AddTorrent requested={open === "Додати роздачу"} onDismiss={() => { setOpen((now) => (now === "Додати роздачу" ? null : now)); }} />
+      {open !== null && open !== "Пошук" && open !== "Додати роздачу" && (
         <Window title={open} onClose={() => { setOpen(null); }}>
           <p className="text-muted">Ця частина з’явиться пізніше.</p>
         </Window>
