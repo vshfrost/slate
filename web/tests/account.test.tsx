@@ -136,9 +136,9 @@ describe("кабінет", () => {
     const main = await page();
     await main.findByText("slate 1.4.2");
     expect(main.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
-      "Редагувати",
       "Prowlarr · відкрити в новій вкладці",
       "qBittorrent · відкрити в новій вкладці",
+      "Редагувати",
     ]);
     for (const role of ["textbox", "checkbox", "combobox", "switch"]) {
       expect(main.queryAllByRole(role)).toHaveLength(0);

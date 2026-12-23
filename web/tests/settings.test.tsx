@@ -169,7 +169,6 @@ describe("форма налаштувань", () => {
     const dialog = await edit();
     await userEvent.click(dialog.getByRole("checkbox", { name: "Toloka" }));
     await userEvent.click(dialog.getByRole("checkbox", { name: "Кінохвиля" }));
-    await userEvent.click(dialog.getByRole("checkbox", { name: "Rutracker" }));
     await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
     expect(dialog.getByRole("group", { name: "Трекери для пошуку" })).toHaveAccessibleDescription("Виберіть хоча б один трекер.");
     expect(puts()).toHaveLength(0);
