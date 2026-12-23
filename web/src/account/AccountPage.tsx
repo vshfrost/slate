@@ -1,9 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useProwlarr } from "../prowlarr/ProwlarrAccess";
 import { useQBittorrent } from "../qbittorrent/QBittorrentAccess";
+import { Button } from "../ui/Button";
 import { Progress } from "../ui/Progress";
-import type { Account, Disk, ProwlarrButton, Settings, Telegram } from "./types";
+import { Window } from "../ui/Window";
+import { SettingsForm } from "./SettingsForm";
+import { loadSettings } from "./settingsApi";
+import type { Account, Disk, ProwlarrButton, Settings, SettingsData, Telegram } from "./types";
 
 const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
 const gb = (bytes: number) => `${comma(bytes / 1024 ** 3)} ГБ`;
@@ -22,9 +26,12 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
+const Panel = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => (
   <section className="glass grid gap-4 rounded-panel p-6">
-    <h3 className="text-xl">{title}</h3>
+    <div className="flex items-center justify-between gap-4">
+      <h3 className="text-xl">{title}</h3>
+      {action}
+    </div>
     {children}
   </section>
 );
@@ -79,10 +86,22 @@ function Services({ services, prowlarr, qbittorrent }: { services: Account["serv
   );
 }
 
-function SettingsPanel({ settings }: { settings: Settings }) {
+// Форма читає налаштування з сервера щоразу: правка починається з чинних значень, а не з тих, що були при відкритті кабінету.
+type Editing = { kind: "form"; data: SettingsData } | { kind: "failed" } | null;
+
+function SettingsPanel({ settings: first }: { settings: Settings }) {
+  const [settings, setSettings] = useState(first);
+  const [editing, setEditing] = useState<Editing>(null);
   const every = (times: string[]) => `Щодня о ${times.join(" і ")}`;
+  const open = async () => {
+    try {
+      setEditing({ kind: "form", data: await loadSettings() });
+    } catch {
+      setEditing({ kind: "failed" });
+    }
+  };
   return (
-    <Panel title="Пошук і перегляд">
+    <Panel title="Пошук і перегляд" action={<Button onClick={() => { void open(); }}>Редагувати</Button>}>
       <Facts rows={[
         ["Вимкнені трекери", settings.disabled_trackers.length === 0 ? "немає" : settings.disabled_trackers.join(", ")],
         ["Лист очікування", every(settings.wait_times)],
@@ -91,6 +110,16 @@ function SettingsPanel({ settings }: { settings: Settings }) {
         ["Ремукс", settings.remux ? "Автоматично після скачування" : "Вимкнено"],
         ["Dolby Vision", `Перетворення P7 → P8.1 ${settings.remux_dv ? "увімкнено" : "вимкнено"}`],
       ]} />
+      {editing !== null && (
+        <Window title="Пошук і перегляд" onClose={() => { setEditing(null); }}>
+          {editing.kind === "failed" ? (
+            <p role="alert" className="text-danger">Не вдалося завантажити налаштування</p>
+          ) : (
+            <SettingsForm data={editing.data} onClose={() => { setEditing(null); }}
+              onSaved={(saved) => { setSettings(saved.settings); setEditing(null); }} />
+          )}
+        </Window>
+      )}
     </Panel>
   );
 }
@@ -129,7 +158,7 @@ function TelegramPanel({ telegram }: { telegram: Telegram }) {
   );
 }
 
-// Кабінет: лише перегляд. Збій сервісу не закриває кабінет: він названий угорі, а його частина «невідома».
+// Кабінет: налаштування правляться формою. Збій сервісу не закриває кабінет: він названий угорі, а його частина «невідома».
 export function AccountPage({ account }: { account: Account }) {
   return (
     <div className="grid gap-8">
