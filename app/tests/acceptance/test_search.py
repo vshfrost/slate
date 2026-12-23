@@ -86,6 +86,7 @@ from tests.support.jellyfin_catalog import (
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.posters import FakePosters
+from tests.support.profile import limit_profile, search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
 from tests.support.torrents import (
@@ -205,9 +206,31 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Container:
     return build_container(Settings())
 
 
-@given(parsers.parse('в налаштуваннях сервера SLATE_{name}="{value}"'))
-def server_setting(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
-    monkeypatch.setenv(f"SLATE_{name}", value)
+@pytest.fixture
+def settings_desk(uow: UnitOfWorkFactory, clock: FakeClock) -> SettingsDesk:
+    return SettingsDesk(uow=uow, clock=clock)
+
+
+@given(parsers.parse("в кабінеті ліміт скачувань {gb:d} ГБ"))
+@when(parsers.parse("в кабінеті ліміт скачувань змінено на {gb:d} ГБ"))
+def cabinet_limit(portal: BlockingPortal, settings_desk: SettingsDesk, gb: int) -> None:
+    portal.call(settings_desk.change, {"download_limit_gb": gb})
+
+
+@given("в кабінеті Dolby Vision телевізора вимкнено")
+@when("в кабінеті Dolby Vision телевізора вимкнено")
+def cabinet_dv_off(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"tv_dolby_vision": False})
+
+
+@given(parsers.parse("в кабінеті найбільший бітрейт телевізора {mbps:d} Мбіт/с"))
+@when(
+    parsers.parse("в кабінеті найбільший бітрейт телевізора змінено на {mbps:d} Мбіт/с")
+)
+def cabinet_mbps(
+    portal: BlockingPortal, settings_desk: SettingsDesk, mbps: int
+) -> None:
+    portal.call(settings_desk.change, {"tv_max_mbps": mbps})
 
 
 @pytest.fixture
@@ -217,9 +240,11 @@ def check_file(
     probe: FakeProbe,
     owned: OwnedLookup,
     clock: FakeClock,
+    settings_desk: SettingsDesk,
 ) -> CheckFile:
     return replace(
         server.search_check.check_file,
+        **search_profile(settings_desk),
         streamer=streamer,
         probe=probe,
         owned=owned,
@@ -386,6 +411,7 @@ def clicks(
 @pytest.fixture
 def run_search(
     server: Container,
+    settings_desk: SettingsDesk,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     index: FakeIndex,
@@ -398,6 +424,7 @@ def run_search(
         server.run_search,
         uow=uow,
         index=EnabledTrackers(index=index, settings=SettingsDesk(uow=uow, clock=clock)),
+        **search_profile(settings_desk),
         catalog=catalog,
         messenger=messenger,
         clock=clock,
@@ -935,6 +962,11 @@ def stored(portal: BlockingPortal, engine: AsyncEngine, links: str) -> None:
             return [row["link"] for (data,) in rows for row in data["rows"]]
 
     assert portal.call(read) == _quoted(links)
+
+
+@then(parsers.parse('надісланий результат досі містить "{fragment}"'))
+def sent_result_has(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in _result_now(messenger)
 
 
 @then(parsers.parse('результат містить "{fragment}"'))
@@ -1817,6 +1849,7 @@ def journal_rows(portal: BlockingPortal, engine: AsyncEngine, journal: str) -> N
 @pytest.fixture
 def run_download(
     server: Container,
+    settings_desk: SettingsDesk,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     queue: PostgresJobQueue,
@@ -1843,6 +1876,7 @@ def run_download(
             catalog=catalog,
             streamer=streamer,
             downloads=downloads,
+            **limit_profile(settings_desk),
             fulfilled=None,
             works=works,
         )
@@ -1909,6 +1943,11 @@ def qbit_added(downloads: FakeDownloads, link: str, name: str, category: str) ->
 @then(parsers.parse('qBittorrent поклав "{link}" у теку скачувань "{folder}"'))
 def qbit_folder(downloads: FakeDownloads, link: str, folder: str) -> None:
     assert downloads.folders == {info_hash_of(link): folder}
+
+
+@then(parsers.parse('у qBittorrent лишився торент "{name}"'))
+def torrent_stays(downloads: FakeDownloads, name: str) -> None:
+    assert info_hash_of(name) in downloads.items
 
 
 @then("qBittorrent нічого не додавали")
@@ -2254,6 +2293,7 @@ def still_there(streamer: FakeStreamer, link: str) -> None:
 def two_downloads(
     portal: BlockingPortal,
     server: Container,
+    settings_desk: SettingsDesk,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     clicks: HandleChatClick,
@@ -2276,6 +2316,7 @@ def two_downloads(
         catalog=catalog,
         streamer=streamer,
         downloads=downloads,
+        **limit_profile(settings_desk),
         remux=None,
         fulfilled=None,
         works=works,

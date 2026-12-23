@@ -11,6 +11,32 @@ from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.prompts import ScriptedPrompter
 
 
+class FakeDatabaseSettings:
+    """Налаштування в базі без бази: значення лежать у словнику, як їх бачить майстер (рядки)."""
+
+    keys = frozenset(
+        {
+            "SLATE_TIMEZONE",
+            "SLATE_DOWNLOAD_LIMIT_GB",
+            "SLATE_TV_DOLBY_VISION",
+            "SLATE_TV_MAX_MBPS",
+            "SLATE_REMUX_DV_CONVERT",
+        }
+    )
+
+    def __init__(self) -> None:
+        self.values: dict[str, str] = {}
+
+    def read(self) -> Mapping[str, str]:
+        return dict(self.values)
+
+    def update(self, values: Mapping[str, str]) -> None:
+        assert set(values) <= self.keys, (
+            f"у базу нема що писати: {set(values) - self.keys}"
+        )
+        self.values.update(values)
+
+
 @dataclass
 class Session:
     """Один запуск майстра: файл налаштувань, відповіді, вивід і журнал виконаних кроків."""
@@ -25,6 +51,7 @@ class Session:
     hidden: list[str] = field(default_factory=list)
     visible: list[str] = field(default_factory=list)
     error: Exception | None = None
+    database: FakeDatabaseSettings = field(default_factory=FakeDatabaseSettings)
 
     @property
     def settings(self) -> EnvFile:

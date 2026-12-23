@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from application.ports.setup import Prompter, SettingsFile
+from application.ports.setup import DatabaseSettings, Prompter, SettingsFile
 
 Validator = Callable[[str], str | None]
 
@@ -137,11 +137,16 @@ class Step:
 
 class Setup:
     def __init__(
-        self, steps: Sequence[Step], prompter: Prompter, settings: SettingsFile
+        self,
+        steps: Sequence[Step],
+        prompter: Prompter,
+        settings: SettingsFile,
+        database: DatabaseSettings | None = None,
     ) -> None:
         self._steps = list(steps)
         self._prompter = prompter
         self._settings = settings
+        self._database = database
 
     def names(self) -> list[str]:
         return [step.name for step in self._steps]

@@ -80,7 +80,7 @@ class FullPass:
             system=self.system,
             legacy=UnusedLegacy(),  # type: ignore[arg-type]
         )
-        return Setup(steps, session.prompter(), session.settings)
+        return Setup(steps, session.prompter(), session.settings, session.database)
 
     def run(self, session: Session, only: str | None = None) -> None:
         try:

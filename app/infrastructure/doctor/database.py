@@ -28,3 +28,6 @@ class AlembicDatabase:
         except SQLAlchemyError as error:
             raise ProbeFailed(f"помилка з'єднання ({type(error).__name__})") from None
         return tuple(sorted(current))
+
+    def download_limit_gb(self, url: str) -> int | None:
+        raise NotImplementedError

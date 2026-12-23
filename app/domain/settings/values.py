@@ -13,10 +13,15 @@ SERIES_TIMES = "series_times"
 TIMEZONE = "timezone"
 REMUX = "remux"
 REMUX_DV = "remux_dv"
+DOWNLOAD_LIMIT_GB = "download_limit_gb"
+TV_DOLBY_VISION = "tv_dolby_vision"
+TV_MAX_MBPS = "tv_max_mbps"
 
 PAIR = 2
 DEFAULT_TIMES = (time(9), time(18))
 DEFAULT_TIMEZONE = "Europe/Kyiv"
+DEFAULT_DOWNLOAD_LIMIT_GB = 70
+DEFAULT_TV_MAX_MBPS = 150
 
 _CLOCK = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
 
@@ -85,3 +90,7 @@ def parse_trackers(raw: object) -> frozenset[str]:
             TRACKERS_OFF, "Вимкнені трекери задаються списком назв, як у Prowlarr"
         )
     return frozenset(name.strip() for name in raw)
+
+
+def parse_positive_int(field: str, raw: object) -> int:
+    raise NotImplementedError
