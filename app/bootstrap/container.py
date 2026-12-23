@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
+from application.board.title import BuildTitle
 from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
 from application.chat.find_question import FindQuestion
@@ -133,6 +134,7 @@ class Container:
     fetch_poster: FetchPoster
     work_poster: WorkPoster
     board_wall: BuildWall
+    board_title: BuildTitle
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -294,6 +296,7 @@ def build_container(settings: Settings) -> Container:
         await fulfil_wait(payload)
         await stored_files.forget(payload)
 
+    board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
     return Container(
         settings=settings,
         engine=engine,
@@ -497,9 +500,8 @@ def build_container(settings: Settings) -> Container:
             posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
         ),
         work_poster=WorkPoster(uow=unit_of_work),
-        board_wall=BuildWall(
-            uow=unit_of_work, streamer=torrserver, downloads=qbittorrent
-        ),
+        board_wall=board_wall,
+        board_title=BuildTitle(uow=unit_of_work, wall=board_wall),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
             catalog=catalog,

@@ -192,6 +192,59 @@ html::-webkit-scrollbar {
   }
 }
 
+/* Повна картка: на весь екран без смуги меню, поверх стіни (docs/web-board). */
+.title-card {
+  position: fixed;
+  inset: 0 var(--spacing-menu) 0 0;
+  z-index: 20;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  background: radial-gradient(120% 80% at 20% 0%, #20365c 0%, var(--color-bg) 70%);
+  outline: none;
+}
+.title-close {
+  position: fixed;
+  top: 16px;
+  right: calc(var(--spacing-menu) + 16px);
+  z-index: 1;
+}
+.title-grid {
+  display: grid;
+  grid-template-columns: 38% minmax(0, 1fr);
+  column-gap: 6%;
+  align-items: start;
+  width: min(100%, 1150px);
+  margin: 0 auto;
+  padding: 48px 32px;
+}
+.title-poster {
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  object-fit: cover;
+  border-radius: var(--radius-panel);
+  position: sticky;
+  top: 48px;
+}
+
+/* Спільний елемент переходу: постер стіни ↔ постер картки. Ім'я ставить transition.ts. */
+[data-vt="poster"] {
+  view-transition-name: title-poster;
+}
+::view-transition-group(title-poster) {
+  animation-duration: 650ms;
+  animation-timing-function: cubic-bezier(0.19, 0.85, 0.22, 1);
+}
+::view-transition-old(title-poster),
+::view-transition-new(title-poster) {
+  height: 100%;
+  object-fit: cover;
+}
+::view-transition-old(root),
+::view-transition-new(root) {
+  animation-duration: 650ms;
+}
+
 /* Стіна: постери 2:3 без проміжків і заокруглень, 6 колонок від 1024 px, 8 — від 1101 px (docs/web-board). */
 .wall {
   display: grid;

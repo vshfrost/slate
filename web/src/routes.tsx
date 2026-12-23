@@ -1,4 +1,5 @@
-import { Link, Outlet, useParams, type RouteObject } from "react-router";
+import { useState } from "react";
+import { Link, Outlet, useLocation, type RouteObject } from "react-router";
 
 import { AccountPage } from "./account/AccountPage";
 import type { Account as AccountData } from "./account/types";
@@ -7,9 +8,18 @@ import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
 import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
+import { TitlePage } from "./title/TitlePage";
 import { Wall } from "./Wall";
 
 function Layout() {
+  const { pathname } = useLocation();
+  const onWall = pathname === "/";
+  const onTitle = pathname.startsWith("/title/");
+  // Стіна лишається змонтованою під карткою: позиція прокрутки, підвантажене й фокус не губляться.
+  // Картку відкрито напряму — стіну не вантажимо, доки людина на неї не повернеться.
+  const [wallSeen, setWallSeen] = useState(onWall);
+  if (onWall && !wallSeen) setWallSeen(true);
+  if (!onWall && !onTitle && wallSeen) setWallSeen(false);
   return (
     // Доступ до Prowlarr і qBittorrent живе над розділами: сигнал не зупиняється, коли кабінет закрито.
     <ProwlarrAccessProvider>
@@ -17,6 +27,11 @@ function Layout() {
         <Menu />
         {/* Ширина стіни — без смуги меню; вікно від 1024 px (docs/web-board). */}
         <main className="mr-menu min-h-screen min-w-[calc(1024px-var(--spacing-menu))]">
+          {(onWall || (onTitle && wallSeen)) && (
+            <div inert={onTitle} aria-hidden={onTitle || undefined}>
+              <Wall />
+            </div>
+          )}
           <Outlet />
         </main>
       </QBittorrentAccessProvider>
@@ -28,10 +43,6 @@ const Wait = () => <Section title="Лист очікування" path="/board/w
 const Account = () => (
   <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />
 );
-function Title() {
-  const { id = "" } = useParams();
-  return <Section title="Тайтл" path={`/board/titles/${encodeURIComponent(id)}`} />;
-}
 const NotFound = () => (
   <section className="px-8 py-8">
     <h1 className="font-heading text-3xl font-light">Сторінку не знайдено</h1>
@@ -46,8 +57,8 @@ export const routes: RouteObject[] = [
   {
     element: <Layout />,
     children: [
-      { path: "/", element: <Wall /> },
-      { path: "/title/:id", element: <Title /> },
+      { path: "/", element: null },
+      { path: "/title/:id", element: <TitlePage /> },
       { path: "/search/:id", element: <SearchPage /> },
       { path: "/wait", element: <Wait /> },
       { path: "/account", element: <Account /> },

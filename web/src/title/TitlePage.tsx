@@ -1,0 +1,145 @@
+import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useNavigate, useParams } from "react-router";
+
+import { loadSection, type Loaded } from "../api";
+import { cardPath, takePreloaded } from "./preload";
+import { OUTAGES } from "../outages";
+import { closeCard } from "../transition";
+import { Badge } from "../ui/Badge";
+import { Button } from "../ui/Button";
+import { EmptyState } from "../ui/EmptyState";
+import { NoPoster } from "../ui/NoPoster";
+import { Tabs } from "../ui/Tabs";
+import { FileTab } from "./FileTab";
+import * as fmt from "./format";
+import { HistoryTab } from "./HistoryTab";
+import type { TitleCard } from "./types";
+
+type State = { kind: "loading" } | { kind: "error" } | Loaded;
+
+// Повна картка тайтла `/title/<id>`: на весь екран поверх стіни, яка лишається під нею.
+export function TitlePage() {
+  const { id = "" } = useParams();
+  const navigate = useNavigate();
+  const [attempt, setAttempt] = useState(0);
+  const root = useRef<HTMLDivElement>(null);
+
+  const close = () => { closeCard(id, () => navigate("/", { flushSync: true })); };
+  const closeRef = useRef(close);
+  useEffect(() => {
+    closeRef.current = close;
+  });
+
+  useEffect(() => {
+    root.current?.focus({ preventScroll: true });
+    // Escape закриває картку, якщо над нею нема вікна меню: воно закривається першим.
+    const onKey = (event: KeyboardEvent) => {
+      if (event.key === "Escape" && document.querySelector('[role="dialog"]') === null) closeRef.current();
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); };
+  }, []);
+
+  return (
+    <div ref={root} tabIndex={-1} role="region" aria-label="Картка тайтла" className="title-card">
+      <Button variant="ghost" aria-label="Закрити" className="title-close" onClick={close}>
+        <svg viewBox="0 0 24 24" className="size-6 fill-none stroke-current stroke-[1.25]" aria-hidden="true" strokeLinecap="round">
+          <path d="M6 6l12 12M18 6 6 18" />
+        </svg>
+      </Button>
+      {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
+      <TitleData key={`${id}#${String(attempt)}`} id={id} retry={() => { setAttempt(attempt + 1); }} />
+    </div>
+  );
+}
+
+function TitleData({ id, retry }: { id: string; retry: () => void }) {
+  const [state, setState] = useState<State>(() => takePreloaded(id) ?? { kind: "loading" });
+  const [preset] = useState(state.kind);
+
+  useEffect(() => {
+    if (preset === "ready") return;
+    const controller = new AbortController();
+    loadSection(cardPath(id), controller.signal).then(
+      (loaded) => { setState(loaded); },
+      () => { if (!controller.signal.aborted) setState({ kind: "error" }); },
+    );
+    return () => { controller.abort(); };
+  }, [id, preset]);
+
+  if (state.kind === "ready") return <Content card={state.data as TitleCard} />;
+  // Поки картки нема, розділ усе одно має заголовок: назва тайтла невідома.
+  return (
+    <>
+      <h1 className="sr-only">Тайтл</h1>
+      {state.kind === "loading" && <EmptyState>Завантаження…</EmptyState>}
+      {state.kind === "empty" && <EmptyState>Тут поки нічого немає</EmptyState>}
+      {state.kind === "error" && (
+        <div role="alert" className="flex items-center gap-4 px-8 py-8 text-danger">
+          <p>Не вдалося завантажити. Перевір, що slate працює, і спробуй ще раз.</p>
+          <Button onClick={retry}>Повторити</Button>
+        </div>
+      )}
+    </>
+  );
+}
+
+const plain = (known: string | null, label: string): ReactNode => known ?? `${label}: ${fmt.UNKNOWN}`;
+
+function Content({ card }: { card: TitleCard }) {
+  const [selected, setSelected] = useState(0);
+  const release = card.releases[selected] ?? card.releases[0];
+  const languages = release?.audio_languages;
+  const hasState = card.available || card.downloading !== null || card.watched;
+
+  return (
+    <article aria-labelledby="title-name" className="title-grid">
+      {card.poster === null ? (
+        <NoPoster className="title-poster" data-vt="poster" />
+      ) : (
+        <img src={card.poster} alt="" className="title-poster" data-vt="poster" />
+      )}
+      <div className="min-w-0">
+        {card.unavailable.map((source) => (
+          <p key={source} className="mb-2 text-muted">{OUTAGES[source] ?? `${source} не відповідає.`}</p>
+        ))}
+        <h1 id="title-name" className="text-4xl leading-tight">{card.title}</h1>
+        <p className="mt-3 flex flex-wrap gap-x-4 gap-y-1 text-muted">
+          <span>{card.year === null ? `Рік: ${fmt.UNKNOWN}` : card.year}</span>
+          <span>{plain(release?.quality ?? null, "Якість")}</span>
+          <span>
+            {languages === null || languages === undefined
+              ? `Мови аудіо: ${fmt.UNKNOWN}`
+              : languages.length === 0
+                ? "Мови аудіо: немає"
+                : languages.join(", ")}
+          </span>
+        </p>
+        <div role="group" aria-label="Стан" className="mt-3 flex flex-wrap items-center gap-2">
+          {card.available && <Badge state="available" />}
+          {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
+          {card.watched && <Badge state="watched" />}
+          {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
+        </div>
+        {card.releases.length > 1 && (
+          <div role="group" aria-label="Роздача" className="mt-6 flex flex-wrap gap-2">
+            {card.releases.map((r, index) => (
+              <Button key={r.id} variant={index === selected ? "primary" : "secondary"} aria-pressed={index === selected} onClick={() => { setSelected(index); }}>
+                {r.name}
+              </Button>
+            ))}
+          </div>
+        )}
+        <div className="mt-6">
+          <Tabs
+            label="Дані тайтла"
+            tabs={[
+              { id: "file", label: "Файл", content: release === undefined ? <p>Роздач немає</p> : <FileTab release={release} /> },
+              { id: "history", label: "Історія", content: <HistoryTab card={card} /> },
+            ]}
+          />
+        </div>
+      </div>
+    </article>
+  );
+}
