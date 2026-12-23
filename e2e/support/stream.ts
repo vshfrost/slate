@@ -20,7 +20,7 @@ export async function stream(work: { title: string; ua: string; release: string;
     title: work.release, indexer: "Toloka", size: 1024 ** 3, seeders: 120, leechers: 3, categories: [{ id: 2000 }],
     magnetUrl: `magnet:?xt=urn:btih:${work.hash}`, infoHash: work.hash,
   }]);
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");

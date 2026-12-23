@@ -1,4 +1,4 @@
-# Той самий infra/ci/ci.sh, що й локально. Секрет: NOTIFICATOR_DEPLOY_KEY (deploy key notificator лише на читання, для E2E).
+# Той самий infra/ci/ci.sh, що й локально. Секретів не потребує.
 name: CI
 
 on:
@@ -8,9 +8,6 @@ on:
   workflow_dispatch:
   # Реліз (release.yml) проганяє той самий CI перед збіркою.
   workflow_call:
-    secrets:
-      NOTIFICATOR_DEPLOY_KEY:
-        required: true
 
 permissions:
   contents: read
@@ -32,25 +29,5 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: "0.12.23"
-      # Версію notificator задає infra/notificator.ref (лише SHA): його оновлення не потребує права workflow.
-      - name: Версія notificator
-        id: notificator
-        run: |
-          sha=$(cat infra/notificator.ref 2>/dev/null || true)
-          if [[ ! $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-            echo "::error file=infra/notificator.ref::Файл має містити лише SHA коміту notificator (40 або 64 малі hex-символи)"
-            exit 1
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      # E2E піднімає справжній notificator: його код — у приватному репо, читається deploy key.
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: vshfrost/notificator
-          ref: ${{ steps.notificator.outputs.sha }}
-          ssh-key: ${{ secrets.NOTIFICATOR_DEPLOY_KEY }}
-          path: .notificator
-          persist-credentials: false
       - name: CI
         run: infra/ci/ci.sh
-        env:
-          NOTIFICATOR_SRC: ${{ github.workspace }}/.notificator

@@ -31,7 +31,7 @@ async function acknowledgementEdits(query: string) {
 }
 
 const allSent = async () => JSON.stringify(await telegram.calls());
-const logs = () => serviceLog("app") + serviceLog("worker");
+const logs = () => serviceLog("app") + serviceLog("telegram") + serviceLog("worker");
 
 function expectNoSecrets(text: string): void {
   expect(text).not.toContain(PROWLARR_API_KEY);
@@ -47,7 +47,7 @@ test("назва в чаті → підтвердження → результа
   await prowlarr.releases(query, [release("Дюна 2024 2160p WEB-DL HDR Ukr", "a")]);
   await prowlarr.releases(other, [release("Dune 2024 2160p BDRemux DV", "b"), release("Dune 2024 trailer", "c")]);
 
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
 
   await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
   await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
@@ -91,7 +91,7 @@ test("/find з назвою в чаті шукає назву без самої 
 test("Prowlarr відповідає 500 → зрозуміле повідомлення, без ключів і адрес", async () => {
   const query = uniqueMarker("збій");
   await prowlarr.fail(query, 500);
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
   await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Prowlarr не відповідає");
   expect(await acknowledgementEdits(query)).toEqual([]);
   expectNoSecrets(await allSent());
@@ -102,8 +102,35 @@ test("Jellyfin відповідає 500 → пошук триває, у чаті
   const query = uniqueMarker("без-jellyfin");
   await jellyfin.title({ query, status: 500 });
   await prowlarr.releases(query, [release("Film 2024 1080p WEB-DL", "d")]);
-  await telegram.say(USER_ID, query);
+  await telegram.say(USER_ID, `/find ${query}`);
   await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Каталог не відповідає");
   expect((await sent()).join()).toContain("Українською");
   expectNoSecrets(logs());
+});
+
+test("/find → «Що шукати?» → відповідь → результат новим повідомленням з кнопками", async () => {
+  const query = uniqueMarker("дюна");
+  await catalog.title({ query, id: 693134, title: query, poster_path: "/dune.jpg", runtime: 166 });
+  await prowlarr.releases(query, [{
+    title: "Дюна 2024 2160p WEB-DL HDR Ukr", indexer: "Toloka", size: 20 * 1024 ** 3, seeders: 120, leechers: 3,
+    categories: [{ id: 2000 }], magnetUrl: `magnet:?xt=urn:btih:${"a".repeat(40)}`,
+  }]);
+
+  await telegram.say(USER_ID, "/find");
+  const question = async () => (await telegram.calls()).find((c) => c.body["reply_markup"]?.force_reply);
+  await expect.poll(question).toBeTruthy();
+  await telegram.say(USER_ID, query, undefined, (await question())!.message_id);
+
+  await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
+  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
+  const calls = await telegram.calls();
+  const acknowledged = calls.findIndex((c) => String(c.body["text"]).includes(`Зрозумів, шукаю ${query}`));
+  const result = calls.findIndex((c) => c.method === "sendPhoto");
+  expect(result).toBeGreaterThan(acknowledged);
+  expect(String(calls[result]!.body["caption"])).toContain("Українською");
+  const labels = calls[result]!.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
+  expect(labels).toEqual(["1", "⏳ Чекати"]);
+  // Підтвердження лишається як було: результат його не переписує.
+  const edits = calls.filter((c) => c.method.startsWith("editMessage") && c.message_id === calls[acknowledged]!.message_id);
+  expect(edits).toEqual([]);
 });

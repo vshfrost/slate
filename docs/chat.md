@@ -27,7 +27,7 @@ python -m bootstrap.telegram   # з теки app/; у контейнері — �
 
 Процесу потрібні `SLATE_DATABASE_URL`, `SLATE_CHAT_CHANNEL=telegram`, поля каналу й ті самі налаштування сервісів, що в app;
 міграції накочує app. У `infra/compose.yaml` цього процесу ще нема; в E2E він є
-(`infra/compose.e2e.telegram.yaml`, [testing.md](testing.md)).
+(`infra/compose.e2e.yaml`, [testing.md](testing.md)).
 
 - Беруться лише повідомлення й натискання з групи `SLATE_TELEGRAM_CHAT_ID`; особисті, чужі чати, боти й повідомлення без
   тексту ігноруються. `/команда@бот` з іменем цього бота (без урахування регістру) — та сама команда; команду для іншого
