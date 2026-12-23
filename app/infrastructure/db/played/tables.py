@@ -21,7 +21,7 @@ class PlayedRow(Base):
     season: Mapped[int | None]
     last_episode: Mapped[int | None]
     played_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), index=True)
-    # Стара нотатка запису: після міграції 0027 її місце — `title_notes`; колонка лишається для відкату.
+    # Стара нотатка запису: після міграції 0028 її місце — `title_notes`; колонка лишається для відкату.
     note: Mapped[str] = mapped_column(Text, server_default=text("''"))
     added_by: Mapped[UUID | None]
     work_id: Mapped[UUID | None] = mapped_column(
