@@ -173,7 +173,7 @@ describe("стіна: підвантаження під час прокрутк�
   it("нижній край → наступна частина дописується до наявних", async () => {
     open(pages(hundred));
     await card("Тайтл 1$");
-    expect(screen.getAllByRole("link")).toHaveLength(48 + 1); // 48 карток і «Кабінет» у меню
+    expect(within(screen.getByRole("list", { name: "Тайтли" })).getAllByRole("link")).toHaveLength(48);
     await reachBottom();
     await card("Тайтл 49$");
     expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "48"]);
@@ -259,7 +259,8 @@ describe("стіна: збої сервісів і API", () => {
 
 // Правило за точним списком селекторів: стіна пишеться у `styles.css` як текст, тож перевіряємо його як текст.
 function block(selector: string): string {
-  for (const [, list = "", body = ""] of css.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
+  const bare = css.replace(/\/\*[\s\S]*?\*\//g, "");
+  for (const [, list = "", body = ""] of bare.matchAll(/([^{}]+)\{([^{}]*)\}/g)) {
     if (list.split(",").some((s) => s.trim() === selector)) return body;
   }
   return "";

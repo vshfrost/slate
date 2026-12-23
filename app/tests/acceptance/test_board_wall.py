@@ -448,7 +448,8 @@ def small_poster(world: World, title: str) -> None:
 
 @then(parsers.parse("недоступне: {names}"))
 def unavailable(world: World, names: str) -> None:
-    expected = [name.strip() for name in names.split(",")]
+    codes = {"TorrServer": "torrserver", "qBittorrent": "qbittorrent"}
+    expected = [codes[name.strip()] for name in names.split(",")]
     assert world.response.json()["unavailable"] == expected
 
 
