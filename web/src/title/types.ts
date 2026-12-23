@@ -29,6 +29,8 @@ export type Release = {
 
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
 
+export type Note = { text: string; revision: number };
+
 export type TitleCard = {
   id: string;
   title: string;
@@ -41,4 +43,5 @@ export type TitleCard = {
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
+  note: Note;
 };

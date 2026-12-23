@@ -13,6 +13,7 @@ import { Tabs } from "../ui/Tabs";
 import { FileTab } from "./FileTab";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
+import { NoteTab } from "./NoteTab";
 import type { TitleCard } from "./types";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
@@ -134,6 +135,7 @@ function Content({ card }: { card: TitleCard }) {
           <Tabs
             label="Дані тайтла"
             tabs={[
+              { id: "note", label: "Нотатка", content: <NoteTab id={card.id} note={card.note} /> },
               { id: "file", label: "Файл", content: release === undefined ? <p>Роздач немає</p> : <FileTab release={release} /> },
               { id: "history", label: "Історія", content: <HistoryTab card={card} /> },
             ]}
