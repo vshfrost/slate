@@ -10,7 +10,7 @@ from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import DownloadsFolder, MediaServer
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
-from application.ports.torrents import Downloads, TorrentsUnavailable
+from application.ports.torrents import Downloads, DownloadTorrent, TorrentsUnavailable
 from application.ports.viewing import ViewingUnitOfWork
 from domain.identity.access import Action
 from domain.releases.ownership import DOWNLOAD_CATEGORY
@@ -88,15 +88,17 @@ class DownloadClicks:
                     DOWNLOAD_REMOVE_JOB, {"h": info_hash, "message_id": sent.id}
                 )
             else:
-                await self.downloads.remove(info_hash, with_files=False)
-                if (
-                    torrent.progress >= 1
-                ):  # скачане лишається в Jellyfin: тайтл «доступний»
-                    await mark_files(self.viewing, info_hash, kept=True)
-                await self._say(replies.removed(torrent.name, files=0))
+                await self._drop_torrent(torrent)
         except TorrentsUnavailable:
             await self._say(replies.UNAVAILABLE)
         return True
+
+    async def _drop_torrent(self, torrent: DownloadTorrent) -> None:
+        """Лише торент: файли лишаються, скачане повністю тримає тайтл «доступним» на борді."""
+        await self.downloads.remove(torrent.info_hash, with_files=False)
+        if torrent.progress >= 1:
+            await mark_files(self.viewing, torrent.info_hash, kept=True)
+        await self._say(replies.removed(torrent.name, files=0))
 
     async def _say(self, text: str) -> None:
         await self.messenger.send(replies.message(text))
