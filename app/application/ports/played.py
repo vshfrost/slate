@@ -22,7 +22,7 @@ class Played:
     season: int | None
     last_episode: int | None
     played_at: datetime
-    note: str = ""
+    note: str = ""  # нотатка тайтла; не зберігається в записі, її підставляє `PlayedNotes.overlay`
     added_by: UserId | None = None  # хто додав роздачу; None — невідомо
     work_id: UUID | None = None  # твір додавання; None — невідомо
 
@@ -45,10 +45,6 @@ class PlayedRepository(Protocol):
         ...
 
     async def set_work(self, played_id: UUID, work_id: UUID) -> None: ...
-
-    async def set_note(self, played_id: UUID, note: str, *, author: UserId) -> bool:
-        """`False` — запис додала не ця людина, нічого не записано."""
-        ...
 
 
 class PlayedUnitOfWork(UnitOfWork, Protocol):

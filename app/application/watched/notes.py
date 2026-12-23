@@ -1,7 +1,7 @@
 """Нотатка до перегляду: «📝» → відповідь на запитання бота (`telegram`)
 чи наступне повідомлення тієї ж людини (notificator: питати він не вміє).
 
-Пише лише той, хто додав роздачу (`played.added_by`); роль перевіряє use case чату.
+Нотатка належить тайтлу (`application/board/note.py`) і спільна з бордою; пише будь-хто, хто має доступ до чату.
 """
 
 from collections.abc import Callable
@@ -10,7 +10,7 @@ from datetime import timedelta
 from typing import Protocol
 from uuid import UUID
 
-from application.board.note import PlayedNotes
+from application.board.note import NotesWorld, PlayedNotes
 from application.ports.clock import Clock
 from application.ports.messenger import Messenger, Questioner
 from application.ports.played import Played, WatchedUnitOfWork
@@ -21,7 +21,7 @@ from domain.identity.ids import UserId
 WAIT_FOR = timedelta(minutes=10)  # забуте «📝» не зʼїсть пошук через день
 
 
-class NotesUnitOfWork(WatchedUnitOfWork, QuestionsUnitOfWork, Protocol):
+class NotesUnitOfWork(WatchedUnitOfWork, QuestionsUnitOfWork, NotesWorld, Protocol):
     pass
 
 
@@ -36,9 +36,8 @@ class WatchedNotes:
     async def ask(self, user_id: UserId, view_id: UUID) -> None:
         async with self.uow() as tx:
             found = await tx.played.get(view_id)
-            allowed = found is not None and found.added_by == user_id
             if self.questioner is None:
-                if allowed:
+                if found is not None:
                     await tx.viewing.await_note(user_id, view_id, self.clock.now())
                 else:
                     # Текст після відмови не має лягти в запис, обраний раніше.
@@ -46,8 +45,6 @@ class WatchedNotes:
                 await tx.commit()
         if found is None:
             text = replies.GONE
-        elif not allowed:
-            text = replies.NOT_AUTHOR
         elif self.questioner is not None:
             await self._question(self.questioner, user_id, found)
             return
@@ -84,15 +81,11 @@ class WatchedNotes:
             return None
         return awaited[0]
 
-    async def write(self, user_id: UserId, view_id: UUID, note: str) -> None:
+    async def write(self, view_id: UUID, note: str) -> None:
         async with self.uow() as tx:
             found = await tx.played.get(view_id)
-            written = await tx.played.set_note(view_id, note.strip(), author=user_id)
+            if found is not None:
+                await self.titles.write(tx, found, note)
             await tx.commit()
-        if found is None:
-            text = replies.GONE
-        elif not written:
-            text = replies.NOT_AUTHOR
-        else:
-            text = replies.noted(replies.name(found))
+        text = replies.GONE if found is None else replies.noted(replies.name(found))
         await self.messenger.send(replies.message(text))
