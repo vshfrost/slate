@@ -85,7 +85,7 @@ class SqlAlchemyUnitOfWork:
 
     @property
     def notes(self) -> SqlAlchemyNotesRepository:
-        raise NotImplementedError
+        return SqlAlchemyNotesRepository(self.session)
 
     @property
     def played(self) -> SqlAlchemyPlayedRepository:

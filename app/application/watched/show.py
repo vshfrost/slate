@@ -20,7 +20,7 @@ class WatchedList:
     uow: Callable[[], ListUnitOfWork]
     messenger: Messenger
     zone: ZoneInfo
-    titles: PlayedNotes | None = None
+    titles: PlayedNotes
 
     async def show(self) -> None:
         """Нове повідомлення. Кнопки несуть його id, тож зʼявляються редагуванням."""

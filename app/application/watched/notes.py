@@ -30,7 +30,7 @@ class WatchedNotes:
     uow: Callable[[], NotesUnitOfWork]
     messenger: Messenger
     clock: Clock
-    titles: PlayedNotes | None = None
+    titles: PlayedNotes
     questioner: Questioner | None = None
 
     async def ask(self, user_id: UserId, view_id: UUID) -> None:
