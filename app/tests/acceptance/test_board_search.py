@@ -193,6 +193,14 @@ def runtime_unknown(catalog: FakeCatalog) -> None:
     catalog.runtime = None
 
 
+@given(parsers.parse('каталог пропонує для «Чекати» твір "{title}" з id {tmdb_id:d}'))
+def catalog_offers(catalog: FakeCatalog, title: str, tmdb_id: int) -> None:
+    """Точний збіг із запитом: тоді «Чекати» питає «це той твір?», а не дає вибирати."""
+    catalog.options[title, "en-US"] = [
+        TitleMatch(tmdb_id=tmdb_id, kind="movie", title=title)
+    ]
+
+
 @given("каталог недоступний")
 def catalog_down(catalog: FakeCatalog) -> None:
     catalog.down = True
@@ -309,7 +317,8 @@ def run_all(world: World) -> None:
     world.run_everything()
 
 
-@when(parsers.parse("минає {hours:d} годин"))
+@given(parsers.parse("проходить {hours:d} годин"))
+@when(parsers.parse("проходить {hours:d} годин"))
 def hours_pass(world: World, hours: int) -> None:
     world.clock.advance(timedelta(hours=hours))
 
@@ -667,12 +676,36 @@ def wait_proposal(world: World, title: str, tmdb_id: int) -> None:
     assert (body["work"]["title"], body["work"]["tmdb_id"]) == (title, tmdb_id)
 
 
+@then(
+    parsers.parse(
+        'пропозиція «Чекати»: вибрати з варіантів, перший "{title}" з id {tmdb_id:d}'
+    )
+)
+def wait_choice(world: World, title: str, tmdb_id: int) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert body["status"] == "choose"
+    assert (body["options"][0]["title"], body["options"][0]["tmdb_id"]) == (
+        title,
+        tmdb_id,
+    )
+
+
 @then(parsers.parse('пропозиція «Чекати» не вдалась зі словами "{text}"'))
 def wait_failed(world: World, text: str) -> None:
     assert world.response.status_code == 200, world.response.text
     body = world.response.json()
     assert body["status"] == "catalog_down"
     assert text in body["message"]
+
+
+@then("у листі очікування нема записів")
+def waitlist_empty(world: World) -> None:
+    async def read() -> int:
+        async with world.container.unit_of_work() as tx:
+            return len(await tx.waitlist.all())
+
+    assert world.client.portal.call(read) == 0  # type: ignore[union-attr]
 
 
 @then("у листі очікування один запис")
