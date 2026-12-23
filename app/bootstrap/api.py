@@ -58,20 +58,17 @@ def allowed_hosts(settings: Settings) -> tuple[str, ...]:
 
 
 def _prowlarr_listener(
-    container: Container, proxy: ASGIApp
+    container: Container, proxy: ASGIApp, *, listen: bool
 ) -> AbstractAsyncContextManager[None]:
-    """Порт проксі Prowlarr слухає сам slate. У `test` порт не займається: там проксі перевіряють без мережі."""
+    """Порт проксі Prowlarr слухає сам slate; `listen=False` — порт не займається (тести йдуть без мережі)."""
     port = container.prowlarr_board.proxy_port
-    if (
-        port is None
-        or not container.prowlarr_board.connected
-        or container.settings.environment == "test"
-    ):
+    if not listen or port is None or not container.prowlarr_board.connected:
         return nullcontext()
     return serve_prowlarr_proxy(proxy, host=container.settings.api_host, port=port)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Без `settings` (запуск `uvicorn --factory`) налаштування беруться з оточення, і slate сам слухає порт проксі Prowlarr."""
     container = build_container(settings if settings is not None else Settings())
 
     proxy = create_prowlarr_proxy(
@@ -80,7 +77,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with _prowlarr_listener(container, proxy):
+        async with _prowlarr_listener(container, proxy, listen=settings is None):
             yield
         await container.engine.dispose()
 
