@@ -29,7 +29,7 @@
 | стіна | `GET /board/titles` |
 | тайтл | `GET /board/titles/<id>` (повна картка, нижче) |
 | пошук | `GET /board/searches/<id>` (свій екран, нижче) |
-| лист очікування | `GET /board/waitlist` |
+| лист очікування | `GET /board/waitlist` (власна сторінка, [нижче](#лист-очікування)) |
 | кабінет | `GET /board/account` |
 | налаштування (форма) | `GET` і `PUT /board/settings` |
 
@@ -45,16 +45,16 @@
 
 ```json
 {"items": [{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster?size=small",
-            "available": true, "downloading": null, "watched": false}],
+            "available": true, "downloading": null, "watched": false, "found": false, "wishlist": false}],
  "total": 120, "unavailable": ["torrserver"]}
 ```
 
 Що на стіні (один тайтл — одна картка, незалежно від кількості додавань, роздач і сезонів):
 
-- усі додавання з журналу, переглянуте з Jellyfin ([played.md](played.md)), торенти TorrServer і qBittorrent, яких нема в журналі. Тимчасовий торент перевірки (`slate-check`) і чужі категорії qBittorrent не показуються, лист очікування — теж.
+- усі додавання з журналу, переглянуте з Jellyfin ([played.md](played.md)), торенти TorrServer і qBittorrent, яких нема в журналі, і знайдене з листа очікування (див. нижче). Тимчасовий торент перевірки (`slate-check`) і чужі категорії qBittorrent не показуються; лист очікування — теж, крім знайденого.
 - Картка — твір (`works`): додавання й перегляди одного твору зливаються. Без твору картку впізнають за назвою без літер-розділників; з назвою роздачі (`Severance.S01.1080p`) береться лише початок до року, сезону чи якості (`domain/works/release_head.py`). Назва, що збіглася з твором, приєднується до нього.
 - Порядок: новіші першими за часом додавання (без нього — перегляду). Торенти поза журналом дати не мають і стоять першими.
-- Значки: `available` — торент є в TorrServer чи докачаний у qBittorrent; `downloading` — найменший відсоток серед роздач тайтла, що качаються (0–99); `watched` — є запис переглянутого. Можуть бути всі разом.
+- Значки: `available` — торент є в TorrServer чи докачаний у qBittorrent; `downloading` — найменший відсоток серед роздач тайтла, що качаються (0–99); `watched` — є запис переглянутого; `found` — з листа очікування знайшлася роздача, і людина ще не вирішила (значок «Знайдено»); `wishlist` — твір додано з листа очікування (значок лишається назавжди). Можуть бути всі разом. Знайдений тайтл, що вже є на стіні, лишається одним постером ([waitlist.md](waitlist.md#борда)).
 - `poster` — мала копія slate лише коли вона збережена; інакше `null`, і борда малює «Без постера».
 - Недоступний TorrServer чи qBittorrent не ламає відповідь: його назва (`torrserver`, `qbittorrent`) у `unavailable`, а борда над стіною каже, який значок може бути неточним.
 
@@ -70,7 +70,7 @@
 
 ```json
 {"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster", "available": true, "downloading": null,
- "watched": false, "origin": "slate", "unavailable": [],
+ "watched": false, "wishlist": false, "origin": "slate", "found": null, "unavailable": [],
  "releases": [{"id": "<hash>", "name": "…", "quality": "2160p", "audio_languages": ["UA", "EN"],
                "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "HDR10", "frame_rate": 23.976, "bitrate": 45000000},
                "audio": [{"language": "EN", "codec": "truehd", "channels": 8, "bitrate": null, "title": null, "spatial": "Dolby Atmos"}],
@@ -82,7 +82,8 @@
 
 - **Невідоме — `null`, порожній перелік — `[]`**: борда пише «невідомо» і «немає». Нуль лишається нулем лише там, де його справді виміряно (`seeders: 0`).
 - **Роздача — один hash.** Повторні додавання не множать роздачі, а додають рядки `history`; дані файлу беруться з найновішого додавання. Роздачі — найновіші першими; торенти поза журналом мають лише hash і назву з TorrServer чи qBittorrent, решта `null`.
-- `origin`: `slate` — є додавання; `outside` — торент є, додавань нема; `watched` — лише перегляд, роздач нема. В останніх двох історія порожня, і вкладка «Історія» каже, чому.
+- `origin`: `slate` — є додавання; `outside` — торент є, додавань нема; `watched` — лише перегляд, роздач нема; `found` — лише знайдене з листа, нічого не додано. В останніх трьох історія порожня, і вкладка «Історія» каже, чому.
+- `found` — `null` чи `{"id": "<запис листа>", "rows": [{"n": 1, "quality": "2160p WEB-DL", "ua": true, "size": 4e10, "seeders": 12}]}`. Картка показує роздачі з «Стрімити» і «Скачати» (`POST /board/waitlist/<id>/rows/<n>`) та «Ще чекаємо» (`POST …/keep`, [waitlist.md](waitlist.md#борда)).
 - `poster` — повна копія slate (`/works/<id>/poster`), без неї `null`. `history[].who` — ім'я з чату чи `null`; `channel` — `board`, `telegram`, `notificator` чи `null`; `method` — `stream` чи `download`.
 - `remux`: `done`, `clean`, `skipped`, `failed`; борда пише «готово», «не потрібен», «пропущено: кілька відеофайлів», «помилка».
 
@@ -104,6 +105,15 @@
 - Дія рядка (`stream`, `download`, `ask`) шле `POST /board/searches/<id>/rows/<n>`; `ask` чи відповідь `needs_confirmation` відкривають питання «Стрімити, скачати чи ні?». Роздача, яку вже додано (`added`), кнопки дії не має.
 - «Чекати» (`Wait`) питає «Це той фільм?» чи дає вибрати з варіантів і лише потім додає в лист очікування.
 - Тести — `web/tests/search.test.tsx`, мережа підмінена (`fetch`).
+
+## Лист очікування
+
+Код — `web/src/waitlist/` (`WaitlistPage`, `AddByName`, `api.ts`), знайдене в картці — `web/src/title/FoundActions.tsx`. Розділ `/wait` має форму «Назва» з «Знайти», а під нею список лише незнайденого: постер (нема — «Без постера»), назва, рік, «Сезон N», «Додано <дата>» і «Прибрати».
+
+- «Знайти» питає `GET /board/waitlist/proposal`: «Це той фільм?» («Це той серіал?», «Чекаємо сезон N») з «Так» і «Ні» чи варіанти з «Жоден». Додає лише «Так» чи вибраний варіант (`POST /board/waitlist`): «Додано в лист очікування», «Цей твір уже чекаємо» чи причина «не додано».
+- «Прибрати» відкриває вікно підтвердження; запит іде лише після «Прибрати» у ньому.
+- Порожній лист — «Лист очікування порожній», а форма лишається. Мережа чи відповідь не 2xx — «Не вдалося завантажити» з «Повторити».
+- Тести — `web/tests/waitlist.test.tsx`, мережа підмінена; API — BDD `board_waitlist.feature`.
 
 ## Кабінет
 
@@ -197,7 +207,7 @@ npm --prefix web run build        # tsc і vite build у web/dist
 | `Button` | `variant`: `primary`, `secondary` (типово), `ghost`, `danger`; `type="button"` типово; від 44 px |
 | `Field` | поле з видимим підписом; `error` читається з полем і оголошується (`role="alert"`) |
 | `Tabs` | вкладки зі стрілками, Home і End; у фокусі лише вибрана |
-| `Badge` | значок стану тайтла: `available`, `downloading` (з `percent`), `watched`, `wishlist`, `found`, `waiting` |
+| `Badge` | значок стану тайтла: `available`, `downloading` (з `percent`), `watched`, `wishlist`, `found`, `waiting` (`wishlist` і `found` — із листа очікування; `waiting` ще нічого не показує) |
 | `Progress` | смуга прогресу, значення обрізається до 0–100 |
 | `EmptyState` | порожній стан чи статус (`role="status"`) |
 | `NoPoster` | заглушка «Без постера» (напис уже на зображенні) |
