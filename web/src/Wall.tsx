@@ -3,6 +3,7 @@ import { Link, useNavigate } from "react-router";
 
 import { loadWall, type WallItem, type WallPage } from "./api";
 import { OUTAGES } from "./outages";
+import { POLL_MS } from "./poll";
 import { preloadCard, withinWait } from "./title/preload";
 import { canAnimate, openCard } from "./transition";
 import { Badge } from "./ui/Badge";
@@ -60,6 +61,28 @@ function WallData({ retry }: { retry: () => void }) {
         setState((s) => (s.kind === "ready" ? { ...s, more: "error" } : { kind: "error" }));
       },
     );
+  }, []);
+
+  // Стіна жива: відсотки скачування, значок «доступно» й прибрані (також з Telegram) тайтли оновлюються самі.
+  // Оновлюється вже підвантажене, без зайвого: прокрутка й підвантаження не збиваються.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const current = signal.current;
+      if (current === null || busy.current || loaded.current === 0 || document.hidden) return;
+      busy.current = true;
+      loadWall(0, current, loaded.current).then(
+        (page) => {
+          busy.current = false;
+          if (page === null) return;
+          loaded.current = page.items.length;
+          setState((s) => (s.kind === "ready" ? { kind: "ready", page, more: s.more } : s));
+        },
+        () => {
+          busy.current = false; // збій оновлення лишає на екрані те, що вже є
+        },
+      );
+    }, POLL_MS);
+    return () => { clearInterval(timer); };
   }, []);
 
   const loadMore = useCallback(() => {

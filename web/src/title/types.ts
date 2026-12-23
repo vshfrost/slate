@@ -25,7 +25,13 @@ export type Release = {
   download_seconds: number | null;
   download_complete: boolean | null;
   remux: string | null;
+  streaming: boolean;
+  kept: boolean;
+  download: Download | null;
 };
+
+// Скачування slate у qBittorrent: живі дані, не з журналу. `eta`: `null` — невідомо.
+export type Download = { percent: number; speed: number; eta: number | null; remux: string | null };
 
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
 
