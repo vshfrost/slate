@@ -23,7 +23,7 @@ const step = (view: TorrentView) => STEPS.findIndex(([stage]) => stage === view.
 
 // Порада сервера → яка кнопка рекомендована; решта порад («не брати», «мало даних») нічого не підсвічує.
 function recommended(advice: string | null): "stream" | "download" | null {
-  if (advice === null || advice.startsWith("🔴") || advice.startsWith("🔵 мало")) return null;
+  if (advice === null || advice.startsWith("🔴") || advice.includes("мало даних")) return null;
   if (advice.includes("скачати")) return "download";
   return advice.includes("стрім") ? "stream" : null;
 }
