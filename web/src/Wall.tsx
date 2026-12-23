@@ -180,6 +180,8 @@ function Card({ item }: { item: WallItem }) {
         {item.available && <Badge state="available" />}
         {item.downloading !== null && <Badge state="downloading" percent={item.downloading} />}
         {item.watched && <Badge state="watched" />}
+        {item.found && <Badge state="found" />}
+        {item.wishlist && <Badge state="wishlist" />}
       </span>
     </Link>
   );
