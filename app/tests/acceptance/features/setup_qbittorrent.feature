@@ -92,3 +92,45 @@
     І у qBittorrent досі є торент "Dune.2021.2160p"
     І конфіг qBittorrent має рядок "Connection\PortRangeMin=51413"
     І у файлі налаштувань "SLATE_QBIT_PASSWORD" дорівнює "s3cret-pass"
+
+  Сценарій: qBittorrent з борди: власний порт веб-інтерфейсу слухає лише сервер
+    Дано qBittorrent ще не запускався
+    І на питання "SLATE_QBIT_USER" відповідь "slate"
+    І на питання "SLATE_QBIT_PASSWORD" відповідь "s3cret-pass"
+    І на питання "SLATE_QBIT_SAVE_PATH" відповідь "/srv/media/downloads"
+    Коли запускають крок "qbittorrent"
+    Тоді конфіг на момент першого старту має "WebUI\Address=127.0.0.1"
+    І ufw не дозволяє порт 8080
+
+  Сценарій: qBittorrent з борди: майстер відкриває порт проксі лише для домашньої мережі
+    Дано у файлі налаштувань "SLATE_LAN_CIDR=192.168.1.0/24"
+    І qBittorrent ще не запускався
+    І на питання "SLATE_QBIT_USER" відповідь "slate"
+    І на питання "SLATE_QBIT_PASSWORD" відповідь "s3cret-pass"
+    І на питання "SLATE_QBIT_SAVE_PATH" відповідь "/srv/media/downloads"
+    Коли запускають крок "qbittorrent"
+    Тоді у файлі налаштувань "SLATE_QBIT_PROXY_PORT" дорівнює "8093"
+    І ufw дозволяє порт 8093 з "192.168.1.0/24"
+    І ufw не дозволяє порт 8080
+
+  Сценарій: qBittorrent з борди: повторний крок не дублює правило й не міняє свій порт проксі
+    Дано у файлі налаштувань "SLATE_LAN_CIDR=192.168.1.0/24\nSLATE_QBIT_PROXY_PORT=8130"
+    І qBittorrent ще не запускався
+    І на питання "SLATE_QBIT_USER" відповідь "slate"
+    І на питання "SLATE_QBIT_PASSWORD" відповідь "s3cret-pass"
+    І на питання "SLATE_QBIT_SAVE_PATH" відповідь "/srv/media/downloads"
+    І крок "qbittorrent" уже пройдено
+    І на питання "keep:qbittorrent" відповідь "ні"
+    І на питання "keep:SLATE_QBIT_PASSWORD" відповідь "так"
+    Коли запускають крок "qbittorrent" ще раз
+    Тоді у файлі налаштувань "SLATE_QBIT_PROXY_PORT" дорівнює "8130"
+    І ufw має рівно 1 правило для порту 8130
+
+  Сценарій: qBittorrent з борди: без відомої домашньої мережі порт проксі не відкривається
+    Дано qBittorrent ще не запускався
+    І на питання "SLATE_QBIT_USER" відповідь "slate"
+    І на питання "SLATE_QBIT_PASSWORD" відповідь "s3cret-pass"
+    І на питання "SLATE_QBIT_SAVE_PATH" відповідь "/srv/media/downloads"
+    Коли запускають крок "qbittorrent"
+    Тоді у файлі налаштувань немає "SLATE_QBIT_PROXY_PORT"
+    І майстер каже, що порт проксі qBittorrent не відкрито: "не знаю домашньої мережі"

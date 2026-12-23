@@ -32,6 +32,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger, Questioner
 from application.prowlarr_board.access import BoardAccess
 from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
+from application.qbittorrent_board.board import QBittorrentBoard, QBittorrentLogin
 from application.remux.run import AutoRemux
 from application.search.check import CheckFile, SearchCheck
 from application.search.clicks import SearchClicks
@@ -79,6 +80,7 @@ from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
+from infrastructure.media.qbittorrent_web import QBittorrentWebSession
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
@@ -107,6 +109,7 @@ class Container:
     board_author: BoardAuthor
     account_desk: AccountDesk
     prowlarr_board: ProwlarrBoard
+    qbittorrent_board: QBittorrentBoard
     # Use case-и без власного стану: UoW створюється на кожну операцію.
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
@@ -316,6 +319,17 @@ def build_container(settings: Settings) -> Container:
                 settings.prowlarr_user, settings.prowlarr_password.get_secret_value()
             ),
             proxy_port=settings.prowlarr_proxy_port,
+        ),
+        qbittorrent_board=QBittorrentBoard(
+            BoardAccess(clock, lambda: secrets.token_urlsafe(32)),
+            QBittorrentWebSession(
+                base_url=str(settings.qbit_url),
+                timeout=settings.qbit_web_timeout_seconds,
+            ),
+            login=QBittorrentLogin(
+                settings.qbit_user, settings.qbit_password.get_secret_value()
+            ),
+            proxy_port=settings.qbit_proxy_port,
         ),
         account_desk=AccountDesk(
             version=settings.version,

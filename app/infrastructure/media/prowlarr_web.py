@@ -16,7 +16,7 @@ logger = logging.getLogger(__name__)
 _COOKIE = "ProwlarrAuth"
 _CHUNK = 64 * 1024
 # Це з'єднання рахується окремо для кожного запиту, тож такі заголовки браузера Prowlarr не потрібні.
-_HOP_BY_HOP = frozenset(
+HOP_BY_HOP = frozenset(
     {
         "connection",
         "keep-alive",
@@ -62,12 +62,12 @@ class ProwlarrWebSession:
         headers: Sequence[tuple[str, str]],
         body: bytes,
     ) -> WebResponse:
-        sent = [(n, v) for n, v in headers if n.lower() not in _HOP_BY_HOP]
+        sent = [(n, v) for n, v in headers if n.lower() not in HOP_BY_HOP]
         response = self._request(method, target, sent, body)
         return WebResponse(
             status=response.status,
             headers=[(n, v) for n, v in response.getheaders()],
-            body=_read(response),
+            body=read_chunks(response),
             close=response.close,
         )
 
@@ -86,8 +86,8 @@ class ProwlarrWebSession:
             connection.putrequest(
                 method,
                 target,
-                skip_host=_has(headers, "host"),
-                skip_accept_encoding=_has(headers, "accept-encoding"),
+                skip_host=has_header(headers, "host"),
+                skip_accept_encoding=has_header(headers, "accept-encoding"),
             )
             for name, value in headers:
                 connection.putheader(name, value)
@@ -102,11 +102,11 @@ class ProwlarrWebSession:
             raise ProwlarrWebUnavailable from None
 
 
-def _has(headers: Sequence[tuple[str, str]], name: str) -> bool:
+def has_header(headers: Sequence[tuple[str, str]], name: str) -> bool:
     return any(header.lower() == name for header, _ in headers)
 
 
-def _read(response: http.client.HTTPResponse) -> Iterator[bytes]:
+def read_chunks(response: http.client.HTTPResponse) -> Iterator[bytes]:
     try:
         while chunk := response.read1(_CHUNK):
             yield chunk

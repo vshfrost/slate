@@ -18,6 +18,7 @@ services:
     ports: !override
       - "127.0.0.1:18000:8000"
       - "127.0.0.1:18089:18089"
+      - "127.0.0.1:18090:18090"
     depends_on:
       postgres: { condition: service_healthy }
       fake-telegram: { condition: service_healthy }
