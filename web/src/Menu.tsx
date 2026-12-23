@@ -1,5 +1,7 @@
-import { useRef, useState, type ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
+
+import { Window } from "./ui/Window";
 
 const ICON = "size-6 fill-none stroke-current stroke-[1.25]";
 const ITEM =
@@ -21,22 +23,19 @@ const CLOCK = <Svg><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3 2" /></S
 const USER = <Svg><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></Svg>;
 
 // Меню завжди праворуч. Підписів нема на екрані, але назва кожного пункту є в доступному імені.
-export function Menu() {
+// unread — число нових сповіщень для лічильника на дзвіночку.
+export function Menu({ unread = 0 }: { unread?: number }) {
   const [open, setOpen] = useState<string | null>(null);
-  const trigger = useRef<HTMLButtonElement | null>(null);
 
-  const toggle = (name: string, button: HTMLButtonElement) => {
-    trigger.current = button;
-    setOpen(name);
-  };
-  const close = () => {
-    setOpen(null);
-    trigger.current?.focus();
-  };
-  const panelButton = (name: string, icon: ReactNode) => (
-    <button key={name} type="button" aria-label={name} aria-haspopup="dialog" aria-expanded={open === name}
-      className={ITEM} onClick={(event) => { toggle(name, event.currentTarget); }}>
+  const panelButton = (name: string, icon: ReactNode, count = 0) => (
+    <button key={name} type="button" aria-label={count > 0 ? `${name}, нових: ${String(count)}` : name} aria-haspopup="dialog"
+      aria-expanded={open === name} className={`${ITEM} relative`} onClick={() => { setOpen(name); }}>
       {icon}
+      {count > 0 && (
+        <span aria-hidden="true" className="absolute top-1.5 right-1.5 grid min-w-5 place-items-center rounded-full bg-accent px-1 text-xs font-semibold text-bg">
+          {count > 99 ? "99+" : count}
+        </span>
+      )}
     </button>
   );
 
@@ -45,24 +44,14 @@ export function Menu() {
       <nav aria-label="Меню" className="fixed inset-y-0 right-0 z-10 flex w-menu flex-col items-center gap-2 border-l border-line bg-bg py-4">
         {PANELS.map(({ name, icon }) => panelButton(name, icon))}
         <NavLink to="/wait" aria-label="Лист очікування" className={ITEM}>{CLOCK}</NavLink>
-        {panelButton("Сповіщення", BELL)}
+        {panelButton("Сповіщення", BELL, unread)}
         <NavLink to="/account" aria-label="Кабінет" className={ITEM}>{USER}</NavLink>
       </nav>
-      {open !== null && <Panel name={open} onClose={close} />}
+      {open !== null && (
+        <Window title={open} onClose={() => { setOpen(null); }}>
+          <p className="text-muted">Ця частина з’явиться пізніше.</p>
+        </Window>
+      )}
     </>
-  );
-}
-
-function Panel({ name, onClose }: { name: string; onClose: () => void }) {
-  return (
-    <div role="dialog" aria-label={name} aria-modal="false"
-      onKeyDown={(event) => { if (event.key === "Escape") onClose(); }}
-      className="fixed top-4 right-24 z-20 w-96 rounded-window border border-line bg-surface p-6 shadow-2xl">
-      <h2 className="font-heading text-xl font-light">{name}</h2>
-      <p className="mt-2 text-muted">Ця частина з’явиться пізніше.</p>
-      <button type="button" autoFocus onClick={onClose} className="mt-4 min-h-11 rounded-full border border-line px-6 font-medium">
-        Закрити
-      </button>
-    </div>
   );
 }

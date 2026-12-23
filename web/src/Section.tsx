@@ -1,6 +1,8 @@
 import { useEffect, useState, type ReactNode } from "react";
 
 import { loadSection, type Loaded } from "./api";
+import { Button } from "./ui/Button";
+import { EmptyState } from "./ui/EmptyState";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
 
@@ -36,22 +38,20 @@ function SectionData({ path, retry }: { path: string; retry: () => void }) {
 function body(state: State, retry: () => void): ReactNode {
   switch (state.kind) {
     case "loading":
-      return <p role="status" className="text-muted">Завантаження…</p>;
+      return <EmptyState>Завантаження…</EmptyState>;
     case "empty":
-      return <p role="status" className="text-muted">Тут поки нічого немає</p>;
+      return <EmptyState>Тут поки нічого немає</EmptyState>;
     case "ready":
       return (
-        <p role="status">
+        <EmptyState>
           {Array.isArray(state.data) ? `Записів: ${String(state.data.length)}` : "Дані завантажено"}
-        </p>
+        </EmptyState>
       );
     case "error":
       return (
         <div role="alert" className="flex items-center gap-4 text-danger">
           <p>Не вдалося завантажити. Перевір, що slate працює, і спробуй ще раз.</p>
-          <button type="button" onClick={retry} className="min-h-11 rounded-full border border-line px-6 font-medium text-text">
-            Повторити
-          </button>
+          <Button onClick={retry}>Повторити</Button>
         </div>
       );
   }
