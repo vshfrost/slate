@@ -31,6 +31,7 @@
 | пошук | `GET /board/searches/<id>` (свій екран, нижче) |
 | лист очікування | `GET /board/waitlist` |
 | кабінет | `GET /board/account` |
+| налаштування (форма) | `GET` і `PUT /board/settings` |
 
 - 404 чи порожня відповідь (`[]`, `{}`, `null`) — «Тут поки нічого немає».
 - Мережа чи відповідь не 2xx — повідомлення «Не вдалося завантажити» з кнопкою «Повторити».
@@ -74,7 +75,7 @@
 
 ## Кабінет
 
-Код — `web/src/account/`, API — `GET /board/account`, `/board/prowlarr/access` і `/board/qbittorrent/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `board_qbittorrent.py`, `application/account/desk.py`). Налаштування лише для перегляду: полів нема, кнопки лише дві — Prowlarr і qBittorrent; зміна налаштувань — окрема задача (SL-119).
+Код — `web/src/account/`, API — `GET /board/account`, `/board/prowlarr/access` і `/board/qbittorrent/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `board_qbittorrent.py`, `application/account/desk.py`). Налаштування «Пошук і перегляд» правляться формою ([нижче](#налаштування-пошуку-й-перегляду)); решта кабінету лише для перегляду.
 
 | Що | Звідки |
 |---|---|
@@ -84,11 +85,31 @@
 | qBittorrent | четверта картка «Сервісів», теж кнопка: той самий доступ із сигналом, але відкрито лише чергу, паузу, продовження й обмеження швидкості, налаштування й плагіни пошуку закриті сервером ([qbittorrent-board.md](qbittorrent-board.md)). `qbittorrent: {available, command}` у відповіді: `available: false` — картка без кнопки з командою `slate setup qbittorrent` |
 | «Місце на диску» | `used_bytes` — скачування категорії `slate` у qBittorrent (магнет без метаданих — розмір з історії, як у [скачуванні](download.md)); `limit_bytes` — `SLATE_DOWNLOAD_LIMIT_GB`; `available_bytes` — менше з «межа мінус зайняте (не менше 0)» і вільного на диску, вільне невідоме → лише залишок межі |
 | Telegram | свій бот (`SLATE_CHAT_CHANNEL=telegram`): `getMe` і `getChat` дають бота й назву групи. Інакше (канал не вибрано чи notificator) — «Не підключено» і команда `slate setup telegram` |
-| «Пошук і перегляд» | чинні [налаштування з бази](setup.md): вимкнені трекери, час листа й серій, часовий пояс, ремукс, перетворення Dolby Vision |
+| «Пошук і перегляд» | чинні [налаштування з бази](setup.md): вимкнені трекери, час листа й серій, часовий пояс, ремукс, перетворення Dolby Vision; кнопка «Редагувати» відкриває форму |
 
 - Збій сервісу не закриває кабінет: відповідь 200, частина сервісу `null` (`disk`) чи без назв (`telegram.group`/`bot`), у `problems` — `{service, text}` (qBittorrent, Telegram), на борді вони в блоці `role="alert"` угорі, а місце й назви читаються «невідоме»/«невідомо». Не відповів сам slate — звичайна помилка розділу з «Повторити».
 - У відповідях API токенів, ключів і паролів нема: кожне поле названо явно, налаштування середовища цілком не віддаються. Нове поле додавай, лише переконавшись, що воно не секрет; тест «Токенів, ключів і паролів нема у відповіді» (`board_account.feature`) стереже це.
 - Тести — BDD `board_account.feature` (API з фейками qBittorrent і Telegram Bot API), `web/tests/account.test.tsx`, `prowlarr.test.tsx` і `qbittorrent.test.tsx`. Доступ до обох сервісів — один код `web/src/access/ServiceAccess.tsx`, у кожного свій стан.
+
+## Налаштування пошуку й перегляду
+
+Код — `web/src/account/SettingsForm.tsx`, `settingsApi.ts`; API — `app/infrastructure/http/board_settings.py`, `application/settings/board.py`. Налаштування спільні для всіх і діють без перезапуску ([setup.md](setup.md#налаштування-в-базі)); решта борд бачить нові значення, коли відкриває кабінет чи форму.
+
+«Редагувати» щоразу читає `GET /board/settings` (а не значення, з якими відкрито кабінет) і відкриває вікно з формою:
+
+```json
+{"revision": "9f2c1a4b7d3e5a60",
+ "settings": {"disabled_trackers": ["Rutracker"], "wait_times": ["09:00", "18:00"], "series_times": ["09:00", "18:00"],
+              "timezone": "Europe/Kyiv", "remux": true, "remux_dv": false},
+ "trackers": ["Rutracker", "Toloka"]}
+```
+
+- `trackers` — назви увімкнених трекерів Prowlarr (`GET /api/v1/indexer`) разом із вимкненими в slate, яких Prowlarr уже не віддає. Форма показує прапорці, у базу йдуть **вимкнені** (`disabled_trackers`). `null` — Prowlarr не відповів: форма каже про це, трекери не показує й не надсилає, решту зберегти можна.
+- «Зберегти» — `PUT /board/settings` з `revision` і всіма шістьма полями (`disabled_trackers` необов'язкове). Відповідь — той самий вигляд, що в `GET`; кабінет показує нові значення, вікно закривається. «Скасувати» чи Escape нічого не надсилають.
+- Перевірка однакова в формі й на сервері; відмова — 422 з `field_errors`, пояснення біля поля, нічого не збережено (усе або нічого): жодного ввімкненого трекера (`disabled_trackers`), час не `ГГ:ХХ`, не два часи чи вони однакові (`wait_times`, `series_times`), невідома зона (`timezone`), ремукс вимкнено, а перетворення Dolby Vision ввімкнено (`remux_dv`). Трекери при мовчазному Prowlarr змінити не можна: 422 `disabled_trackers`.
+- Ремукс вимкнено → прапорець Dolby Vision недоступний і знятий, на сервер іде `remux_dv: false`.
+- `revision` — відбиток шести значень. `PUT` зі застарілим відбитком — 409 `settings_changed`, нічого не записано: форма перечитує значення, показує їх із поясненням і зберігає ще раз з новою ревізією. Перевірка й запис — у одній транзакції під `pg_advisory_xact_lock`, тож двоє одночасних збережень не перетруться. Записуються лише змінені значення, тож час розкладу не зсувається, коли людина не чіпала його.
+- Тести — BDD `board_settings.feature` (API, фейк Prowlarr), `web/tests/settings.test.tsx` (форма, `fetch` підмінено).
 
 ## Файл .torrent
 
