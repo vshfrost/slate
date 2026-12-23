@@ -50,6 +50,12 @@ describe("порада після заміру", () => {
     expect(dialog.querySelector("[data-recommended]")).toBeNull();
   });
 
+  it("порада «скачати (мало даних)» — нічого не підсвічено: сервер її не виконує", async () => {
+    const dialog = await dropReady(ready({ advice: "🔵 скачати (мало даних)", why: null }));
+    expect(within(dialog).getByText("🔵 скачати (мало даних)")).toBeVisible();
+    expect(dialog.querySelector("[data-recommended]")).toBeNull();
+  });
+
   it("виміряти не вдалось — так і сказано, поради нема, вибір лишається", async () => {
     const dialog = await dropReady({ stage: "unmeasured" });
     expect(within(dialog).getByText("Виміряти швидкість не вдалось. Поради нема — вибери сам.")).toBeVisible();
