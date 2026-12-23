@@ -21,6 +21,8 @@ WORKER = "slate-worker.service"
 TELEGRAM = "slate-telegram.service"
 ADDRESS = "slate-address.service"
 ADDRESS_TIMER = "slate-address.timer"
+TORRSERVER_WATCH = "slate-torrserver-watch.service"
+TORRSERVER_WATCH_TIMER = "slate-torrserver-watch.timer"
 
 _CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
 _CHANNEL_KEYS: dict[ChatChannel, tuple[str, ...]] = {
