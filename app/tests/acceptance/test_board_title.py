@@ -13,6 +13,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
 from application.ports.played import Played
+from application.ports.remux import Remux
 from application.ports.viewing import View
 from bootstrap.api import create_app
 from bootstrap.settings import Settings
@@ -21,6 +22,7 @@ from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
 from domain.releases.file_facts import AudioFacts, FileFacts, SubtitleFacts, VideoFacts
+from domain.releases.remux import RemuxState
 from domain.viewing.download_result import DownloadResult
 from domain.works.work import Work
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
@@ -28,7 +30,7 @@ from tests.support.clock import FakeClock
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
-scenarios("features/board_title.feature")
+scenarios("features/board_title.feature", "features/board_progress.feature")
 
 _DEFAULT_USER = UserId(UUID(int=1))
 
@@ -637,3 +639,114 @@ def unavailable_is(world: World, sources: str) -> None:
     names = {"TorrServer": "torrserver", "qBittorrent": "qbittorrent"}
     expected = sorted(names[part.strip()] for part in sources.split(","))
     assert sorted(_card(world)["unavailable"]) == expected
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent "{link}" {percent:d}%, швидкість {speed:d} байт/с, '
+        'лишилось {eta:d} с, категорія "{category}"'
+    )
+)
+def qbit_with_eta(
+    downloads: FakeDownloads,
+    link: str,
+    percent: int,
+    speed: int,
+    eta: int,
+    category: str,
+) -> None:
+    downloads.put(
+        info_hash_of(link), name=link, category=category,
+        progress=percent / 100, speed=speed, eta=eta,
+    )  # fmt: skip
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent "{link}" {percent:d}%, швидкість {speed:d} байт/с, '
+        'час невідомий, категорія "{category}"'
+    )
+)
+def qbit_unknown_eta(
+    downloads: FakeDownloads, link: str, percent: int, speed: int, category: str
+) -> None:
+    downloads.put(
+        info_hash_of(link), name=link, category=category,
+        progress=percent / 100, speed=speed, eta=None,
+    )  # fmt: skip
+
+
+@given(parsers.parse('ремукс роздачі "{link}" у стані "{state}"'))
+def remux_state(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, link: str, state: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.remuxes.save(
+                Remux(info_hash=info_hash_of(link), state=RemuxState(state))
+            )
+            await tx.commit()
+
+    portal.call(save)
+
+
+@when("відкривають стіну")
+def open_wall(client: TestClient, world: World) -> None:
+    world.response = client.get("/board/titles")
+
+
+@then(
+    parsers.parse(
+        "у роздачі {number:d} скачування: {percent:d}%, {speed:d} байт/с, "
+        "лишилось {eta:d} с, ремукс нема"
+    )
+)
+def download_without_remux(
+    world: World, number: int, percent: int, speed: int, eta: int
+) -> None:
+    assert _release(world, number).get("download") == {
+        "percent": percent, "speed": speed, "eta": eta, "remux": None,
+    }  # fmt: skip
+
+
+@then(
+    parsers.parse(
+        "у роздачі {number:d} скачування: {percent:d}%, {speed:d} байт/с, "
+        'лишилось {eta:d} с, ремукс "{remux}"'
+    )
+)
+def download_with_remux(
+    world: World, number: int, percent: int, speed: int, eta: int, remux: str
+) -> None:
+    assert _release(world, number).get("download") == {
+        "percent": percent, "speed": speed, "eta": eta, "remux": remux,
+    }  # fmt: skip
+
+
+@then(parsers.parse("у роздачі {number:d} час до кінця невідомий"))
+def eta_unknown(world: World, number: int) -> None:
+    download = _release(world, number).get("download")
+    assert download is not None
+    assert download["eta"] is None
+
+
+@then(parsers.parse("у роздачі {number:d} скачування нема"))
+def no_download(world: World, number: int) -> None:
+    release = _release(world, number)
+    assert "download" in release
+    assert release["download"] is None
+
+
+@then(parsers.parse("роздача {number:d} на стрімі"))
+def on_stream(world: World, number: int) -> None:
+    assert _release(world, number).get("streaming") is True
+
+
+@then(parsers.parse("картка каже, що тайтл скачується на {percent:d}%"))
+def card_downloading(world: World, percent: int) -> None:
+    assert world.response.json()["downloading"] == percent
+
+
+@then(parsers.parse("на стіні {count:d} тайтлів"))
+def wall_count(world: World, count: int) -> None:
+    assert world.response.json()["total"] == count
