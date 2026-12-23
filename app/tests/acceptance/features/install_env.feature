@@ -26,10 +26,10 @@
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"
 
   Сценарій: Канал, вказаний явно, вирішує, що вмикати, а файл налаштувань не чіпає
-    Дано є файл налаштувань з вмістом "SLATE_CHAT_CHANNEL=notificator"
+    Дано є файл налаштувань з вмістом "SLATE_CHAT_CHANNEL="
     Коли виконують установлення сервісів для каналу "telegram"
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-telegram.service, slate-address.timer"
-    І файл налаштувань лишився з вмістом "SLATE_CHAT_CHANNEL=notificator" і правами "0640"
+    І файл налаштувань лишився з вмістом "SLATE_CHAT_CHANNEL=" і правами "0640"
 
   Сценарій: Шаблон налаштувань каналу telegram просить токен бота й чат
     Коли виконують установлення сервісів для каналу "telegram"
@@ -40,8 +40,7 @@
   Сценарій: Без каналу новий файл налаштувань нічого не вибирає й не просить полів каналу
     Коли виконують установлення сервісів
     Тоді у файлі налаштувань є рядок "# SLATE_CHAT_CHANNEL="
-    І у файлі налаштувань немає рядка "SLATE_CHAT_CHANNEL=notificator"
-    І у файлі налаштувань немає рядка "# SLATE_CHAT_TOKEN="
+    І у файлі налаштувань немає рядка "SLATE_CHAT_CHANNEL=telegram"
     І у файлі налаштувань немає рядка "# SLATE_TELEGRAM_BOT_TOKEN="
     І увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"
     І вимкнено сервіси "slate-telegram.service"
