@@ -3,7 +3,8 @@ import { Link, useNavigate } from "react-router";
 
 import { loadWall, type WallItem, type WallPage } from "./api";
 import { OUTAGES } from "./outages";
-import { openCard } from "./transition";
+import { preloadCard, withinWait } from "./title/preload";
+import { canAnimate, openCard } from "./transition";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -142,7 +143,7 @@ function Card({ item }: { item: WallItem }) {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
     const link = event.currentTarget;
-    openCard(link, () => navigate(to, { flushSync: true }));
+    openCard(link, () => navigate(to, { flushSync: true }), canAnimate() ? withinWait(preloadCard(item.id)) : undefined);
   };
   return (
     <Link to={to} className="wall-card" onClick={open}>

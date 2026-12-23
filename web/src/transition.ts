@@ -6,13 +6,14 @@ const MARK = "data-vt";
 let opener: HTMLElement | null = null;
 
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
-const canAnimate = () => "startViewTransition" in document && !reducedMotion();
+export const canAnimate = () => "startViewTransition" in document && !reducedMotion();
 
 const posterOf = (id: string): Element | undefined =>
   [...document.querySelectorAll("[data-poster-of]")].find((node) => node.getAttribute("data-poster-of") === id);
 
 // Відкриває картку з постера `link` (посилання на стіні); без переходу — одразу.
-export function openCard(link: HTMLElement, update: () => void | Promise<void>): void {
+// `ready` — дані картки: перехід чекає на них, щоб у новому знімку постер уже був.
+export function openCard(link: HTMLElement, update: () => void | Promise<void>, ready: Promise<void> = Promise.resolve()): void {
   opener = link;
   const poster = link.querySelector("[data-poster-of]");
   if (poster === null || !canAnimate()) {
@@ -22,6 +23,7 @@ export function openCard(link: HTMLElement, update: () => void | Promise<void>):
   poster.setAttribute(MARK, "poster");
   document.startViewTransition(async () => {
     poster.removeAttribute(MARK);
+    await ready;
     await update();
   });
 }

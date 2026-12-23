@@ -2,6 +2,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { loadSection, type Loaded } from "../api";
+import { cardPath, takePreloaded } from "./preload";
 import { OUTAGES } from "../outages";
 import { closeCard } from "../transition";
 import { Badge } from "../ui/Badge";
@@ -53,16 +54,18 @@ export function TitlePage() {
 }
 
 function TitleData({ id, retry }: { id: string; retry: () => void }) {
-  const [state, setState] = useState<State>({ kind: "loading" });
+  const [state, setState] = useState<State>(() => takePreloaded(id) ?? { kind: "loading" });
+  const [preset] = useState(state.kind);
 
   useEffect(() => {
+    if (preset === "ready") return;
     const controller = new AbortController();
-    loadSection(`/board/titles/${encodeURIComponent(id)}`, controller.signal).then(
+    loadSection(cardPath(id), controller.signal).then(
       (loaded) => { setState(loaded); },
       () => { if (!controller.signal.aborted) setState({ kind: "error" }); },
     );
     return () => { controller.abort(); };
-  }, [id]);
+  }, [id, preset]);
 
   if (state.kind === "ready") return <Content card={state.data as TitleCard} />;
   // Поки картки нема, розділ усе одно має заголовок: назва тайтла невідома.
