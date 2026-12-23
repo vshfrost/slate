@@ -16,6 +16,16 @@ from domain.search.releases import other_language, split_year
 from domain.waitlist.confirm_title import sure_match
 
 
+@dataclass(frozen=True, slots=True)
+class Proposal:
+    """Що казати перед листом очікування: упевнений твір, варіанти на вибір або чому не додаємо."""
+
+    sure: TitleMatch | None = None
+    season: int | None = None  # сезон, якого чекаємо; лише серіал
+    options: tuple[TitleMatch, ...] = ()
+    problem: str = ""  # `replies.UNKNOWN_WORK` чи `replies.CATALOG_DOWN`
+
+
 @dataclass(frozen=True, kw_only=True)
 class AddToWaitlist:
     uow: Callable[[], WaitlistUnitOfWork]
@@ -24,25 +34,34 @@ class AddToWaitlist:
     clock: Clock
     ids: IdGenerator
 
-    async def execute(self, record: SearchRecord, user_id: UserId) -> None:
-        """Нічого не додає: питає, чи це той твір, або дає вибрати з варіантів."""
+    async def propose(self, record: SearchRecord) -> Proposal:
+        """Нічого не додає: який твір запропонувати людині."""
         title, year = split_year(record.query, self.clock.now().year)
         try:
             found = await self.catalog.candidates(title, year, other_language(title))
             sure = sure_match(title, year, found)
             if not found:
-                reply = replies.message(replies.UNKNOWN_WORK)
-            elif sure is None:
-                reply = replies.choose(found[: replies.CHOICES], user_id)
-            else:
-                season = (
-                    await self.catalog.newest_season(sure.tmdb_id)
-                    if sure.kind == "tv"
-                    else None
-                )
-                reply = replies.confirm(sure, season, user_id)
+                return Proposal(problem=replies.UNKNOWN_WORK)
+            if sure is None:
+                return Proposal(options=tuple(found[: replies.CHOICES]))
+            season = (
+                await self.catalog.newest_season(sure.tmdb_id)
+                if sure.kind == "tv"
+                else None
+            )
+            return Proposal(sure=sure, season=season)
         except CatalogUnavailable:
-            reply = replies.message(replies.CATALOG_DOWN)
+            return Proposal(problem=replies.CATALOG_DOWN)
+
+    async def execute(self, record: SearchRecord, user_id: UserId) -> None:
+        """Нічого не додає: питає, чи це той твір, або дає вибрати з варіантів."""
+        proposal = await self.propose(record)
+        if proposal.problem:
+            reply = replies.message(proposal.problem)
+        elif proposal.sure is None:
+            reply = replies.choose(proposal.options, user_id)
+        else:
+            reply = replies.confirm(proposal.sure, proposal.season, user_id)
         await self.messenger.send(reply)
 
     async def answer(
@@ -64,15 +83,22 @@ class AddToWaitlist:
         await self._add(TitleMatch(tmdb_id=tmdb_id, kind=kind, title=name), user_id)
         return True
 
-    async def _add(self, match: TitleMatch, user_id: UserId) -> None:
-        try:
-            entry = await self._entry(match, user_id)
-        except CatalogUnavailable:
-            await self.messenger.send(replies.message(replies.CATALOG_DOWN))
-            return
+    async def add_work(
+        self, match: TitleMatch, user_id: UserId
+    ) -> tuple[WaitEntry, bool]:
+        """Кладе твір у лист: (запис, чи він новий). `CatalogUnavailable` — каталог мовчить, нічого не додано."""
+        entry = await self._entry(match, user_id)
         async with self.uow() as tx:
             created = await tx.waitlist.add(entry)
             await tx.commit()
+        return entry, created
+
+    async def _add(self, match: TitleMatch, user_id: UserId) -> None:
+        try:
+            entry, created = await self.add_work(match, user_id)
+        except CatalogUnavailable:
+            await self.messenger.send(replies.message(replies.CATALOG_DOWN))
+            return
         await self.messenger.send(
             replies.added(entry) if created else replies.already(entry)
         )
