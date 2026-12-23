@@ -10,6 +10,8 @@ from domain.releases.file_facts import (
     FileFacts,
     SubtitleFacts,
     VideoFacts,
+    facts_from_json,
+    facts_to_json,
 )
 
 
@@ -110,3 +112,58 @@ def test_file_without_video_has_no_video_facts() -> None:
     result = analyze(info(stream("audio", "aac", 1)))
     assert result.facts is not None
     assert result.facts.video is None
+
+
+@pytest.mark.parametrize(
+    ("codec", "profile", "spatial"),
+    [
+        ("truehd", "Dolby TrueHD + Dolby Atmos", "Dolby Atmos"),
+        ("eac3", "Dolby Digital Plus + Dolby Atmos", "Dolby Atmos"),
+        ("dts", "DTS-HD MA + DTS:X", "DTS:X"),
+        ("dts", "DTS-HD MA + DTS:X IMAX", "DTS:X"),
+    ],
+)
+def test_surround_object_audio_is_named(codec: str, profile: str, spatial: str) -> None:
+    result = analyze(info(stream("audio", codec, 1, profile=profile)))
+    assert result.facts is not None
+    assert result.facts.audio[0].spatial == spatial
+
+
+def test_ordinary_audio_next_to_atmos_has_no_label() -> None:
+    result = analyze(
+        info(
+            stream("audio", "truehd", 1, profile="Dolby TrueHD + Dolby Atmos"),
+            stream("audio", "eac3", 2, profile="Dolby Digital Plus"),
+            stream("audio", "dts", 3, profile="DTS-HD MA"),
+            stream("audio", "aac", 4, profile="LC"),
+            stream("audio", "eac3", 5),
+        )
+    )
+    assert result.facts is not None
+    assert [track.spatial for track in result.facts.audio] == [
+        "Dolby Atmos",
+        None,
+        None,
+        None,
+        None,
+    ]
+
+
+def _atmos_facts() -> FileFacts:
+    result = analyze(
+        info(stream("audio", "truehd", 1, profile="Dolby TrueHD + Dolby Atmos"))
+    )
+    assert result.facts is not None
+    assert result.facts.audio[0].spatial == "Dolby Atmos"
+    return result.facts
+
+
+def test_spatial_label_survives_the_json_round_trip() -> None:
+    facts = _atmos_facts()
+    assert facts_from_json(facts_to_json(facts)) == facts
+
+
+def test_old_record_without_spatial_opens_as_unknown() -> None:
+    old = facts_to_json(_atmos_facts())
+    del old["audio"][0]["spatial"]
+    assert facts_from_json(old).audio[0].spatial is None

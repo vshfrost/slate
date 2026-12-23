@@ -146,6 +146,7 @@ def _facts(
                 channels=_number(s.get("channels")),
                 bitrate=_bitrate(s),
                 title=_tag(s, "title"),
+                spatial=_spatial(s),
             )
             for s in by_kind["audio"]
         ),
@@ -179,6 +180,16 @@ def _video_facts(stream: Mapping[str, Any], dv_profile: str | None) -> VideoFact
         frame_rate=_frame_rate(stream.get("r_frame_rate")),
         bitrate=_bitrate(stream),
     )
+
+
+def _spatial(stream: Mapping[str, Any]) -> str | None:
+    """Обʼємний звук за `profile` ffprobe: «… + Dolby Atmos», «… + DTS:X»."""
+    profile = str(stream.get("profile") or "").lower()
+    if "atmos" in profile:
+        return "Dolby Atmos"
+    if "dts:x" in profile:
+        return "DTS:X"
+    return None
 
 
 def _text(value: object) -> str | None:

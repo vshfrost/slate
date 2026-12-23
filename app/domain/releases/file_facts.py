@@ -22,6 +22,7 @@ class AudioFacts:
     channels: int | None = None
     bitrate: int | None = None  # біт/с
     title: str | None = None
+    spatial: str | None = None  # «Dolby Atmos», «DTS:X»
 
 
 @dataclass(frozen=True, slots=True)
