@@ -20,9 +20,11 @@ from application.now.show import NowList
 from application.ports.remux import Remux
 from application.ports.viewing import View
 from application.remux.run import REMUX_JOB, AutoRemux
+from application.settings.desk import SettingsDesk
 from domain.identity.ids import UserId
 from domain.jobs.retry import RetryPolicy
 from domain.releases.remux import RemuxState
+from domain.settings.values import REMUX
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.lane import ExclusiveLane
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -38,6 +40,7 @@ scenarios(
     "features/remux_run.feature",
     "features/remux_lock.feature",
     "features/remux_dv.feature",
+    "features/remux_switch.feature",
     "features/remux_journal.feature",
 )
 
@@ -199,6 +202,55 @@ def profile7(world: World) -> None:
 @given("переведення Dolby Vision увімкнено")
 def dv_on(world: World) -> None:
     world.dv = True
+
+
+@given("авторемукс вимкнено")
+def remux_off(portal: BlockingPortal, uow: UnitOfWorkFactory, clock: FakeClock) -> None:
+    portal.call(SettingsDesk(uow=uow, clock=clock).change, {REMUX: False})
+
+
+@given(parsers.parse('скачування "{name}" почалось з увімкненим авторемуксом'))
+def download_started(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    name: str,
+) -> None:
+    portal.call(_remux(world, uow, queue, clock).expect, name)
+
+
+@when(parsers.parse('скачування "{name}" докачалось'))
+def download_finished(
+    portal: BlockingPortal,
+    world: World,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    name: str,
+) -> None:
+    _request(portal, world, uow, queue, clock, name)
+
+
+@then("задач ремуксу в черзі нема")
+def no_remux_jobs(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    jobs = portal.call(snapshots, engine)
+    assert [j for j in jobs if j.kind == REMUX_JOB] == []
+
+
+@then("стану ремуксу в базі нема")
+def no_remux_state(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
+    async def read() -> Remux | None:
+        async with uow() as tx:
+            return await tx.remuxes.get("Dune")
+
+    assert portal.call(read) is None
+
+
+@then("файл лишився оригінальним")
+def original(world: World) -> None:
+    assert world.films["Dune"].read_bytes() == b"original"
 
 
 @given("dovi_tool не встановлено")

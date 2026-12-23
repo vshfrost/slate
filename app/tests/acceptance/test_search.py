@@ -101,6 +101,7 @@ from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_trackers.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
     "features/search_original_wikidata.feature",
