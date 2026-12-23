@@ -1,6 +1,6 @@
 """Кнопки скачувань у `/now`: картка, питання й видалення."""
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -11,6 +11,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import DownloadsFolder, MediaServer
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.torrents import Downloads, TorrentsUnavailable
+from application.ports.viewing import ViewingUnitOfWork
 from domain.identity.access import Action
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
@@ -24,6 +25,7 @@ class DownloadClicks:
     messenger: Messenger
     clock: Clock
     queue: JobQueue
+    viewing: Callable[[], ViewingUnitOfWork] | None = None
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
@@ -93,6 +95,7 @@ class RemoveDownload:
     media_server: MediaServer
     queue: JobQueue
     clock: Clock
+    viewing: Callable[[], ViewingUnitOfWork] | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Мітка в теці → видалення з файлами → оновлення Jellyfin. Повтор безпечний."""
