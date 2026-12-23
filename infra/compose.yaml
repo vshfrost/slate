@@ -57,6 +57,8 @@ services:
       SLATE_QBIT_URL: ${SLATE_QBIT_URL:-}
       SLATE_QBIT_USER: ${SLATE_QBIT_USER:-}
       SLATE_QBIT_PASSWORD: ${SLATE_QBIT_PASSWORD:-}
+      # qBittorrent з кабінету (docs/qbittorrent-board.md): порт проксі, який треба опублікувати.
+      SLATE_QBIT_PROXY_PORT: ${SLATE_QBIT_PROXY_PORT:-}
       SLATE_BOOTSTRAP_USERS: ${SLATE_BOOTSTRAP_USERS:-}
       SLATE_TIMEZONE: ${SLATE_TIMEZONE:-}
       # Ліміт скачувань і профіль ТВ (docs/download.md, docs/search.md).

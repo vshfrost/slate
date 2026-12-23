@@ -11,6 +11,7 @@ from fastapi import APIRouter, FastAPI, Request
 
 from application.account.desk import AccountDesk, AccountView
 from application.prowlarr_board.board import COMMAND
+from application.qbittorrent_board.board import COMMAND as QBITTORRENT_COMMAND
 
 SERVICES = (
     (
@@ -46,14 +47,26 @@ def _prowlarr(connected: bool) -> dict[str, Any]:
     return {"available": connected, "command": None if connected else COMMAND}
 
 
+def _qbittorrent(connected: bool) -> dict[str, Any]:
+    """Кнопка qBittorrent: без пароля slate чи порту проксі її нема, а є команда майстра."""
+    return {
+        "available": connected,
+        "command": None if connected else QBITTORRENT_COMMAND,
+    }
+
+
 def _body(
-    view: AccountView, services: list[dict[str, str]], prowlarr: dict[str, Any]
+    view: AccountView,
+    services: list[dict[str, str]],
+    prowlarr: dict[str, Any],
+    qbittorrent: dict[str, Any],
 ) -> dict[str, Any]:
     telegram, shown = view.telegram, view.settings
     return {
         "version": view.version,
         "services": services,
         "prowlarr": prowlarr,
+        "qbittorrent": qbittorrent,
         "disk": None
         if view.disk is None
         else {
@@ -91,14 +104,18 @@ def install_board_account(
     desk: AccountDesk,
     ports: Mapping[str, int],
     prowlarr_connected: bool,
+    qbittorrent_connected: bool,
 ) -> None:
-    """`ports` — порт кожного сервісу з `SERVICES` за його id; `prowlarr_connected` — чи працює кнопка Prowlarr."""
+    """`ports` — порт кожного сервісу з `SERVICES` за його id; `*_connected` — чи працюють кнопки Prowlarr і qBittorrent."""
     router = APIRouter(prefix="/board/account", tags=["board-account"])
 
     @router.get("")
     async def show(request: Request) -> dict[str, Any]:
         return _body(
-            await desk.view(), _services(request, ports), _prowlarr(prowlarr_connected)
+            await desk.view(),
+            _services(request, ports),
+            _prowlarr(prowlarr_connected),
+            _qbittorrent(qbittorrent_connected),
         )
 
     app.include_router(router)

@@ -1,4 +1,4 @@
-"""`qBittorrent.conf`: логін, пароль (PBKDF2), порт веб-інтерфейсу й тека збереження."""
+"""`qBittorrent.conf`: логін, пароль (PBKDF2), адреса й порт веб-інтерфейсу, тека збереження."""
 
 import base64
 import hashlib
@@ -91,6 +91,8 @@ def merge(  # noqa: PLR0913 — параметри конфігу
         if stored and _matches(stored, password)
         else f'"{hash_password(password, salt)}"'
     )
+    # Веб-інтерфейс слухає лише сервер: з мережі до нього йде тільки проксі борди зі своїм переліком дій (docs/qbittorrent-board.md).
+    _set(lines, "Preferences", "WebUI\\Address", "127.0.0.1")
     _set(lines, "Preferences", "WebUI\\Port", str(port))
     _set(lines, "Preferences", "WebUI\\Username", user)
     _set(lines, "Preferences", _PASSWORD_KEY, hashed)

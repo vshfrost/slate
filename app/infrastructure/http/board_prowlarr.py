@@ -23,7 +23,7 @@ _STATUS = {
 }
 
 
-def _host(request: Request) -> str:
+def host_of(request: Request) -> str:
     host = request.url.hostname or "localhost"
     return f"[{host}]" if ":" in host else host
 
@@ -39,7 +39,9 @@ def install_board_prowlarr(app: FastAPI, *, board: ProwlarrBoard) -> None:
             return error_response(
                 request, _STATUS.get(error.code, 502), error.code, error.text
             )
-        response = JSONResponse({"url": f"http://{_host(request)}:{board.proxy_port}/"})
+        response = JSONResponse(
+            {"url": f"http://{host_of(request)}:{board.proxy_port}/"}
+        )
         response.set_cookie(COOKIE, token, httponly=True, samesite="strict", path="/")
         return response
 

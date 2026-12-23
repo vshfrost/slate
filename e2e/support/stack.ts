@@ -10,6 +10,9 @@ export const FAKE_PROWLARR_URL = process.env["SLATE_E2E_PROWLARR_URL"] ?? "http:
 export const PROWLARR_PROXY_URL = process.env["SLATE_E2E_PROWLARR_PROXY_URL"] ?? "http://127.0.0.1:18089";
 export const PROWLARR_LOGIN_PASSWORD = "e2e-fake-prowlarr-login";
 export const FAKE_TORRSERVER_URL = process.env["SLATE_E2E_TORRSERVER_URL"] ?? "http://127.0.0.1:18084";
+// Проксі qBittorrent з борди (SLATE_QBIT_PROXY_PORT) і пароль slate у фейковому qBittorrent.
+export const QBIT_PROXY_URL = process.env["SLATE_E2E_QBIT_PROXY_URL"] ?? "http://127.0.0.1:18090";
+export const QBIT_LOGIN_PASSWORD = "e2e-fake-qbit-password";
 export const FAKE_QBIT_URL = process.env["SLATE_E2E_QBIT_URL"] ?? "http://127.0.0.1:18085";
 export const FAKE_TVMAZE_URL = process.env["SLATE_E2E_TVMAZE_URL"] ?? "http://127.0.0.1:18087";
 export const FAKE_JELLYFIN_URL = process.env["SLATE_E2E_JELLYFIN_URL"] ?? "http://127.0.0.1:18086";

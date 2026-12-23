@@ -1,6 +1,7 @@
 import type { ReactNode } from "react";
 
 import { useProwlarr } from "../prowlarr/ProwlarrAccess";
+import { useQBittorrent } from "../qbittorrent/QBittorrentAccess";
 import { Progress } from "../ui/Progress";
 import type { Account, Disk, ProwlarrButton, Settings, Telegram } from "./types";
 
@@ -29,32 +30,37 @@ const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
 );
 
 const PROWLARR_ABOUT = "Додавати, змінювати, перевіряти й видаляти трекери та налаштування пошуку.";
+const QBITTORRENT_ABOUT = "Дивитися чергу скачувань, ставити на паузу й продовжувати, обмежувати швидкість.";
 
-// Prowlarr відкривається не посиланням: доступ дає натискання, а закрити його вміє лише борда.
-function ProwlarrCard({ prowlarr }: { prowlarr: ProwlarrButton }) {
-  const { open, error } = useProwlarr();
-  if (!prowlarr.available) {
+type ServiceAccess = { open: () => void; error: string | null };
+
+// Сервіс відкривається не посиланням: доступ дає натискання, а закрити його вміє лише борда.
+function AccessCard({ name, about, button, access }: { name: string; about: string; button: ProwlarrButton; access: ServiceAccess }) {
+  const { open, error } = access;
+  if (!button.available) {
     return (
       <div className="glass grid gap-2 rounded-panel p-6">
-        <h3 className="text-xl">Prowlarr</h3>
+        <h3 className="text-xl">{name}</h3>
         <p className="text-muted">Відкрити з борди не вийде. На сервері виконайте команду</p>
-        <code className="rounded-card bg-surface px-3 py-2">{prowlarr.command}</code>
+        <code className="rounded-card bg-surface px-3 py-2">{button.command}</code>
       </div>
     );
   }
   return (
     <div className="grid gap-2">
-      <button type="button" onClick={open} aria-label="Prowlarr · відкрити в новій вкладці"
+      <button type="button" onClick={open} aria-label={`${name} · відкрити в новій вкладці`}
         className="glass grid gap-2 rounded-panel p-6 text-left">
-        <h3 className="text-xl">Prowlarr</h3>
-        <p className="text-muted">{PROWLARR_ABOUT}</p>
+        <h3 className="text-xl">{name}</h3>
+        <p className="text-muted">{about}</p>
       </button>
       {error !== null && <p role="alert" className="text-danger">{error}</p>}
     </div>
   );
 }
 
-function Services({ services, prowlarr }: { services: Account["services"]; prowlarr: ProwlarrButton }) {
+function Services({ services, prowlarr, qbittorrent }: { services: Account["services"]; prowlarr: ProwlarrButton; qbittorrent: ProwlarrButton }) {
+  const prowlarrAccess = useProwlarr();
+  const qbittorrentAccess = useQBittorrent();
   return (
     <section className="grid gap-4">
       <h2 className="text-2xl">Сервіси</h2>
@@ -66,7 +72,8 @@ function Services({ services, prowlarr }: { services: Account["services"]; prowl
             <p className="text-muted">{service.description}</p>
           </a>
         ))}
-        <ProwlarrCard prowlarr={prowlarr} />
+        <AccessCard name="Prowlarr" about={PROWLARR_ABOUT} button={prowlarr} access={prowlarrAccess} />
+        <AccessCard name="qBittorrent" about={QBITTORRENT_ABOUT} button={qbittorrent} access={qbittorrentAccess} />
       </div>
     </section>
   );
@@ -132,7 +139,7 @@ export function AccountPage({ account }: { account: Account }) {
           {account.problems.map((problem) => <li key={problem.service}>{problem.text}</li>)}
         </ul>
       )}
-      <Services services={account.services} prowlarr={account.prowlarr} />
+      <Services services={account.services} prowlarr={account.prowlarr} qbittorrent={account.qbittorrent} />
       <section className="grid gap-4">
         <h2 className="text-2xl">Налаштування slate</h2>
         <div className="grid grid-cols-2 items-start gap-4">

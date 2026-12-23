@@ -1,6 +1,9 @@
 // Фейковий qBittorrent WebAPI для E2E: вхід з паролем FAKE_QBIT_PASSWORD, список, додавання й видалення й зупинка торентів.
 //   POST /__torrents  → {hash, progress, …}: такий торент є у qBittorrent (наявний — оновлюється)
 //   GET  /__requests  → шляхи прийнятих викликів, поля додавань і видалень; DELETE — очистити все
+// Веб-інтерфейс для борди (docs/qbittorrent-board.md): GET / → сторінка з кукі, яку браузеру не віддають; пауза, продовження
+// й ліміт швидкості → 200.
+//   GET  /__web  → запити веб-інтерфейсу [{method, path, cookie, authorization, body}]; DELETE — очистити
 import { createServer } from "node:http";
 
 const password = process.env.FAKE_QBIT_PASSWORD ?? "";
@@ -11,6 +14,7 @@ let requests = [];
 let added = [];
 let deleted = [];
 let stopped = [];
+let web = [];
 
 function upsert(torrent) {
   const found = torrents.find((t) => t.hash === torrent.hash);
@@ -36,13 +40,25 @@ createServer((req, res) => {
       upsert(JSON.parse(body));
       return json(200, { ok: true });
     }
+    if (path === "/__web") {
+      if (req.method === "DELETE") web = [];
+      return json(200, { requests: web });
+    }
     requests.push(path);
+    web.push({ method: req.method, path, cookie: req.headers.cookie ?? "", authorization: req.headers.authorization ?? null, body });
     if (path === "/api/v2/auth/login") {
       if (new URLSearchParams(body).get("password") !== password) return res.writeHead(200).end("Fails.");
       return res.writeHead(200, { "set-cookie": "SID=e2e; HttpOnly; path=/" }).end("Ok.");
     }
     if (req.headers.cookie !== "SID=e2e") return json(403, {});
     const form = Object.fromEntries(new URLSearchParams(body));
+    if (path === "/") {
+      res.writeHead(200, { "content-type": "text/html", "set-cookie": "SID=refreshed; path=/" });
+      return res.end("<html><title>qBittorrent</title></html>");
+    }
+    if (["/api/v2/torrents/pause", "/api/v2/torrents/resume", "/api/v2/transfer/setDownloadLimit"].includes(path)) {
+      return res.writeHead(200).end();
+    }
     if (path === "/api/v2/torrents/info") return json(200, torrents);
     if (path === "/api/v2/sync/maindata") return json(200, { server_state: { free_space_on_disk: 500 * 1024 ** 3 } });
     if (path === "/api/v2/torrents/pieceStates") return json(200, [2, 2, 0, 2]);

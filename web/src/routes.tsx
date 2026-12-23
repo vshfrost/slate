@@ -4,19 +4,22 @@ import { AccountPage } from "./account/AccountPage";
 import type { Account as AccountData } from "./account/types";
 import { Menu } from "./Menu";
 import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
+import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
 import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
 import { Wall } from "./Wall";
 
 function Layout() {
   return (
-    // Доступ до Prowlarr живе над розділами: сигнал не зупиняється, коли кабінет закрито.
+    // Доступ до Prowlarr і qBittorrent живе над розділами: сигнал не зупиняється, коли кабінет закрито.
     <ProwlarrAccessProvider>
-      <Menu />
-      {/* Ширина стіни — без смуги меню; вікно від 1024 px (docs/web-board). */}
-      <main className="mr-menu min-h-screen min-w-[calc(1024px-var(--spacing-menu))]">
-        <Outlet />
-      </main>
+      <QBittorrentAccessProvider>
+        <Menu />
+        {/* Ширина стіни — без смуги меню; вікно від 1024 px (docs/web-board). */}
+        <main className="mr-menu min-h-screen min-w-[calc(1024px-var(--spacing-menu))]">
+          <Outlet />
+        </main>
+      </QBittorrentAccessProvider>
     </ProwlarrAccessProvider>
   );
 }
