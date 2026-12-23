@@ -11,8 +11,6 @@ permissions:
 jobs:
   ci:
     uses: ./.github/workflows/ci.yml
-    secrets:
-      NOTIFICATOR_DEPLOY_KEY: ${{ secrets.NOTIFICATOR_DEPLOY_KEY }}
 
   release:
     needs: ci
