@@ -45,6 +45,8 @@ class ViewRow(Base):
     )
     # Звідки додали: board, telegram чи notificator. NULL — невідомо (записи до появи колонки).
     channel: Mapped[str | None] = mapped_column(String(16))
+    # Торент прибрано, а скачані файли лишились у Jellyfin: тайтл і далі «доступний».
+    files_kept: Mapped[bool] = mapped_column(server_default=false())
 
 
 class NotePromptRow(Base):

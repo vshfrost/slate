@@ -3,6 +3,7 @@
 import socket
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
@@ -10,25 +11,47 @@ import pytest
 from anyio.from_thread import BlockingPortal
 from pydantic import AnyHttpUrl, SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.testclient import TestClient
 
+from application.board.remove import RemoveMode
+from application.download.remove import (
+    DOWNLOAD_REMOVE_JOB,
+    DownloadClicks,
+    RemoveDownload,
+)
+from application.now.remove import STREAM_REMOVE_JOB, RemoveStream
+from application.ports.job_queue import JobQueue
 from application.ports.played import Played
+from application.ports.remux import Remux
 from application.ports.viewing import View
 from bootstrap.api import create_app
 from bootstrap.settings import Settings
+from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
 from domain.releases.file_facts import AudioFacts, FileFacts, SubtitleFacts, VideoFacts
+from domain.releases.remux import RemuxState
 from domain.viewing.download_result import DownloadResult
 from domain.works.work import Work
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.downloads import FilesystemDownloadsFolder
+from infrastructure.library.strm import FilesystemStrmLibrary
 from tests.support.clock import FakeClock
+from tests.support.library import FakeMediaServer
+from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
-scenarios("features/board_title.feature")
+scenarios(
+    "features/board_title.feature",
+    "features/board_progress.feature",
+    "features/board_remove.feature",
+)
 
 _DEFAULT_USER = UserId(UUID(int=1))
 
@@ -71,6 +94,7 @@ def client(
     database_url: str,
     streamer: FakeStreamer,
     downloads: FakeDownloads,
+    clock: FakeClock,
 ) -> TestClient:
     # Зовнішні сервіси — фейки: мережі в BDD нема.
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
@@ -79,6 +103,7 @@ def client(
         "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
     )
     monkeypatch.setattr(socket, "gethostname", lambda: "slate-box")
+    monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
     settings = Settings(
         environment="test",
         database_url=SecretStr(database_url),
@@ -637,3 +662,361 @@ def unavailable_is(world: World, sources: str) -> None:
     names = {"TorrServer": "torrserver", "qBittorrent": "qbittorrent"}
     expected = sorted(names[part.strip()] for part in sources.split(","))
     assert sorted(_card(world)["unavailable"]) == expected
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent "{link}" {percent:d}%, швидкість {speed:d} байт/с, '
+        'лишилось {eta:d} с, категорія "{category}"'
+    )
+)
+@when(
+    parsers.parse(
+        'у qBittorrent "{link}" {percent:d}%, швидкість {speed:d} байт/с, '
+        'лишилось {eta:d} с, категорія "{category}"'
+    )
+)
+def qbit_with_eta(
+    downloads: FakeDownloads,
+    link: str,
+    percent: int,
+    speed: int,
+    eta: int,
+    category: str,
+) -> None:
+    downloads.put(
+        info_hash_of(link), name=link, category=category,
+        progress=percent / 100, speed=speed, eta=eta,
+    )  # fmt: skip
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent "{link}" {percent:d}%, швидкість {speed:d} байт/с, '
+        'час невідомий, категорія "{category}"'
+    )
+)
+def qbit_unknown_eta(
+    downloads: FakeDownloads, link: str, percent: int, speed: int, category: str
+) -> None:
+    downloads.put(
+        info_hash_of(link), name=link, category=category,
+        progress=percent / 100, speed=speed, eta=None,
+    )  # fmt: skip
+
+
+@given(parsers.parse('ремукс роздачі "{link}" у стані "{state}"'))
+def remux_state(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, link: str, state: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.remuxes.save(
+                Remux(info_hash=info_hash_of(link), state=RemuxState(state))
+            )
+            await tx.commit()
+
+    portal.call(save)
+
+
+@when("відкривають стіну")
+def open_wall(client: TestClient, world: World) -> None:
+    world.response = client.get("/board/titles")
+
+
+@then(
+    parsers.parse(
+        "у роздачі {number:d} скачування: {percent:d}%, {speed:d} байт/с, "
+        "лишилось {eta:d} с, ремукс нема"
+    )
+)
+def download_without_remux(
+    world: World, number: int, percent: int, speed: int, eta: int
+) -> None:
+    assert _release(world, number).get("download") == {
+        "percent": percent, "speed": speed, "eta": eta, "remux": None,
+    }  # fmt: skip
+
+
+@then(
+    parsers.parse(
+        "у роздачі {number:d} скачування: {percent:d}%, {speed:d} байт/с, "
+        'лишилось {eta:d} с, ремукс "{remux}"'
+    )
+)
+def download_with_remux(
+    world: World, number: int, percent: int, speed: int, eta: int, remux: str
+) -> None:
+    assert _release(world, number).get("download") == {
+        "percent": percent, "speed": speed, "eta": eta, "remux": remux,
+    }  # fmt: skip
+
+
+@then(parsers.parse("у роздачі {number:d} час до кінця невідомий"))
+def eta_unknown(world: World, number: int) -> None:
+    download = _release(world, number).get("download")
+    assert download is not None
+    assert download["eta"] is None
+
+
+@then(parsers.parse("у роздачі {number:d} скачування нема"))
+def no_download(world: World, number: int) -> None:
+    release = _release(world, number)
+    assert "download" in release
+    assert release["download"] is None
+
+
+@then(parsers.parse("роздача {number:d} на стрімі"))
+def on_stream(world: World, number: int) -> None:
+    assert _release(world, number).get("streaming") is True
+
+
+@then(parsers.parse("картка каже, що тайтл скачується на {percent:d}%"))
+def card_downloading(world: World, percent: int) -> None:
+    assert world.response.json()["downloading"] == percent
+
+
+@then(parsers.parse("на стіні {count:d} тайтлів"))
+def wall_count(world: World, count: int) -> None:
+    assert world.response.json()["total"] == count
+
+
+# --- Прибирання роздачі з борди -------------------------------------------------
+
+_MODES: dict[str, RemoveMode] = {
+    "стрім": "stream",
+    "файли": "files",
+    "лише торент": "torrent",
+}
+
+
+@pytest.fixture
+def strm_root(tmp_path: Path) -> Path:
+    root = tmp_path / "strm"
+    root.mkdir()
+    return root
+
+
+@pytest.fixture
+def disk(tmp_path: Path) -> Path:
+    root = tmp_path / "downloads"
+    for folder in ("movies", "shows"):
+        (root / folder).mkdir(parents=True)
+    return root
+
+
+@pytest.fixture
+def messenger() -> FakeMessenger:
+    return FakeMessenger()
+
+
+@pytest.fixture
+def media_server() -> FakeMediaServer:
+    return FakeMediaServer()
+
+
+@given(parsers.parse('у теці .strm є "{path}" роздачі "{link}"'))
+def strm_file(strm_root: Path, path: str, link: str) -> None:
+    target = strm_root / path
+    target.parent.mkdir(parents=True, exist_ok=True)
+    target.write_text(
+        f"http://tv.lan:8090/stream?link={info_hash_of(link)}&index=1&play"
+    )
+
+
+@when(parsers.parse('прибирають роздачу "{link}": {mode}'))
+def remove_release(client: TestClient, world: World, link: str, mode: str) -> None:
+    world.response = client.post(
+        f"/board/releases/{info_hash_of(link)}/remove", json={"mode": _MODES[mode]}
+    )
+
+
+@when(parsers.parse('прибирають роздачу "{link}" способом "{mode}"'))
+def remove_release_raw(client: TestClient, world: World, link: str, mode: str) -> None:
+    world.response = client.post(
+        f"/board/releases/{info_hash_of(link)}/remove", json={"mode": mode}
+    )
+
+
+def _queued(portal: BlockingPortal, engine: AsyncEngine) -> list[tuple[str, Any]]:
+    async def read() -> list[tuple[str, Any]]:
+        async with engine.connect() as conn:
+            rows = await conn.execute(
+                text("SELECT kind, payload FROM jobs WHERE state = 'queued'")
+            )
+            return [(row[0], row[1]) for row in rows]
+
+    return portal.call(read)
+
+
+def _removals(portal: BlockingPortal, engine: AsyncEngine) -> list[tuple[str, Any]]:
+    kinds = {STREAM_REMOVE_JOB, DOWNLOAD_REMOVE_JOB}
+    return [job for job in _queued(portal, engine) if job[0] in kinds]
+
+
+@then(parsers.parse('у черзі задача прибирання стріму роздачі "{link}"'))
+def stream_job_queued(portal: BlockingPortal, engine: AsyncEngine, link: str) -> None:
+    jobs = _removals(portal, engine)
+    assert [(kind, payload["h"]) for kind, payload in jobs] == [
+        (STREAM_REMOVE_JOB, info_hash_of(link))
+    ]
+
+
+@then(parsers.parse('у черзі задача видалення скачаного роздачі "{link}"'))
+def download_job_queued(portal: BlockingPortal, engine: AsyncEngine, link: str) -> None:
+    jobs = _removals(portal, engine)
+    assert [(kind, payload["h"]) for kind, payload in jobs] == [
+        (DOWNLOAD_REMOVE_JOB, info_hash_of(link))
+    ]
+
+
+@then("у черзі нема задач видалення")
+def no_removal_jobs(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert _removals(portal, engine) == []
+
+
+def _claim(portal: BlockingPortal, queue: PostgresJobQueue, kind: str) -> Any:
+    job = portal.call(queue.claim, "test")
+    assert job is not None, f"задачі {kind} нема"
+    assert job.kind == kind
+    return job
+
+
+async def _complete(queue: JobQueue, job: Any) -> None:
+    await queue.complete(job.id, attempt=job.attempts)
+
+
+@when("воркер прибирає стрім без повідомлення в чат")
+def worker_removes_stream(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    streamer: FakeStreamer,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+    strm_root: Path,
+    clock: FakeClock,
+) -> None:
+    job = _claim(portal, queue, STREAM_REMOVE_JOB)
+    use_case = RemoveStream(
+        streamer=streamer,
+        library=FilesystemStrmLibrary(str(strm_root)),
+        messenger=messenger,
+        media_server=media_server,
+        queue=queue,
+        clock=clock,
+    )
+    portal.call(use_case.execute, job.payload)
+    portal.call(_complete, queue, job)
+    assert messenger.edits == []
+
+
+@when("воркер видаляє скачане без повідомлення в чат")
+def worker_removes_download(
+    portal: BlockingPortal,
+    queue: PostgresJobQueue,
+    uow: UnitOfWorkFactory,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+    disk: Path,
+    clock: FakeClock,
+) -> None:
+    job = _claim(portal, queue, DOWNLOAD_REMOVE_JOB)
+    use_case = RemoveDownload(
+        downloads=downloads,
+        folder=FilesystemDownloadsFolder(str(disk)),
+        messenger=messenger,
+        media_server=media_server,
+        queue=queue,
+        clock=clock,
+        viewing=uow,
+    )
+    portal.call(use_case.execute, job.payload)
+    portal.call(_complete, queue, job)
+    assert messenger.edits == []
+
+
+@when(parsers.parse('у Telegram прибирають скачане "{link}" лише торент'))
+def telegram_removes_torrent(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    clock: FakeClock,
+    link: str,
+) -> None:
+    clicks = DownloadClicks(
+        downloads=downloads,
+        messenger=messenger,
+        clock=clock,
+        queue=queue,
+        viewing=uow,
+    )
+    until = int(clock.now().timestamp()) + 600
+    data = {"h": info_hash_of(link), "files": 0, "p": 1, "until": until}
+    assert portal.call(clicks.execute, Action.REMOVE_YES, data) is True
+
+
+@when(parsers.parse('у TorrServer торент "{link}" прибрали поза бордою'))
+def removed_elsewhere(streamer: FakeStreamer, link: str) -> None:
+    streamer.torrents.pop(info_hash_of(link))
+
+
+@then(parsers.parse('у TorrServer торента "{link}" нема'))
+def torrserver_lacks(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) not in streamer.torrents
+
+
+@then(parsers.parse('у TorrServer торент "{link}" є'))
+def torrserver_still_has(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) in streamer.torrents
+
+
+@then(parsers.parse('файл .strm "{path}" прибрано'))
+def strm_gone(strm_root: Path, path: str) -> None:
+    assert not (strm_root / path).exists()
+
+
+@then(parsers.parse('qBittorrent видалив "{link}" разом з файлами'))
+def qbit_removed_with_files(downloads: FakeDownloads, link: str) -> None:
+    assert downloads.removed == [(info_hash_of(link), True)]
+
+
+@then(parsers.parse('qBittorrent видалив "{link}" без файлів'))
+def qbit_removed_without_files(downloads: FakeDownloads, link: str) -> None:
+    assert downloads.removed == [(info_hash_of(link), False)]
+
+
+@then("qBittorrent нічого не видаляв")
+def qbit_untouched(downloads: FakeDownloads) -> None:
+    assert downloads.removed == []
+
+
+def _wall_item(client: TestClient, title: str) -> dict[str, Any]:
+    items = client.get("/board/titles").json()["items"]
+    found = [item for item in items if item["title"] == title]
+    assert len(found) == 1, [item["title"] for item in items]
+    item: dict[str, Any] = found[0]
+    return item
+
+
+@then(parsers.parse('на стіні є "{title}" без значка «доступно»'))
+def wall_not_available(client: TestClient, title: str) -> None:
+    assert _wall_item(client, title)["available"] is False
+
+
+@then(parsers.parse('на стіні є "{title}" зі значком «доступно»'))
+def wall_available(client: TestClient, title: str) -> None:
+    assert _wall_item(client, title)["available"] is True
+
+
+@then(parsers.parse('в історії картки "{title}" {count:d} додавання'))
+def card_history(client: TestClient, title: str, count: int) -> None:
+    card = client.get(f"/board/titles/{_wall_item(client, title)['id']}").json()
+    assert len(card["history"]) == count
+
+
+@then(parsers.parse("роздача {number:d} лишила файли в Jellyfin"))
+def kept_files(world: World, number: int) -> None:
+    assert _release(world, number).get("kept") is True

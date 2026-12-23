@@ -5,19 +5,31 @@
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Final, Literal
 
 from application.board.note import NotesWorld
 from application.board.wall import BuildWall, Entry, WallItem, title_id, wall_item
 from application.ports.notes import TitleNote
+from application.ports.remux import RemuxUnitOfWork
+from application.ports.torrents import DownloadTorrent
 from application.ports.wall import WallRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 
 Origin = Literal["slate", "outside", "watched"]
 POSTER: Final = "/works/{}/poster"
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadState:
+    """Скачування slate у qBittorrent: живі дані, не з журналу."""
+
+    percent: int  # 0..100; 99 — ще не скачано
+    speed: int  # байт/с
+    eta: int | None  # секунд; None — невідомо
+    remux: str | None  # стан авторемуксу; None — ще нема
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,6 +55,9 @@ class Release:
     download_seconds: float | None
     download_complete: bool | None
     remux: str | None
+    streaming: bool = False  # торент є в TorrServer
+    kept: bool = False  # торент прибрано, файли лишились у Jellyfin
+    download: DownloadState | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -128,6 +143,7 @@ def _outside(info_hash: str, name: str) -> Release:
 class BuildTitle:
     uow: Callable[[], NotesWorld]
     wall: BuildWall
+    remuxes: Callable[[], RemuxUnitOfWork] | None = None
 
     async def execute(self, wanted: str) -> TitleCard:
         gathered = await self.wall.gather()
@@ -147,8 +163,20 @@ class BuildTitle:
             _outside(info_hash, gathered.outside.get(info_hash, ""))
             for info_hash in sorted(entry.hashes - by_hash.keys())
         ]
+        states = await self._remux_states(gathered.torrents)
+        releases = [
+            replace(
+                r,
+                streaming=r.hash in gathered.streams,
+                kept=r.hash in gathered.kept,
+                download=_download(gathered.torrents.get(r.hash), states),
+            )
+            for r in releases
+        ]
         return TitleCard(
-            item=wall_item(entry, gathered.streams.keys(), gathered.progress),
+            item=wall_item(
+                entry, gathered.streams.keys(), gathered.progress, gathered.kept
+            ),
             poster=_poster(entry),
             origin=_origin(entry, additions),
             unavailable=gathered.unavailable,
@@ -164,6 +192,30 @@ class BuildTitle:
             ],
             note=note,
         )
+
+    async def _remux_states(
+        self, torrents: dict[str, DownloadTorrent]
+    ) -> dict[str, str]:
+        """hash (нижній регістр) → стан авторемуксу скачаних."""
+        if self.remuxes is None or not torrents:
+            return {}
+        async with self.remuxes() as tx:
+            found = await tx.remuxes.of([t.info_hash for t in torrents.values()])
+        return {h.lower(): remux.state.value for h, remux in found.items()}
+
+
+def _download(
+    torrent: DownloadTorrent | None, remuxes: dict[str, str]
+) -> DownloadState | None:
+    if torrent is None:
+        return None
+    done = torrent.progress >= 1
+    return DownloadState(
+        percent=100 if done else min(int(torrent.progress * 100 + 1e-6), 99),
+        speed=torrent.speed,
+        eta=torrent.eta,
+        remux=remuxes.get(torrent.info_hash.lower()),
+    )
 
 
 def _poster(entry: Entry) -> str | None:

@@ -62,6 +62,12 @@ class SqlAlchemyWallRepository:
             for row in rows
         ]
 
+    async def kept(self) -> set[str]:
+        rows = await self._session.execute(
+            select(func.lower(ViewRow.info_hash)).where(ViewRow.files_kept)
+        )
+        return {row[0] for row in rows}
+
     async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
         if not info_hashes:
             return []

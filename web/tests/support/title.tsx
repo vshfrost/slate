@@ -28,6 +28,9 @@ export type Release = {
   download_seconds: number | null;
   download_complete: boolean | null;
   remux: string | null;
+  streaming: boolean;
+  kept: boolean;
+  download: { percent: number; speed: number; eta: number | null; remux: string | null } | null;
 };
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
 export type TitleCard = {
@@ -68,6 +71,9 @@ export const bare = (patch: Partial<Release> = {}): Release => ({
   download_seconds: null,
   download_complete: null,
   remux: null,
+  streaming: false,
+  kept: false,
+  download: null,
   ...patch,
 });
 
