@@ -29,7 +29,7 @@ function Search() {
 const NotFound = () => (
   <section className="px-8 py-8">
     <h1 className="font-heading text-3xl font-light">Сторінку не знайдено</h1>
-    <Link to="/" className="mt-6 inline-grid min-h-11 place-items-center rounded-full border border-line px-6 font-medium">
+    <Link to="/" className="btn mt-6">
       На борду
     </Link>
   </section>
