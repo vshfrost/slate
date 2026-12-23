@@ -222,7 +222,8 @@ def version_is(world: World, expected: str) -> None:
 def _service(world: World, name: str) -> dict[str, Any]:
     found = [s for s in world.body()["services"] if s["name"] == name]
     assert len(found) == 1, world.body()["services"]
-    return found[0]
+    service: dict[str, Any] = found[0]
+    return service
 
 
 @then(parsers.parse('в кабінеті є посилання "{name}" на "{url}" з описом'))
