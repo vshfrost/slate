@@ -350,9 +350,36 @@ def _url_problem(value: str) -> str | None:
     return "Адреса починається з http:// або https://"
 
 
+QBIT_PROXY_PORT = "SLATE_QBIT_PROXY_PORT"
+_DEFAULT_QBIT_PROXY_PORT = "8093"
+
+
+def _open_qbittorrent_proxy(ctx: StepContext, firewall: Firewall) -> None:
+    """qBittorrent з кабінету (docs/qbittorrent-board.md): окремий порт проксі для домашньої мережі.
+
+    Власний порт qBittorrent (8080) слухає лише 127.0.0.1 і в ufw не відкривається ніколи.
+    Доступ на порту проксі дає лише кнопка в кабінеті, а ufw пускає лише домашню мережу.
+    """
+    cidr = ctx.current.get(LAN_CIDR)
+    if not cidr:
+        ctx.say(
+            "Проксі: порт проксі qBittorrent не відкрито: не знаю домашньої мережі (SLATE_LAN_CIDR)."
+        )
+        return
+    port = ctx.current.get(QBIT_PROXY_PORT) or _DEFAULT_QBIT_PROXY_PORT
+    ctx.save({QBIT_PROXY_PORT: port})
+    rule = FirewallRule(cidr, int(port))
+    if not firewall.has_rule(rule):
+        firewall.allow(rule)
+    ctx.say(
+        f"qBittorrent відкривається з кабінету slate на порту {port}/tcp (лише для {cidr}; доступ дає кнопка в кабінеті)."
+    )
+
+
 def _qbittorrent_step(
     api: QBittorrentApi,
     profile: QBittorrentProfile,
+    firewall: Firewall,
     new_password: Callable[[], str],
 ) -> Step:
     def run(ctx: StepContext) -> None:
@@ -398,6 +425,7 @@ def _qbittorrent_step(
                 QBIT_SAVE_PATH: save_path,
             }
         )
+        _open_qbittorrent_proxy(ctx, firewall)
 
     return Step(
         "qbittorrent",
@@ -1149,6 +1177,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(
             _qbittorrent_step(
                 *qbittorrent,
+                firewall,
                 new_password or _no_password_generator,
             )
         )
