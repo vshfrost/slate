@@ -143,7 +143,7 @@ describe("помилки файлу", () => {
   });
 
   it("мережа впала — «Не вдалося надіслати файл»", async () => {
-    open(() => new Error("offline"));
+    open(({ method }) => (method === "POST" ? new Error("offline") : json({}, 404)));
     dropOnPage([file()]);
     expect(await screen.findByRole("alert")).toHaveTextContent("Не вдалося надіслати файл. Спробуй ще раз.");
   });

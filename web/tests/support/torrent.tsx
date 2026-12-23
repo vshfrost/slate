@@ -1,4 +1,4 @@
-import { fireEvent, render, screen } from "@testing-library/react";
+import { fireEvent, render, screen, within } from "@testing-library/react";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { vi } from "vitest";
 
@@ -97,4 +97,9 @@ export const dropOnPage = (files: File[], target: Element = document.body) => {
 };
 
 export const menu = () => screen.getByRole("navigation", { name: "Меню" });
-export const torrentWindow = () => screen.findByRole("dialog", { name: "Додати з .torrent" });
+// Вікно з уже прочитаним файлом: спершу воно показує «Читаємо файл…».
+export async function torrentWindow() {
+  const dialog = await screen.findByRole("dialog", { name: "Додати з .torrent" });
+  await within(dialog).findByText(view().name);
+  return dialog;
+}
