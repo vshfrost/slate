@@ -90,6 +90,24 @@ class SearchClicks:
         else:
             await self._start(action, record, number, user_id, channel)
 
+    async def add(
+        self,
+        action: Action,
+        record: SearchRecord,
+        number: int,
+        user_id: UserId,
+        channel: Channel | None,
+    ) -> str:
+        """Номер роздачі з борди: стрім чи скачування. Роздача вже є — її позначка й нічого не ставиться.
+
+        Порожній рядок — задачу поставлено.
+        """
+        row = await self._with_owned(record.rows[number - 1])
+        if row.owned:
+            return row.owned
+        await self._start(action, record, number, user_id, channel)
+        return ""
+
     async def _start(
         self,
         action: Action,

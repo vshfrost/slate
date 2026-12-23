@@ -2,7 +2,7 @@
 
 import re
 from collections.abc import Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 
 from domain.releases.chain_profile import (
     ChainConfig,
@@ -49,6 +49,8 @@ class Advice:
     bitrate_mbps: float | None
     limiter: str
     tv_hdr: str | None = None
+    # Очікувана швидкість роздачі, Мбіт/с; None — невідома. Не бере участі в порівнянні порад.
+    speed_mbps: float | None = field(default=None, compare=False)
 
 
 def load_advisor_config(env: Mapping[str, str]) -> AdvisorConfig:
@@ -123,6 +125,7 @@ def advise(request: AdviceRequest, cfg: AdvisorConfig) -> Advice:
     measured = request.measured_mbps
     known = measured is not None or request.seeders >= 0
     speed, limiter = _expected_speed(request, cfg)
+    speed_mbps = round(speed, 1) if limiter else None
     tv_hdr = None
 
     if measured is None and 0 <= request.seeders <= _FEW_SEEDERS:
@@ -156,4 +159,5 @@ def advise(request: AdviceRequest, cfg: AdvisorConfig) -> Advice:
         bitrate_mbps=None if bitrate is None else round(bitrate, 1),
         limiter=limiter,
         tv_hdr=tv_hdr,
+        speed_mbps=speed_mbps,
     )

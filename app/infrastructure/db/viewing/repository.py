@@ -23,6 +23,7 @@ from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
+from infrastructure.db.works.tables import WorkRow
 
 
 class SqlAlchemyViewingRepository:
@@ -161,6 +162,14 @@ class SqlAlchemyViewingRepository:
             .group_by(ViewRow.info_hash)
         )
         return {row.info_hash: row.size for row in rows}
+
+    async def hashes_of_work(self, *, kind: str, tmdb_id: int) -> set[str]:
+        rows = await self._session.execute(
+            select(ViewRow.info_hash)
+            .join(WorkRow, WorkRow.id == ViewRow.work_id)
+            .where(WorkRow.kind == kind, WorkRow.tmdb_id == tmdb_id)
+        )
+        return {row.info_hash for row in rows}
 
     async def add_sample(
         self, sample_id: UUID, sample: SpeedSample, measured_at: datetime
