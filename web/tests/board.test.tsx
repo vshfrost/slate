@@ -4,6 +4,7 @@ import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { routes } from "../src/routes";
+import { Section } from "../src/Section";
 
 type Reply = Response | Error;
 type Responder = (path: string) => Reply | Promise<Reply>;
@@ -22,7 +23,7 @@ const ADDRESSES: [string, string][] = [
 ];
 
 // Мережа — межа: підміняється лише fetch.
-function open(path: string, responder: Responder = notFound) {
+function stubNetwork(responder: Responder) {
   vi.stubGlobal(
     "fetch",
     vi.fn(async (input: string | URL | Request) => {
@@ -32,9 +33,19 @@ function open(path: string, responder: Responder = notFound) {
       return reply;
     }),
   );
+}
+
+function open(path: string, responder: Responder = notFound) {
+  stubNetwork(responder);
   const router = createMemoryRouter(routes, { initialEntries: [path] });
   render(<RouterProvider router={router} />);
   return router;
+}
+
+// Загальний розділ без власного вмісту: лист очікування має власну сторінку, а стани розділу лишаються тут.
+function openSection(responder: Responder) {
+  stubNetwork(responder);
+  render(<Section title="Розділ" path="/board/waitlist" />);
 }
 
 const menu = () => screen.getByRole("navigation", { name: "Меню" });
@@ -113,22 +124,22 @@ describe("адреси", () => {
 
 describe("стани розділу", () => {
   it("поки дані йдуть — «Завантаження…»", async () => {
-    open("/wait", () => new Promise<Reply>(() => undefined));
+    openSection(() => new Promise<Reply>(() => undefined));
     expect(await screen.findByRole("status")).toHaveTextContent("Завантаження…");
   });
 
   it("сервер каже, що даних нема (404) → «Тут поки нічого немає»", async () => {
-    open("/wait", notFound);
+    openSection(notFound);
     expect(await screen.findByRole("status")).toHaveTextContent("Тут поки нічого немає");
   });
 
   it("порожній список → «Тут поки нічого немає»", async () => {
-    open("/wait", () => json([]));
+    openSection(() => json([]));
     expect(await screen.findByRole("status")).toHaveTextContent("Тут поки нічого немає");
   });
 
   it("є два записи → «Записів: 2»", async () => {
-    open("/wait", () => json([{ id: 1 }, { id: 2 }]));
+    openSection(() => json([{ id: 1 }, { id: 2 }]));
     expect(await screen.findByRole("status")).toHaveTextContent("Записів: 2");
   });
 
@@ -145,7 +156,7 @@ describe("стани розділу", () => {
 
   it("«Повторити» питає API ще раз, і дані з'являються", async () => {
     let calls = 0;
-    open("/wait", () => {
+    openSection(() => {
       calls += 1;
       return calls === 1 ? new TypeError("Failed to fetch") : json([{ id: 1 }]);
     });

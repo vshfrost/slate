@@ -38,7 +38,9 @@ export type TitleCard = {
   available: boolean;
   downloading: number | null;
   watched: boolean;
-  origin: "slate" | "outside" | "watched";
+  wishlist: boolean;
+  origin: "slate" | "outside" | "watched" | "found";
+  found: { id: string; rows: { n: number; quality: string; ua: boolean; size: number; seeders: number | null }[] } | null;
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
@@ -106,7 +108,9 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   available: true,
   downloading: null,
   watched: false,
+  wishlist: false,
   origin: "slate",
+  found: null,
   unavailable: [],
   releases: [full()],
   history: [{ at: "2026-01-01T12:00:00Z", who: "Влад", channel: "board", method: "stream" }],
