@@ -44,10 +44,23 @@ _API_METHODS: Final = {
     **{f"{_API}{name}": _READ for name in _VIEW},
     **{f"{_API}{name}": _WRITE for name in _ACT},
 }
-# Екран і його файли. З `views/` — лише вікна обмеження швидкості: решта (налаштування, плагіни пошуку, RSS, журнал) закрита.
+# Екран і його файли (назви звірено з вихідним кодом qBittorrent 4.6, 5.0 і master). Панелі черги вантажить сам екран:
+# `views/transferlist|filters|properties*.html`; вікна швидкості — `downloadlimit|uploadlimit.html` (4.x, 5.0),
+# `speedlimit.html` і `views/globalspeedlimits.html` (новіші). Решта `views/` (налаштування, плагіни пошуку, RSS, журнал) закрита.
 _PAGES: Final = frozenset({"/", "/favicon.ico"})
 _ASSET_DIRS: Final = ("/css/", "/scripts/", "/images/", "/lang/", "/icons/")
-_VIEWS: Final = frozenset({"/views/downloadlimit.html", "/views/uploadlimit.html"})
+_VIEWS: Final = frozenset(
+    {
+        "/views/transferlist.html",
+        "/views/filters.html",
+        "/views/properties.html",
+        "/views/propertiesToolbar.html",
+        "/views/globalspeedlimits.html",
+        "/downloadlimit.html",
+        "/uploadlimit.html",
+        "/speedlimit.html",
+    }
+)
 _FORBIDDEN_IN_PATH: Final = ("..", "%", ";", "\\", "//", "\x00")
 
 

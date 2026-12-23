@@ -14,7 +14,7 @@ qBittorrent: заборонений запит до qBittorrent не доход�
 
 | Що | Запити |
 |---|---|
-| Екран і файли | `GET`/`HEAD`: `/`, `/favicon.ico`, `/css/`, `/scripts/`, `/images/`, `/lang/`, `/icons/`, вікна `/views/downloadlimit.html` і `/views/uploadlimit.html` |
+| Екран і файли | `GET`/`HEAD`: `/`, `/favicon.ico`, `/css/`, `/scripts/`, `/images/`, `/lang/`, `/icons/`, панелі черги `/views/transferlist.html`, `/views/filters.html`, `/views/properties.html`, `/views/propertiesToolbar.html`, вікна швидкості `/downloadlimit.html`, `/uploadlimit.html`, `/speedlimit.html`, `/views/globalspeedlimits.html` |
 | Перегляд черги | `GET` чи `POST`: `app/version`, `app/webapiVersion`, `sync/maindata`, `torrents/info`, `torrents/properties`, `torrents/categories`, `torrents/tags`, `transfer/info` |
 | Пауза й продовження | `POST`: `torrents/pause`, `torrents/resume` (qBittorrent 4), `torrents/stop`, `torrents/start` (qBittorrent 5) |
 | Обмеження швидкості | `GET` чи `POST`: `transfer/downloadLimit`, `transfer/uploadLimit`, `transfer/speedLimitsMode`, `torrents/downloadLimit`, `torrents/uploadLimit`; `POST`: `transfer/setDownloadLimit`, `transfer/setUploadLimit`, `transfer/toggleSpeedLimitsMode`, `torrents/setDownloadLimit`, `torrents/setUploadLimit` (шляхи під `/api/v2/`) |
