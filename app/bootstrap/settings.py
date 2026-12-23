@@ -233,8 +233,8 @@ class Settings(BaseSettings):
     qbit_user: str = "admin"
     qbit_password: SecretStr = SecretStr("")
     # qBittorrent з борди (docs/qbittorrent-board.md): окремий порт проксі; без нього чи без пароля кнопки в кабінеті нема.
-    qbit_proxy_port: int | None = None
-    qbit_web_timeout_seconds: float = 30
+    qbit_proxy_port: int | None = Field(default=None, ge=1, le=65535)
+    qbit_web_timeout_seconds: float = Field(default=30, gt=0)
 
     # «▶️ Стрім» (docs/stream.md). Адреса потоку в `.strm` — та, яку відкривають і ТВ, і Jellyfin;
     # з `torrserver_url` вона не виводиться навмисно.
@@ -295,6 +295,7 @@ class Settings(BaseSettings):
         "lan_ip",
         "web_dir",
         "prowlarr_proxy_port",
+        "qbit_proxy_port",
         mode="before",
     )
     @classmethod

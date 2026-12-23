@@ -17,6 +17,7 @@ from bootstrap.settings import NotificatorChat, Settings
 from infrastructure.http.board import install_board
 from infrastructure.http.board_account import install_board_account
 from infrastructure.http.board_prowlarr import install_board_prowlarr
+from infrastructure.http.board_qbittorrent import install_board_qbittorrent
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_titles import install_board_titles
 from infrastructure.http.chat import install_chat
@@ -29,6 +30,7 @@ from infrastructure.http.prowlarr_proxy import (
     create_prowlarr_proxy,
     serve_prowlarr_proxy,
 )
+from infrastructure.http.qbittorrent_proxy import create_qbittorrent_proxy
 from infrastructure.http.torrent_files import install_torrent_files
 from infrastructure.http.works import install_work_posters
 
@@ -67,6 +69,18 @@ def _prowlarr_listener(
     return serve_prowlarr_proxy(proxy, host=container.settings.api_host, port=port)
 
 
+def _qbittorrent_listener(
+    container: Container, proxy: ASGIApp, *, listen: bool
+) -> AbstractAsyncContextManager[None]:
+    """Так само для порту проксі qBittorrent."""
+    port = container.qbittorrent_board.proxy_port
+    if not listen or port is None or not container.qbittorrent_board.connected:
+        return nullcontext()
+    return serve_prowlarr_proxy(
+        proxy, host=container.settings.api_host, port=port, name="qBittorrent"
+    )
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
     """Без `settings` (запуск `uvicorn --factory`) налаштування беруться з оточення, і slate сам слухає порт проксі Prowlarr."""
     container = build_container(settings if settings is not None else Settings())
@@ -75,9 +89,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         container.prowlarr_board, allowed_hosts=allowed_hosts(container.settings)
     )
 
+    qbittorrent_proxy = create_qbittorrent_proxy(
+        container.qbittorrent_board, allowed_hosts=allowed_hosts(container.settings)
+    )
+
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        async with _prowlarr_listener(container, proxy, listen=settings is None):
+        listen = settings is None
+        async with (
+            _prowlarr_listener(container, proxy, listen=listen),
+            _qbittorrent_listener(container, qbittorrent_proxy, listen=listen),
+        ):
             yield
         await container.engine.dispose()
 
@@ -88,6 +110,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     )
     app.state.container = container
     app.state.prowlarr_proxy = proxy
+    app.state.qbittorrent_proxy = qbittorrent_proxy
     # Останній доданий — зовнішній: correlation id вже є, коли захист відмовляє.
     app.add_middleware(LanGuard, allowed_hosts=allowed_hosts(container.settings))
     app.add_middleware(CorrelationIdMiddleware)
@@ -125,8 +148,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             "torrserver": container.settings.torrserver_url.port or 80,
         },
         prowlarr_connected=container.prowlarr_board.connected,
+        qbittorrent_connected=container.qbittorrent_board.connected,
     )
     install_board_prowlarr(app, board=container.prowlarr_board)
+    install_board_qbittorrent(app, board=container.qbittorrent_board)
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )
@@ -150,4 +175,7 @@ def proxy_of(app: FastAPI) -> Starlette:
 
 def qbittorrent_proxy_of(app: FastAPI) -> Starlette:
     """Проксі qBittorrent цього застосунку: окремий ASGI-застосунок для окремого порту."""
-    raise NotImplementedError
+    proxy = app.state.qbittorrent_proxy
+    if not isinstance(proxy, FastAPI | Starlette):
+        raise TypeError("app.state.qbittorrent_proxy не є застосунком")
+    return proxy
