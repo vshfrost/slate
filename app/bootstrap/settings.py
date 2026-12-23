@@ -213,6 +213,13 @@ class Settings(BaseSettings):
     prowlarr_api_key: SecretStr = SecretStr("")
     # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
     prowlarr_timeout_seconds: float = Field(default=120, gt=0)
+    # Prowlarr з борди (docs/prowlarr-board.md): slate входить у нього сам цим логіном (його пише `slate setup`) і віддає
+    # браузеру на окремому порту. Без порту чи пароля кнопки в кабінеті нема.
+    prowlarr_user: str = ""
+    prowlarr_password: SecretStr = SecretStr("")
+    prowlarr_proxy_port: int | None = Field(default=None, ge=1, le=65535)
+    # Запити браузера до Prowlarr довгі (його довгі опитування), тому ліміт більший, ніж для пошуку.
+    prowlarr_web_timeout_seconds: float = Field(default=150, gt=0)
     # Короткий: без відповіді Jellyfin чи TVmaze пошук іде далі без другої назви, тривалості й серій.
     catalog_timeout_seconds: float = Field(default=4, gt=0)
     wikidata_url: AnyHttpUrl = AnyHttpUrl("https://query.wikidata.org/sparql")
@@ -284,6 +291,7 @@ class Settings(BaseSettings):
         "jellyfin_webhook_secret",
         "lan_ip",
         "web_dir",
+        "prowlarr_proxy_port",
         mode="before",
     )
     @classmethod

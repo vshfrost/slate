@@ -6,12 +6,14 @@
 
 import asyncio
 import logging
+import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass, replace
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
 from application.board.title import BuildTitle
 from application.board.wall import BuildWall
@@ -28,6 +30,8 @@ from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger, Questioner
+from application.prowlarr_board.access import BoardAccess
+from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
 from application.remux.run import AutoRemux
 from application.search.check import CheckFile, SearchCheck
 from application.search.clicks import SearchClicks
@@ -74,9 +78,11 @@ from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
+from infrastructure.media.prowlarr_web import ProwlarrWebSession
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
+from infrastructure.telegram.identity import TelegramBotIdentity
 from infrastructure.telegram.messenger import TelegramMessenger
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 from infrastructure.torrents.torrserver import TorrServer
@@ -99,6 +105,8 @@ class Container:
     messenger: Messenger | None
     delivery: ChannelDelivery | None
     board_author: BoardAuthor
+    account_desk: AccountDesk
+    prowlarr_board: ProwlarrBoard
     # Use case-и без власного стану: UoW створюється на кожну операцію.
     handle_chat_message: HandleChatMessage
     handle_chat_click: HandleChatClick
@@ -297,6 +305,25 @@ def build_container(settings: Settings) -> Container:
         delivery=delivery,
         board_author=BoardAuthor(
             uow=unit_of_work, ids=UuidGenerator(), bootstrap=settings.bootstrap_users
+        ),
+        prowlarr_board=ProwlarrBoard(
+            BoardAccess(clock, lambda: secrets.token_urlsafe(32)),
+            ProwlarrWebSession(
+                base_url=str(settings.prowlarr_url),
+                timeout=settings.prowlarr_web_timeout_seconds,
+            ),
+            login=ProwlarrLogin(
+                settings.prowlarr_user, settings.prowlarr_password.get_secret_value()
+            ),
+            proxy_port=settings.prowlarr_proxy_port,
+        ),
+        account_desk=AccountDesk(
+            version=settings.version,
+            limit_bytes=download_limit_bytes,
+            settings=settings_desk,
+            downloads=qbittorrent,
+            viewing=unit_of_work,
+            telegram=_telegram_directory(settings),
         ),
         handle_chat_message=HandleChatMessage(
             start_search=StartSearch(
@@ -511,6 +538,16 @@ def _channel_of(settings: Settings) -> Channel | None:
     if chat is None:
         return None
     return Channel.TELEGRAM if isinstance(chat, TelegramChat) else Channel.NOTIFICATOR
+
+
+def _telegram_directory(settings: Settings) -> TelegramBotIdentity | None:
+    """Назви групи й бота знає лише свій бот Telegram; notificator їх не віддає."""
+    chat = settings.chat()
+    if not isinstance(chat, TelegramChat):
+        return None
+    return TelegramBotIdentity(
+        token=chat.bot_token.get_secret_value(), chat_id=chat.chat_id
+    )
 
 
 def build_messenger(

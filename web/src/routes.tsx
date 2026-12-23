@@ -1,7 +1,10 @@
 import { useState } from "react";
 import { Link, Outlet, useLocation, type RouteObject } from "react-router";
 
+import { AccountPage } from "./account/AccountPage";
+import type { Account as AccountData } from "./account/types";
 import { Menu } from "./Menu";
+import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
 import { TitlePage } from "./title/TitlePage";
@@ -17,7 +20,8 @@ function Layout() {
   if (onWall && !wallSeen) setWallSeen(true);
   if (!onWall && !onTitle && wallSeen) setWallSeen(false);
   return (
-    <>
+    // Доступ до Prowlarr живе над розділами: сигнал не зупиняється, коли кабінет закрито.
+    <ProwlarrAccessProvider>
       <Menu />
       {/* Ширина стіни — без смуги меню; вікно від 1024 px (docs/web-board). */}
       <main className="mr-menu min-h-screen min-w-[calc(1024px-var(--spacing-menu))]">
@@ -28,12 +32,14 @@ function Layout() {
         )}
         <Outlet />
       </main>
-    </>
+    </ProwlarrAccessProvider>
   );
 }
 
 const Wait = () => <Section title="Лист очікування" path="/board/waitlist" />;
-const Account = () => <Section title="Кабінет" path="/board/account" />;
+const Account = () => (
+  <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />
+);
 const NotFound = () => (
   <section className="px-8 py-8">
     <h1 className="font-heading text-3xl font-light">Сторінку не знайдено</h1>

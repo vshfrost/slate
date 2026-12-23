@@ -5,14 +5,18 @@
 
 import socket
 from collections.abc import AsyncIterator
-from contextlib import asynccontextmanager
+from contextlib import AbstractAsyncContextManager, asynccontextmanager, nullcontext
 from pathlib import Path
 
 from fastapi import FastAPI
+from starlette.applications import Starlette
+from starlette.types import ASGIApp
 
 from bootstrap.container import Container, build_container
 from bootstrap.settings import NotificatorChat, Settings
 from infrastructure.http.board import install_board
+from infrastructure.http.board_account import install_board_account
+from infrastructure.http.board_prowlarr import install_board_prowlarr
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_titles import install_board_titles
 from infrastructure.http.chat import install_chat
@@ -21,6 +25,10 @@ from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
 from infrastructure.http.jellyfin import install_jellyfin_webhook
 from infrastructure.http.lan_guard import LanGuard
+from infrastructure.http.prowlarr_proxy import (
+    create_prowlarr_proxy,
+    serve_prowlarr_proxy,
+)
 from infrastructure.http.torrent_files import install_torrent_files
 from infrastructure.http.works import install_work_posters
 
@@ -49,12 +57,28 @@ def allowed_hosts(settings: Settings) -> tuple[str, ...]:
     return tuple(dict.fromkeys(names))
 
 
+def _prowlarr_listener(
+    container: Container, proxy: ASGIApp, *, listen: bool
+) -> AbstractAsyncContextManager[None]:
+    """Порт проксі Prowlarr слухає сам slate; `listen=False` — порт не займається (тести йдуть без мережі)."""
+    port = container.prowlarr_board.proxy_port
+    if not listen or port is None or not container.prowlarr_board.connected:
+        return nullcontext()
+    return serve_prowlarr_proxy(proxy, host=container.settings.api_host, port=port)
+
+
 def create_app(settings: Settings | None = None) -> FastAPI:
+    """Без `settings` (запуск `uvicorn --factory`) налаштування беруться з оточення, і slate сам слухає порт проксі Prowlarr."""
     container = build_container(settings if settings is not None else Settings())
+
+    proxy = create_prowlarr_proxy(
+        container.prowlarr_board, allowed_hosts=allowed_hosts(container.settings)
+    )
 
     @asynccontextmanager
     async def lifespan(_: FastAPI) -> AsyncIterator[None]:
-        yield
+        async with _prowlarr_listener(container, proxy, listen=settings is None):
+            yield
         await container.engine.dispose()
 
     app = FastAPI(
@@ -63,6 +87,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         lifespan=lifespan,
     )
     app.state.container = container
+    app.state.prowlarr_proxy = proxy
     # Останній доданий — зовнішній: correlation id вже є, коли захист відмовляє.
     app.add_middleware(LanGuard, allowed_hosts=allowed_hosts(container.settings))
     app.add_middleware(CorrelationIdMiddleware)
@@ -92,6 +117,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author
     )
+    install_board_account(
+        app,
+        desk=container.account_desk,
+        ports={
+            "jellyfin": container.settings.jellyfin_url.port or 80,
+            "torrserver": container.settings.torrserver_url.port or 80,
+        },
+        prowlarr_connected=container.prowlarr_board.connected,
+    )
+    install_board_prowlarr(app, board=container.prowlarr_board)
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )
@@ -103,3 +138,11 @@ def container_of(app: FastAPI) -> Container:
     if not isinstance(container, Container):
         raise TypeError("app.state.container не є Container")
     return container
+
+
+def proxy_of(app: FastAPI) -> Starlette:
+    """Проксі Prowlarr цього застосунку: окремий ASGI-застосунок для окремого порту."""
+    proxy = app.state.prowlarr_proxy
+    if not isinstance(proxy, FastAPI | Starlette):
+        raise TypeError("app.state.prowlarr_proxy не є застосунком")
+    return proxy
