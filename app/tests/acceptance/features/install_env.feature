@@ -44,3 +44,21 @@
     І у файлі налаштувань немає рядка "# SLATE_TELEGRAM_BOT_TOKEN="
     І увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"
     І вимкнено сервіси "slate-telegram.service"
+
+  Структура сценарію: <команда> на старому slate.env з каналом notificator відмовляє з порадою
+    Дано сервер Debian 13 з файлом налаштувань "SLATE_CHAT_CHANNEL=notificator"
+    Коли виконують команду "<команда>"
+    Тоді команда відмовила: канал notificator прибрано, виконай "slate setup telegram"
+    І на сервері нічого не змінено
+
+    Приклади:
+      | команда                                       |
+      | slate install                                 |
+      | slate install --slate-only                    |
+      | slate install --slate-only --channel telegram |
+
+  Сценарій: slate install --channel notificator відхиляється з порадою
+    Дано сервер Debian 13 без файлу налаштувань
+    Коли виконують команду "slate install --slate-only --channel notificator"
+    Тоді команда відмовила: канал notificator прибрано, виконай "slate setup telegram"
+    І на сервері нічого не змінено

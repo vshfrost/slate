@@ -77,6 +77,11 @@ def variable_empty(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.setenv(f"SLATE_{name}", "")
 
 
+@given(parsers.parse('у slate.env лишилася SLATE_{name}="{value}"'))
+def leftover(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(f"SLATE_{name}", value)
+
+
 @when("читаємо налаштування чату", target_fixture="result")
 def read_settings() -> Result:
     try:
@@ -133,12 +138,28 @@ def error_names_field(result: Result, field: str) -> None:
     assert [error["loc"] for error in result.errors()] == [(field,)]
 
 
-@then(parsers.parse('помилка налаштувань перелічує "{first}" і "{second}"'))
-def error_lists_values(result: Result, first: str, second: str) -> None:
+@then(parsers.parse('помилка налаштувань пропонує "{allowed}" і не пропонує "{gone}"'))
+def error_lists_values(result: Result, allowed: str, gone: str) -> None:
     assert isinstance(result, ValidationError)
     message = result.errors()[0]["msg"]
-    assert f"'{first}'" in message
-    assert f"'{second}'" in message
+    assert f"'{allowed}'" in message
+    assert gone not in message
+
+
+@then(parsers.parse('помилка налаштувань каже "{fragment}"'))
+def error_says(result: Result, fragment: str) -> None:
+    assert isinstance(result, ValidationError)
+    assert fragment in result.errors()[0]["msg"]
+
+
+@then(parsers.parse('запуск відхилено: канал notificator прибрано, виконай "{advice}"'))
+def start_refused(started: tuple[list[Container], object], advice: str) -> None:
+    built, error = started
+    assert built == []
+    assert isinstance(error, ValidationError), repr(error)
+    message = error.errors()[0]["msg"]
+    assert "канал notificator прибрано" in message
+    assert advice in message
 
 
 @then("токена бота нема ні в repr, ні в лозі")

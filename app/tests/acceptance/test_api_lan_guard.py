@@ -63,6 +63,17 @@ def allow_name(world: World, name: str) -> None:
     world.allowed = (name,)
 
 
+@given("в оточенні лишилися поля notificator")
+def leftovers(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in (
+        ("CHAT_TOKEN", "chat-token-for-bdd-0001"),
+        ("NOTIFICATOR_URL", "http://notificator.invalid"),
+        ("NOTIFICATOR_TOKEN", "client-token-for-bdd-0002"),
+        ("CHAT_CALLBACK_URL", "http://app:8000/chat/action"),
+    ):
+        monkeypatch.setenv(f"SLATE_{name}", value)
+
+
 def _send(client: TestClient, method: str, path: str, headers: dict[str, str]) -> Any:
     return client.request(method, path, headers=headers)
 

@@ -165,3 +165,11 @@
     Коли запускають slate doctor
     Тоді рядок "Вільне місце" має рівень "попередження" і порадою "SLATE_DOWNLOAD_LIMIT_GB"
     І у рядку "Вільне місце" є "60 ГБ"
+
+  Сценарій: Канал notificator прибрано — проблема з порадою slate setup telegram
+    Дано канал чату "notificator"
+    Коли запускають slate doctor
+    Тоді рядок "Telegram" має рівень "проблема" і порадою "slate setup telegram"
+    І у рядку "Telegram" є "канал notificator прибрано"
+    І запитів до "api.telegram.org" не було
+    І код виходу 1

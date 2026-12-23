@@ -123,3 +123,15 @@
     І у відповіді нема "slate-box"
     І відповідь 403 з кодом "host_not_allowed"
     І чужий Origin "https://evil.example" на POST відхиляється
+
+  Сценарій: Залишки налаштувань notificator не відкривають /chat/inbound і /chat/action
+    Дано в оточенні лишилися поля notificator
+    Коли надсилають POST "/chat/inbound" без Origin
+    Тоді відповідь 404 у єдиному форматі помилок
+    Коли надсилають POST "/chat/action" без Origin
+    Тоді відповідь 404 у єдиному форматі помилок
+
+  Сценарій: Хост адреси зворотного виклику, що лишилася від notificator, не дозволено
+    Дано в оточенні лишилися поля notificator
+    Коли надсилають GET "/healthz" із Host "app:8000"
+    Тоді відповідь 403 з кодом "host_not_allowed"
