@@ -27,7 +27,7 @@
 | Розділ | Запит |
 |---|---|
 | стіна | `GET /board/titles` |
-| тайтл | `GET /board/titles/<id>` (повна картка, нижче) |
+| тайтл | `GET /board/titles/<id>` (повна картка, нижче); `GET /board/titles/<id>/play?release=<id роздачі>` — «Відтворити» |
 | пошук | `GET /board/searches/<id>` (свій екран, нижче) |
 | лист очікування | `GET /board/waitlist` |
 | кабінет | `GET /board/account` |
@@ -77,7 +77,8 @@
                "subtitles": [], "duration": 9300, "size": 58000000000, "release_name": "…", "tracker": "Toloka", "hash": "…",
                "seeders": 12, "leechers": 3, "advice": "…", "check": "…", "peak_mbps": 41.5, "average_mbps": 35.2,
                "download_seconds": 5400, "download_complete": true, "remux": "clean"}],
- "history": [{"at": "2026-01-01T12:00:00Z", "who": "Влад", "channel": "board", "method": "stream"}]}
+ "history": [{"at": "2026-01-01T12:00:00Z", "who": "Влад", "channel": "board", "method": "stream"}],
+ "info_url": "https://www.themoviedb.org/movie/438631?language=uk-UA"}
 ```
 
 - **Невідоме — `null`, порожній перелік — `[]`**: борда пише «невідомо» і «немає». Нуль лишається нулем лише там, де його справді виміряно (`seeders: 0`).
@@ -86,9 +87,33 @@
 - `poster` — повна копія slate (`/works/<id>/poster`), без неї `null`. `history[].who` — ім'я з чату чи `null`; `channel` — `board`, `telegram`, `notificator` чи `null`; `method` — `stream` чи `download`.
 - `remux`: `done`, `clean`, `skipped`, `failed`; борда пише «готово», «не потрібен», «пропущено: кілька відеофайлів», «помилка».
 
+### «Інформація» і «Відтворити»
+
+Код — `web/src/title/PlayActions.tsx`, `application/board/play.py`, `infrastructure/media/jellyfin_playback.py`. Усі зовнішні посилання — `target="_blank" rel="noopener noreferrer"`.
+
+- **«Інформація»** — `info_url` з картки: `https://www.themoviedb.org/movie|tv/<id>?language=uk-UA`, а без id твору (чи без твору) — `https://www.themoviedb.org/search?query=<назва>&language=uk-UA` (`domain/works/links.py`). Ключ TMDB не потрібен.
+- **«Відтворити»** — `GET /board/titles/<id>/play?release=<id роздачі>` (невідомий тайтл чи роздача — 404). Борда питає його одразу, як вибрано роздачу (не по кліку: перехід у нову вкладку після очікування браузер вважав би небажаним вікном).
+
+```json
+{"state": "ready", "url": "http://<хост борди>:8096/web/#/details?id=<id>", "transcode": "yes",
+ "reasons": ["браузер не вміє відео цього кодека"]}
+```
+
+| `state` | Що | Кнопка |
+|---|---|---|
+| `ready` | Jellyfin бачить тайтл; `url` — сторінка тайтла (відтворення людина запускає там, [jellyfin-play.md](jellyfin-play.md)) | активна |
+| `not_on_tv` | тайтла вже нема на телевізорі (`available: false`); Jellyfin не питаємо | «Уже немає на телевізорі» |
+| `not_seen` | Jellyfin не знайшов предмет цієї роздачі (ще не просканував) | «Jellyfin ще не бачить файл» |
+| `jellyfin_down` | Jellyfin не відповів чи нема ключа | «Jellyfin не відповідає» |
+
+- **Адреса Jellyfin у `url`** — хост, за яким людина відкрила борду, і порт із `SLATE_JELLYFIN_URL` (типово 8096): `SLATE_JELLYFIN_URL` — адреса для процесу slate, у браузері людини вона може не працювати. Jellyfin на іншому хості чи за проксі — окремого налаштування поки нема.
+- **Предмет Jellyfin** шукається за роздачею: джерело `.strm` у `MediaSources[].Path` містить `link=<hash>&`; фільм → його id, серія → id серіалу в посиланні й серія для перевірки. Не знайшов — за `ProviderIds.Tmdb` твору (серіал — перша серія). Список `Items` береться цілком, по 500: на великій бібліотеці це кілька запитів на кожне відкриття картки. Скачаний файл без `.strm` знаходиться лише за id TMDB твору.
+- **`transcode`**: `no` — `PlaybackInfo` з профілем Chromium каже `DirectPlay`/`DirectStream`; `yes` — потрібне, `reasons` — з `TranscodeReasons` перекладені (`domain/releases/transcode.py`); `unknown` — перевірити не вдалося (Jellyfin не відповів на `PlaybackInfo`, нема користувача чи серії). Відповідь чесна лише для Chromium ([jellyfin-play.md](jellyfin-play.md)).
+- **Попап** при `yes` («Потрібне перекодування» з причинами) і `unknown` («Не вдалося перевірити формат»): «Усе одно відкрити» — те саме посилання в новій вкладці, «Скасувати» закриває. При `no` — одразу перехід за посиланням, без попапа.
+
 Вигляд і поведінка — з [web-board/README.md](web-board/README.md): картка на весь екран без смуги меню, вміст до 1150 px, постер 38% і проміжок 6%. Праворуч назва, рік, якість і мови аудіо вибраної роздачі, значки стану, перемикач роздач і вкладки «Файл» та «Історія» (вкладку «Нотатка» додасть SL-106).
 
-- **Перемикач роздач** — група кнопок `role="group"` «Роздача» з `aria-pressed`; є лише коли роздач більше однієї. Вибір міняє вкладку «Файл», якість і мови в шапці. Історія спільна для всього тайтла.
+- **Перемикач роздач** — група кнопок `role="group"` «Роздача» з `aria-pressed`; є лише коли роздач більше однієї. Вибір міняє вкладку «Файл», якість і мови в шапці та роздачу, яку відтворює «Відтворити». Історія спільна для всього тайтла.
 - **Відкриття й повернення.** `openCard` і `closeCard` (`transition.ts`) запускають `document.startViewTransition`: постер стіни й постер картки мають спільне ім'я `title-poster` (атрибут `data-vt="poster"`, CSS `[data-vt="poster"]`), 650 мс, `cubic-bezier(.19,.85,.22,1)`. Ім'я мусить мати рівно один елемент у знімку, тож з постера стіни його знімають у `update` до навігації, а на поверненні ставлять після неї й знімають по `finished`. Дані картки вантажаться до старту `update` (`title/preload.ts`, не довше 1,5 с): `TitlePage` бере їх без «Завантаження…», тож у новому знімку постер картки вже є; не встигли — картка відкривається й вантажиться сама. Нема `startViewTransition` чи ввімкнено `prefers-reduced-motion` — картка відкривається й закривається одразу. Escape й «Закрити» закривають картку; фокус повертається на постер, з якого відкрили. Клік із Ctrl, Shift чи середня кнопка лишаються браузеру.
 - **Навігація.** `flushSync` у `navigate` працює лише з `RouterProvider` із `react-router/dom` (`main.tsx`): без нього оновлення не синхронне, і перехід знімає старий екран. Тести теж беруть `RouterProvider` із `react-router/dom`: з `react-router` він лише попереджає, і стан у мить знімка не перевірити.
 - `/title/<id>` напряму відкриває ту саму картку без переходу й без запиту стіни; «Закрити» веде на `/`. Назад кнопкою браузера — без переходу.
