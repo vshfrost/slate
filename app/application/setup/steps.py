@@ -556,11 +556,13 @@ def _open_board_proxy(ctx: StepContext, firewall: Firewall) -> None:
     """
     cidr = ctx.current.get(LAN_CIDR)
     if not ctx.current.get(PROWLARR_PASSWORD):
-        ctx.say("Порт проксі Prowlarr не відкрито: slate не знає пароля Prowlarr.")
+        ctx.say(
+            "Проксі: порт проксі Prowlarr не відкрито: slate не знає пароля Prowlarr."
+        )
         return
     if not cidr:
         ctx.say(
-            "Порт проксі Prowlarr не відкрито: не знаю домашньої мережі (SLATE_LAN_CIDR)."
+            "Проксі: порт проксі Prowlarr не відкрито: не знаю домашньої мережі (SLATE_LAN_CIDR)."
         )
         return
     port = ctx.current.get(PROWLARR_PROXY_PORT) or _DEFAULT_PROXY_PORT
