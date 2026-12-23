@@ -75,6 +75,32 @@ WantedBy=timers.target
 """
 
 
+def _torrserver_watch_unit() -> str:
+    # Від root: перезапускає torrserver.service; служби slate (користувач slate) такого права не мають.
+    return f"""[Unit]
+Description=Slate: перезапуск завислого TorrServer
+After=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=slate-torrserver-watch
+ExecStart={PYTHON} -m bootstrap.watch_torrserver
+"""
+
+
+def _torrserver_watch_timer() -> str:
+    return """[Unit]
+Description=Slate: чи не завис TorrServer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+"""
+
+
 def _long_running_unit(
     description: str, command: str, *, environment: str = "", service: str = ""
 ) -> str:
@@ -116,13 +142,15 @@ def render_units() -> dict[str, str]:
         ),
         ADDRESS: _address_unit(),
         ADDRESS_TIMER: _address_timer(),
+        TORRSERVER_WATCH: _torrserver_watch_unit(),
+        TORRSERVER_WATCH_TIMER: _torrserver_watch_timer(),
     }
 
 
 def units_to_enable(channel: ChatChannel | None) -> tuple[str, ...]:
     # Міграції окремо не вмикаємо: їх тягне Requires= від кожного сервісу.
     units = (API, WORKER, TELEGRAM) if channel == "telegram" else (API, WORKER)
-    return (*units, ADDRESS_TIMER)
+    return (*units, ADDRESS_TIMER, TORRSERVER_WATCH_TIMER)
 
 
 def render_env(channel: ChatChannel | None) -> str:
@@ -179,8 +207,8 @@ class InstallServices:
         host.reload_units()
         enable = units_to_enable(channel)
         host.enable_units(enable)
-        # Таймер адреси легкий і нічого не змінює, доки IP той самий: стартує одразу.
-        host.start_units((ADDRESS_TIMER,))
+        # Таймери адреси й TorrServer легкі й нічого не змінюють, доки все гаразд: стартують одразу.
+        host.start_units((ADDRESS_TIMER, TORRSERVER_WATCH_TIMER))
         if TELEGRAM not in enable:
             host.disable_units((TELEGRAM,))
         return channel
