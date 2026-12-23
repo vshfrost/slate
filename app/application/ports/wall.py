@@ -17,6 +17,7 @@ class WallWork:
     other_title: str
     year: int | None
     has_poster: bool
+    running: bool | None = None  # серіал ще виходить; `None` — невідомо
 
 
 @dataclass(frozen=True, slots=True)

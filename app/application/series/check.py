@@ -15,6 +15,7 @@ from application.ports.library import (
     MediaServerUnavailable,
     StrmLibrary,
 )
+from application.ports.media import TitleCatalog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
@@ -82,6 +83,7 @@ class CheckSeries:
     media_server: MediaServer
     messenger: Messenger
     settings: CurrentSettings
+    catalog: TitleCatalog | None = None  # заглушка SL-105
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:

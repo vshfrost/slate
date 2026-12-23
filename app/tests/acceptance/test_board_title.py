@@ -13,6 +13,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
 from application.ports.played import Played
+from application.ports.series import SeriesWatch
 from application.ports.viewing import View
 from bootstrap.api import create_app
 from bootstrap.settings import Settings
@@ -28,7 +29,7 @@ from tests.support.clock import FakeClock
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
-scenarios("features/board_title.feature")
+scenarios("features/board_title.feature", "features/board_title_series.feature")
 
 _DEFAULT_USER = UserId(UUID(int=1))
 
@@ -38,6 +39,7 @@ class World:
     response: Any = None
     works: dict[str, UUID] = field(default_factory=dict)
     users: dict[str, UserId] = field(default_factory=dict)
+    tmdb: dict[str, int] = field(default_factory=dict)
     counter: int = 0
 
     def next_id(self) -> UUID:
@@ -106,6 +108,10 @@ def _work(
     if title in world.works:
         return world.works[title]
     work_id = world.next_id()
+    # Серіал має id TMDB, за яким оновлюється його статус.
+    tmdb_id = 5000 + world.counter if kind == "tv" else None
+    if tmdb_id is not None:
+        world.tmdb[title] = tmdb_id
 
     async def add() -> None:
         async with uow() as tx:
@@ -115,6 +121,7 @@ def _work(
                     kind="tv" if kind == "tv" else "movie",
                     title=title,
                     year=year,
+                    tmdb_id=tmdb_id,
                 )
             )
             await tx.commit()
@@ -637,3 +644,219 @@ def unavailable_is(world: World, sources: str) -> None:
     names = {"TorrServer": "torrserver", "qBittorrent": "qbittorrent"}
     expected = sorted(names[part.strip()] for part in sources.split(","))
     assert sorted(_card(world)["unavailable"]) == expected
+
+
+@given(parsers.parse('серіал "{title}" ще виходить'))
+def show_running(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str
+) -> None:
+    _set_running(portal, uow, world, title, running=True)
+
+
+@given(parsers.parse('серіал "{title}" завершений'))
+def show_ended(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str
+) -> None:
+    _set_running(portal, uow, world, title, running=False)
+
+
+def _set_running(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    title: str,
+    *,
+    running: bool,
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.works.set_running(world.tmdb[title], running)
+            await tx.commit()
+
+    portal.call(save)
+
+
+@given(
+    parsers.re(
+        r'за роздачею "(?P<link>[^"]+)" стежимо: сезон (?P<season>\d+), '
+        r"є (?P<have>\d+) з (?P<total>\d+)(?P<options>(?:, [^,]+)*)"
+    ),
+    converters={"season": int, "have": int, "total": int},
+)
+def watching(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    season: int,
+    have: int,
+    total: int,
+    options: str,
+) -> None:
+    parts = [part.strip() for part in options.split(",") if part.strip()]
+    fresh = next((p for p in parts if p.startswith("нових ")), "нових 0")
+    now = datetime(2026, 3, 1, tzinfo=UTC)
+    watch = SeriesWatch(
+        id=world.next_id(),
+        info_hash=info_hash_of(link),
+        release_title=f"Рік S{season:02d} 2024 1080p",
+        torrent_url="https://prowlarr.test/1/download?link=x",
+        name="Рік",
+        year=2024,
+        season=season,
+        have=have,
+        total=total,
+        added_at=now,
+        changed_at=now,
+        fresh=tuple(
+            f"shows/Рік (2024)/Season {season:02d}/E{n:02d}.strm"
+            for n in range(int(fresh.split()[1]))
+        ),
+        dead_at=now if "не оновлюється" in parts else None,
+    )
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.series.add(watch)
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(
+    parsers.parse(
+        'у історії переглянуто серіал "{title}" сезон {season:d} до серії {episode:d} "{at}"'
+    )
+)
+def played_series(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    title: str,
+    season: int,
+    episode: int,
+    at: str,
+) -> None:
+    played = Played(
+        id=world.next_id(),
+        key=f"season|{title}|{season}",
+        kind="season",
+        title=title,
+        year=None,
+        season=season,
+        last_episode=episode,
+        played_at=_at(at),
+    )
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.played.add(played)
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(parsers.parse('перестають стежити за роздачею "{link}"'))
+@when(parsers.parse('перестають стежити за роздачею "{link}"'))
+def unwatch(client: TestClient, world: World, link: str) -> None:
+    world.response = client.post(f"/board/releases/{info_hash_of(link)}/unwatch")
+
+
+@then(parsers.parse('тайтл "{title}" ще виходить'))
+def title_running(world: World, title: str) -> None:
+    card = _card(world)
+    assert card["title"] == title
+    assert card.get("running") is True, card
+
+
+@then(parsers.parse('тайтл "{title}" не має позначки «ще виходить»'))
+def title_not_running(world: World, title: str) -> None:
+    card = _card(world)
+    assert card["title"] == title
+    assert card.get("running") is False, card
+
+
+@then(parsers.parse('на стіні в "{title}" нема позначки «ще виходить»'))
+def wall_has_no_mark(client: TestClient, title: str) -> None:
+    items = [
+        i for i in client.get("/board/titles").json()["items"] if i["title"] == title
+    ]
+    assert len(items) == 1
+    assert "running" not in items[0]
+    assert "series" not in items[0]
+
+
+@then(
+    parsers.re(
+        r"у роздачі (?P<number>\d+) стан серіалу: сезон (?P<season>\d+), "
+        r"є (?P<have>\d+) з (?P<total>\d+), нових (?P<new>\d+), "
+        r"(?P<updating>оновлюється|не оновлюється)"
+    ),
+    converters={"number": int, "season": int, "have": int, "total": int, "new": int},
+)
+def series_state(
+    world: World,
+    number: int,
+    season: int,
+    have: int,
+    total: int,
+    new: int,
+    updating: str,
+) -> None:
+    assert _release(world, number).get("series") == {
+        "season": season,
+        "have": have,
+        "total": total,
+        "new": new,
+        "stale": updating == "не оновлюється",
+    }
+
+
+@then(parsers.parse("у роздачі {number:d} нема стану серіалу"))
+def no_series_state(world: World, number: int) -> None:
+    release = _release(world, number)
+    assert "series" in release, release
+    assert release["series"] is None, release
+
+
+@then(parsers.parse('за роздачею "{link}" більше не стежимо'))
+def no_longer_watched(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, link: str
+) -> None:
+    async def read() -> list[str]:
+        async with uow() as tx:
+            return [w.info_hash for w in await tx.series.all()]
+
+    assert info_hash_of(link) not in portal.call(read)
+
+
+@then(parsers.parse('торент "{link}" лишається у TorrServer'))
+def torrent_stays(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) in streamer.torrents
+    assert streamer.removed == []
+
+
+def _last_played(world: World) -> dict[str, Any] | None:
+    last: dict[str, Any] | None = _card(world).get("last_played")
+    return last
+
+
+@then(
+    parsers.re(
+        r'востаннє переглянуто "(?P<at>[^"]+)", '
+        r"(?:сезон (?P<season>\d+), серія (?P<episode>\d+)|без сезону й серії)"
+    )
+)
+def last_played(world: World, at: str, season: str | None, episode: str | None) -> None:
+    last = _last_played(world)
+    assert last is not None, _card(world)
+    assert datetime.fromisoformat(last["at"]) == _at(at)
+    assert last["season"] == (None if season is None else int(season))
+    assert last["episode"] == (None if episode is None else int(episode))
+
+
+@then("нічого не переглянуто")
+def nothing_played(world: World) -> None:
+    card = _card(world)
+    assert "last_played" in card, card
+    assert card["last_played"] is None, card
