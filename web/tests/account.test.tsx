@@ -131,11 +131,12 @@ describe("кабінет", () => {
     expect(fact("Ремукс")).toHaveTextContent("Вимкнено");
   });
 
-  it("налаштування лише для перегляду: кнопки кабінету лише відкривають Prowlarr і qBittorrent, полів нема", async () => {
+  it("налаштування змінює лише «Редагувати»: полів у кабінеті нема, поки форму не відкрито", async () => {
     open(account());
     const main = await page();
     await main.findByText("slate 1.4.2");
-    expect(main.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual([
+    expect(main.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
+      "Редагувати",
       "Prowlarr · відкрити в новій вкладці",
       "qBittorrent · відкрити в новій вкладці",
     ]);
