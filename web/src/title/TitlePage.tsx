@@ -13,6 +13,7 @@ import { Tabs } from "../ui/Tabs";
 import { FileTab } from "./FileTab";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
+import { PlayActions } from "./PlayActions";
 import type { TitleCard } from "./types";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
@@ -130,6 +131,7 @@ function Content({ card }: { card: TitleCard }) {
             ))}
           </div>
         )}
+        <PlayActions card={card} release={release} />
         <div className="mt-6">
           <Tabs
             label="Дані тайтла"

@@ -41,4 +41,13 @@ export type TitleCard = {
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
+  info_url: string;
+};
+
+// Відповідь GET /board/titles/<id>/play?release=<роздача>: `url` і `transcode` значущі лише для `ready`.
+export type Play = {
+  state: "ready" | "not_on_tv" | "not_seen" | "jellyfin_down";
+  url: string | null;
+  transcode: "no" | "yes" | "unknown";
+  reasons: string[];
 };
