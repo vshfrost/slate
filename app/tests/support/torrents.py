@@ -1,5 +1,6 @@
 """Фейки TorrServer, qBittorrent і ffprobe для BDD: віддають задане й запамʼятовують виклики."""
 
+from collections.abc import Awaitable, Callable
 from datetime import timedelta
 from pathlib import Path
 from typing import Any
@@ -41,6 +42,8 @@ class FakeStreamer:
         self.dead_links: set[str] = set()
         self.files_by_hash: dict[str, list[TorrentFile]] = {}
         self.marks: dict[str, set[int]] = {}  # hash → переглянуті файли
+        # Що робити, коли TorrServer міряє швидкість: тест у цю мить дивиться стан чи вибирає.
+        self.on_speed: Callable[[], Awaitable[None]] | None = None
 
     async def listed(self) -> dict[str, str]:
         self._check()
@@ -103,6 +106,8 @@ class FakeStreamer:
         if info_hash not in self.torrents:
             return None
         self.speed_waits.append(within)
+        if self.on_speed is not None:
+            await self.on_speed()
         self._clock.advance(timedelta(seconds=within))
         return self.speeds.pop(0) if self.speeds else 0.0
 
@@ -228,9 +233,13 @@ class FakeProbe:
         self.audio_languages: dict[str, tuple[str, ...]] = {}
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
         self.bare = False  # доріжки без роздільності, кадрів, каналів і бітрейту
+        # Що робити, коли ffprobe читає файл: тест у цю мить дивиться стан.
+        self.on_probe: Callable[[], Awaitable[None]] | None = None
 
     async def probe(self, url: str, within: float) -> ProbeData:
         self.calls.append((url, within))
+        if self.on_probe is not None:
+            await self.on_probe()
         if self.failing:
             raise ProbeFailed("ffprobe не прочитав файл")
         side = (
