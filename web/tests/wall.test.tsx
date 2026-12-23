@@ -49,6 +49,10 @@ class FakeObserver {
   }
 }
 const reachBottom = async (): Promise<void> => {
+  // Спершу скинути відкладені ефекти: під навантаженням спостерігач може ще не існувати, і постріл летів би в порожнечу.
+  await act(async () => {
+    await Promise.resolve();
+  });
   await act(() => {
     for (const observer of FakeObserver.all.filter((o) => !o.disconnected)) observer.fire();
     return Promise.resolve();
