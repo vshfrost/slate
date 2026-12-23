@@ -53,19 +53,13 @@ class SqlAlchemyPlayedRepository:
             update(PlayedRow).where(PlayedRow.id == played_id).values(work_id=work_id)
         )
 
-    async def set_note(self, played_id: UUID, note: str, *, author: UserId) -> bool:
-        written = await self._session.execute(
-            update(PlayedRow)
-            .where(PlayedRow.id == played_id, PlayedRow.added_by == author.value)
-            .values(note=note)
-            .returning(PlayedRow.id)
-        )
-        return written.first() is not None
-
 
 def _values(played: Played) -> dict[str, object]:
+    """Без нотатки: вона належить тайтлу (`title_notes`), стара колонка `played.note` не чіпається."""
+    values = asdict(played)
+    del values["note"]
     added_by = None if played.added_by is None else played.added_by.value
-    return {**asdict(played), "added_by": added_by}
+    return {**values, "added_by": added_by}
 
 
 def _played(row: PlayedRow) -> Played:
@@ -78,7 +72,6 @@ def _played(row: PlayedRow) -> Played:
         season=row.season,
         last_episode=row.last_episode,
         played_at=row.played_at,
-        note=row.note,
         added_by=None if row.added_by is None else UserId(row.added_by),
         work_id=row.work_id,
     )
