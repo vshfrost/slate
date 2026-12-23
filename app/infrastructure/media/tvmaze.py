@@ -15,6 +15,7 @@ NOT_FOUND = 404
 class TvmazeShow:
     id: int
     runtime_min: int | None
+    running: bool | None = None  # заглушка SL-105
 
 
 class TvmazeShows:

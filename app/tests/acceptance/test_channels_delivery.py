@@ -340,6 +340,7 @@ def event_happens(
             media_server=FakeMediaServer(),
             messenger=channels.broadcast,
             settings=FixedSettings(),
+            catalog=FakeCatalog(),
         )
         portal.call(series.notify, {"title": "📺 Severance", "text": "нова серія"})
         return

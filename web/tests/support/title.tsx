@@ -28,7 +28,10 @@ export type Release = {
   download_seconds: number | null;
   download_complete: boolean | null;
   remux: string | null;
+  series: SeriesState | null;
 };
+export type SeriesState = { season: number; have: number; total: number; new: number; stale: boolean };
+export type LastPlayed = { at: string; season: number | null; episode: number | null };
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
 export type TitleCard = {
   id: string;
@@ -42,6 +45,8 @@ export type TitleCard = {
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
+  running: boolean;
+  last_played: LastPlayed | null;
 };
 
 // Роздача без жодних даних про файл: усе невідомо.
@@ -67,6 +72,7 @@ export const bare = (patch: Partial<Release> = {}): Release => ({
   download_seconds: null,
   download_complete: null,
   remux: null,
+  series: null,
   ...patch,
 });
 
@@ -110,6 +116,8 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   unavailable: [],
   releases: [full()],
   history: [{ at: "2026-01-01T12:00:00Z", who: "Влад", channel: "board", method: "stream" }],
+  running: false,
+  last_played: null,
   ...patch,
 });
 
