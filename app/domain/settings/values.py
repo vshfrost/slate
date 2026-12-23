@@ -93,9 +93,9 @@ def parse_trackers(raw: object) -> frozenset[str]:
 
 
 def parse_positive_int(field: str, raw: object) -> int:
-    raise NotImplementedError
-
-
-class UnknownSetting(InvalidValue):
-    def __init__(self, field: str, message: str) -> None:
-        raise NotImplementedError
+    """Ціле число більше нуля: `0`, від'ємне, дробове (`2.5`), текст і прапорець не підходять."""
+    if isinstance(raw, bool) or not isinstance(raw, int) or raw <= 0:
+        raise InvalidValue(
+            field, f"Потрібне ціле число більше нуля, а не «{raw}»: наприклад 70"
+        )
+    return raw
