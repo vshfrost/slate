@@ -195,7 +195,7 @@ def _view(
         watched_at=_at(at),
         series=series,
         work_id=work_id,
-        downloaded="скачування" in options,
+        downloaded=full or "скачування" in options,
         channel=channel,
         original_title="Dune.2021.2160p.UHD.BluRay" if full else None,
         release_size=58_000_000_000 if full else None,
