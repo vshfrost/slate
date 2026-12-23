@@ -8,7 +8,7 @@ import asyncio
 import logging
 import signal
 import socket
-from collections.abc import Mapping, Sequence
+from collections.abc import Mapping
 from dataclasses import replace
 from datetime import timedelta
 from os import getpid
@@ -19,7 +19,7 @@ from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DOWNLOAD_REMOVE_JOB
 from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
-from application.jobs.scheduler import ScheduleEntry, Scheduler
+from application.jobs.scheduler import Scheduler
 from application.library_refresh import LIBRARY_REFRESH_JOB
 from application.now.remove import STREAM_REMOVE_JOB
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
@@ -35,6 +35,7 @@ from application.series.check import (
     SERIES_NOTIFY_JOB,
     SERIES_SCAN_JOB,
 )
+from application.settings.schedule import ConfiguredScheduler
 from application.stream.measure import MEASURE_JOB
 from application.stream.run import STREAM_JOB
 from application.torrent_file.jobs import (
@@ -43,12 +44,12 @@ from application.torrent_file.jobs import (
 )
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
-    WAIT_CRON,
     WAIT_SCAN_JOB,
 )
 from application.works.poster import POSTER_JOB
-from bootstrap.container import Container, build_container, series_crons
+from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
+from bootstrap.settings_seed import env_seed
 from domain.jobs.retry import RetryPolicy
 from infrastructure.jobs.lane import ExclusiveLane
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -56,24 +57,6 @@ from infrastructure.jobs.runner import Pace, run_lane, run_worker
 from infrastructure.jobs.signal import PostgresJobSignal
 
 logger = logging.getLogger(__name__)
-
-# Лист очікування: о 09:00 і 18:00 за `SLATE_TIMEZONE`.
-SCHEDULE: Sequence[ScheduleEntry] = (
-    ScheduleEntry(name="waitlist", cron=WAIT_CRON, kind=WAIT_SCAN_JOB, payload={}),
-)
-
-
-def schedule(settings: Settings) -> Sequence[ScheduleEntry]:
-    """Періодичні задачі, що залежать від налаштувань: перевірка неповних серіалів."""
-    return tuple(
-        ScheduleEntry(
-            name=f"series:{at:%H:%M}", cron=cron, kind=SERIES_SCAN_JOB, payload={}
-        )
-        for at, cron in zip(
-            settings.series_check_times, series_crons(settings), strict=True
-        )
-    )
-
 
 # Задачі оновлення списку `/downloads` могли лишитися в черзі після його видалення.
 OLD_DOWNLOADS_REFRESH_JOB = "downloads_refresh"
@@ -175,17 +158,21 @@ class Worker:
             worker_id=worker_id,
         )
         self._has_checks = bool(check_handlers)
-        self._scheduler = Scheduler(
+        # Час, зона й решта розкладу — з бази, щотику: зміна діє без перезапуску.
+        self._scheduler = ConfiguredScheduler(
+            settings=container.settings_desk,
             queue=container.job_queue,
             clock=container.clock,
-            zone=ZoneInfo(settings.timezone),
-            entries=(*SCHEDULE, *schedule(settings)),
             grace=timedelta(seconds=settings.schedule_grace_seconds),
         )
 
     async def run(self, stop: asyncio.Event) -> None:
         """Працює до `stop`, потім закриває пул з'єднань."""
         try:
+            # Перше оновлення: чинні значення зі `slate.env` стають налаштуваннями в базі; далі діє база.
+            await self._container.settings_desk.import_env(
+                env_seed(self._container.settings)
+            )
             async with asyncio.TaskGroup() as tasks:
                 tasks.create_task(
                     run_worker(

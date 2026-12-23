@@ -18,6 +18,7 @@ from infrastructure.db.questions.repository import SqlAlchemyQuestionRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
 from infrastructure.db.series.repository import SqlAlchemySeriesRepository
+from infrastructure.db.settings.repository import SqlAlchemySettingsRepository
 from infrastructure.db.telegram_updates.repository import (
     SqlAlchemyUpdateOffsetRepository,
 )
@@ -87,6 +88,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def torrent_files(self) -> SqlAlchemyTorrentFileRepository:
         return SqlAlchemyTorrentFileRepository(self.session)
+
+    @property
+    def settings(self) -> SqlAlchemySettingsRepository:
+        return SqlAlchemySettingsRepository(self.session)
 
     @property
     def works(self) -> SqlAlchemyWorksRepository:

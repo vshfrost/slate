@@ -5,8 +5,9 @@
 
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
-from datetime import timedelta, tzinfo
+from datetime import timedelta
 from uuid import UUID
+from zoneinfo import ZoneInfo
 
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
@@ -17,8 +18,9 @@ from application.ports.searches import SearchRow
 from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
 from application.search.check import CheckFile
 from application.search.run import RunSearch
+from application.settings.desk import CurrentSettings
 from application.waitlist import replies
-from domain.jobs.cron import CronSchedule
+from domain.jobs.cron import daily
 from domain.releases.chain_profile import ChainConfig
 from domain.releases.file_check import Verdict
 from domain.releases.release_parse import parse_release
@@ -38,7 +40,6 @@ from domain.waitlist.wait_picks import (
 
 WAIT_SCAN_JOB = "wait_scan"
 WAIT_CHECK_JOB = "wait_check"
-WAIT_CRON = CronSchedule.parse("0 9,18 * * *")
 # Перевірка триває хвилини й навантажує трекери й TorrServer: тайтли йдуть із паузою,
 # щоб лист не зайняв усі місця воркера.
 SPACING = timedelta(minutes=5)
@@ -55,12 +56,14 @@ class ScanWaitlist:
     uow: Callable[[], WaitlistUnitOfWork]
     queue: JobQueue
     clock: Clock
-    zone: tzinfo
+    settings: CurrentSettings
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         now = self.clock.now()
         # Ключ слота: повтор цієї задачі не ставить перевірки вдруге.
-        slot = WAIT_CRON.latest_slot(now, self.zone)
+        current = await self.settings.current()
+        zone = ZoneInfo(current.timezone)
+        slot = max(cron.latest_slot(now, zone) for cron in daily(current.wait_times))
         async with self.uow() as tx:
             entries = await tx.waitlist.all()
         for position, entry in enumerate(entries):

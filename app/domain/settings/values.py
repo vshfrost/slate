@@ -1,6 +1,11 @@
 """Налаштування пошуку й перегляду, що живуть у базі: ключі, типові значення, перевірка нових значень."""
 
+import re
+from collections.abc import Sequence
 from datetime import time
+from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
+
+from domain.shared.errors import InvalidValue
 
 TRACKERS_OFF = "disabled_trackers"
 WAIT_TIMES = "wait_times"
@@ -9,21 +14,63 @@ TIMEZONE = "timezone"
 REMUX = "remux"
 REMUX_DV = "remux_dv"
 
+DEFAULT_TIMES = (time(9), time(18))
 DEFAULT_TIMEZONE = "Europe/Kyiv"
+
+_CLOCK = re.compile(r"^([01]?\d|2[0-3]):([0-5]\d)$")
+
+
+def _clock(field: str, raw: str) -> time:
+    found = _CLOCK.match(raw)
+    if found is None:
+        raise InvalidValue(
+            field, f"Час «{raw}» не підходить: пиши його як ГГ:ХХ, наприклад 09:00"
+        )
+    return time(int(found[1]), int(found[2]))
 
 
 def parse_times(field: str, raw: object) -> tuple[time, ...]:
     """`09:00,18:00` чи список таких рядків → час за зростанням без повторів."""
-    raise NotImplementedError
+    if isinstance(raw, str):
+        items: Sequence[object] = [item for item in raw.split(",") if item.strip()]
+    elif isinstance(raw, list | tuple):
+        items = raw
+    else:
+        raise InvalidValue(field, "Час задається рядком чи списком ГГ:ХХ")
+    if not items:
+        raise InvalidValue(field, "Потрібен хоча б один час, наприклад 09:00")
+    times = set()
+    for item in items:
+        if not isinstance(item, str):
+            raise InvalidValue(field, f"Час «{item}» не підходить: пиши його як ГГ:ХХ")
+        times.add(_clock(field, item.strip()))
+    return tuple(sorted(times))
 
 
 def parse_timezone(raw: object) -> str:
-    raise NotImplementedError
+    if not isinstance(raw, str) or not raw.strip():
+        raise InvalidValue(
+            TIMEZONE, "Часову зону задай назвою IANA, наприклад Europe/Kyiv"
+        )
+    name = raw.strip()
+    try:
+        ZoneInfo(name)
+    except ZoneInfoNotFoundError, ValueError:
+        raise InvalidValue(TIMEZONE, f"Невідома часова зона: {name}") from None
+    return name
 
 
 def parse_flag(field: str, raw: object) -> bool:
-    raise NotImplementedError
+    if not isinstance(raw, bool):
+        raise InvalidValue(field, "Очікується true або false")
+    return raw
 
 
 def parse_trackers(raw: object) -> frozenset[str]:
-    raise NotImplementedError
+    if not isinstance(raw, list | tuple) or not all(
+        isinstance(name, str) and name.strip() for name in raw
+    ):
+        raise InvalidValue(
+            TRACKERS_OFF, "Вимкнені трекери задаються списком назв, як у Prowlarr"
+        )
+    return frozenset(name.strip() for name in raw)

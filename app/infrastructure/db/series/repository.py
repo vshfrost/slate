@@ -64,4 +64,5 @@ def _watch(row: SeriesWatchRow) -> SeriesWatch:
         fresh=tuple(row.fresh),
         checked_at=row.checked_at,
         dead_at=row.dead_at,
+        indexer=row.indexer,
     )

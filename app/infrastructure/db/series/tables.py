@@ -27,3 +27,5 @@ class SeriesWatchRow(Base):
     fresh: Mapped[list[str]] = mapped_column(JSONB)
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     dead_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Трекер роздачі: вимкнений трекер не оновлює серіал. Порожньо — записано до появи поля.
+    indexer: Mapped[str] = mapped_column(Text, server_default="")
