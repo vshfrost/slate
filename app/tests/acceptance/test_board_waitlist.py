@@ -199,15 +199,20 @@ def catalog_offers(
 
 @given(
     parsers.parse(
-        'каталог пропонує два схожі твори "{query}": "{first}" з id {first_id:d} і "{second}" з id {second_id:d}'
+        'каталог пропонує два схожі твори "{query}": {first_year:d} з id {first_id:d} і {second_year:d} з id {second_id:d}'
     )
 )
 def catalog_choices(
-    world: World, query: str, first: str, first_id: int, second: str, second_id: int
+    world: World,
+    query: str,
+    first_year: int,
+    first_id: int,
+    second_year: int,
+    second_id: int,
 ) -> None:
     world.catalog.options[query, "en-US"] = [
-        TitleMatch(tmdb_id=first_id, kind="movie", title=first, year=2021),
-        TitleMatch(tmdb_id=second_id, kind="tv", title=second, year=2024),
+        TitleMatch(tmdb_id=first_id, kind="movie", title=query, year=first_year),
+        TitleMatch(tmdb_id=second_id, kind="movie", title=query, year=second_year),
     ]
 
 
