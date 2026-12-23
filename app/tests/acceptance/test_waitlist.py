@@ -47,9 +47,7 @@ from application.waitlist.check import (
 from application.waitlist.fulfil import FulfilWait
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
-from domain.releases.chain_profile import load_chain_config
 from domain.search.releases import FoundRelease, other_language
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -63,6 +61,7 @@ from tests.support.jellyfin_catalog import API_KEY, BASE_URL, FakeJellyfinSearch
 from tests.support.jellyfin_catalog import Work as JellyfinWork
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.profile import chain_profile, limit_profile, search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
 from tests.support.torrents import (
@@ -118,6 +117,10 @@ class World:
     # Фейки під справжнім каталогом (`catalog.real`).
     jellyfin: FakeJellyfinSearch = field(default_factory=FakeJellyfinSearch)
     wikidata: FakeWikidata = field(default_factory=FakeWikidata)
+
+    @property
+    def desk(self) -> SettingsDesk:
+        return SettingsDesk(uow=self.uow, clock=self.clock)
 
     def __post_init__(self) -> None:
         self.streamer = FakeStreamer(self.clock)
@@ -187,7 +190,6 @@ class World:
         )
 
     def check_waiting(self) -> CheckWaiting:
-        chain = load_chain_config({})
         return CheckWaiting(
             uow=self.uow,
             search=RunSearch(
@@ -199,9 +201,7 @@ class World:
                 catalog=self.catalog,
                 messenger=self.messenger,
                 clock=self.clock,
-                chain=chain,
-                advisor=load_advisor_config({}),
-                space_bytes=70 * GB,
+                **search_profile(self.desk),
                 queue=self.queue,
                 owned=self.owned,
             ),
@@ -210,13 +210,11 @@ class World:
                 probe=self.probe,
                 owned=self.owned,
                 clock=self.clock,
-                chain=chain,
-                advisor=load_advisor_config({}),
-                space_bytes=70 * GB,
+                **search_profile(self.desk),
             ),
             messenger=self.messenger,
             ids=self.ids,
-            chain=chain,
+            **chain_profile(self.desk),
         )
 
     def scan(self) -> ScanWaitlist:
@@ -615,6 +613,29 @@ def size(portal: BlockingPortal, world: World, count: int) -> None:
     assert len(_entries(portal, world)) == count
 
 
+@given("в кабінеті Dolby Vision телевізора вимкнено")
+def cabinet_dv_off(portal: BlockingPortal, world: World) -> None:
+    portal.call(world.desk.change, {"tv_dolby_vision": False})
+
+
+@given(parsers.parse("в кабінеті ліміт скачувань {gb:d} ГБ"))
+@when(parsers.parse("в кабінеті ліміт скачувань змінено на {gb:d} ГБ"))
+def cabinet_limit(portal: BlockingPortal, world: World, gb: int) -> None:
+    portal.call(world.desk.change, {"download_limit_gb": gb})
+
+
+@then(parsers.parse('текст повідомлення містить "{fragment}"'))
+def text_has(world: World, fragment: str) -> None:
+    assert world.messenger.sent, "повідомлень нема"
+    assert fragment in world.messenger.sent[-1].text
+
+
+@then(parsers.parse('текст повідомлення не містить "{fragment}"'))
+def text_lacks(world: World, fragment: str) -> None:
+    assert world.messenger.sent, "повідомлень нема"
+    assert fragment not in world.messenger.sent[-1].text
+
+
 @then(parsers.parse('надіслано повідомлення "{title}" з текстом "{body}"'))
 def sent(world: World, title: str, body: str) -> None:
     assert world.messenger.sent, "повідомлень нема"
@@ -854,7 +875,7 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             catalog=world.catalog,
             streamer=world.streamer,
             downloads=world.downloads,
-            limit_bytes=70 * GB,
+            **limit_profile(),
             fulfilled=fulfilled,
         ).execute
     portal.call(run, jobs[0].payload)

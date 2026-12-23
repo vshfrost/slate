@@ -22,14 +22,13 @@ from application.stream.run import STREAM_JOB
 from domain.identity.channel import Channel
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
-from domain.releases.chain_profile import load_chain_config
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.channels import Channels, board_events, chat_handlers, connect
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
+from tests.support.profile import search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.torrents import GB, FakeDownloads, FakeStreamer
 
@@ -287,9 +286,7 @@ def run_search(
         catalog=FakeCatalog(),
         messenger=channels.broadcast,
         clock=clock,
-        chain=load_chain_config({}),
-        advisor=load_advisor_config({}),
-        space_bytes=70 * GB,
+        **search_profile(),
         queue=queue,
         owned=OwnedLookup(streamer=FakeStreamer(clock), downloads=FakeDownloads()),
     )

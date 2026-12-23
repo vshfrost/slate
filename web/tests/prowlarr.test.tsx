@@ -20,7 +20,7 @@ const account = (prowlarr: unknown = { available: true, command: null }) => ({
   qbittorrent: { available: true, command: null },
   disk: null,
   telegram: { connected: false, group: null, bot: null, command: "slate setup telegram" },
-  settings: { disabled_trackers: [], wait_times: ["09:00"], series_times: ["08:00"], timezone: "Europe/Kyiv", remux: true, remux_dv: false },
+  settings: { disabled_trackers: [], wait_times: ["09:00"], series_times: ["08:00"], timezone: "Europe/Kyiv", remux: true, remux_dv: false, download_limit_gb: 70, tv_dolby_vision: true, tv_max_mbps: 150 },
   problems: [],
 });
 

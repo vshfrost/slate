@@ -72,6 +72,19 @@ def env_values(outcome: Outcome, times: str, zone: str, dv: str) -> None:
     }
 
 
+@given(
+    parsers.parse(
+        "у slate.env: ліміт скачувань {gb:d} ГБ, Dolby Vision телевізора {dv}, найбільший бітрейт {mbps:d} Мбіт/с"
+    )
+)
+def env_profile(outcome: Outcome, gb: int, dv: str, mbps: int) -> None:
+    outcome.env = {
+        "download_limit_gb": gb,
+        "tv_dolby_vision": dv == "увімкнено",
+        "tv_max_mbps": mbps,
+    }
+
+
 @given("у slate.env нічого не задано")
 def env_empty(outcome: Outcome) -> None:
     outcome.env = {}
@@ -110,6 +123,21 @@ def stored_remux(portal: BlockingPortal, desk: SettingsDesk, state: str) -> None
     assert portal.call(desk.current).remux == (state == "увімкнено")
 
 
+@then(parsers.parse("в базі ліміт скачувань {gb:d} ГБ"))
+def stored_limit(portal: BlockingPortal, desk: SettingsDesk, gb: int) -> None:
+    assert portal.call(desk.current).download_limit_gb == gb
+
+
+@then(parsers.parse("в базі Dolby Vision телевізора {state}"))
+def stored_tv_dv(portal: BlockingPortal, desk: SettingsDesk, state: str) -> None:
+    assert portal.call(desk.current).tv_dolby_vision == (state == "увімкнено")
+
+
+@then(parsers.parse("в базі найбільший бітрейт телевізора {mbps:d} Мбіт/с"))
+def stored_tv_mbps(portal: BlockingPortal, desk: SettingsDesk, mbps: int) -> None:
+    assert portal.call(desk.current).tv_max_mbps == mbps
+
+
 @then("в базі вимкнених трекерів нема")
 def stored_no_trackers(portal: BlockingPortal, desk: SettingsDesk) -> None:
     assert portal.call(desk.current).disabled_trackers == frozenset()
@@ -118,6 +146,11 @@ def stored_no_trackers(portal: BlockingPortal, desk: SettingsDesk) -> None:
 @given(parsers.parse('людина змінює "{key}" на "{value}"'))
 def change(portal: BlockingPortal, desk: SettingsDesk, key: str, value: str) -> None:
     portal.call(desk.change, {key: value})
+
+
+@given(parsers.parse('людина ставить "{key}" у {value}'))
+def put_json(portal: BlockingPortal, desk: SettingsDesk, key: str, value: str) -> None:
+    portal.call(desk.change, {key: json.loads(value)})
 
 
 @when(parsers.parse("людина змінює {key} на {value}"))

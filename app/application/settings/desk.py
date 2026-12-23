@@ -20,12 +20,12 @@ from domain.settings.values import (
     TIMEZONE,
     TRACKERS_OFF,
     WAIT_TIMES,
+    UnknownSetting as InvalidValue,
     parse_flag,
     parse_times,
     parse_timezone,
     parse_trackers,
 )
-from domain.shared.errors import InvalidValue
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -38,6 +38,9 @@ class AppSettings:
     timezone: str = DEFAULT_TIMEZONE
     remux: bool = True
     remux_dv: bool = False
+    download_limit_gb: int = 70
+    tv_dolby_vision: bool = True
+    tv_max_mbps: int = 150
     # Коли людина востаннє міняла час (чи зону) розкладу; слоти до цього моменту не наздоганяють.
     wait_since: datetime | None = None
     series_since: datetime | None = None

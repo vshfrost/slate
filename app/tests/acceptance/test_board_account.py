@@ -102,8 +102,8 @@ def version(config: dict[str, Any], version: str) -> None:
 
 
 @given(parsers.parse("межа скачувань {gb:d} ГБ"))
-def limit(config: dict[str, Any], gb: int) -> None:
-    config["download_limit_gb"] = gb
+def limit(world: World, gb: int) -> None:
+    _change_settings(world, {"download_limit_gb": gb})
 
 
 @given(parsers.parse("вільно на диску {gb:d} ГБ"))

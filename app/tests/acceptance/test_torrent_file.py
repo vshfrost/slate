@@ -32,12 +32,10 @@ from application.torrent_file.stored import StoredTorrentFiles
 from application.works.link import LinkWork
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
-from domain.releases.chain_profile import load_chain_config
 from domain.releases.library import TorrentFile
 from domain.releases.ownership import CHECK_TITLE
 from domain.shared.errors import DomainError
 from domain.torrent_file.metainfo import RefusedTorrent
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
@@ -46,6 +44,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.profile import chain_profile, limit_profile, measure_profile
 from tests.support.search import FakeCatalog
 from tests.support.torrent_file import hash_of, torrent_file
 from tests.support.torrents import FakeDownloads, FakeProbe, FakeStreamer
@@ -129,7 +128,7 @@ def desk(
         clock=clock,
         ids=ids,
         starter=starter,
-        limit_bytes=world.limit_gb * GB,
+        **limit_profile(download_limit_gb=world.limit_gb),
     )
 
 
@@ -147,7 +146,7 @@ def starter(
         queue=queue,
         clock=clock,
         ids=ids,
-        chain=load_chain_config({}),
+        **chain_profile(),
     )
 
 
@@ -165,8 +164,7 @@ def measure(
         streamer=streamer,
         probe=probe,
         clock=clock,
-        advisor=load_advisor_config({}),
-        space_bytes=world.limit_gb * GB,
+        **measure_profile(download_limit_gb=world.limit_gb),
         starter=starter,
         temporary=TemporaryTorrents(),
     )
@@ -237,7 +235,7 @@ def run_jobs(
         catalog=catalog,
         streamer=streamer,
         downloads=downloads,
-        limit_bytes=200 * GB,
+        **limit_profile(download_limit_gb=200),
         fulfilled=stored.forget,
         works=works,
     )
