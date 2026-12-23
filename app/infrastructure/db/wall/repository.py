@@ -25,6 +25,8 @@ class SqlAlchemyWallRepository:
                 WorkRow.other_title,
                 WorkRow.year,
                 WorkRow.poster.is_not(None),
+                WorkRow.kind,
+                WorkRow.tmdb_id,
             )
         )
         return [
@@ -34,6 +36,8 @@ class SqlAlchemyWallRepository:
                 other_title=row[2],
                 year=row[3],
                 has_poster=bool(row[4]),
+                kind="tv" if row[5] == "tv" else "movie",
+                tmdb_id=row[6],
             )
             for row in rows
         ]

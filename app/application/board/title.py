@@ -13,6 +13,7 @@ from application.board.wall import BuildWall, Entry, WallItem, title_id, wall_it
 from application.ports.wall import WallRelease, WallUnitOfWork
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
+from domain.works.links import tmdb_url
 
 Origin = Literal["slate", "outside", "watched"]
 POSTER: Final = "/works/{}/poster"
@@ -160,6 +161,12 @@ class BuildTitle:
                 )
                 for a in additions
             ],
+            info_url=tmdb_url(
+                entry.work.kind if entry.work else None,
+                entry.work.tmdb_id if entry.work else None,
+                entry.title,
+            ),
+            tmdb_id=entry.work.tmdb_id if entry.work else None,
         )
 
 

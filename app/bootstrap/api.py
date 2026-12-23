@@ -136,7 +136,13 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             secret=secret.get_secret_value(),
             record=container.record_playback,
         )
-    install_board_titles(app, wall=container.board_wall, title=container.board_title)
+    install_board_titles(
+        app,
+        wall=container.board_wall,
+        title=container.board_title,
+        play=container.board_play,
+        jellyfin_port=container.settings.jellyfin_url.port or 8096,
+    )
     install_work_posters(app, poster=container.work_poster)
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author

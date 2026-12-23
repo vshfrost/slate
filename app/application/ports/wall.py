@@ -3,7 +3,7 @@
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Protocol
+from typing import Literal, Protocol
 from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
@@ -17,6 +17,8 @@ class WallWork:
     other_title: str
     year: int | None
     has_poster: bool
+    kind: Literal["movie", "tv"] = "movie"
+    tmdb_id: int | None = None
 
 
 @dataclass(frozen=True, slots=True)

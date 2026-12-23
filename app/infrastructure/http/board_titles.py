@@ -4,15 +4,25 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, FastAPI, Query
+from fastapi import APIRouter, FastAPI, Query, Request
 from pydantic import BaseModel
 
+from application.board.play import BuildPlay
 from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
 from application.board.wall import BuildWall, WallItem
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
+
+
+class PlayBody(BaseModel):
+    """Що з кнопкою «Відтворити»: `ready` — є посилання; решта — кнопка неактивна з поясненням."""
+
+    state: Literal["ready", "not_on_tv", "not_seen", "jellyfin_down"]
+    url: str | None  # сторінка тайтла у Jellyfin; лише для `ready`
+    transcode: Literal["no", "yes", "unknown"]  # лише для `ready`
+    reasons: list[str]  # чому потрібне перекодування, людськими словами
 
 
 class WallItemBody(BaseModel):
@@ -100,6 +110,7 @@ class TitleBody(BaseModel):
     unavailable: list[str]
     releases: list[ReleaseBody]
     history: list[HistoryBody]
+    info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
 
 
 def _video(video: VideoFacts) -> VideoBody:
@@ -150,6 +161,7 @@ def _title(card: TitleCard) -> TitleBody:
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
+        info_url=card.info_url,
     )
 
 
@@ -165,7 +177,21 @@ def _body(item: WallItem) -> WallItemBody:
     )
 
 
-def install_board_titles(app: FastAPI, *, wall: BuildWall, title: BuildTitle) -> None:
+def _jellyfin_url(request: Request, port: int) -> str:
+    """Jellyfin стоїть на тому ж хості, що й борда, на своєму порту: людина входить у нього за цією адресою."""
+    host = request.url.hostname or ""
+    host = f"[{host}]" if ":" in host else host
+    return f"{request.url.scheme}://{host}:{port}"
+
+
+def install_board_titles(
+    app: FastAPI,
+    *,
+    wall: BuildWall,
+    title: BuildTitle,
+    play: BuildPlay,
+    jellyfin_port: int,
+) -> None:
     router = APIRouter(tags=["board"])
 
     @router.get("/board/titles", response_model=WallBody)
@@ -183,5 +209,19 @@ def install_board_titles(app: FastAPI, *, wall: BuildWall, title: BuildTitle) ->
     @router.get("/board/titles/{title_id}", response_model=TitleBody)
     async def card(title_id: str) -> TitleBody:
         return _title(await title.execute(title_id))
+
+    @router.get("/board/titles/{title_id}/play", response_model=PlayBody)
+    async def play_card(
+        title_id: str, request: Request, release: Annotated[str, Query()]
+    ) -> PlayBody:
+        result = await play.execute(
+            title_id, release, jellyfin_url=_jellyfin_url(request, jellyfin_port)
+        )
+        return PlayBody(
+            state=result.state,
+            url=result.url,
+            transcode=result.transcode,
+            reasons=result.reasons,
+        )
 
     app.include_router(router)
