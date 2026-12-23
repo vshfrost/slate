@@ -19,6 +19,17 @@ DOWNLOAD_REMOVE_JOB = "download_remove"
 CONFIRM_FOR = timedelta(minutes=10)  # старе «Так» не видаляє
 
 
+async def mark_files(
+    viewing: Callable[[], ViewingUnitOfWork] | None, info_hash: str, *, kept: bool
+) -> None:
+    """Файли роздачі лишились у Jellyfin без торента (`kept`) чи прибрані: від цього залежить «доступно» на борді."""
+    if viewing is None:
+        return
+    async with viewing() as tx:
+        await tx.viewing.set_files_kept(info_hash, kept)
+        await tx.commit()
+
+
 @dataclass(frozen=True, kw_only=True)
 class DownloadClicks:
     downloads: Downloads
@@ -78,6 +89,10 @@ class DownloadClicks:
                 )
             else:
                 await self.downloads.remove(info_hash, with_files=False)
+                if (
+                    torrent.progress >= 1
+                ):  # скачане лишається в Jellyfin: тайтл «доступний»
+                    await mark_files(self.viewing, info_hash, kept=True)
                 await self._say(replies.removed(torrent.name, files=0))
         except TorrentsUnavailable:
             await self._say(replies.UNAVAILABLE)
@@ -100,7 +115,10 @@ class RemoveDownload:
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Мітка в теці → видалення з файлами → оновлення Jellyfin. Повтор безпечний."""
         info_hash = str(payload["h"])
-        sent = SentMessage(str(payload["message_id"]))
+        # Без `message_id` задачу поставила борда: повідомлення в чат нікому слати.
+        sent = (
+            SentMessage(str(payload["message_id"])) if "message_id" in payload else None
+        )
         try:
             torrent = next(
                 (
@@ -118,6 +136,7 @@ class RemoveDownload:
         except TorrentsUnavailable:
             await self._say(sent, replies.UNAVAILABLE)
             return
+        await mark_files(self.viewing, info_hash, kept=False)  # файлів уже нема
         # Торента вже нема (повтор після збою) — оновлення однаково потрібне.
         refreshed = await refresh_or_later(self.media_server, self.queue, self.clock)
         await self._say(
@@ -127,5 +146,6 @@ class RemoveDownload:
             else replies.removed(torrent.name, files=1, refreshed=refreshed),
         )
 
-    async def _say(self, sent: SentMessage, text: str) -> None:
-        await self.messenger.edit(sent, MessageEdit(text=text))
+    async def _say(self, sent: SentMessage | None, text: str) -> None:
+        if sent is not None:
+            await self.messenger.edit(sent, MessageEdit(text=text))

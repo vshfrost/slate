@@ -83,7 +83,10 @@ class RemoveStream:
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Спершу `.strm`, потім торент: без доступу до теки торент лишається. Повтор безпечний."""
         info_hash = str(payload["h"])
-        sent = SentMessage(str(payload["message_id"]))
+        # Без `message_id` задачу поставила борда: повідомлення в чат нікому слати.
+        sent = (
+            SentMessage(str(payload["message_id"])) if "message_id" in payload else None
+        )
         if self.library is None:
             await self._say(sent, replies.NOT_CONFIGURED)
             return
@@ -117,5 +120,6 @@ class RemoveStream:
             ),
         )
 
-    async def _say(self, sent: SentMessage, text: str) -> None:
-        await self.messenger.edit(sent, MessageEdit(text=text))
+    async def _say(self, sent: SentMessage | None, text: str) -> None:
+        if sent is not None:
+            await self.messenger.edit(sent, MessageEdit(text=text))
