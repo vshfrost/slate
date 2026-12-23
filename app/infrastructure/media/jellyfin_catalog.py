@@ -169,7 +169,9 @@ class JellyfinCatalog:
         return seasons.get(season)
 
     async def show_running(self, tmdb_id: int) -> bool | None:
-        raise NotImplementedError
+        """Чи серіал ще виходить; `None` — TVmaze серіалу чи його статусу не знає."""
+        show = await self._show(tmdb_id)
+        return None if show is None else show.running
 
     async def newest_season(self, tmdb_id: int) -> int:
         """Найновіший сезон, зокрема анонсований; TVmaze серіалу не знає — перший.

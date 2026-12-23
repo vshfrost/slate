@@ -65,4 +65,5 @@ def _watch(row: SeriesWatchRow) -> SeriesWatch:
         checked_at=row.checked_at,
         dead_at=row.dead_at,
         indexer=row.indexer,
+        tmdb_id=row.tmdb_id,
     )

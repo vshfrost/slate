@@ -48,6 +48,8 @@ class Entry:
     work: WallWork | None = None
     added_at: datetime | None = None
     played_at: datetime | None = None
+    played_season: int | None = None  # сезон і серія найновішого перегляду серіалу
+    played_episode: int | None = None
     hashes: set[str] = field(default_factory=set)
     watched: bool = False
 
@@ -113,7 +115,10 @@ class BuildWall:
         for record in played:
             entry = entries.of(record.work_id, record.title, record.year, release=False)
             entry.watched = True
-            entry.played_at = max(entry.played_at or record.played_at, record.played_at)
+            if entry.played_at is None or record.played_at >= entry.played_at:
+                entry.played_at = record.played_at
+                entry.played_season = record.season
+                entry.played_episode = record.last_episode
         known = {h for entry in entries.all() for h in entry.hashes}
         streams = {h.lower(): title for h, title in streaming.items()}
         outside = {

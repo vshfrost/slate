@@ -9,13 +9,14 @@ from application.ports.media import CatalogUnavailable
 from infrastructure.media.http import RequestFailed, get_json
 
 NOT_FOUND = 404
+RUNNING = "Running"
 
 
 @dataclass(frozen=True, slots=True)
 class TvmazeShow:
     id: int
     runtime_min: int | None
-    running: bool | None = None  # заглушка SL-105
+    running: bool | None  # `status` TVmaze «Running»; `None` — відповідь без статусу
 
 
 class TvmazeShows:
@@ -35,8 +36,11 @@ class TvmazeShows:
         if not isinstance(show, dict) or not isinstance(show.get("id"), int):
             return None
         runtime = show.get("averageRuntime") or show.get("runtime")
+        status = show.get("status")
         return TvmazeShow(
-            id=show["id"], runtime_min=runtime if isinstance(runtime, int) else None
+            id=show["id"],
+            runtime_min=runtime if isinstance(runtime, int) else None,
+            running=status == RUNNING if isinstance(status, str) else None,
         )
 
     async def seasons(self, show_id: int) -> dict[int, int | None]:

@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
+from application.ports.works import WorksRepository
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -28,6 +29,7 @@ class SeriesWatch:
     checked_at: datetime | None = None
     dead_at: datetime | None = None  # коли поставлено ❗
     indexer: str = ""  # трекер роздачі; порожньо — записано до появи поля
+    tmdb_id: int | None = None  # серіал в TMDB; `None` — невідомо
 
 
 class SeriesRepository(Protocol):
@@ -49,3 +51,6 @@ class SeriesRepository(Protocol):
 class SeriesUnitOfWork(UnitOfWork, Protocol):
     @property
     def series(self) -> SeriesRepository: ...
+
+    @property
+    def works(self) -> WorksRepository: ...
