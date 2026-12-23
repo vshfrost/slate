@@ -9,6 +9,7 @@ from application.ports.media import CatalogUnavailable, TitleCatalog
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.series import replies
+from application.series.status import refresh_running
 from application.settings.desk import CurrentSettings
 from domain.releases.library import TorrentFile, series_entries
 from domain.releases.seasons import season_of
@@ -50,6 +51,7 @@ class RegisterSeries:
         paths = [f.path for f in streamed.files if f.id in ids]
         # Сумнівна роздача може бути іншим серіалом: кількість серій з каталогу їй не годиться.
         total = None if row.doubt else await self._season_total(record, season)
+        tmdb_id = _tv_id(record)
         # 5000 — серіальна категорія Prowlarr: що це серіал, уже вирішено.
         series = analyze_series(row.title, 5000, paths, lambda _, __: total)
         watch = None
@@ -81,6 +83,7 @@ class RegisterSeries:
                     added_at=now,
                     changed_at=now,
                     indexer=row.indexer,
+                    tmdb_id=tmdb_id,
                 )
         async with self.uow() as tx:
             for old in await tx.series.all():
@@ -95,6 +98,7 @@ class RegisterSeries:
             if watch is not None:
                 await tx.series.add(watch)
             await tx.commit()
+        await refresh_running(self.uow, self.catalog, tmdb_id)
         return line
 
     async def _season_total(self, record: SearchRecord, season: int) -> int | None:
@@ -106,6 +110,11 @@ class RegisterSeries:
             return await self.catalog.season_episodes(match.tmdb_id, season)
         except CatalogUnavailable:
             return None
+
+
+def _tv_id(record: SearchRecord) -> int | None:
+    match = record.match
+    return match.tmdb_id if match is not None and match.kind == "tv" else None
 
 
 def _torrent_url(row: SearchRow) -> str:

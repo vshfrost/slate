@@ -4,11 +4,12 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, FastAPI, Query
+from fastapi import APIRouter, FastAPI, Query, Response
 from pydantic import BaseModel
 
 from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
 from application.board.wall import BuildWall, WallItem
+from application.series.unwatch import UnwatchRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 
 DEFAULT_LIMIT = 48
@@ -55,6 +56,14 @@ class SubtitleBody(BaseModel):
     title: str | None
 
 
+class SeriesBody(BaseModel):
+    season: int
+    have: int
+    total: int
+    new: int  # нових непереглянутих серій
+    stale: bool  # роздача не оновлюється
+
+
 class ReleaseBody(BaseModel):
     """Роздача тайтла й дані її файлу; `null` — невідомо, `[]` — перевірено, нічого нема."""
 
@@ -79,6 +88,7 @@ class ReleaseBody(BaseModel):
     download_seconds: float | None
     download_complete: bool | None
     remux: str | None  # done, clean, skipped, failed
+    series: SeriesBody | None  # стеження за роздачею; `null` — не стежимо
 
 
 class HistoryBody(BaseModel):
@@ -86,6 +96,12 @@ class HistoryBody(BaseModel):
     who: str | None
     channel: str | None  # board, telegram, notificator
     method: Literal["stream", "download"]
+
+
+class LastPlayedBody(BaseModel):
+    at: datetime
+    season: int | None  # серіал: сезон перегляду
+    episode: int | None  # серіал: остання додивлена серія
 
 
 class TitleBody(BaseModel):
@@ -100,6 +116,8 @@ class TitleBody(BaseModel):
     unavailable: list[str]
     releases: list[ReleaseBody]
     history: list[HistoryBody]
+    running: bool  # серіал ще виходить; завершений чи невідомо — `false`
+    last_played: LastPlayedBody | None  # найновіший перегляд; `null` — не переглядали
 
 
 def _video(video: VideoFacts) -> VideoBody:
@@ -118,7 +136,7 @@ def _release(release: Release) -> ReleaseBody:
     fields = {
         name: getattr(release, name)
         for name in ReleaseBody.model_fields
-        if name not in {"video", "audio", "subtitles"}
+        if name not in {"video", "audio", "subtitles", "series"}
     }
     return ReleaseBody(
         **fields,
@@ -127,6 +145,7 @@ def _release(release: Release) -> ReleaseBody:
         subtitles=None
         if release.subtitles is None
         else [_subtitle(t) for t in release.subtitles],
+        series=None if release.series is None else SeriesBody(**asdict(release.series)),
     )
 
 
@@ -150,6 +169,10 @@ def _title(card: TitleCard) -> TitleBody:
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
+        running=card.running,
+        last_played=None
+        if card.last_played is None
+        else LastPlayedBody(**asdict(card.last_played)),
     )
 
 
@@ -165,7 +188,9 @@ def _body(item: WallItem) -> WallItemBody:
     )
 
 
-def install_board_titles(app: FastAPI, *, wall: BuildWall, title: BuildTitle) -> None:
+def install_board_titles(
+    app: FastAPI, *, wall: BuildWall, title: BuildTitle, unwatch: UnwatchRelease
+) -> None:
     router = APIRouter(tags=["board"])
 
     @router.get("/board/titles", response_model=WallBody)
@@ -183,5 +208,10 @@ def install_board_titles(app: FastAPI, *, wall: BuildWall, title: BuildTitle) ->
     @router.get("/board/titles/{title_id}", response_model=TitleBody)
     async def card(title_id: str) -> TitleBody:
         return _title(await title.execute(title_id))
+
+    @router.post("/board/releases/{info_hash}/unwatch", status_code=204)
+    async def stop_watching(info_hash: str) -> Response:
+        await unwatch.execute(info_hash)
+        return Response(status_code=204)
 
     app.include_router(router)

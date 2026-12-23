@@ -44,6 +44,7 @@ from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.series.unwatch import UnwatchRelease
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.stream.measure import MeasureSpeed
@@ -132,6 +133,7 @@ class Container:
     check_waiting: CheckWaiting
     scan_series: ScanSeries
     check_series: CheckSeries
+    unwatch_release: UnwatchRelease
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
@@ -503,6 +505,7 @@ def build_container(settings: Settings) -> Container:
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
         board_title=BuildTitle(uow=unit_of_work, wall=board_wall),
+        unwatch_release=UnwatchRelease(uow=unit_of_work),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
             catalog=catalog,
@@ -544,6 +547,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             messenger=messenger,
             settings=settings_desk,
+            catalog=catalog,
         ),
     )
 

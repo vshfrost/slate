@@ -29,3 +29,4 @@ class SeriesWatchRow(Base):
     dead_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Трекер роздачі: вимкнений трекер не оновлює серіал. Порожньо — записано до появи поля.
     indexer: Mapped[str] = mapped_column(Text, server_default="")
+    tmdb_id: Mapped[int | None]  # id TMDB серіалу: за ним оновлюється статус

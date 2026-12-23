@@ -94,7 +94,11 @@ class SqlAlchemyWorksRepository:
         return await self._session.scalar(select(column).where(WorkRow.id == work_id))
 
     async def set_running(self, tmdb_id: int, running: bool) -> None:
-        raise NotImplementedError
+        await self._session.execute(
+            update(WorkRow)
+            .where(WorkRow.kind == "tv", WorkRow.tmdb_id == tmdb_id)
+            .values(running=running)
+        )
 
     async def listing(self) -> list[Work]:
         rows = await self._session.execute(_select().order_by(WorkRow.title))
