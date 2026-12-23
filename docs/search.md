@@ -231,7 +231,8 @@
 |---|---|
 | `SLATE_PROWLARR_URL` | адреса Prowlarr; типово `http://127.0.0.1:9696` |
 | `SLATE_PROWLARR_API_KEY` | ключ Prowlarr; без нього пошук відповідає «не відповідає» |
-| `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD` | вхід у веб-інтерфейс Prowlarr (лише якщо його задав slate); пошук їх не використовує |
+| `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD` | вхід у веб-інтерфейс Prowlarr (лише якщо його задав slate); пошук їх не використовує, ними входить проксі кнопки «Prowlarr» ([prowlarr-board.md](prowlarr-board.md)) |
+| `SLATE_PROWLARR_PROXY_PORT` | порт проксі «Prowlarr» з кабінету; без нього кнопки нема. `slate setup prowlarr` пише `8092` |
 | `SLATE_WIKIDATA_URL` | SPARQL Wikidata; типово `https://query.wikidata.org/sparql` |
 | `SLATE_WIKIDATA_TIMEOUT_SECONDS` | скільки чекати Wikidata, с; типово 3 |
 | `SLATE_TVMAZE_URL` | API TVmaze (без ключа); типово `https://api.tvmaze.com`; таймаут (як і Jellyfin) — `SLATE_CATALOG_TIMEOUT_SECONDS`, с; типово 4 |

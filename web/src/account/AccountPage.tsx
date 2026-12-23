@@ -1,7 +1,8 @@
 import type { ReactNode } from "react";
 
+import { useProwlarr } from "../prowlarr/ProwlarrAccess";
 import { Progress } from "../ui/Progress";
-import type { Account, Disk, Settings, Telegram } from "./types";
+import type { Account, Disk, ProwlarrButton, Settings, Telegram } from "./types";
 
 const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
 const gb = (bytes: number) => `${comma(bytes / 1024 ** 3)} ГБ`;
@@ -27,7 +28,33 @@ const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
   </section>
 );
 
-function Services({ services }: { services: Account["services"] }) {
+const PROWLARR_ABOUT = "Додавати, змінювати, перевіряти й видаляти трекери та налаштування пошуку.";
+
+// Prowlarr відкривається не посиланням: доступ дає натискання, а закрити його вміє лише борда.
+function ProwlarrCard({ prowlarr }: { prowlarr: ProwlarrButton }) {
+  const { open, error } = useProwlarr();
+  if (!prowlarr.available) {
+    return (
+      <div className="glass grid gap-2 rounded-panel p-6">
+        <h3 className="text-xl">Prowlarr</h3>
+        <p className="text-muted">Відкрити з борди не вийде. На сервері виконайте команду</p>
+        <code className="rounded-card bg-surface px-3 py-2">{prowlarr.command}</code>
+      </div>
+    );
+  }
+  return (
+    <div className="grid gap-2">
+      <button type="button" onClick={open} aria-label="Prowlarr · відкрити в новій вкладці"
+        className="glass grid gap-2 rounded-panel p-6 text-left">
+        <h3 className="text-xl">Prowlarr</h3>
+        <p className="text-muted">{PROWLARR_ABOUT}</p>
+      </button>
+      {error !== null && <p role="alert" className="text-danger">{error}</p>}
+    </div>
+  );
+}
+
+function Services({ services, prowlarr }: { services: Account["services"]; prowlarr: ProwlarrButton }) {
   return (
     <section className="grid gap-4">
       <h2 className="text-2xl">Сервіси</h2>
@@ -39,6 +66,7 @@ function Services({ services }: { services: Account["services"] }) {
             <p className="text-muted">{service.description}</p>
           </a>
         ))}
+        <ProwlarrCard prowlarr={prowlarr} />
       </div>
     </section>
   );
@@ -104,7 +132,7 @@ export function AccountPage({ account }: { account: Account }) {
           {account.problems.map((problem) => <li key={problem.service}>{problem.text}</li>)}
         </ul>
       )}
-      <Services services={account.services} />
+      <Services services={account.services} prowlarr={account.prowlarr} />
       <section className="grid gap-4">
         <h2 className="text-2xl">Налаштування slate</h2>
         <div className="grid grid-cols-2 items-start gap-4">

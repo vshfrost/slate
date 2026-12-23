@@ -74,12 +74,13 @@
 
 ## Кабінет
 
-Код — `web/src/account/`, API — `GET /board/account` (`app/infrastructure/http/board_account.py`, `application/account/desk.py`). Лише перегляд: ні кнопок, ні полів; зміна налаштувань — окрема задача (SL-119).
+Код — `web/src/account/`, API — `GET /board/account` і `/board/prowlarr/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `application/account/desk.py`). Налаштування лише для перегляду: полів нема, єдина кнопка — Prowlarr; зміна налаштувань — окрема задача (SL-119).
 
 | Що | Звідки |
 |---|---|
 | версія slate | `SLATE_VERSION`/встановлений реліз, `dev` без релізу |
 | «Сервіси» | Jellyfin і TorrServer з описом, `target="_blank"`. Адреса — хост, за яким людину відкрито slate (`Host`), і порт із `SLATE_JELLYFIN_URL` / `SLATE_TORRSERVER_URL`. Адреси самої борди нема |
+| Prowlarr | третя картка «Сервісів», але кнопка, а не посилання: відкриває вкладку, просить доступ і тримає його сигналом, поки вкладка відкрита ([prowlarr-board.md](prowlarr-board.md)). `prowlarr: {available, command}` у відповіді: `available: false` — картка без кнопки з командою `slate prowlarr` |
 | «Місце на диску» | `used_bytes` — скачування категорії `slate` у qBittorrent (магнет без метаданих — розмір з історії, як у [скачуванні](download.md)); `limit_bytes` — `SLATE_DOWNLOAD_LIMIT_GB`; `available_bytes` — менше з «межа мінус зайняте (не менше 0)» і вільного на диску, вільне невідоме → лише залишок межі |
 | Telegram | свій бот (`SLATE_CHAT_CHANNEL=telegram`): `getMe` і `getChat` дають бота й назву групи. Інакше (канал не вибрано чи notificator) — «Не підключено» і команда `slate setup telegram` |
 | «Пошук і перегляд» | чинні [налаштування з бази](setup.md): вимкнені трекери, час листа й серій, часовий пояс, ремукс, перетворення Dolby Vision |

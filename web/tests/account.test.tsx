@@ -25,6 +25,7 @@ const account = (extra: Record<string, unknown> = {}) => ({
     remux: true,
     remux_dv: false,
   },
+  prowlarr: { available: true, command: null },
   problems: [],
   ...extra,
 });
@@ -129,11 +130,11 @@ describe("кабінет", () => {
     expect(fact("Ремукс")).toHaveTextContent("Вимкнено");
   });
 
-  it("налаштування лише для перегляду: ні кнопок, ні полів", async () => {
+  it("налаштування лише для перегляду: єдина кнопка кабінету — Prowlarr, полів нема", async () => {
     open(account());
     const main = await page();
     await main.findByText("slate 1.4.2");
-    expect(main.queryAllByRole("button")).toHaveLength(0);
+    expect(main.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Prowlarr · відкрити в новій вкладці"]);
     for (const role of ["textbox", "checkbox", "combobox", "switch"]) {
       expect(main.queryAllByRole(role)).toHaveLength(0);
     }

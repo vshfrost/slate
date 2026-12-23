@@ -17,6 +17,7 @@ services:
       SLATE_ENVIRONMENT: test
     ports: !override
       - "127.0.0.1:18000:8000"
+      - "127.0.0.1:18089:18089"
     depends_on:
       postgres: { condition: service_healthy }
       fake-telegram: { condition: service_healthy }
@@ -47,6 +48,8 @@ services:
     command: ["node", "/fake-prowlarr.mjs"]
     environment:
       FAKE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:?задай SLATE_PROWLARR_API_KEY}
+      FAKE_PROWLARR_USER: ${SLATE_PROWLARR_USER:?задай SLATE_PROWLARR_USER}
+      FAKE_PROWLARR_PASSWORD: ${SLATE_PROWLARR_PASSWORD:?задай SLATE_PROWLARR_PASSWORD}
       PORT: "9696"
     volumes:
       - ../e2e/fakes/fake-prowlarr.mjs:/fake-prowlarr.mjs:ro

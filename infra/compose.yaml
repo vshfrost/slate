@@ -41,6 +41,12 @@ services:
       # Пошук (docs/search.md): ключі — з infra/.env.
       SLATE_PROWLARR_URL: ${SLATE_PROWLARR_URL:-}
       SLATE_PROWLARR_API_KEY: ${SLATE_PROWLARR_API_KEY:-}
+      # Prowlarr з кабінету (docs/prowlarr-board.md): логін slate у Prowlarr і порт проксі, який треба опублікувати.
+      SLATE_PROWLARR_USER: ${SLATE_PROWLARR_USER:-}
+      SLATE_PROWLARR_PASSWORD: ${SLATE_PROWLARR_PASSWORD:-}
+      SLATE_PROWLARR_PROXY_PORT: ${SLATE_PROWLARR_PROXY_PORT:-}
+      # Проксі слухає ті самі адреси, що й API: у контейнері це всі.
+      SLATE_API_HOST: 0.0.0.0
       SLATE_WIKIDATA_URL: ${SLATE_WIKIDATA_URL:-}
       SLATE_TVMAZE_URL: ${SLATE_TVMAZE_URL:-}
       # Каталог назв: «⏳ Чекати» питає Jellyfin (docs/search.md).

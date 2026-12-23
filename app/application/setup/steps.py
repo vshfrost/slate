@@ -544,6 +544,37 @@ def _telegram_step(
     )
 
 
+PROWLARR_PROXY_PORT = "SLATE_PROWLARR_PROXY_PORT"
+_DEFAULT_PROXY_PORT = "8092"
+
+
+def _open_board_proxy(ctx: StepContext, firewall: Firewall) -> None:
+    """Prowlarr з кабінету (docs/prowlarr-board.md): окремий порт проксі для домашньої мережі. Порт 9696 це не чіпає.
+
+    Проксі входить у Prowlarr логіном slate, тож без нього (вхід задав сам користувач) порт не відкривається.
+    Доступ на порту дає лише кнопка в кабінеті, а ufw пускає лише домашню мережу.
+    """
+    cidr = ctx.current.get(LAN_CIDR)
+    if not ctx.current.get(PROWLARR_PASSWORD):
+        ctx.say(
+            "Проксі: порт проксі Prowlarr не відкрито: slate не знає пароля Prowlarr."
+        )
+        return
+    if not cidr:
+        ctx.say(
+            "Проксі: порт проксі Prowlarr не відкрито: не знаю домашньої мережі (SLATE_LAN_CIDR)."
+        )
+        return
+    port = ctx.current.get(PROWLARR_PROXY_PORT) or _DEFAULT_PROXY_PORT
+    ctx.save({PROWLARR_PROXY_PORT: port})
+    rule = FirewallRule(cidr, int(port))
+    if not firewall.has_rule(rule):
+        firewall.allow(rule)
+    ctx.say(
+        f"Prowlarr відкривається з кабінету slate на порту {port}/tcp (лише для {cidr}; доступ дає кнопка в кабінеті)."
+    )
+
+
 def _protect_prowlarr(
     ctx: StepContext,
     prowlarr: ProwlarrAccess,
@@ -560,6 +591,7 @@ def _protect_prowlarr(
         else:
             ctx.say("Логін і пароль Prowlarr уже задано вами: slate їх не змінює.")
     cidr = ctx.current.get(LAN_CIDR)
+    _open_board_proxy(ctx, firewall)
     if cidr and firewall.has_rule(FirewallRule(cidr, _PROWLARR_PORT)):
         ctx.say(
             "Prowlarr відкрито для домашньої мережі: slate prowlarr --close закриє."
