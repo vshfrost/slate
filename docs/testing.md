@@ -111,10 +111,15 @@ $e2e down -v
 ```
 
 Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
+**Запусти `infra/ci/check.sh` без аргументів перед першим push**: він виконує й red-check, а до push коміти ще можна
+переписати. Спершу закоміть зміни — red-check дивиться на коміти, не на робочу копію. Якщо Postgres для BDD не піднявся,
+скрипт падає й називає причину рядком «Postgres для BDD не піднявся».
 
-### Red-check у CI
+### Red-check
 
-Крок `red-check` у `infra/ci/ci.sh` (після тестів, `infra/ci/red_check.py`, лише stdlib) працює тільки в pull request: без `GITHUB_BASE_REF` пише «пропущено» й виходить з 0. Він бере останній `test:` коміт перед першим не-`test:` комітом PR (червона точка), у тимчасовому `git worktree` проганяє там нові й змінені тести PR і вимагає, щоб нові тести падали лише з `AssertionError` чи `NotImplementedError`. Тест, що пройшов, або падіння з `ImportError`, помилкою збору чи відсутньою фікстурою — CI червоний. Нема `test:` комітів — крок нічого не перевіряє. Потрібна повна історія: checkout у `.github/workflows/ci.yml` має `fetch-depth: 0`. Локально: `GITHUB_BASE_REF=main python3 infra/ci/red_check.py`.
+Крок `red-check` (`infra/ci/red_check.py`, лише stdlib) є в `infra/ci/ci.sh` (після тестів) і в `infra/ci/check.sh` (першим). Сам скрипт діє, лише коли задано `GITHUB_BASE_REF` (у CI — в pull request): без нього пише «пропущено» й виходить з 0. Він бере останній `test:` коміт перед першим не-`test:` комітом PR (червона точка), у тимчасовому `git worktree` проганяє там нові й змінені тести PR і вимагає, щоб нові тести падали лише з `AssertionError` чи `NotImplementedError`. Тест, що пройшов, або падіння з `ImportError`, помилкою збору чи відсутньою фікстурою — CI червоний. Нема `test:` комітів — крок нічого не перевіряє. Потрібна повна історія: checkout у `.github/workflows/ci.yml` має `fetch-depth: 0`.
+
+Локально `infra/ci/check.sh` задає `GITHUB_BASE_REF=main` сам; red-check пропускається, коли передано файли аргументами або нема `origin/main`. Провал red-check не спиняє решту перевірок, але скрипт завершується з помилкою. Поки на гілці лише `test:` коміти, red-check проходить на правильних червоних тестах, а крок pytest далі падає — так і має бути, код виходу ненульовий. Окремо: `GITHUB_BASE_REF=main python3 infra/ci/red_check.py`.
 
 ## Test-first
 
