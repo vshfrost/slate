@@ -54,3 +54,15 @@ export function moment(iso: string): string {
   const two = (n: number) => String(n).padStart(2, "0");
   return `${two(d.getDate())}.${two(d.getMonth() + 1)}.${String(d.getFullYear())} ${two(d.getHours())}:${two(d.getMinutes())}`;
 }
+
+// Лише дата у часовому поясі браузера: 02.03.2026.
+export function day(iso: string): string {
+  return moment(iso).slice(0, 10);
+}
+
+export function lastPlayed(played: { at: string; season: number | null; episode: number | null }): string {
+  const when = `Переглянуто ${day(played.at)}`;
+  if (played.season === null) return when;
+  const episode = played.episode === null ? "" : `, серія ${String(played.episode)}`;
+  return `${when} · сезон ${String(played.season)}${episode}`;
+}

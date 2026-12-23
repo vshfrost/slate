@@ -25,7 +25,14 @@ export type Release = {
   download_seconds: number | null;
   download_complete: boolean | null;
   remux: string | null;
+  series: SeriesState | null;
 };
+
+// Стеження slate за сезоном: `new` — нових непереглянутих серій, `stale` — роздача не оновлюється.
+export type SeriesState = { season: number; have: number; total: number; new: number; stale: boolean };
+
+// Найновіший перегляд; для серіалу ще сезон і остання додивлена серія.
+export type LastPlayed = { at: string; season: number | null; episode: number | null };
 
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
 
@@ -41,4 +48,6 @@ export type TitleCard = {
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
+  running: boolean;
+  last_played: LastPlayed | null;
 };
