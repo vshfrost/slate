@@ -13,6 +13,7 @@
 - [watched.md](watched.md) — `/watched` з історії Jellyfin, нотатки, перенесення старих `views`, `/log` — журнал додавань, твір і постер у журналі.
 - [played.md](played.md) — вебхук Jellyfin: що пишеться в історію переглянутого, секрет, тіло запиту.
 - [jellyfin-play.md](jellyfin-play.md) — як відкрити тайтл у веб-клієнті Jellyfin, знайти його id і дізнатися про перекодування (`PlaybackInfo`).
+- [torrent-file.md](torrent-file.md) — свій `.torrent`: API, етапи заміру, порада, «Виріши за мене», прибирання.
 - [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [setup.md](setup.md) — `slate setup`: майстер налаштування (мережа, теки, ufw, Jellyfin і користувач `tv`, кришка ноутбука, запуск служб), `slate tv`, `slate prowlarr`, `slate.env`, відповіді з файлу, як додати крок.
