@@ -32,6 +32,7 @@ from application.search.run import INDEX_DOWN, DeliverSearch, RunSearch
 from application.search.start import StartSearch
 from application.series import replies as series_replies
 from application.series.check import CheckSeries
+from application.settings.desk import FixedSettings
 from application.stream import replies as stream_replies
 from application.waitlist import replies as waitlist_replies
 from domain.identity.channel import Channel
@@ -338,6 +339,7 @@ def event_happens(
             stream_base="",
             media_server=FakeMediaServer(),
             messenger=channels.broadcast,
+            settings=FixedSettings(),
         )
         portal.call(series.notify, {"title": "📺 Severance", "text": "нова серія"})
         return

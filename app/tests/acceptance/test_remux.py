@@ -24,7 +24,7 @@ from application.settings.desk import SettingsDesk
 from domain.identity.ids import UserId
 from domain.jobs.retry import RetryPolicy
 from domain.releases.remux import RemuxState
-from domain.settings.values import REMUX
+from domain.settings.values import REMUX, REMUX_DV
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.lane import ExclusiveLane
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -57,7 +57,6 @@ class World:
         self.probe = ContentProbe()
         self.media_server = FakeMediaServer()
         self.messenger = FakeMessenger()
-        self.dv = False
         self.dovi = "dovi_tool"
         self.free = 500 * GB
         self.films: dict[str, Path] = {}
@@ -116,7 +115,7 @@ def _remux(
         messenger=world.messenger,
         queue=queue,
         clock=clock,
-        dv_convert=world.dv,
+        settings=SettingsDesk(uow=uow, clock=clock),
     )
 
 
@@ -200,8 +199,8 @@ def profile7(world: World) -> None:
 
 
 @given("переведення Dolby Vision увімкнено")
-def dv_on(world: World) -> None:
-    world.dv = True
+def dv_on(portal: BlockingPortal, uow: UnitOfWorkFactory, clock: FakeClock) -> None:
+    portal.call(SettingsDesk(uow=uow, clock=clock).change, {REMUX_DV: True})
 
 
 @given("авторемукс вимкнено")

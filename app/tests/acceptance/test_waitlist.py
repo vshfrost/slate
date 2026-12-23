@@ -3,7 +3,7 @@
 import re
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime, time, timedelta
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 from typing import Literal
 from zoneinfo import ZoneInfo
@@ -18,7 +18,6 @@ from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMe
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
-from application.jobs.scheduler import Scheduler
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import Job
@@ -32,7 +31,10 @@ from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from application.search.start import StartSearch
+from application.search.trackers import EnabledTrackers
 from application.series.register import RegisterSeries
+from application.settings.desk import FixedSettings, SettingsDesk
+from application.settings.schedule import ConfiguredScheduler
 from application.stream.run import STREAM_JOB, StreamRelease
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
@@ -41,7 +43,6 @@ from application.waitlist.check import (
     ScanWaitlist,
 )
 from application.waitlist.fulfil import FulfilWait
-from bootstrap.worker import SCHEDULE
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.chain_profile import load_chain_config
@@ -175,7 +176,10 @@ class World:
             uow=self.uow,
             search=RunSearch(
                 uow=self.uow,
-                index=self.index,
+                index=EnabledTrackers(
+                    index=self.index,
+                    settings=SettingsDesk(uow=self.uow, clock=self.clock),
+                ),
                 catalog=self.catalog,
                 messenger=self.messenger,
                 clock=self.clock,
@@ -200,7 +204,9 @@ class World:
         )
 
     def scan(self) -> ScanWaitlist:
-        return ScanWaitlist(uow=self.uow, queue=self.queue, clock=self.clock, zone=KYIV)
+        return ScanWaitlist(
+            uow=self.uow, queue=self.queue, clock=self.clock, settings=FixedSettings()
+        )
 
     def _watched(self) -> Watched:
         return watched_parts(
@@ -647,11 +653,10 @@ def spaced(portal: BlockingPortal, world: World, minutes: int, count: int) -> No
 
 @when(parsers.parse("воркер звіряє розклад о {times} за UTC"))
 def ticks(portal: BlockingPortal, world: World, times: str) -> None:
-    scheduler = Scheduler(
+    scheduler = ConfiguredScheduler(
+        settings=FixedSettings(),
         queue=world.queue,
         clock=world.clock,
-        zone=KYIV,
-        entries=SCHEDULE,
         grace=timedelta(minutes=10),
     )
     for stamp in times.split(", "):
@@ -738,7 +743,7 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
                 uow=world.uow,
                 catalog=world.catalog,
                 clock=world.clock,
-                times=(time(9), time(18)),
+                settings=FixedSettings(),
             ),
             fulfilled=fulfilled,
         ).execute
