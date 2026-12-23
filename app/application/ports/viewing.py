@@ -161,6 +161,10 @@ class ViewingRepository(Protocol):
 
     async def set_work(self, view_id: UUID, work_id: UUID) -> None: ...
 
+    async def set_files_kept(self, info_hash: str, kept: bool) -> None:
+        """Усі записи цієї роздачі (hash без урахування регістру): файли лишились чи прибрані."""
+        ...
+
     async def set_remux_result(self, info_hash: str, result: str) -> None:
         """Результат авторемуксу в усіх записах скачування цього торента."""
         ...

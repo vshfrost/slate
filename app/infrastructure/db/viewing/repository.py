@@ -235,6 +235,13 @@ class SqlAlchemyViewingRepository:
             )
         )
 
+    async def set_files_kept(self, info_hash: str, kept: bool) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(func.lower(ViewRow.info_hash) == info_hash.lower())
+            .values(files_kept=kept)
+        )
+
     async def set_remux_result(self, info_hash: str, result: str) -> None:
         await self._session.execute(
             update(ViewRow)
