@@ -9,8 +9,10 @@ from dataclasses import dataclass
 from datetime import datetime
 from typing import Final, Literal
 
+from application.board.note import NotesWorld
 from application.board.wall import BuildWall, Entry, WallItem, title_id, wall_item
-from application.ports.wall import WallRelease, WallUnitOfWork
+from application.ports.notes import TitleNote
+from application.ports.wall import WallRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 
@@ -59,6 +61,7 @@ class TitleCard:
     unavailable: list[str]
     releases: list[Release]
     history: list[HistoryItem]
+    note: TitleNote
 
 
 def _release(latest: WallRelease) -> Release:
@@ -123,7 +126,7 @@ def _outside(info_hash: str, name: str) -> Release:
 
 @dataclass(frozen=True, kw_only=True)
 class BuildTitle:
-    uow: Callable[[], WallUnitOfWork]
+    uow: Callable[[], NotesWorld]
     wall: BuildWall
 
     async def execute(self, wanted: str) -> TitleCard:
@@ -133,6 +136,7 @@ class BuildTitle:
             raise NotFound("Тайтла нема")
         async with self.uow() as tx:
             additions = await tx.wall.releases(entry.hashes)
+            note = await tx.notes.get(entry.key)
         by_hash: dict[str, WallRelease] = {}
         for (
             addition
@@ -158,6 +162,7 @@ class BuildTitle:
                 )
                 for a in additions
             ],
+            note=note,
         )
 
 

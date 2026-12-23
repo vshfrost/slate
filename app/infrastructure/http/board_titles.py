@@ -1,18 +1,25 @@
-"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`); `GET /board/titles/<id>`: повна картка."""
+"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`); `GET /board/titles/<id>`: повна картка.
+
+Нотатка тайтла — одна, спільна: у картці й у `GET`/`PUT /board/titles/<id>/note`. `revision` — відбиток прочитаного:
+`PUT` зі старою ревізією дістає 409 `note_changed`, людина перечитує нотатку й зберігає ще раз. Порожній текст стирає.
+"""
 
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+from application.board.note import TitleNotes
 from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
 from application.board.wall import BuildWall, WallItem
+from application.ports.notes import TitleNote
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
+MAX_NOTE = 4000
 
 
 class WallItemBody(BaseModel):
@@ -88,6 +95,18 @@ class HistoryBody(BaseModel):
     method: Literal["stream", "download"]
 
 
+class NoteBody(BaseModel):
+    text: str
+    revision: int  # 0 — нотатку ще не писали
+
+
+class NoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=MAX_NOTE)  # порожній — стерти
+    revision: int = Field(ge=0)  # та, що людина бачила
+
+
 class TitleBody(BaseModel):
     id: str
     title: str
@@ -100,6 +119,7 @@ class TitleBody(BaseModel):
     unavailable: list[str]
     releases: list[ReleaseBody]
     history: list[HistoryBody]
+    note: NoteBody
 
 
 def _video(video: VideoFacts) -> VideoBody:
@@ -136,6 +156,10 @@ def _history(item: HistoryItem) -> HistoryBody:
     )
 
 
+def _note(note: TitleNote) -> NoteBody:
+    return NoteBody(text=note.text, revision=note.revision)
+
+
 def _title(card: TitleCard) -> TitleBody:
     item = card.item
     return TitleBody(
@@ -150,6 +174,7 @@ def _title(card: TitleCard) -> TitleBody:
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
+        note=_note(card.note),
     )
 
 
@@ -165,7 +190,9 @@ def _body(item: WallItem) -> WallItemBody:
     )
 
 
-def install_board_titles(app: FastAPI, *, wall: BuildWall, title: BuildTitle) -> None:
+def install_board_titles(
+    app: FastAPI, *, wall: BuildWall, title: BuildTitle, notes: TitleNotes
+) -> None:
     router = APIRouter(tags=["board"])
 
     @router.get("/board/titles", response_model=WallBody)
@@ -183,5 +210,13 @@ def install_board_titles(app: FastAPI, *, wall: BuildWall, title: BuildTitle) ->
     @router.get("/board/titles/{title_id}", response_model=TitleBody)
     async def card(title_id: str) -> TitleBody:
         return _title(await title.execute(title_id))
+
+    @router.get("/board/titles/{title_id}/note", response_model=NoteBody)
+    async def read_note(title_id: str) -> NoteBody:
+        return _note(await notes.read(title_id))
+
+    @router.put("/board/titles/{title_id}/note", response_model=NoteBody)
+    async def save_note(title_id: str, body: NoteIn) -> NoteBody:
+        return _note(await notes.save(title_id, body.text, body.revision))
 
     app.include_router(router)
