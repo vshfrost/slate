@@ -20,6 +20,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.board.note import overlay_notes, write_played_note
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DownloadClicks
@@ -3011,8 +3012,7 @@ def leaves_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def write() -> None:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            assert played.added_by is not None
-            assert await tx.played.set_note(played.id, note, author=played.added_by)
+            await write_played_note(tx, played, note)
             await tx.commit()
 
     portal.call(write)
@@ -3046,6 +3046,7 @@ def played_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def read() -> str:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            return played.note
+            (shown,) = await overlay_notes(tx, [played])
+            return shown.note
 
     assert portal.call(read) == note

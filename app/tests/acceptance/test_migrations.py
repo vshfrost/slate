@@ -1,5 +1,6 @@
 """Кроки для features/migrations.feature."""
 
+import re
 from collections.abc import Awaitable, Callable
 from typing import Any
 
@@ -432,3 +433,129 @@ def works_exist(portal: BlockingPortal, scratch_url: str) -> None:
     assert "works" in found["tables"]
     assert "work_id" in found["views"]
     assert "work_id" in found["played"]
+
+
+@given(
+    parsers.re(r'в старій схемі є твір "(?P<title>[^"]*)" з id "(?P<work_id>[^"]*)"$')
+)
+def old_work(
+    portal: BlockingPortal, scratch_url: str, title: str, work_id: str
+) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO works (id, kind, title) VALUES (:id, 'movie', :title)"
+                ),
+                {"id": work_id, "title": title},
+            )
+
+    _on_scratch(portal, scratch_url, work)
+
+
+def _old_played(portal: BlockingPortal, url: str, **values: str | int | None) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO played (id, key, kind, title, season, played_at, note, work_id) "
+                    "VALUES (gen_random_uuid(), :key, :kind, :title, :season, "
+                    "CAST(:at AS timestamptz), :note, CAST(:work_id AS uuid))"
+                ),
+                values,
+            )
+
+    _on_scratch(portal, url, work)
+
+
+@given(
+    parsers.re(
+        r'в старій схемі є запис переглянутого "(?P<key>[^"]*)" у творі "(?P<work_id>[^"]*)" '
+        r'з нотаткою "(?P<note>[^"]*)" на "(?P<at>[^"]*)"$'
+    )
+)
+def old_played_in_work(
+    portal: BlockingPortal,
+    scratch_url: str,
+    key: str,
+    work_id: str,
+    note: str,
+    at: str,
+) -> None:
+    _old_played(
+        portal,
+        scratch_url,
+        key=key,
+        kind="movie",
+        title="Дюна",
+        season=None,
+        at=f"{at}+00",
+        note=note,
+        work_id=work_id,
+    )
+
+
+@given(
+    parsers.re(
+        r'в старій схемі є запис переглянутого без твору "(?P<title>[^"]*)" сезон (?P<season>\d+) '
+        r'з нотаткою "(?P<note>[^"]*)" на "(?P<at>[^"]*)"$'
+    )
+)
+def old_played_unlinked(
+    portal: BlockingPortal,
+    scratch_url: str,
+    title: str,
+    season: str,
+    note: str,
+    at: str,
+) -> None:
+    number = int(season)
+    _old_played(
+        portal,
+        scratch_url,
+        key=f"{title}|{season}|{at}",
+        kind="season" if number else "movie",
+        title=title,
+        season=number or None,
+        at=f"{at}+00",
+        note=note,
+        work_id=None,
+    )
+
+
+@then(
+    parsers.re(
+        r'нотатка тайтла за ключем "(?P<key>[^"]*)" — (?P<parts>"[^"]*"(?:, "[^"]*")*)$'
+    )
+)
+def merged_note(portal: BlockingPortal, scratch_url: str, key: str, parts: str) -> None:
+    exists = _rows(portal, scratch_url, "SELECT to_regclass('title_notes')")
+    assert exists[0][0] is not None, "таблиці title_notes нема"
+    texts = re.findall(r'"([^"]*)"', parts)
+    found = _rows(
+        portal, scratch_url, "SELECT note FROM title_notes WHERE key = :k", k=key
+    )
+    assert found == [("\n\n".join(texts),)]
+
+
+@then(parsers.parse("нотаток тайтлів: {count:d}"))
+def notes_count(portal: BlockingPortal, scratch_url: str, count: int) -> None:
+    exists = _rows(portal, scratch_url, "SELECT to_regclass('title_notes')")
+    assert exists[0][0] is not None, "таблиці title_notes нема"
+    assert _rows(portal, scratch_url, "SELECT count(*) FROM title_notes") == [(count,)]
+
+
+@then(
+    parsers.re(r'в таблиці played нотатки записів "(?P<title>[^"]*)": (?P<parts>.+)$')
+)
+def played_notes_kept(
+    portal: BlockingPortal, scratch_url: str, title: str, parts: str
+) -> None:
+    texts = re.findall(r'"([^"]*)"', parts)
+    found = _rows(
+        portal,
+        scratch_url,
+        "SELECT note FROM played WHERE title = :t ORDER BY played_at",
+        t=title,
+    )
+    assert [row[0] for row in found] == texts

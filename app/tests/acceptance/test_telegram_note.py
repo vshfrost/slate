@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from tests.support.bot_api import FakeBotApi
 from tests.support.telegram import register_person
+from tests.support.title_notes import read_text
 from tests.support.updates import TOKEN, Bot, click, message
 
 scenarios("features/telegram_note.feature")
@@ -184,12 +185,7 @@ def replied(bot: Bot, reply: str) -> None:
 
 @then(parsers.re(r'нотатка фільму "(?P<title>[^"]+)" — "(?P<note>[^"]*)"$'))
 def note_is(portal: BlockingPortal, engine: AsyncEngine, title: str, note: str) -> None:
-    async def fetch() -> str:
-        async with engine.connect() as conn:
-            query = text("SELECT coalesce(note, '') FROM played WHERE title = :t")
-            return str(await conn.scalar(query, {"t": title}))
-
-    assert portal.call(fetch) == note
+    assert read_text(portal, engine, title) == note
 
 
 @then(parsers.parse("пошуків у черзі {count:d}"))
