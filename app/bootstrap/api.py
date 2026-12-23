@@ -13,6 +13,7 @@ from fastapi import FastAPI
 from bootstrap.container import Container, build_container
 from bootstrap.settings import NotificatorChat, Settings
 from infrastructure.http.board import install_board
+from infrastructure.http.board_account import install_board_account
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.chat import install_chat
 from infrastructure.http.correlation import CorrelationIdMiddleware
@@ -90,6 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author
     )
+    install_board_account(app, desk=container.account_desk, settings=container.settings)
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )
