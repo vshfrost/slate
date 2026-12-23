@@ -31,6 +31,7 @@ class WaitEntry:
     notified: tuple[int, ...] | None = None  # якість із попереднього повідомлення
     offer: Offer | None = None
     user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
+    poster: str | None = None  # https-адреса постера TMDB; None — нема
 
     @property
     def name(self) -> str:
