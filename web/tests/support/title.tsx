@@ -42,7 +42,17 @@ export type TitleCard = {
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
+  info_url: string;
 };
+// Відповідь GET /board/titles/<id>/play?release=<роздача>.
+export type Play = {
+  state: "ready" | "not_on_tv" | "not_seen" | "jellyfin_down";
+  url: string | null;
+  transcode: "no" | "yes" | "unknown";
+  reasons: string[];
+};
+export const JELLYFIN = "http://192.168.1.20:8096/web/#/details?id=movie-1";
+export const ready = (patch: Partial<Play> = {}): Play => ({ state: "ready", url: JELLYFIN, transcode: "no", reasons: [], ...patch });
 
 // Роздача без жодних даних про файл: усе невідомо.
 export const bare = (patch: Partial<Release> = {}): Release => ({
@@ -110,6 +120,7 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   unavailable: [],
   releases: [full()],
   history: [{ at: "2026-01-01T12:00:00Z", who: "Влад", channel: "board", method: "stream" }],
+  info_url: "https://www.themoviedb.org/movie/438631?language=uk-UA",
   ...patch,
 });
 
@@ -136,8 +147,12 @@ export function openAt(path: string, responder: Responder) {
 
 // Відповідач, що знає стіну з одним тайтлом і його картку.
 export const board =
-  (card: TitleCard): Responder =>
+  (card: TitleCard, play: Play | ((release: string) => Play | Response) = ready()): Responder =>
   (url) => {
+    if (url.pathname === `/board/titles/${card.id}/play`) {
+      const answer = typeof play === "function" ? play(url.searchParams.get("release") ?? "") : play;
+      return answer instanceof Response ? answer : json(answer);
+    }
     if (url.pathname === "/board/titles") {
       const item = { id: card.id, title: card.title, year: card.year, poster: "/works/t1/poster?size=small", available: card.available, downloading: card.downloading, watched: card.watched };
       return json({ items: [item], total: 1, unavailable: [] });

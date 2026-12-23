@@ -59,6 +59,8 @@ class TitleCard:
     unavailable: list[str]
     releases: list[Release]
     history: list[HistoryItem]
+    info_url: str = ""
+    tmdb_id: int | None = None
 
 
 def _release(latest: WallRelease) -> Release:

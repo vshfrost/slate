@@ -68,7 +68,7 @@ describe("відкриття: без переходу", () => {
     expect(await cardHeading()).toBeInTheDocument();
     expect(screen.getByText("UA, EN")).toBeInTheDocument();
     expect(start).not.toHaveBeenCalled();
-    expect(requests.map((url) => url.pathname)).toEqual(["/board/titles/t1"]);
+    expect(requests.map((url) => url.pathname)).not.toContain("/board/titles");
   });
 });
 

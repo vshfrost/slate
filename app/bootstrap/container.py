@@ -78,6 +78,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
+from infrastructure.media.jellyfin_playback import JellyfinPlayback  # noqa: F401
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
