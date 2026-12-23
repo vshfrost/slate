@@ -67,7 +67,7 @@ npm --prefix web run build        # tsc і vite build у web/dist
 
 Токени (`@theme` у `web/src/styles.css`) беруться з [web-board/README.md](web-board/README.md); додаєш чи міняєш — міняй там і тут разом.
 
-- Стіна й повна картка темні в обох темах системи (`color-scheme: dark`). У світлій темі (`prefers-color-scheme: light`) світлішають лише вікна: `.window` перевизначає `--color-text`, `--color-muted`, `--color-accent`, `--color-danger`, `--color-line`. Нові кольори в компонентах бери зі змінних, а не з літералів, інакше вікно у світлій темі втратить контраст (AA).
+- Стіна й повна картка темні в обох темах системи (`color-scheme: dark`). У світлій темі (`prefers-color-scheme: light`) світлішають лише вікна: `.window` перевизначає `--color-text`, `--color-muted`, `--color-accent`, `--color-danger`, `--color-secondary` (фон значка й доріжки смуги прогресу), `--color-line`. Нові кольори в компонентах бери зі змінних, а не з літералів, інакше вікно у світлій темі втратить контраст (AA).
 - Заголовки (`h1`–`h3`, `.font-heading`) — Montserrat 300, решта — Open Sans 320; поля 350 і 16 px, кнопки 450, основа 15 px. Шрифти лежать у `web/public/fonts/` з ліцензіями OFL і віддаються з `/fonts/`; зовнішніх запитів нема, `@import url(...)` і CDN не додавати. `1rem` = 15 px, тож розміри, що мають бути точними (кнопка 44 px, значок 24 px), пиши в px.
 - Зменшення руху (`prefers-reduced-motion: reduce`) вимикає анімації, переходи, плавну прокрутку й View Transitions одним правилом наприкінці `styles.css`. Нову анімацію пиши CSS-ом чи Web Animations; Anime.js не додавати. Анімацію з JS (`element.animate`) перед запуском перевіряй `matchMedia("(prefers-reduced-motion: reduce)")`: правило CSS її не вимкне.
 

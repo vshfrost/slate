@@ -144,6 +144,7 @@ html::-webkit-scrollbar {
     --color-muted: #3b4f6e;
     --color-accent: #1c4f93;
     --color-danger: #a3142e;
+    --color-secondary: #c3d8f4;
     --color-line: #0b1b3333;
     color: var(--color-text);
     background: linear-gradient(160deg, #f6f9fff2, #dce8f9f2);
