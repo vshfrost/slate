@@ -10,6 +10,7 @@ from typing import Any
 from fastapi import APIRouter, FastAPI, Request
 
 from application.account.desk import AccountDesk, AccountView
+from application.prowlarr_board.board import COMMAND
 
 SERVICES = (
     (
@@ -40,11 +41,19 @@ def _services(request: Request, ports: Mapping[str, int]) -> list[dict[str, str]
     ]
 
 
-def _body(view: AccountView, services: list[dict[str, str]]) -> dict[str, Any]:
+def _prowlarr(connected: bool) -> dict[str, Any]:
+    """Кнопка Prowlarr: без логіна slate чи порту проксі її нема, а є команда, що покаже вхід у Prowlarr."""
+    return {"available": connected, "command": None if connected else COMMAND}
+
+
+def _body(
+    view: AccountView, services: list[dict[str, str]], prowlarr: dict[str, Any]
+) -> dict[str, Any]:
     telegram, shown = view.telegram, view.settings
     return {
         "version": view.version,
         "services": services,
+        "prowlarr": prowlarr,
         "disk": None
         if view.disk is None
         else {
@@ -77,13 +86,19 @@ def _body(view: AccountView, services: list[dict[str, str]]) -> dict[str, Any]:
 
 
 def install_board_account(
-    app: FastAPI, *, desk: AccountDesk, ports: Mapping[str, int]
+    app: FastAPI,
+    *,
+    desk: AccountDesk,
+    ports: Mapping[str, int],
+    prowlarr_connected: bool,
 ) -> None:
-    """`ports` — порт кожного сервісу з `SERVICES` за його id."""
+    """`ports` — порт кожного сервісу з `SERVICES` за його id; `prowlarr_connected` — чи працює кнопка Prowlarr."""
     router = APIRouter(prefix="/board/account", tags=["board-account"])
 
     @router.get("")
     async def show(request: Request) -> dict[str, Any]:
-        return _body(await desk.view(), _services(request, ports))
+        return _body(
+            await desk.view(), _services(request, ports), _prowlarr(prowlarr_connected)
+        )
 
     app.include_router(router)
