@@ -74,6 +74,7 @@ from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
+from infrastructure.media.prowlarr_web import ProwlarrWebSession  # noqa: F401
 from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
