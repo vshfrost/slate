@@ -291,6 +291,7 @@ class Settings(BaseSettings):
         "jellyfin_webhook_secret",
         "lan_ip",
         "web_dir",
+        "prowlarr_proxy_port",
         mode="before",
     )
     @classmethod
