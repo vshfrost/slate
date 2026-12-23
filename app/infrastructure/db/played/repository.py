@@ -42,6 +42,17 @@ class SqlAlchemyPlayedRepository:
         )
         return [_played(row) for row in rows]
 
+    async def without_work(self) -> list[Played]:
+        rows = await self._session.scalars(
+            select(PlayedRow).where(PlayedRow.work_id.is_(None))
+        )
+        return [_played(row) for row in rows]
+
+    async def set_work(self, played_id: UUID, work_id: UUID) -> None:
+        await self._session.execute(
+            update(PlayedRow).where(PlayedRow.id == played_id).values(work_id=work_id)
+        )
+
     async def set_note(self, played_id: UUID, note: str, *, author: UserId) -> bool:
         written = await self._session.execute(
             update(PlayedRow)

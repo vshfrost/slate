@@ -21,13 +21,18 @@ class LinkWork:
     async def execute(self, facts: WorkFacts) -> UUID:
         """Твір цього додавання: знайдений, доповнений або новий. Ставить задачу постера."""
         async with self.uow() as tx:
-            work = await self._link(tx, facts)
+            work = await self.link(tx, facts)
             await tx.commit()
-        if work.poster_url and not work.has_poster:
-            await self.queue.enqueue(POSTER_JOB, {"work_id": work.id.hex})
+        await self.queue_poster(work)
         return work.id
 
-    async def _link(self, tx: WorksUnitOfWork, facts: WorkFacts) -> Work:
+    async def queue_poster(self, work: Work) -> None:
+        """Ставить задачу копії постера, коли в твору є адреса й нема копії."""
+        if work.poster_url and not work.has_poster:
+            await self.queue.enqueue(POSTER_JOB, {"work_id": work.id.hex})
+
+    async def link(self, tx: WorksUnitOfWork, facts: WorkFacts) -> Work:
+        """Твір цього додавання в транзакції `tx`; задачу постера ставить `queue_poster` після коміту."""
         same = [w for w in await tx.works.of_kind(facts.kind) if same_work(w, facts)]
         keep = _pick(same, facts)
         if keep is None:

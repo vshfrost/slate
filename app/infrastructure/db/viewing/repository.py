@@ -12,6 +12,7 @@ from application.ports.viewing import (
     JournalCard,
     JournalEntry,
     UnfinishedDownload,
+    UnlinkedView,
     View,
 )
 from domain.identity.channel import Channel
@@ -182,6 +183,22 @@ class SqlAlchemyViewingRepository:
     async def set_peak_speed(self, view_id: UUID, peak_mbps: float | None) -> None:
         await self._session.execute(
             update(ViewRow).where(ViewRow.id == view_id).values(peak_mbps=peak_mbps)
+        )
+
+    async def without_work(self) -> list[UnlinkedView]:
+        rows = await self._session.execute(
+            select(ViewRow.id, ViewRow.title, ViewRow.series).where(
+                ViewRow.work_id.is_(None)
+            )
+        )
+        return [
+            UnlinkedView(id=id_, title=title, series=series)
+            for id_, title, series in rows
+        ]
+
+    async def set_work(self, view_id: UUID, work_id: UUID) -> None:
+        await self._session.execute(
+            update(ViewRow).where(ViewRow.id == view_id).values(work_id=work_id)
         )
 
     async def unfinished_downloads(self, info_hash: str) -> list[UnfinishedDownload]:

@@ -87,6 +87,15 @@ class JournalCard:
 
 
 @dataclass(frozen=True, slots=True)
+class UnlinkedView:
+    """Додавання без твору."""
+
+    id: UUID
+    title: str
+    series: bool
+
+
+@dataclass(frozen=True, slots=True)
 class UnfinishedDownload:
     """Скачування в журналі, чий кінець ще не записано."""
 
@@ -141,6 +150,12 @@ class ViewingRepository(Protocol):
         ...
 
     async def finish_download(self, view_id: UUID, result: DownloadResult) -> None: ...
+
+    async def without_work(self) -> list[UnlinkedView]:
+        """Додавання, що ще не належать твору."""
+        ...
+
+    async def set_work(self, view_id: UUID, work_id: UUID) -> None: ...
 
     async def set_remux_result(self, info_hash: str, result: str) -> None:
         """Результат авторемуксу в усіх записах скачування цього торента."""

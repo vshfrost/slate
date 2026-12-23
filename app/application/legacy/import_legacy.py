@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from application.legacy.old_works import OldWorks
 from application.ports.legacy import (
     LegacyData,
     LegacyDataError,
@@ -45,6 +46,8 @@ class ImportReport:
     waiting: Tally
     samples: Tally
     skipped: Sequence[str]  # що не вдалося перенести й чому
+    linked: int  # записів, яким дописано твір і постер
+    unlinked: Sequence[str]  # записи без певного збігу в каталозі
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -52,6 +55,7 @@ class ImportLegacy:
     uow: Callable[[], LegacyUnitOfWork]
     catalog: TitleCatalog
     zone: tzinfo
+    old_works: OldWorks
 
     async def execute(
         self,
@@ -77,6 +81,7 @@ class ImportLegacy:
         skipped: list[str] = []
         # Каталог назв — до транзакції: мережа не тримає її відкритою.
         waiting = await self._waiting(data.waiting, skipped)
+        found = await self.old_works.resolve([self._view_title(v) for v in data.views])
         async with self.uow() as tx:
             if waiting and (author is not None or waitlist_owner):
                 owner = (
@@ -85,15 +90,31 @@ class ImportLegacy:
                     else await _owner(tx, str(waitlist_owner), users)
                 )
                 waiting = [replace(entry, user_id=owner) for entry in waiting]
-            report = ImportReport(
-                views=await self._views(tx, data.views, users, author),
-                series=await self._series(tx, data.series, skipped),
-                waiting=_tally([await tx.waitlist.add(e) for e in waiting]),
-                samples=await self._samples(tx, data),
-                skipped=skipped,
-            )
+            views = await self._views(tx, data.views, users, author)
+            series = await self._series(tx, data.series, skipped)
+            added = _tally([await tx.waitlist.add(e) for e in waiting])
+            samples = await self._samples(tx, data)
+            # Після записів історії: перенесені й наявні без твору доповнюються разом.
+            linked = await self.old_works.link(tx, found)
             await tx.commit()
+        report = ImportReport(
+            views=views,
+            series=series,
+            waiting=added,
+            samples=samples,
+            skipped=skipped,
+            linked=linked.records,
+            unlinked=linked.unlinked,
+        )
+        for work in linked.works.values():
+            await self.old_works.works.queue_poster(work)
         return report
+
+    @staticmethod
+    def _view_title(view: LegacyView) -> str:
+        if view.year and view.year not in view.title:
+            return f"{view.title} ({view.year})"
+        return view.title
 
     def _midnight(self, day: date) -> datetime:
         return datetime(day.year, day.month, day.day, tzinfo=self.zone)
@@ -115,9 +136,7 @@ class ImportLegacy:
         added = []
         for view in views:
             seen[view.identity] += 1
-            title = view.title
-            if view.year and view.year not in title:
-                title = f"{title} ({view.year})"
+            title = self._view_title(view)
             added.append(
                 await tx.viewing.add_view(
                     View(

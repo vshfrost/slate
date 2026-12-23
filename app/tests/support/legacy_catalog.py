@@ -22,7 +22,15 @@ class LegacyJellyfin(FakeJellyfinSearch):
         self.add("Project Hail Mary", "movie", 687163, 2026, "Проєкт «Аве Марія»")
         self.add("Severance", "tv", 95396, 2022, "Розрив")
 
-    def add(self, title: str, kind: str, tmdb_id: int, year: int, ua: str) -> None:
+    def add(
+        self,
+        title: str,
+        kind: str,
+        tmdb_id: int,
+        year: int,
+        ua: str,
+        poster: str = "",
+    ) -> None:
         assert kind in ("movie", "tv")
         self.works.append(
             Work(
@@ -30,6 +38,7 @@ class LegacyJellyfin(FakeJellyfinSearch):
                 tmdb_id=tmdb_id,
                 names={"uk": ua, "en": title},
                 year=year,
+                poster=poster,
             )
         )
 

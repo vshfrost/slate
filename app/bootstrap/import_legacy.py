@@ -11,15 +11,19 @@ from sqlalchemy.exc import SQLAlchemyError
 
 from application.board.author import BoardAuthor
 from application.legacy.import_legacy import ImportLegacy, ImportReport
+from application.legacy.old_works import OldWorks
 from application.ports.legacy import LegacyData, LegacyDataError
 from application.ports.media import CatalogUnavailable
+from application.works.link import LinkWork
 from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings
 from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
+from infrastructure.clock import SystemClock
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import unit_of_work_factory
 from infrastructure.ids import UuidGenerator
+from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.legacy.files import read_folder
 
 
@@ -28,7 +32,12 @@ def main(arguments: Sequence[str] | None = None) -> int:
         prog="python -m bootstrap.import_legacy",
         description="Переносить дані torrserver-agent у базу slate.",
     )
-    parser.add_argument("folder", type=Path, help="тека з файлами старого агента")
+    parser.add_argument(
+        "folder",
+        type=Path,
+        nargs="?",
+        help="тека з файлами старого агента; без неї лише доповнюються записи, що вже в базі",
+    )
     parser.add_argument(
         "--user",
         action="append",
@@ -43,7 +52,7 @@ def main(arguments: Sequence[str] | None = None) -> int:
     )
     options = parser.parse_args(arguments)
     try:
-        data = read_folder(options.folder)
+        data = LegacyData() if options.folder is None else read_folder(options.folder)
         users = _users(options.user)
         report = asyncio.run(_import(data, users, options.waitlist_owner))
     except (LegacyDataError, CatalogUnavailable) as error:
@@ -66,10 +75,20 @@ async def _import(
     engine = create_engine(settings.database_url.get_secret_value())
     try:
         uow = unit_of_work_factory(engine)
+        catalog = build_catalog(settings, engine)
         use_case = ImportLegacy(
             uow=uow,
-            catalog=build_catalog(settings, engine),
+            catalog=catalog,
             zone=ZoneInfo(settings.timezone),
+            old_works=OldWorks(
+                uow=uow,
+                catalog=catalog,
+                works=LinkWork(
+                    uow=uow,
+                    ids=UuidGenerator(),
+                    queue=PostgresJobQueue(engine, SystemClock()),
+                ),
+            ),
         )
         author = None
         if settings.chat() is None:
@@ -103,7 +122,11 @@ def _render(report: ImportReport, missing: Sequence[str]) -> str:
             ("журнал замірів швидкості", report.samples),
         )
     ]
+    lines.append(f"- id твору й постер: доповнено записів {report.linked}")
     lines += [f"- {name}: файла нема" for name in missing]
+    if report.unlinked:
+        lines.append("Без id твору (назва й рік не дали певного збігу в каталозі):")
+        lines += [f"- {line}" for line in report.unlinked]
     if report.skipped:
         lines.append("Не перенесено (додай вручну):")
         lines += [f"- {line}" for line in report.skipped]
