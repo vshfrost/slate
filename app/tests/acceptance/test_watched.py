@@ -385,6 +385,24 @@ def added_full(
     )
 
 
+@given(parsers.parse('людина "{who}" додала стрім "{title}" з доріжками Atmos і DTS:X'))
+def added_spatial(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    who: str,
+    title: str,
+) -> None:
+    audio = (
+        AudioFacts("eng", "truehd", 8, spatial="Dolby Atmos"),
+        AudioFacts("eng", "dts", 8, spatial="DTS:X"),
+        AudioFacts("ukr", "ac3", 6),
+    )
+    _add_full(
+        portal, uow, clock, who, title, downloaded=False, file=_full_facts(audio, 0)
+    )
+
+
 @given(
     parsers.parse('людина "{who}" додала стрім "{title}" з {count:d} аудіодоріжками')
 )
