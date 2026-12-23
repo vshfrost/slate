@@ -618,10 +618,9 @@ def cabinet_dv_off(portal: BlockingPortal, world: World) -> None:
     portal.call(world.desk.change, {"tv_dolby_vision": False})
 
 
-@given(parsers.parse("в кабінеті ліміт скачувань {gb:d} ГБ"))
-@when(parsers.parse("в кабінеті ліміт скачувань змінено на {gb:d} ГБ"))
-def cabinet_limit(portal: BlockingPortal, world: World, gb: int) -> None:
-    portal.call(world.desk.change, {"download_limit_gb": gb})
+@given(parsers.parse("в кабінеті найбільший бітрейт телевізора {mbps:d} Мбіт/с"))
+def cabinet_mbps(portal: BlockingPortal, world: World, mbps: int) -> None:
+    portal.call(world.desk.change, {"tv_max_mbps": mbps})
 
 
 @then(parsers.parse('текст повідомлення містить "{fragment}"'))
