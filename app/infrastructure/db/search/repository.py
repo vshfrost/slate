@@ -72,7 +72,7 @@ class SqlAlchemySearchRepository:
             title=row.data.get("title", ""),
             year=row.data.get("year"),
             original=row.data.get("original", ""),
-            channel=Channel(row.data["channel"]) if row.data.get("channel") else None,
+            channel=Channel.parse(row.data.get("channel")),
             match=TitleMatch(**match) if (match := row.data.get("match")) else None,
             pending=row.data.get("pending", False),
             failure=row.data.get("failure", ""),

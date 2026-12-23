@@ -121,16 +121,6 @@ class ViewingRepository(Protocol):
         """Усе, що додали не пізніше за `until`."""
         ...
 
-    async def await_note(
-        self, user_id: UserId, view_id: UUID, asked_at: datetime
-    ) -> None:
-        """Чекає нотатку від людини; попереднє очікування замінюється."""
-        ...
-
-    async def take_awaited_note(self, user_id: UserId) -> tuple[UUID, datetime] | None:
-        """Знімає очікування й віддає `(запис, коли спитали)`."""
-        ...
-
     async def downloaded_sizes(self, info_hashes: Collection[str]) -> dict[str, int]:
         """hash → розмір скачування з історії: поки qBittorrent його не знає."""
         ...

@@ -10,7 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from infrastructure.db.chat_messages.tables import ChatMessageRow
 
-# Стільки повідомлення можна правити, а його кнопки натискати (як у notificator).
+# Стільки повідомлення можна правити, а його кнопки натискати.
 CHAT_MESSAGE_TTL = timedelta(days=30)
 
 

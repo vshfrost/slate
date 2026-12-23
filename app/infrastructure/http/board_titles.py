@@ -103,7 +103,7 @@ class ReleaseBody(BaseModel):
 class HistoryBody(BaseModel):
     at: datetime
     who: str | None
-    channel: str | None  # board, telegram, notificator
+    channel: str | None  # board, telegram; у старих записах — notificator
     method: Literal["stream", "download"]
 
 

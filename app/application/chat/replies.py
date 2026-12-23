@@ -32,12 +32,6 @@ def unknown_command() -> OutgoingMessage:
     )
 
 
-def find_hint() -> OutgoingMessage:
-    return OutgoingMessage(
-        title="🔎 Пошук", text="Напиши назву: /find дюна 2", local=True
-    )
-
-
 def find_question(user_id: UserId) -> OutgoingMessage:
     return OutgoingMessage(
         title="🔎 Пошук", text="Що шукати?", mention=user_id, local=True
