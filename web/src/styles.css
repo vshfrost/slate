@@ -88,6 +88,25 @@ html::-webkit-scrollbar {
   }
 }
 
+/* Файл приймає весь екран: легке затемнення, посередині скляне вікно (макет, «Додавання .torrent»). */
+.dropzone {
+  background: #03132b12;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: window-in 220ms cubic-bezier(0.19, 0.85, 0.22, 1);
+}
+.dropzone-sheet {
+  width: min(338px, calc(100% - 34px));
+  padding: 24px 16px;
+  border-radius: 30px;
+  border: 1px solid #e4f5ff63;
+  background: linear-gradient(135deg, #d4eeff1a, transparent 52%, #9ec9ff0d), #091428b0;
+  -webkit-backdrop-filter: blur(25px) saturate(165%);
+  backdrop-filter: blur(25px) saturate(165%);
+  box-shadow: 0 12px 50px #0003;
+  color: #f6f9ff;
+}
+
 .btn {
   display: inline-grid;
   place-items: center;
