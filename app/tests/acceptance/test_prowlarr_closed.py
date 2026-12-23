@@ -225,3 +225,19 @@ def same_password(session: Session, remembered: list[str]) -> None:
 @then("вхід у Prowlarr змінено один раз")
 def login_changed_once(prowlarr: FakeProwlarrApi) -> None:
     assert prowlarr.login_changes == 1
+
+
+@then(parsers.parse('ufw дозволяє порт {port:d} з "{source}"'))
+def ufw_allows(ufw: FakeUfw, port: int, source: str) -> None:
+    assert FirewallRule(source, port) in ufw.rules, ufw.rules
+
+
+@then(parsers.parse("ufw не дозволяє порт {port:d}"))
+def ufw_denies(ufw: FakeUfw, port: int) -> None:
+    assert all(rule.port != port for rule in ufw.rules), ufw.rules
+
+
+@then(parsers.parse("ufw має рівно 1 правило для порту {port:d}"))
+def ufw_has_one(ufw: FakeUfw, port: int) -> None:
+    assert [rule for rule in ufw.rules if rule.port == port] != []
+    assert len([rule for rule in ufw.rules if rule.port == port]) == 1

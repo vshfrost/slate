@@ -213,6 +213,9 @@ class Settings(BaseSettings):
     prowlarr_api_key: SecretStr = SecretStr("")
     # Prowlarr опитує всі трекери по черзі, тож відповідає довго.
     prowlarr_timeout_seconds: float = Field(default=120, gt=0)
+    prowlarr_user: str = ""
+    prowlarr_password: SecretStr | None = None
+    prowlarr_proxy_port: int | None = None
     # Короткий: без відповіді Jellyfin чи TVmaze пошук іде далі без другої назви, тривалості й серій.
     catalog_timeout_seconds: float = Field(default=4, gt=0)
     wikidata_url: AnyHttpUrl = AnyHttpUrl("https://query.wikidata.org/sparql")

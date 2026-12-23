@@ -112,3 +112,8 @@ def container_of(app: FastAPI) -> Container:
     if not isinstance(container, Container):
         raise TypeError("app.state.container не є Container")
     return container
+
+
+def proxy_of(app: FastAPI) -> FastAPI:
+    """Проксі Prowlarr цього застосунку: окремий ASGI-застосунок для окремого порту."""
+    return FastAPI()

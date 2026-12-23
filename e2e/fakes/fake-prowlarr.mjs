@@ -3,10 +3,17 @@
 //   GET  /<n>/download?apikey=…&link=<id> → .torrent роздачі <id> (без ключа 401)
 //   POST /__torrents  → {link, name}: топік оновився — .torrent <link> тепер з іншим вмістом
 //   GET  /__requests  → прийняті пошуки [{query, categories, type, key}]; DELETE — очистити журнал
+// Веб-інтерфейс із входом за формою (Prowlarr з борди, docs/prowlarr-board.md):
+//   POST /login (username, password з FAKE_PROWLARR_USER/PASSWORD) → 302 і кукі ProwlarrAuth; без неї сторінки → 302 /login
+//   GET  /__web  → запити сторінок [{method, path, cookie, authorization, body}]; DELETE — очистити
 import { createServer } from "node:http";
 
 const apiKey = process.env.FAKE_PROWLARR_API_KEY ?? "";
 const port = Number(process.env.PORT ?? "9696");
+const webUser = process.env.FAKE_PROWLARR_USER ?? "";
+const webPassword = process.env.FAKE_PROWLARR_PASSWORD ?? "";
+const SESSION = "e2e-prowlarr-session";
+let web = [];
 
 /** @type {Map<string, {releases?: unknown[], status?: number}>} */
 const answers = new Map();
@@ -44,6 +51,32 @@ createServer((req, res) => {
       const name = torrents.get(link) ?? `${link}.mkv`;
       res.writeHead(200, { "content-type": "application/x-bittorrent" });
       return res.end(`d8:announce3:url4:infod6:lengthi1e4:name${Buffer.byteLength(name)}:${name}ee`);
+    }
+    if (url.pathname === "/__web") {
+      if (req.method === "DELETE") web = [];
+      return send(res, 200, { requests: web });
+    }
+    if (url.pathname === "/login" && req.method === "POST") {
+      const form = new URLSearchParams(Buffer.concat(chunks).toString("utf8"));
+      const ok = form.get("username") === webUser && form.get("password") === webPassword && webUser !== "";
+      res.writeHead(ok ? 302 : 200, ok ? { location: "/", "set-cookie": `ProwlarrAuth=${SESSION}; path=/; httponly` } : {});
+      return res.end();
+    }
+    if (!url.pathname.startsWith("/api/")) {
+      const cookie = req.headers.cookie ?? "";
+      web.push({
+        method: req.method,
+        path: url.pathname,
+        cookie,
+        authorization: req.headers.authorization ?? null,
+        body: Buffer.concat(chunks).toString("utf8"),
+      });
+      if (!cookie.includes(`ProwlarrAuth=${SESSION}`)) {
+        res.writeHead(302, { location: "/login" });
+        return res.end();
+      }
+      res.writeHead(200, { "content-type": "text/html", "set-cookie": "ProwlarrAuth=refreshed; path=/" });
+      return res.end("<html><title>Prowlarr</title></html>");
     }
     if (url.pathname !== "/api/v1/search") return send(res, 404, {});
     const query = url.searchParams.get("query") ?? "";
