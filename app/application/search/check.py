@@ -34,6 +34,7 @@ SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
+EARLY_REFUSAL = 20.0  # с: нема ні пірів, ні списку файлів — далі не чекаємо
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
 _UKRAINIAN = ("ukr", "uk")
 
@@ -114,7 +115,10 @@ class CheckFile:
         self, info_hash: str, left: Callable[[], float], *, measure: bool
     ) -> tuple[FileAnalysis, int, float | None]:
         """(висновок, розмір файлу, виміряна швидкість)."""
-        files = await self.streamer.files(info_hash, left())
+        files = await self.streamer.files(info_hash, min(EARLY_REFUSAL, left()))
+        if not files and not await self._has_peers(info_hash):
+            raise _Failed("за 20 с нема ні пірів, ні списку файлів")
+        files = files or await self.streamer.files(info_hash, left())
         if not files:
             raise _Failed("TorrServer не віддав список файлів за 60 с")
         biggest = max(files, key=lambda f: f.length)
@@ -127,6 +131,13 @@ class CheckFile:
             interleave_gap=data.interleave_gap,
         )
         return analysis, biggest.length, measured
+
+    async def _has_peers(self, info_hash: str) -> bool:
+        """Піри невідомі — вважаємо, що є: тоді роздачу чекаємо весь ліміт."""
+        try:
+            return await self.streamer.peers(info_hash) > 0
+        except TorrentsUnavailable:
+            return True
 
     async def _speed(
         self, info_hash: str, file_id: int, left: Callable[[], float]
@@ -215,6 +226,13 @@ class CheckFile:
         )
 
 
+def _without_check(row: SearchRow) -> SearchRow:
+    """Дострокове завершення: решта роздач лишається неперевіреною, як і майже мертві, і не потрапляє у видачу."""
+    if row.check:
+        return row
+    return replace(row, check=replies.short_verdict(Verdict.UNKNOWN), unwanted=True)
+
+
 def _by_language(
     row: SearchRow, check: FileCheck, languages: Sequence[str]
 ) -> SearchRow:
@@ -263,6 +281,8 @@ class _CheckJob:
             rows = list(record.rows)
             rows[index] = updated = await self.check_file.apply(rows[index], check)
             record = replace(record, rows=tuple(rows))
+            if replies.is_settled(record):
+                record = replace(record, rows=tuple(_without_check(r) for r in rows))
             await tx.searches.save(record)
             await tx.commit()
         return record, updated
