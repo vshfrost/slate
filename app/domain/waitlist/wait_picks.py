@@ -10,9 +10,9 @@ from typing import Literal
 
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.quality_sort import (
-    GOOD_RES,
     RankedRow,
     best_picks,
+    is_wanted,
     quality_key,
 )
 from domain.releases.release_parse import ParsedRelease, Source
@@ -23,6 +23,7 @@ from domain.releases.stream_title import (
     WorkNames,
     build_title,
 )
+from domain.settings.values import DEFAULT_MIN_QUALITY
 
 type FileVerdict = Literal["stream_ok", "remux", "better_release", "unknown"]
 
@@ -66,8 +67,12 @@ class Decision:
 
 
 def _key(pick: WaitPick, cfg: ChainConfig) -> list[int]:
-    """quality_key без сідерів і розміру: ріст сідів — не покращення якості."""
-    return [int(part) for part in quality_key(RankedRow(pick.release, 0, 0), cfg)[:-2]]
+    """quality_key без сідерів і розміру: ріст сідів — не покращення якості.
+
+    Попереду 1 для звичайної роздачі й 0 для екранки: звичайна завжди краща за екранку.
+    """
+    base = quality_key(RankedRow(pick.release, 0, 0), cfg)[:-2]
+    return [int(pick.source != "cam"), *(int(part) for part in base)]
 
 
 def _in_season(title: str, season: int) -> bool:
@@ -86,6 +91,25 @@ def season_picks(picks: Sequence[WaitPick], season: int | None) -> list[WaitPick
     return [p for p in picks if _in_season(p.title, season)]
 
 
+def eligible(
+    picks: Sequence[WaitPick],
+    season: int | None,
+    min_quality: str = DEFAULT_MIN_QUALITY,
+    screeners: bool = False,
+) -> list[WaitPick]:
+    """Роздачі, які лист бере до уваги: потрібного сезону, не нижчі за найнижчу якість.
+
+    Екранки — лише коли їх дозволено й звичайної придатної роздачі нема.
+    """
+    suited = [
+        p
+        for p in season_picks(picks, season)
+        if is_wanted(p.release, min_quality, screeners)
+    ]
+    regular = [p for p in suited if p.source != "cam"]
+    return regular if best_picks(regular)[0] is not None else suited
+
+
 def _ok(pick: WaitPick, checked: Mapping[str, FileVerdict]) -> bool:
     return checked.get(pick.id) == STREAM_OK
 
@@ -100,31 +124,32 @@ def _distinct(star: WaitPick | None, disc: WaitPick | None) -> list[WaitPick]:
     return [star] if disc is None or disc.id == star.id else [star, disc]
 
 
-def decide(
+def decide(  # noqa: PLR0913, PLR0917 — найнижча якість і екранки йдуть із бази окремо від сезону
     picks: Sequence[WaitPick],
     cfg: ChainConfig,
     notified: Sequence[int] | None,
     season: int | None = None,
     checked: Mapping[str, FileVerdict] | None = None,
+    min_quality: str = DEFAULT_MIN_QUALITY,
+    screeners: bool = False,
 ) -> Decision:
     """Чи слати повідомлення і що в ньому показати.
 
-    Перше (notified порожній): ⭐ є, ≥1080p, не екранка. Далі: ключ ⭐ чи 📀 строго кращий за збережений.
+    Перше (notified порожній): є ⭐ не нижча за найнижчу якість; екранка — лише коли їх дозволено
+    й звичайної ⭐ нема. Далі: ключ ⭐ чи 📀 строго кращий за збережений; звичайна роздача після екранки — краща.
     """
     checked = checked or {}
-    pool = season_picks(picks, season)
+    pool = eligible(picks, season, min_quality, screeners)
     star, disc = best_picks(pool)
     if star is None:
         return Decision(notify=False, reason="немає ⭐")
     mains = _distinct(star, disc)
     key = max(_key(p, cfg) for p in mains)
-    if not notified:
-        if star.source == "cam":
-            return Decision(notify=False, reason="⭐ — екранка")
-        if star.release.res not in GOOD_RES:
-            return Decision(notify=False, reason="⭐ нижча за 1080p")
-    elif key <= list(notified):
-        return Decision(notify=False, reason="якість не краща за вже надіслану")
+    if notified:
+        # Збережений до появи екранок ключ — завжди звичайної роздачі.
+        saved = list(notified) if len(notified) == len(key) else [1, *notified]
+        if key <= saved:
+            return Decision(notify=False, reason="якість не краща за вже надіслану")
 
     offers = [("⭐", p) if p is star else ("📀", p) for p in mains]
     if not any(_green(p) and _ok(p, checked) for p in mains):
@@ -142,12 +167,14 @@ def next_checks(
     picks: Sequence[WaitPick],
     checked: Mapping[str, FileVerdict],
     season: int | None = None,
+    min_quality: str = DEFAULT_MIN_QUALITY,
+    screeners: bool = False,
 ) -> list[str]:
     """id роздач, файли яких ще треба перевірити: ⭐ → 📀 → наступні 🟢; разом з уже перевіреними не більше 3.
 
     🟢-кандидатів немає, якщо ⭐ чи 📀 уже має 🟢 і «стрім ок».
     """
-    pool = season_picks(picks, season)
+    pool = eligible(picks, season, min_quality, screeners)
     mains = _distinct(*best_picks(pool))
     order = list(mains)
     if not any(_green(p) and _ok(p, checked) for p in mains):
@@ -169,4 +196,5 @@ def pick_line(
     )
     title = build_title(row, names, effective_hdr(pick.release, cfg).hdr)
     seeders = "?" if pick.seeders is None else pick.seeders
-    return f"{icon} {title} · сіди {seeders} · {pick.lang}"
+    screener = " · екранка" if pick.source == "cam" else ""
+    return f"{icon} {title}{screener} · сіди {seeders} · {pick.lang}"

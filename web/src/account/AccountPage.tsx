@@ -5,6 +5,7 @@ import { useQBittorrent } from "../qbittorrent/QBittorrentAccess";
 import { Button } from "../ui/Button";
 import { Progress } from "../ui/Progress";
 import { Window } from "../ui/Window";
+import { languageName } from "./languages";
 import { SettingsForm } from "./SettingsForm";
 import { loadSettings } from "./settingsApi";
 import type { Account, Disk, ProwlarrButton, Settings, SettingsData, Telegram } from "./types";
@@ -109,6 +110,11 @@ function SettingsPanel({ settings: first }: { settings: Settings }) {
         ["Часовий пояс", settings.timezone],
         ["Ремукс", settings.remux ? "Автоматично після скачування" : "Вимкнено"],
         ["Dolby Vision", `Перетворення P7 → P8.1 ${settings.remux_dv ? "увімкнено" : "вимкнено"}`],
+        ["Місце під скачування", `${String(settings.download_limit_gb)} ГБ`],
+        ["Телевізор", `Dolby Vision ${settings.tv_dolby_vision ? "є" : "немає"} · до ${String(settings.tv_max_mbps)} Мбіт/с`],
+        ["Мови пошуку", settings.languages.map(languageName).join(", ")],
+        ["Найнижча якість", settings.min_quality],
+        ["Екранки", settings.screeners ? "Шукати" : "Не шукати"],
       ]} />
       {editing !== null && (
         <Window title="Пошук і перегляд" onClose={() => { setEditing(null); }}>

@@ -50,6 +50,18 @@ class SettingsFile(Protocol):
         ...
 
 
+class DatabaseSettings(Protocol):
+    """Налаштування, що живуть у базі, а не у файлі: питання майстра ті самі, ключі — ключі файлу налаштувань."""
+
+    keys: frozenset[str]
+
+    def read(self) -> Mapping[str, str]:
+        """Лише ті з `keys`, що вже збережені в базі."""
+        ...
+
+    def update(self, values: Mapping[str, str]) -> None: ...
+
+
 class Network(Protocol):
     def lan_addresses(self) -> list[LanAddress]: ...
 

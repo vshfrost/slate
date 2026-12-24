@@ -39,8 +39,6 @@ from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
-from domain.releases.chain_profile import load_chain_config
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.channels import Channels, board_events, chat_handlers, connect
@@ -48,6 +46,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.profile import search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.torrents import GB, FakeDownloads, FakeStreamer
 
@@ -199,7 +198,6 @@ def _deliver(
     portal.call(deliver.execute, {"search_id": SEARCH_ID.hex})
 
 
-@given("результат пошуку доставлено")
 @when("результат пошуку доставляється")
 def deliver_result(
     portal: BlockingPortal, uow: UnitOfWorkFactory, channels: Channels
@@ -234,9 +232,7 @@ def run_search(
         catalog=FakeCatalog(),
         messenger=channels.broadcast,
         clock=clock,
-        chain=load_chain_config({}),
-        advisor=load_advisor_config({}),
-        space_bytes=70 * GB,
+        **search_profile(),
         queue=queue,
         owned=OwnedLookup(streamer=streamer, downloads=FakeDownloads()),
     )
@@ -397,19 +393,6 @@ def list_on_board(portal: BlockingPortal, channels: Channels) -> None:
     portal.call(run)
 
 
-@when("людина з Telegram гортає результат пошуку")
-def pages_in_telegram(
-    portal: BlockingPortal,
-    uow: UnitOfWorkFactory,
-    channels: Channels,
-    queue: PostgresJobQueue,
-    clock: FakeClock,
-) -> None:
-    _, click = chat_handlers(uow, channels, queue, clock, channel=Channel.TELEGRAM)
-    data = {"action": "page", "search": SEARCH_ID.hex, "page": 1}
-    portal.call(click.execute, ChatPerson("1002"), data)
-
-
 # --- перевірки ---
 
 
@@ -444,9 +427,3 @@ def telegram_edits(telegram: FakeMessenger, count: int) -> None:
 @then(parsers.parse('Telegram отримав правку тексту "{text}"'))
 def telegram_edit_text(telegram: FakeMessenger, text: str) -> None:
     assert telegram.edits[-1][1].text == text
-
-
-@then("подія борди про пошук лишилась без змін")
-def board_unchanged(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
-    events = portal.call(board_events, uow)
-    assert [e.version for e in events] == [1]

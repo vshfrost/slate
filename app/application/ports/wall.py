@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from application.ports.unit_of_work import UnitOfWork
+from application.ports.waitlist import WaitlistUnitOfWork
 from domain.releases.file_facts import FileFacts
 
 
@@ -18,6 +18,8 @@ class WallWork:
     year: int | None
     has_poster: bool
     running: bool | None  # серіал ще виходить; `None` — невідомо
+    kind: str = ""  # movie чи tv
+    tmdb_id: int | None = None  # невідомий — каталог мовчав при додаванні
 
 
 @dataclass(frozen=True, slots=True)
@@ -85,6 +87,10 @@ class WallRepository(Protocol):
 
     async def additions(self) -> list[WallAddition]: ...
 
+    async def from_waitlist(self) -> set[tuple[str, int]]:
+        """(тип, id TMDB) творів, які додано з листа очікування."""
+        ...
+
     async def played(self) -> list[WallPlayed]: ...
 
     async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
@@ -100,6 +106,8 @@ class WallRepository(Protocol):
         ...
 
 
-class WallUnitOfWork(UnitOfWork, Protocol):
+class WallUnitOfWork(WaitlistUnitOfWork, Protocol):
+    """Стіна читає й лист очікування: знайдене лежить на ній."""
+
     @property
     def wall(self) -> WallRepository: ...

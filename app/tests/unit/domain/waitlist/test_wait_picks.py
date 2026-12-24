@@ -261,10 +261,8 @@ def test_greens_are_not_checked_when_star_is_green_and_ok() -> None:
 
 
 def test_greens_are_checked_when_star_check_failed() -> None:
-    assert next_checks([WEB_4K, WEB_1080, WEB_720], {"w4k": REMUX}) == [
-        "w1080",
-        "w720",
-    ]
+    got = next_checks([WEB_4K, WEB_1080, WEB_720], {"w4k": REMUX}, min_quality="720p")
+    assert got == ["w1080", "w720"]
 
 
 def test_red_releases_are_not_candidates() -> None:

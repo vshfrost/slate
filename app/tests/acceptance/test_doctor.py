@@ -3,10 +3,15 @@
 from pathlib import Path
 
 import pytest
+from anyio.from_thread import BlockingPortal
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.doctor.run import Doctor
+from application.settings.desk import SettingsDesk
 from bootstrap.doctor import build_probes
+from infrastructure.db.unit_of_work import unit_of_work_factory
+from tests.support.clock import FakeClock
 from tests.support.doctor import (
     DATABASE_PASSWORD,
     GIB,
@@ -288,7 +293,40 @@ def foreign_strm(world: World, url: str) -> None:
 def disk_space(world: World, free: int, used: int, limit: int) -> None:
     world.qbit_free = free * GIB
     world.qbit_torrents.append({"category": "slate", "size": used * GIB})
+    world.database.limit_gb = limit
+
+
+@given(parsers.parse("у slate.env ще лишився ліміт скачувань {limit:d} ГБ"))
+def stale_limit(world: World, limit: int) -> None:
     world.env["SLATE_DOWNLOAD_LIMIT_GB"] = str(limit)
+
+
+@given(
+    parsers.parse("вільного місця {free:d} ГБ, скачування slate займають {used:d} ГБ")
+)
+def disk_space_no_limit(world: World, free: int, used: int) -> None:
+    world.qbit_free = free * GIB
+    world.qbit_torrents.append({"category": "slate", "size": used * GIB})
+
+
+@given(
+    parsers.parse(
+        "вільного місця {free:d} ГБ, скачування slate займають {used:d} ГБ, ліміт {limit:d} ГБ у справжній базі"
+    )
+)
+def disk_space_real_database(
+    world: World,
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    clock: FakeClock,
+    free: int,
+    used: int,
+    limit: int,
+) -> None:
+    world.qbit_free = free * GIB
+    world.qbit_torrents.append({"category": "slate", "size": used * GIB})
+    desk = SettingsDesk(uow=unit_of_work_factory(engine), clock=clock)
+    portal.call(desk.change, {"download_limit_gb": limit})
 
 
 @given(parsers.parse("у qBittorrent є торент іншої категорії розміром {size:d} ГБ"))

@@ -16,6 +16,11 @@ class FulfilWait:
         """Задачі з номера пошуку не мають `wait_id` і лист не чіпають."""
         if "wait_id" not in payload:
             return
+        entry_id = UUID(hex=str(payload["wait_id"]))
         async with self.uow() as tx:
-            await tx.waitlist.remove(UUID(hex=str(payload["wait_id"])))
+            entry = await tx.waitlist.get(entry_id, for_update=True)
+            if entry is not None:
+                # Значок «з листа» на стіні лишається, коли запису вже нема.
+                await tx.waitlist.mark_added(entry)
+                await tx.waitlist.remove(entry_id)
             await tx.commit()

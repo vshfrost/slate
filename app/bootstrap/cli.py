@@ -26,6 +26,7 @@ from application.setup.wizard import Setup, SetupError, UnknownStep
 from application.update.run import UpdateSlate
 from bootstrap.doctor import build_probes
 from bootstrap.setup_import import LegacyImporter
+from bootstrap.setup_settings import DatabaseSettingsStore
 from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
@@ -142,6 +143,8 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
         ),
         prompter,
         settings,
+        # Часова зона, ліміт скачувань, профіль ТВ і перетворення Dolby Vision живуть у базі.
+        DatabaseSettingsStore(settings.read),
     )
     try:
         wizard.run(step)

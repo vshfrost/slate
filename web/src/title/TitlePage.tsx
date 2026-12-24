@@ -13,6 +13,7 @@ import { NoPoster } from "../ui/NoPoster";
 import { Tabs } from "../ui/Tabs";
 import { DownloadBlock } from "./DownloadBlock";
 import { FileTab } from "./FileTab";
+import { FoundActions } from "./FoundActions";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
 import { NoteTab } from "./NoteTab";
@@ -115,7 +116,7 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const release = card.releases.find((r) => r.id === selectedId) ?? card.releases[0];
   const languages = release?.audio_languages;
-  const hasState = card.available || card.downloading !== null || card.watched;
+  const hasState = card.available || card.downloading !== null || card.watched || card.found !== null || card.wishlist;
 
   return (
     <article aria-labelledby="title-name" className="title-grid">
@@ -144,10 +145,13 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
           {card.available && <Badge state="available" />}
           {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
           {card.watched && <Badge state="watched" />}
+          {card.found !== null && <Badge state="found" />}
+          {card.wishlist && <Badge state="wishlist" />}
           {card.running && <span className="rounded-full bg-secondary px-2 text-sm">Ще виходить</span>}
           {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
         </div>
         {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
+        {card.found !== null && <FoundActions found={card.found} />}
         {card.releases.length > 1 && (
           <div role="group" aria-label="Роздача" className="mt-6 flex flex-wrap gap-2">
             {card.releases.map((r) => (

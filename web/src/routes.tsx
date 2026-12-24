@@ -10,6 +10,7 @@ import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
 import { TitlePage } from "./title/TitlePage";
 import { Wall } from "./Wall";
+import { WaitlistPage } from "./waitlist/WaitlistPage";
 
 function Layout() {
   const { pathname } = useLocation();
@@ -39,7 +40,6 @@ function Layout() {
   );
 }
 
-const Wait = () => <Section title="Лист очікування" path="/board/waitlist" />;
 const Account = () => (
   <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />
 );
@@ -60,7 +60,7 @@ export const routes: RouteObject[] = [
       { path: "/", element: null },
       { path: "/title/:id", element: <TitlePage /> },
       { path: "/search/:id", element: <SearchPage /> },
-      { path: "/wait", element: <Wait /> },
+      { path: "/wait", element: <WaitlistPage /> },
       { path: "/account", element: <Account /> },
       { path: "*", element: <NotFound /> },
     ],

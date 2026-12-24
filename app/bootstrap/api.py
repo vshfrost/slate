@@ -22,6 +22,7 @@ from infrastructure.http.board_remove import install_board_remove
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_settings import install_board_settings
 from infrastructure.http.board_titles import install_board_titles
+from infrastructure.http.board_waitlist import install_board_waitlist
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
@@ -152,6 +153,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )
+    install_board_waitlist(app, desk=container.wait_desk, author=container.board_author)
     return app
 
 

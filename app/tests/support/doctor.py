@@ -119,6 +119,8 @@ class FakeDatabase:
         # Несподівана помилка (не `ProbeFailed`) з паролем бази в тексті.
         self.crash = False
         self.urls: list[str] = []
+        # Ліміт скачувань у налаштуваннях бази; `None` — ще не збережено.
+        self.limit_gb: int | None = None
 
     def installed_heads(self) -> tuple[str, ...]:
         return self.heads
@@ -130,6 +132,9 @@ class FakeDatabase:
         if self.down:
             raise ProbeFailed(f"не вдалося з'єднатися з {url}")
         return self.current
+
+    def download_limit_gb(self, url: str) -> int | None:
+        return self.limit_gb
 
 
 def _header(request: urllib.request.Request, name: str) -> str:
@@ -197,7 +202,6 @@ class World:
             "SLATE_JELLYFIN_URL": "http://127.0.0.1:8096",
             "SLATE_STREAM_BASE_URL": f"http://{LAN_IP}:8090",
             "SLATE_STRM_DIR": str(self.root / "strm"),
-            "SLATE_DOWNLOAD_LIMIT_GB": "70",
             "SLATE_TELEGRAM_CHAT_ID": "-1001234567890",
             **SECRETS,
         }
