@@ -20,7 +20,7 @@
     Коли виконують установлення сервісів
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-telegram.service, slate-address.timer"
 
-  Сценарій: Файл налаштувань без каналу дає канал notificator
+  Сценарій: Файл налаштувань без каналу — лише борда
     Дано є файл налаштувань з вмістом "SLATE_DATABASE_URL=postgresql+psycopg://slate@db/slate"
     Коли виконують установлення сервісів
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"

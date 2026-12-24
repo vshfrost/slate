@@ -1654,6 +1654,50 @@ def history_channel(portal: BlockingPortal, engine: AsyncEngine, channel: str) -
     assert [tuple(row) for row in rows] == [(channel,)]
 
 
+def _rewrite(
+    portal: BlockingPortal, engine: AsyncEngine, query: str, value: str
+) -> None:
+    async def run() -> None:
+        async with engine.begin() as conn:
+            result = await conn.execute(text(query), {"value": value})
+            assert result.rowcount == 1
+
+    portal.call(run)
+
+
+@given(parsers.parse('збережений пошук зроблено ще з каналу "{channel}"'))
+def search_from_channel(
+    portal: BlockingPortal, engine: AsyncEngine, channel: str
+) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE searches SET data ="
+        " jsonb_set(data, '{channel}', to_jsonb(CAST(:value AS text)))",
+        channel,
+    )
+
+
+@given(parsers.parse('задачу стріму в черзі поставлено ще з каналу "{channel}"'))
+def stream_job_from_channel(
+    portal: BlockingPortal, engine: AsyncEngine, channel: str
+) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE jobs SET payload ="
+        " jsonb_set(payload, '{channel}', to_jsonb(CAST(:value AS text)))"
+        " WHERE kind = 'stream' AND state = 'queued'",
+        channel,
+    )
+
+
+@then("в журналі єдиний запис без каналу")
+def history_without_channel(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    rows = _rows(portal, engine, "SELECT to_jsonb(views) ->> 'channel' FROM views")
+    assert [tuple(row) for row in rows] == [(None,)]
+
+
 @given("людина запускає стрім роздачі")
 def starts_stream(
     portal: BlockingPortal, clicks: HandleChatClick, messenger: FakeMessenger

@@ -499,6 +499,25 @@ def added_and_watched(
         _movie(portal, record, title, None, clock.now())
 
 
+@given(parsers.parse('запис "{title}" зроблено ще з каналу "{channel}"'))
+def view_from_channel(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, title: str, channel: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            saved = await tx.session.scalar(
+                text(
+                    "UPDATE views SET channel = :channel WHERE title = :title"
+                    " RETURNING id"
+                ),
+                {"channel": channel, "title": title},
+            )
+            assert saved is not None
+            await tx.commit()
+
+    portal.call(save)
+
+
 @given(parsers.parse('в історії є запис "{title}" без автора'))
 def old_movie_entry(portal: BlockingPortal, uow: UnitOfWorkFactory, title: str) -> None:
     _old_entry(portal, uow, f"movie|old|{title}", title, season=None)

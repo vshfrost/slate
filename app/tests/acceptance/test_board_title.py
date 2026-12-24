@@ -285,6 +285,20 @@ def _add(
 _OPTIONS = r"(?: — (?P<options>.+))?"
 
 
+@given(parsers.parse('записи журналу зроблено ще з каналу "{channel}"'))
+def views_from_channel(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, channel: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.session.execute(
+                text("UPDATE views SET channel = :channel"), {"channel": channel}
+            )
+            await tx.commit()
+
+    portal.call(save)
+
+
 @given(
     parsers.re(
         r'роздача "(?P<link>[^"]+)" додана як "(?P<title>[^"]+)" (?P<year>\d+) '
