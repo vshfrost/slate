@@ -227,6 +227,7 @@ class FakeProbe:
         self.moov_at_end = False
         self.interleave_gap: int | None = None
         self.failing = False
+        self.unreadable: set[str] = set()  # hash роздач, чий файл не читається
         self.duration = 9600.0  # с
         self.audio_language: str | None = "ukr"  # None — доріжка без мови
         # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
@@ -240,7 +241,7 @@ class FakeProbe:
         self.calls.append((url, within))
         if self.on_probe is not None:
             await self.on_probe()
-        if self.failing:
+        if self.failing or any(h in url for h in self.unreadable):
             raise ProbeFailed("ffprobe не прочитав файл")
         side = (
             []

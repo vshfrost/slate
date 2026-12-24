@@ -87,6 +87,7 @@ class CheckWaiting:
     messenger: Messenger
     ids: IdGenerator
     profile: CurrentProfile
+    warn: Callable[[str], None] | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — до наступного слота."""
