@@ -8,11 +8,15 @@ from pathlib import Path
 from application.metrics.apps import POSTGRES, UNITS
 from application.ports.metrics import AppReading, AppsUnavailable
 
-_PROPERTIES = "--property=Id,LoadState,ActiveState,UnitFileState,ControlGroup,NRestarts"
+_PROPERTIES = (
+    "--property=Id,LoadState,ActiveState,UnitFileState,ControlGroup,NRestarts,"
+    "IOReadBytes,IOWriteBytes,IPIngressBytes,IPEgressBytes"
+)
 # Служба вимкнена чи замаскована — про неї рядків нема, як і про ту, що не встановлена.
 _OFF = frozenset({"disabled", "masked", "masked-runtime"})
 _POSTGRES_UNIT = re.compile(r"postgresql@[\w.]+-main\.service")
 _MICRO = 1_000_000
+_NOT_AVAILABLE = 2**64 - 1
 
 
 def run_systemctl(arguments: Sequence[str]) -> str:
@@ -101,6 +105,10 @@ class SystemdApps:
             anon_bytes=memory.get("anon"),
             file_bytes=memory.get("file"),
             crashes=_count(properties.get("NRestarts", "")),
+            disk_read_bytes=_counter(properties.get("IOReadBytes", "")),
+            disk_written_bytes=_counter(properties.get("IOWriteBytes", "")),
+            network_receive_bytes=_counter(properties.get("IPIngressBytes", "")),
+            network_transmit_bytes=_counter(properties.get("IPEgressBytes", "")),
         )
 
 
@@ -127,3 +135,9 @@ def _read_stat(path: Path) -> dict[str, int]:
 
 def _count(value: str) -> int:
     return int(value) if value.isdigit() else 0
+
+
+def _counter(value: str) -> int | None:
+    """Лічильник обліку; облік вимкнено — systemd віддає `[not set]` чи максимум uint64."""
+    number = int(value) if value.isdigit() else None
+    return None if number == _NOT_AVAILABLE else number

@@ -69,7 +69,10 @@ def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
     host = LinuxHost()
     try:
         if slate_only:
-            installed = InstallServices(host).execute(channel)
+            services = InstallServices(host)
+            installed = services.execute(channel)
+            if (advice := services.restart_advice()) is not None:
+                _say(advice)
         else:
             InstallAll(
                 host,

@@ -10,6 +10,8 @@ class AppReading:
     """Одна апка: `up` — служба працює; значення `None` — systemd їх не віддав (служба стоїть).
 
     `crashes` — скільки разів systemd сам піднімав службу після падіння (без перезапусків від slate).
+    Диск і мережа — лічильники з початку обліку systemd; `None`, коли облік для служби не ввімкнено.
+    Мережа охоплює весь IP-трафік служби, зокрема обмін з іншими апками всередині сервера.
     """
 
     app: str
@@ -18,6 +20,10 @@ class AppReading:
     anon_bytes: int | None = None
     file_bytes: int | None = None
     crashes: int = 0
+    disk_read_bytes: int | None = None
+    disk_written_bytes: int | None = None
+    network_receive_bytes: int | None = None
+    network_transmit_bytes: int | None = None
 
 
 class AppsUnavailable(Exception):

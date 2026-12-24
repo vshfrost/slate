@@ -2,7 +2,8 @@
 
 from typing import Literal
 
-from application.ports.host import Host
+from application.install import accounting
+from application.ports.host import Host, HostError
 from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
 
 ChatChannel = Literal["telegram"]
@@ -24,6 +25,7 @@ ADDRESS_TIMER = "slate-address.timer"
 TORRSERVER_WATCH = "slate-torrserver-watch.service"
 TORRSERVER_WATCH_TIMER = "slate-torrserver-watch.timer"
 
+SLATE_SERVICES = (API, WORKER, TELEGRAM)
 _CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
 _CHANNEL_KEYS: dict[ChatChannel, tuple[str, ...]] = {
     "telegram": ("SLATE_TELEGRAM_BOT_TOKEN", "SLATE_TELEGRAM_CHAT_ID"),
@@ -189,11 +191,22 @@ class InstallServices:
     def __init__(self, host: Host) -> None:
         self._host = host
 
+    def restart_advice(self) -> str | None:
+        """Які працюючі служби треба перезапустити, щоб заробив облік диска й мережі; `None` — жодної."""
+        try:
+            stale = accounting.units_to_restart(self._host, SLATE_SERVICES)
+        except HostError:
+            return (
+                "Не вдалося перевірити, чи діє облік диска й мережі в працюючих службах. "
+                "Перезапусти їх, коли зручно, щоб він запрацював."
+            )
+        return accounting.restart_advice(stale)
+
     def execute(self, channel: ChatChannel | None = None) -> ChatChannel | None:
         """Повертає канал, для якого поставлено сервіси; `None` — без каналу, лише борда.
 
         Канал не вказано — береться з наявного файлу налаштувань, інакше каналу нема.
-        Повторний запуск безпечний: юніти замінюються тим самим текстом, файл налаштувань не чіпається.
+        Повторний запуск безпечний: юніти й доповнення обліку замінюються тим самим текстом, файл налаштувань не чіпається.
         """
         host = self._host
         # Файл читаємо й з явним каналом: прибраний канал у ньому не дав би службам стартувати.
@@ -204,6 +217,8 @@ class InstallServices:
         host.create_file_if_missing(ENV_FILE, render_env(channel), mode=ENV_FILE_MODE)
         for name, text in render_units().items():
             host.write_file(f"{UNIT_DIR}/{name}", text, mode=UNIT_MODE)
+        # Облік диска й мережі для всіх апок: файли служб Jellyfin і Postgres від apt не змінюються.
+        accounting.write_dropins(host, SLATE_SERVICES)
         host.reload_units()
         enable = units_to_enable(channel)
         host.enable_units(enable)
