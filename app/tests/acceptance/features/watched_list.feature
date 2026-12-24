@@ -96,3 +96,8 @@
       | {"action": "watched", "p": 0, "m": "m1"}        |
       | {"action": "watched", "p": "2", "m": "m1"}      |
       | {"action": "watched", "p": 2}                   |
+      | {"action": "watched", "p": 2, "m": ""}          |
+      | {"action": "watched", "p": 2, "m": 7}           |
+      | {"action": "watched", "p": 2, "m": "m 1"}       |
+      | {"action": "watched", "p": 2, "m": "m.1"}       |
+      | {"action": "note", "g": 2, "p": 1, "m": "m1"}   |
