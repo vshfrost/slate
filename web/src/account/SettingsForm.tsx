@@ -3,6 +3,7 @@ import { useId, useState, type SyntheticEvent } from "react";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
 import { loadSettings, saveSettings, type FieldError } from "./settingsApi";
+import { LANGUAGES, QUALITIES, languageName } from "./languages";
 import type { SettingsData } from "./types";
 
 const ZONES: [string, string][] = [
@@ -17,6 +18,7 @@ const NO_TRACKER = "Виберіть хоча б один трекер.";
 const CHANGED = "Налаштування вже змінили. Нижче нові значення: перевірте їх і збережіть ще раз.";
 const NOT_SAVED = "Не вдалося зберегти. Спробуйте ще раз.";
 const NOT_LIMIT = "Вкажіть ціле число гігабайт більше нуля.";
+const NO_LANGUAGE = "Залишіть хоча б одну мову.";
 const NOT_MBPS = "Вкажіть ціле число Мбіт/с більше нуля.";
 // Ціле число більше нуля: без знака, дробу й нулів попереду.
 const WHOLE = /^[1-9]\d*$/;
@@ -26,9 +28,10 @@ type Draft = {
   enabled: string[]; wait: Pair; series: Pair; timezone: string; remux: boolean; dv: boolean;
   // Ліміт і бітрейт — текст поля: що вписано, те й перевіряється.
   limit: string; tvDv: boolean; mbps: string;
+  languages: string[]; quality: string; screeners: boolean;
 };
 // Ключі — місця біля полів: кожен час окремо, решта за назвою.
-type Errors = Partial<Record<"trackers" | "wait0" | "wait1" | "series0" | "series1" | "timezone" | "dv" | "limit" | "mbps", string>>;
+type Errors = Partial<Record<"trackers" | "wait0" | "wait1" | "series0" | "series1" | "timezone" | "dv" | "limit" | "mbps" | "languages" | "quality", string>>;
 
 function draftOf({ settings, trackers }: SettingsData): Draft {
   return {
@@ -42,6 +45,9 @@ function draftOf({ settings, trackers }: SettingsData): Draft {
     limit: String(settings.download_limit_gb),
     tvDv: settings.tv_dolby_vision,
     mbps: String(settings.tv_max_mbps),
+    languages: settings.languages,
+    quality: settings.min_quality,
+    screeners: settings.screeners,
   };
 }
 
@@ -56,6 +62,7 @@ function mistakes(draft: Draft, known: boolean): Errors {
   };
   pair(draft.wait, "wait", "листа");
   pair(draft.series, "series", "серій");
+  if (draft.languages.length === 0) errors.languages = NO_LANGUAGE;
   if (!WHOLE.test(draft.limit.trim())) errors.limit = NOT_LIMIT;
   if (!WHOLE.test(draft.mbps.trim())) errors.mbps = NOT_MBPS;
   return errors;
@@ -71,6 +78,8 @@ function fromServer(refusals: FieldError[]): { errors: Errors; notice: string | 
     else if (field === "timezone") errors.timezone = message;
     else if (field === "download_limit_gb") errors.limit = message;
     else if (field === "tv_max_mbps") errors.mbps = message;
+    else if (field === "languages") errors.languages = message;
+    else if (field === "min_quality") errors.quality = message;
     else if (field === "remux_dv" || field === "remux") errors.dv = message;
     else notice = message;
   }
@@ -85,6 +94,7 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
   const [errors, setErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
+  const [newLanguage, setNewLanguage] = useState("");
   const trackersId = useId();
   const known = data.trackers !== null;
 
@@ -116,6 +126,9 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
       download_limit_gb: Number(draft.limit.trim()),
       tv_dolby_vision: draft.tvDv,
       tv_max_mbps: Number(draft.mbps.trim()),
+      languages: draft.languages,
+      min_quality: draft.quality,
+      screeners: draft.screeners,
     });
     if (result.kind === "saved") {
       onSaved(result.data);
@@ -148,6 +161,13 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
       ))}
     </div>
   );
+  const move = (index: number, step: -1 | 1) => {
+    const next = [...draft.languages];
+    const [one] = next.splice(index, 1);
+    if (one !== undefined) next.splice(index + step, 0, one);
+    change({ languages: next });
+  };
+  const addable = LANGUAGES.filter(([code]) => !draft.languages.includes(code));
   const zoneErrorId = `${trackersId}-zone`;
   const dvErrorId = `${trackersId}-dv`;
 
@@ -211,6 +231,47 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
         <Field type="text" inputMode="numeric" label="Найбільший бітрейт телевізора, Мбіт/с" value={draft.mbps} error={errors.mbps}
           onChange={(event) => { change({ mbps: event.target.value }); }} />
         <small className="text-muted">Менший ліміт нічого не видаляє: нові скачування чекають, поки місця стане.</small>
+      </section>
+
+      <section className="grid gap-4">
+        <h3 className="text-lg">Мови й якість пошуку</h3>
+        <div className="grid gap-2">
+          <span className="text-muted">Мови за порядком</span>
+          <ul aria-label="Мови пошуку" aria-describedby={errors.languages === undefined ? undefined : `${trackersId}-languages`} className="grid gap-2">
+            {draft.languages.map((code, index) => (
+              <li key={code} className="flex flex-wrap items-center justify-between gap-2">
+                <span>{languageName(code)}</span>
+                <span className="flex gap-2">
+                  <Button disabled={index === 0} onClick={() => { move(index, -1); }}>{`Вище ${languageName(code)}`}</Button>
+                  <Button disabled={index === draft.languages.length - 1} onClick={() => { move(index, 1); }}>{`Нижче ${languageName(code)}`}</Button>
+                  <Button onClick={() => { change({ languages: draft.languages.filter((one) => one !== code) }); }}>{`Прибрати ${languageName(code)}`}</Button>
+                </span>
+              </li>
+            ))}
+          </ul>
+          {errors.languages !== undefined && <p id={`${trackersId}-languages`} role="alert" className="text-danger">{errors.languages}</p>}
+          <div className="flex flex-wrap items-center gap-2">
+            <select aria-label="Нова мова" className="field" value={newLanguage} onChange={(event) => { setNewLanguage(event.target.value); }}>
+              {addable.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
+            </select>
+            <Button disabled={addable.length === 0}
+              onClick={() => { change({ languages: [...draft.languages, addable.some(([code]) => code === newLanguage) ? newLanguage : (addable[0]?.[0] ?? "")] }); }}>
+              Додати мову
+            </Button>
+          </div>
+        </div>
+        <div className="grid gap-2">
+          <label htmlFor={`${trackersId}-quality`} className="text-muted">Найнижча якість</label>
+          <select id={`${trackersId}-quality`} className="field" value={draft.quality} aria-invalid={errors.quality === undefined ? undefined : true}
+            aria-describedby={errors.quality === undefined ? undefined : `${trackersId}-quality-error`} onChange={(event) => { change({ quality: event.target.value }); }}>
+            {QUALITIES.map((quality) => <option key={quality} value={quality}>{quality}</option>)}
+          </select>
+          {errors.quality !== undefined && <p id={`${trackersId}-quality-error`} role="alert" className="text-danger">{errors.quality}</p>}
+        </div>
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={draft.screeners} onChange={(event) => { change({ screeners: event.target.checked }); }} className="size-5 accent-accent" />
+          Шукати екранки
+        </label>
       </section>
 
       {notice !== null && <p role="alert" className="text-danger">{notice}</p>}
