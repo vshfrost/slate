@@ -54,6 +54,7 @@ class Candidate:
     streamable: bool
     downloadable: bool
     quality: tuple[int, ...] = ()  # що більше, то якісніше: HDR, роздільність, джерело
+    screener: bool = False  # екранка: у групі лише коли звичайної придатної мовою нема
 
 
 @dataclass(frozen=True, slots=True)
@@ -93,6 +94,7 @@ def language_groups(
 
     ▶️ — перша придатна для стріму роздача мови. ⬇️ — перша придатна для скачування,
     але лише коли вона якісніша за ▶️ (за `quality`, не за місцем у списку) або ▶️ нема.
+    Екранка потрапляє, лише коли звичайної придатної роздачі цією мовою нема.
     Мова без жодної з двох не потрапляє; мов поза списком нема. `languages` — короткі коди ISO 639-1.
     """
     known: dict[str, str] = {}  # мова зі списку → її канонічний код
@@ -110,8 +112,12 @@ def language_groups(
             for index, candidate in enumerate(candidates)
             if short in {short_language(code) for code in candidate.languages}
         ]
-        stream = next((i for i in mine if candidates[i].streamable), None)
-        best = next((i for i in mine if candidates[i].downloadable), None)
+        for screener in (False, True):
+            pool = [i for i in mine if candidates[i].screener is screener]
+            stream = next((i for i in pool if candidates[i].streamable), None)
+            best = next((i for i in pool if candidates[i].downloadable), None)
+            if stream is not None or best is not None:
+                break
         better = best is not None and (
             stream is None or candidates[best].quality > candidates[stream].quality
         )

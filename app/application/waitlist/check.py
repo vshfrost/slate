@@ -19,7 +19,7 @@ from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
 from application.search.check import CheckFile
 from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
-from application.settings.profile import CurrentProfile
+from application.settings.profile import CurrentProfile, ViewProfile
 from application.waitlist import replies
 from domain.jobs.cron import daily
 from domain.releases.chain_profile import ChainConfig
@@ -95,9 +95,10 @@ class CheckWaiting:
             entry = await tx.waitlist.get(entry_id)
         if entry is None:
             return
-        chain = (await self.profile.current()).chain
+        profile = await self.profile.current()
+        chain = profile.chain
         rows = await self._search(entry)
-        decision = await self._decide(entry, rows, chain)
+        decision = await self._decide(entry, rows, profile)
         if decision is None or not decision.notify or decision.key is None:
             return
         await self._notify(entry, rows, decision, decision.key, chain)
@@ -130,13 +131,15 @@ class CheckWaiting:
         return replace(match, imdb_id=work.imdb_id)
 
     async def _decide(
-        self, entry: WaitEntry, rows: list[SearchRow], chain: ChainConfig
+        self, entry: WaitEntry, rows: list[SearchRow], profile: ViewProfile
     ) -> Decision | None:
         """Перевіряє файли й вирішує; `None` — файл не вдалося перевірити."""
         checked: dict[str, FileVerdict] = {}
         for _ in range(MAX_CHECKS):
             picks = _picks(entry, rows)
-            todo = next_checks(picks, checked, entry.season)
+            todo = next_checks(
+                picks, checked, entry.season, profile.min_quality, profile.screeners
+            )
             if not todo:
                 break
             index = int(todo[0])
@@ -147,10 +150,12 @@ class CheckWaiting:
             checked[todo[0]] = _VERDICTS[check.analysis.verdict]
         return decide(
             _picks(entry, rows),
-            chain,
+            profile.chain,
             None if entry.notified is None else list(entry.notified),
             entry.season,
             checked,
+            profile.min_quality,
+            profile.screeners,
         )
 
     async def _notify(

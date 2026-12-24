@@ -12,6 +12,7 @@ from application.search import replies
 from application.search.owned import Owned
 from domain.identity.access import Action
 from domain.releases.quality_sort import is_quality
+from domain.settings.values import DEFAULT_MIN_QUALITY
 
 type Status = Literal["searching", "checking", "ready", "failed", "expired"]
 
@@ -81,13 +82,15 @@ def status_of(record: SearchRecord, now: datetime) -> Status:
     return "ready"
 
 
-def best_download_index(rows: tuple[SearchRow, ...]) -> int | None:
+def best_download_index(
+    rows: tuple[SearchRow, ...], min_quality: str = DEFAULT_MIN_QUALITY
+) -> int | None:
     """Найякісніша роздача з порадою «скачати», що влізе на диск, серед усіх мов; найкращі першими."""
     best: int | None = None
     for index, row in enumerate(rows):
         if row.unwanted or not (
             "скачати" in row.advice
-            and is_quality(row)
+            and is_quality(row, min_quality)
             and replies.is_checked(row)
             and replies.can_download(row)
         ):
@@ -165,7 +168,7 @@ def view_of(
     """Усе, що показує вікно пошуку; після закінчення строку — лише текст."""
     rows = () if status == "expired" else record.rows
     shown = replace(record, rows=rows)
-    best = best_download_index(rows)
+    best = best_download_index(rows, record.min_quality)
     layout = replies.build_layout(shown)
 
     def one(entry: replies.Entry) -> RowView:

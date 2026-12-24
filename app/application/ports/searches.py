@@ -11,7 +11,7 @@ from application.ports.unit_of_work import UnitOfWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json
-from domain.settings.values import DEFAULT_LANGUAGES
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 
 SEARCH_TTL = timedelta(hours=24)
 
@@ -83,6 +83,9 @@ class SearchRecord:
         DEFAULT_LANGUAGES  # мови зі списку на мить пошуку, у порядку груп
     )
     foreign: int = 0  # скільки роздач не перевіряли: у назві лише мови не зі списку
+    below: int = 0  # скільки роздач відсіяно: нижчі за найнижчу якість чи екранки, яких не дозволено
+    min_quality: str = DEFAULT_MIN_QUALITY  # найнижча якість на мить пошуку
+    screeners: bool = False  # чи були дозволені екранки на мить пошуку
 
 
 class SearchRepository(Protocol):
