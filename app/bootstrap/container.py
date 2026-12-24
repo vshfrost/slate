@@ -17,6 +17,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
 from application.board.note import PlayedNotes, TitleNotes
+from application.board.play import BuildPlay
 from application.board.remove import RemoveRelease
 from application.board.title import BuildTitle
 from application.board.wall import BuildWall
@@ -87,7 +88,7 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
-from infrastructure.media.jellyfin_playback import JellyfinPlayback  # noqa: F401
+from infrastructure.media.jellyfin_playback import JellyfinPlayback
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
@@ -147,6 +148,7 @@ class Container:
     work_poster: WorkPoster
     board_wall: BuildWall
     board_title: BuildTitle
+    board_play: BuildPlay
     title_notes: TitleNotes
     board_remove: RemoveRelease
     wait_desk: WaitDesk
@@ -309,6 +311,11 @@ def build_container(settings: Settings) -> Container:
         await stored_files.forget(payload)
 
     board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
+    board_title = BuildTitle(
+        uow=unit_of_work,
+        wall=board_wall,
+        remuxes=unit_of_work,
+    )
     wait_clicks = WaitClicks(
         uow=unit_of_work,
         searches=unit_of_work,
@@ -521,12 +528,15 @@ def build_container(settings: Settings) -> Container:
         ),
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
-        title_notes=TitleNotes(uow=unit_of_work, wall=board_wall),
-        board_title=BuildTitle(
-            uow=unit_of_work,
-            wall=board_wall,
-            remuxes=unit_of_work,
+        board_title=board_title,
+        board_play=BuildPlay(
+            title=board_title,
+            playback=JellyfinPlayback(
+                base_url=str(settings.jellyfin_url),
+                api_key=settings.jellyfin_api_key.get_secret_value(),
+            ),
         ),
+        title_notes=TitleNotes(uow=unit_of_work, wall=board_wall),
         board_remove=RemoveRelease(
             streamer=torrserver,
             downloads=qbittorrent,

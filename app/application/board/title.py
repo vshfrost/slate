@@ -24,6 +24,7 @@ from application.ports.torrents import DownloadTorrent
 from application.ports.wall import WallRelease, WallSeries
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
+from domain.works.links import tmdb_url
 
 Origin = Literal["slate", "outside", "watched", "found"]
 
@@ -124,6 +125,8 @@ class TitleCard:
     running: bool  # серіал ще виходить за TVmaze; невідомо чи завершений — `False`
     last_played: LastPlayed | None
     note: TitleNote
+    info_url: str = ""
+    tmdb_id: int | None = None
 
 
 def _series(watch: WallSeries | None) -> SeriesState | None:
@@ -258,6 +261,8 @@ class BuildTitle:
                 )
                 for a in additions
             ],
+            info_url=_info_url(entry),
+            tmdb_id=entry.work.tmdb_id if entry.work else None,
             running=entry.work is not None and entry.work.running is True,
             last_played=_last_played(entry),
             note=note,
@@ -294,6 +299,14 @@ def _last_played(entry: Entry) -> LastPlayed | None:
     return LastPlayed(
         at=entry.played_at, season=entry.played_season, episode=entry.played_episode
     )
+
+
+def _info_url(entry: Entry) -> str:
+    work = entry.work
+    if work is None:
+        return tmdb_url(None, None, entry.title)
+    kind: Literal["movie", "tv"] = "tv" if work.kind == "tv" else "movie"
+    return tmdb_url(kind, work.tmdb_id, entry.title)
 
 
 def _poster(entry: Entry) -> str | None:
