@@ -15,22 +15,23 @@ from typing import NoReturn
 E2E = Path(__file__).resolve().parents[2] / "e2e"
 # Типовий testMatch Playwright.
 TEST_FILE = re.compile(r".+\.(spec|test)\.(c|m)?[jt]sx?")
-# Найповільніші файли, секунди з прогону CI (2026-12). Решта й нові файли — по DEFAULT_SECONDS.
+# Найповільніші файли, секунди. Це прогноз після коротших пауз стека E2E (SL-144), ще не замір: онови з прогону CI.
+# Решта й нові файли — по DEFAULT_SECONDS.
 SECONDS = {
-    "download.spec.ts": 82,
-    "waitlist-buttons.spec.ts": 38,
-    "chat-failures.spec.ts": 37,
-    "search.spec.ts": 29,
-    "now-buttons.spec.ts": 21,
-    "wikidata.spec.ts": 21,
-    "search-buttons.spec.ts": 19,
-    "watched.spec.ts": 19,
-    "chat.spec.ts": 18,
-    "stream.spec.ts": 18,
-    "check.spec.ts": 18,
+    "waitlist-buttons.spec.ts": 24,
+    "download.spec.ts": 18,
     "messenger.spec.ts": 14,
-    "waitlist.spec.ts": 11,
-    "series.spec.ts": 11,
+    "now-buttons.spec.ts": 14,
+    "chat-failures.spec.ts": 12,
+    "search.spec.ts": 10,
+    "wikidata.spec.ts": 7,
+    "search-buttons.spec.ts": 6,
+    "watched.spec.ts": 6,
+    "chat.spec.ts": 5,
+    "stream.spec.ts": 5,
+    "check.spec.ts": 5,
+    "waitlist.spec.ts": 5,
+    "series.spec.ts": 5,
 }
 DEFAULT_SECONDS = 4
 
