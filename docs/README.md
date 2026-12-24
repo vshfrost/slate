@@ -17,7 +17,7 @@
 - [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [setup.md](setup.md) — `slate setup`: майстер налаштування (мережа, теки, ufw, Jellyfin і користувач `tv`, кришка ноутбука, запуск служб), `slate tv`, `slate prowlarr`, `slate.env`, налаштування в базі, відповіді з файлу, як додати крок.
-- [monitoring.md](monitoring.md) — `GET /metrics`: стан, процесор і пам'ять апок та сервера для Prometheus, перезапуски (падіння й зависання TorrServer), черга й помилки задач, зв'язки з апками, активні роздачі, скачування й місце, збій збирача.
+- [monitoring.md](monitoring.md) — `GET /metrics`: стан, процесор і пам'ять апок та сервера для Prometheus, перезапуски (падіння й зависання TorrServer), черга й помилки задач, зв'язки з апками, активні роздачі, скачування й місце, збій збирача; підключення Prometheus і Grafana Cloud, дашборд і правила сповіщень (`infra/monitoring/`).
 - [doctor.md](doctor.md) — `slate doctor`: перевірка служб, бази й зв'язків після `setup` чи `update`, попередження й проблеми, коди виходу.
 - [install.md](install.md) — `slate install`: що ставиться, звідки, порти, закріплені суми, помилки й повтор, пароль бази.
 - [release.md](release.md) — як випустити реліз за тегом `v*`, поставити slate з архіву й оновити його (`slate update`).
