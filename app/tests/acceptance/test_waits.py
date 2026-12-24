@@ -107,6 +107,12 @@ def variable(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
     monkeypatch.setenv(f"SLATE_{name}", value)
 
 
+@given("паузи в налаштуваннях не задані")
+def defaults(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name in ("DOWNLOAD_CHECK", "DELIVERY_RETRY_BASE", "SPEED_MEASURE"):
+        monkeypatch.delenv(f"SLATE_{name}_SECONDS", raising=False)
+
+
 @given("чат мовчить")
 def chat_silent(messenger: FakeMessenger) -> None:
     messenger.unavailable = True
