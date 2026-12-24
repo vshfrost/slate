@@ -1,5 +1,6 @@
 """Апки, про які розповідає `/metrics`: мітка `app` → служба systemd."""
 
+from application.install.accounting import JELLYFIN
 from application.install.service_units import (
     FLARESOLVERR,
     PROWLARR,
@@ -8,7 +9,6 @@ from application.install.service_units import (
 )
 from application.install.services import API, TELEGRAM, WORKER
 
-JELLYFIN = "jellyfin.service"
 # У Debian служба Postgres має версію в назві (`postgresql@17-main.service`): її знаходять, а не прописують.
 POSTGRES = "postgres"
 

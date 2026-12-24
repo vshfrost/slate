@@ -5,6 +5,12 @@ from collections.abc import Sequence
 from application.ports.host import ArchiveKind, HostError, ListeningProcess
 
 
+def accounting_dropin(unit: str) -> str:
+    """Де лежить доповнення обліку для служби; для екземпляра `postgresql@17-main` — спільне на шаблон."""
+    base = "postgresql@.service" if unit.startswith("postgresql@") else unit
+    return f"/etc/systemd/system/{base}.d/10-slate-accounting.conf"
+
+
 class FakeHost:
     def __init__(self) -> None:
         self.users: set[str] = set()
@@ -31,6 +37,10 @@ class FakeHost:
         self.broken_packages: dict[str, str] = {}
         # Текст помилки для команд, яким передали stdin (SQL із паролем).
         self.broken_sql: str | None = None
+        # Працюючі служби й ті з них, де облік диска й мережі вже діє (діє з (пере)запуску після доповнення).
+        self.running: set[str] = set()
+        self.counting: set[str] = set()
+        self.postgres_instances: list[str] = []
 
     def user_exists(self, name: str) -> bool:
         return name in self.users
@@ -85,11 +95,20 @@ class FakeHost:
         for name in names:
             self.calls.append(f"start:{name}")
             self.started.add(name)
+            if name not in self.running:
+                self._launch(name)
 
     def restart_units(self, names: Sequence[str]) -> None:
         for name in names:
             self.calls.append(f"restart:{name}")
             self.started.add(name)
+            self._launch(name)
+
+    def _launch(self, name: str) -> None:
+        self.running.add(name)
+        self.counting.discard(name)
+        if accounting_dropin(name) in self.files:
+            self.counting.add(name)
 
     def file_exists(self, path: str) -> bool:
         return path in self.files
@@ -112,11 +131,29 @@ class FakeHost:
             if self.broken_sql is not None:
                 raise HostError(self.broken_sql)
         joined = " ".join(command)
+        if tuple(command[:2]) == ("systemctl", "list-units"):
+            return "".join(
+                f"{unit} loaded active running\n" for unit in self.postgres_instances
+            )
+        if tuple(command[:2]) == ("systemctl", "show"):
+            return self._show(command[3:])
         if "SELECT 1 FROM pg_database" in joined:
             return "1\n" if self.database_exists else ""
         if "CREATE DATABASE" in joined:
             self.database_exists = True
         return ""
+
+    def _show(self, units: Sequence[str]) -> str:
+        blocks = []
+        for unit in units:
+            active = unit in self.running
+            counted = unit in self.counting
+            blocks.append(
+                f"Id={unit}\nActiveState={'active' if active else 'inactive'}\n"
+                f"IOReadBytes={'0' if counted else '[not set]'}\n"
+                f"IPIngressBytes={'0' if counted else '[not set]'}\n"
+            )
+        return "\n".join(blocks)
 
     def fetch(self, url: str) -> bytes:
         self.calls.append(f"fetch:{url}")

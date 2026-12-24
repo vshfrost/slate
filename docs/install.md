@@ -23,7 +23,7 @@ sudo slate install --channel telegram   # свій бот; без --channel — 
 
 | № | Крок | Звідки | Порт | Як перевіряється, що готово |
 |---|---|---|---|---|
-| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate, `slate-address.timer` (стежить за IP сервера, [stream.md](stream.md)) і `slate-torrserver-watch.timer` (перезапускає завислий TorrServer, див. нижче) | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
+| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate, `slate-address.timer` (стежить за IP сервера, [stream.md](stream.md)) і `slate-torrserver-watch.timer` (перезапускає завислий TorrServer, див. нижче); доповнення обліку диска й мережі для служб усіх апок (див. «Облік диска й мережі») | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
 | 2 | PostgreSQL, роль і база `slate` | пакет `postgresql` | 5432 | пакет є й у `slate.env` є `SLATE_DATABASE_URL` |
 | 3 | FFmpeg | пакет `ffmpeg` | — | пакет є |
 | 4 | MKVToolNix | пакет `mkvtoolnix` | — | пакет є |
@@ -79,6 +79,12 @@ sudo slate install --channel telegram   # свій бот; без --channel — 
 
 Права: перевірка працює від root окремим юнітом, як `slate-address`. `slate-api` і `slate-worker` лишаються від користувача `slate` без sudo, polkit і додаткових прав — керувати службами вони не можуть. `slate install` ставить таймер і на новий сервер, і поверх наявної версії (юніти замінюються тим самим текстом, повтор нічого не змінює); після `slate update` зі старішої версії запусти `slate install` ще раз.
 
+## Облік диска й мережі
+
+Крок 1 щоразу (на новому сервері й поверх наявного, навіть коли кроки апок пропущено) пише доповнення systemd `/etc/systemd/system/<служба>.d/10-slate-accounting.conf` з двома рядками секції `[Service]`: `IOAccounting=yes` і `IPAccounting=yes`. Вони дають `/metrics` диск і мережу кожної апки ([monitoring.md](monitoring.md)). Доповнення є для `jellyfin.service`, `torrserver.service`, `qbittorrent-nox.service`, `prowlarr.service`, `flaresolverr.service`, шаблону `postgresql@.service` (діє на екземпляр будь-якої версії, наприклад `postgresql@17-main`) і служб slate. Файли служб Jellyfin і Postgres, які поставив apt, `slate install` не змінює: лише додає доповнення, тож оновлення пакетів їх не затре. Доповнення для Jellyfin і Postgres лягають і до їхнього встановлення. Повторний запуск пише той самий текст.
+
+`slate install` апки **не перезапускає**. systemd вмикає облік лише з (пере)запуску служби, тому наприкінці команда питає в systemd, чи діє облік у працюючих службах, і для тих, де не діє, друкує команду: «Перезапусти, коли зручно: `sudo systemctl restart jellyfin.service torrserver.service`». Нічого працюючого без обліку нема (служби щойно поставлено чи вже перезапущено) — підказки нема. Поки службу не перезапущено, `/metrics` не має для неї рядків про диск і мережу. `slate update` служб systemd не змінює, тому на сервері, де slate оновили зі старішої версії, виконай `sudo slate install`.
+
 ## Перевірка
 
-Тести: `app/tests/unit/application/test_install_plan.py`, `test_install_loader.py` (лоадер), `test_service_unit_templates.py`, `test_envfile.py` і BDD `app/tests/acceptance/features/install_all_*.feature` (фейковий `Host`). Справжній `LinuxHost` (apt, systemd, `ss`, завантаження) на чистому Debian 13 у CI не ганяється: перший запуск на сервері перевіряє людина.
+Тести: BDD `app/tests/acceptance/features/install_accounting.feature` (облік), `app/tests/unit/application/test_install_plan.py`, `test_install_loader.py` (лоадер), `test_service_unit_templates.py`, `test_envfile.py` і BDD `app/tests/acceptance/features/install_all_*.feature` (фейковий `Host`). Справжній `LinuxHost` (apt, systemd, `ss`, завантаження) на чистому Debian 13 у CI не ганяється: перший запуск на сервері перевіряє людина.

@@ -71,6 +71,26 @@ class _Exposition(Collector):
             "Перезапуски служби: crash — підняв systemd, hang — перезапустив slate",
             labels=["app", "reason"],
         )
+        traffic = {
+            "disk_read": CounterMetricFamily(
+                "slate_app_disk_read_bytes", "Прочитано з диска службою", labels=["app"]
+            ),
+            "disk_written": CounterMetricFamily(
+                "slate_app_disk_written_bytes",
+                "Записано на диск службою",
+                labels=["app"],
+            ),
+            "network_receive": CounterMetricFamily(
+                "slate_app_network_receive_bytes",
+                "Отримано службою мережею, зокрема від інших апок усередині сервера",
+                labels=["app"],
+            ),
+            "network_transmit": CounterMetricFamily(
+                "slate_app_network_transmit_bytes",
+                "Передано службою мережею, зокрема іншим апкам усередині сервера",
+                labels=["app"],
+            ),
+        }
         last = GaugeMetricFamily(
             "slate_app_last_restart_timestamp_seconds",
             "Коли slate востаннє перезапустив завислу службу",
@@ -85,6 +105,14 @@ class _Exposition(Collector):
             if app.file_bytes is not None:
                 memory.add_metric([app.app, "file"], app.file_bytes)
             restarts.add_metric([app.app, "crash"], app.crashes)
+            for key, counted in (
+                ("disk_read", app.disk_read_bytes),
+                ("disk_written", app.disk_written_bytes),
+                ("network_receive", app.network_receive_bytes),
+                ("network_transmit", app.network_transmit_bytes),
+            ):
+                if counted is not None:
+                    traffic[key].add_metric([app.app], counted)
         watching = any(app.app == TORRSERVER_APP for app in data.apps)
         if watching:
             restarts.add_metric([TORRSERVER_APP, "hang"], data.watch.hangs)
@@ -92,7 +120,7 @@ class _Exposition(Collector):
                 last.add_metric(
                     [TORRSERVER_APP, "hang"], data.watch.last_hang_at.timestamp()
                 )
-        yield from (up, cpu, memory, restarts, last)
+        yield from (up, cpu, memory, *traffic.values(), restarts, last)
         if watching and data.watch.last_run_at is not None:
             run = GaugeMetricFamily(
                 "slate_watchdog_last_run_timestamp_seconds",

@@ -69,6 +69,39 @@
     Тоді метрика slate_app_memory_bytes{app="jellyfin",type="anon"} дорівнює 314572800
     І метрика slate_app_memory_bytes{app="jellyfin",type="file"} дорівнює 734003200
 
+  # Диск і мережа
+
+  Сценарій: Скільки служба прочитала з диска й записала
+    Дано служба "jellyfin.service" прочитала з диска 5 МБ і записала 7 МБ
+    Коли запитують "/metrics"
+    Тоді метрика slate_app_disk_read_bytes_total{app="jellyfin"} дорівнює 5242880
+    І метрика slate_app_disk_written_bytes_total{app="jellyfin"} дорівнює 7340032
+
+  Сценарій: Скільки служба отримала мережею й передала
+    Дано служба "torrserver.service" отримала мережею 3 МБ і передала 4 МБ
+    Коли запитують "/metrics"
+    Тоді метрика slate_app_network_receive_bytes_total{app="torrserver"} дорівнює 3145728
+    І метрика slate_app_network_transmit_bytes_total{app="torrserver"} дорівнює 4194304
+
+  Сценарій: Диск і мережа є для кожної апки, зокрема Postgres
+    Дано працюють служби "jellyfin.service, torrserver.service, qbittorrent-nox.service, prowlarr.service, flaresolverr.service, postgresql@17-main.service, slate-api.service, slate-worker.service, slate-telegram.service"
+    Коли запитують "/metrics"
+    Тоді диск і мережу видно для апок "jellyfin, torrserver, qbittorrent, prowlarr, flaresolverr, postgres, slate-api, slate-worker, slate-telegram"
+
+  Сценарій: Облік не ввімкнено — рядка нема, а не 0; є лише там, де його ввімкнено
+    Дано служба "jellyfin.service" працює без обліку диска й мережі
+    І служба "torrserver.service" прочитала з диска 1 МБ і записала 2 МБ
+    Коли запитують "/metrics"
+    Тоді метрик диска й мережі про апку "jellyfin" нема
+    І метрика slate_app_disk_read_bytes_total{app="torrserver"} дорівнює 1048576
+
+  Сценарій: Служба зупинена — диска й мережі про неї нема
+    Дано служба "jellyfin.service" увімкнена, але не працює
+    І служба "torrserver.service" прочитала з диска 1 МБ і записала 2 МБ
+    Коли запитують "/metrics"
+    Тоді метрик диска й мережі про апку "jellyfin" нема
+    І метрика slate_app_disk_written_bytes_total{app="torrserver"} дорівнює 2097152
+
   # Перезапуски
 
   Сценарій: Служба впала й піднялася — зависань це не додає

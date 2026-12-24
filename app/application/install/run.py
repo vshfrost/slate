@@ -5,7 +5,7 @@ from collections.abc import Callable, Mapping
 from application.install.artifacts import PINNED, Artifact
 from application.install.loader import StepLoader
 from application.install.plan import PlanItem, make_plan
-from application.install.services import ChatChannel
+from application.install.services import ChatChannel, InstallServices
 from application.install.steps import Step, StepContext, build_steps
 from application.ports.host import Host, HostError
 
@@ -66,6 +66,8 @@ class InstallAll:
         finally:
             if loader is not None:
                 loader.close()
+        if (advice := InstallServices(host).restart_advice()) is not None:
+            self._report(advice)
 
     def _run_step(self, item: PlanItem, step: Step, context: StepContext) -> None:
         loader = self._loader

@@ -168,6 +168,29 @@ def memory_held(world: World, unit: str, anon: int, cache: int) -> None:
     world.systemd.add(unit, anon_mb=anon, file_mb=cache)
 
 
+@given(
+    parsers.parse(
+        'служба "{unit}" прочитала з диска {read:d} МБ і записала {written:d} МБ'
+    )
+)
+def disk_used(world: World, unit: str, read: int, written: int) -> None:
+    world.systemd.add(unit, disk_read_mb=read, disk_written_mb=written)
+
+
+@given(
+    parsers.parse(
+        'служба "{unit}" отримала мережею {received:d} МБ і передала {sent:d} МБ'
+    )
+)
+def network_used(world: World, unit: str, received: int, sent: int) -> None:
+    world.systemd.add(unit, received_mb=received, transmitted_mb=sent)
+
+
+@given(parsers.parse('служба "{unit}" працює без обліку диска й мережі'))
+def running_unaccounted(world: World, unit: str) -> None:
+    world.systemd.add(unit, accounting=False)
+
+
 @given(parsers.parse('slate перезапустив завислий TorrServer "{moment}"'))
 def hang_recorded(world: World, moment: str) -> None:
     _record(world, "hang", moment)
@@ -260,6 +283,31 @@ def no_metric_for_app(world: World, name: str, app: str) -> None:
     assert not [
         key for key in _samples(world) if key[0] == name and ("app", app) in key[1]
     ]
+
+
+_ACCOUNTING = (
+    "slate_app_disk_read_bytes_total",
+    "slate_app_disk_written_bytes_total",
+    "slate_app_network_receive_bytes_total",
+    "slate_app_network_transmit_bytes_total",
+)
+
+
+@then(parsers.parse('метрик диска й мережі про апку "{app}" нема'))
+def no_accounting_for_app(world: World, app: str) -> None:
+    assert not [
+        key
+        for key in _samples(world)
+        if key[0] in _ACCOUNTING and ("app", app) in key[1]
+    ]
+
+
+@then(parsers.parse('диск і мережу видно для апок "{apps}"'))
+def accounting_for_apps(world: World, apps: str) -> None:
+    samples = _samples(world)
+    for name in _ACCOUNTING:
+        got = {dict(key[1])["app"] for key in samples if key[0] == name}
+        assert got == set(apps.split(", ")), name
 
 
 @then("рядків про апки нема")

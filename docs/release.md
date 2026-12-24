@@ -46,7 +46,7 @@ sudo slate update --version 0.2.0    # конкретна версія, зокр
 7. Після успіху лишаються нова (активна) і найновіша з решти версій; старші видаляються.
 
 - Код виходу 0 — оновлено або «оновлень немає»; 1 — будь-яка відмова (текст у stderr). Версію, що впала, повторюй після виправлення релізу.
-- Потрібні root і мережа до `api.github.com` та `github.com`. Сервіси ставить `slate install`, не `update`: нові юніти systemd оновлення не пише: після оновлення зі старішої версії запусти `slate install`, щоб з'явився `slate-address.timer`.
+- Потрібні root і мережа до `api.github.com` та `github.com`. Сервіси ставить `slate install`, не `update`: нові юніти systemd оновлення не пише: після оновлення зі старішої версії запусти `slate install`, щоб з'явилися `slate-address.timer` і облік диска й мережі апок (доповнення systemd, див. [install.md](install.md#облік-диска-й-мережі)).
 - Не встановлено через `install.sh` (нема `/opt/slate/current`) — `slate update` відмовляє.
 - Після оновлення запусти `sudo slate doctor`: він перевірить служби, ревізію бази й зв'язки ([doctor.md](doctor.md)); нічого не змінює.
 
@@ -70,6 +70,7 @@ sudo systemctl start slate-api slate-worker slate-telegram
   вимагає його (`Requires=`/`After=`), тож він іде першим. Після нової версії: `systemctl restart slate-migrate slate-api slate-worker`.
 - Сервіси працюють від `slate`, читають `/etc/slate/slate.env` і перезапускаються при падінні (`Restart=on-failure`).
   API слухає `127.0.0.1:8000`, поки `slate setup` не відкриє його для домашньої мережі (`SLATE_API_HOST=0.0.0.0`, [setup.md](setup.md)); змінюють `SLATE_API_HOST` і `SLATE_API_PORT` у `slate.env`.
+- Крок 1 пише й доповнення `IOAccounting=yes` та `IPAccounting=yes` для служб усіх апок (`/etc/systemd/system/<служба>.d/10-slate-accounting.conf`), щоб `/metrics` показував диск і мережу ([monitoring.md](monitoring.md)); перезапуску служб він не робить, див. [install.md](install.md#облік-диска-й-мережі).
 - Повторний запуск безпечний: юніти перезаписуються тим самим текстом, користувач і `slate.env` лишаються.
 - Без `--slate-only` `slate install` ще ставить PostgreSQL, ffmpeg, Prowlarr, qBittorrent та інші сервіси й дописує пароль бази в `slate.env`.
 

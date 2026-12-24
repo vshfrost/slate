@@ -35,7 +35,7 @@ before=$(cksum < /etc/slate/slate.env)
 slate install --slate-only >/dev/null
 [ "$before" = "$(cksum < /etc/slate/slate.env)" ] || fail "повторний запуск змінив slate.env"
 [ "$(getent passwd slate | wc -l)" = 1 ] || fail "користувач slate задубльовано"
-[ "$(tail -n 3 /tmp/systemctl.log | grep -c 'enable slate-api.service slate-worker.service slate-telegram.service slate-address.timer slate-torrserver-watch.timer')" = 1 ] || fail "повторний запуск не зберіг канал telegram"
+[ "$(grep -c '^enable slate-api.service slate-worker.service slate-telegram.service slate-address.timer slate-torrserver-watch.timer$' /tmp/systemctl.log)" = 2 ] || fail "повторний запуск не зберіг канал telegram"
 [ "$(ls /etc/systemd/system/slate-*.service | wc -l)" = 6 ] || fail "очікувано шість сервісних юнітів"
 [ -f /etc/systemd/system/slate-address.timer ] || fail "нема таймера адреси"
 [ -f /etc/systemd/system/slate-torrserver-watch.timer ] || fail "нема таймера перевірки TorrServer"
