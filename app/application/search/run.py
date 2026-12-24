@@ -37,13 +37,13 @@ from domain.releases.ownership import magnet_hash
 from domain.releases.quality_sort import RankedRow, is_wanted, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
+from domain.search.check_order import check_order
 from domain.search.releases import (
     FoundRelease,
     merge_releases,
     other_language,
     split_year,
 )
-from domain.search.check_order import check_order
 from domain.search.relevance import Fit, judge
 from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
