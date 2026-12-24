@@ -53,7 +53,7 @@ export async function reloadWall(count: number, signal: AbortSignal): Promise<Wa
     const offset = whole?.items.length ?? 0;
     const part = await loadWall(offset, signal, Math.min(WALL_REFRESH_PART, count - offset));
     if (part === null) return whole;
-    if (part.items.length === 0) break; // тайтлів поменшало: лишаємо те, що є
+    if (part.items.length === 0) return whole ?? part; // тайтлів поменшало: лишаємо те, що є (чи порожню стіну)
     whole = whole === null ? part : { ...part, items: [...whole.items, ...part.items] };
   }
   return whole;

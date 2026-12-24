@@ -185,6 +185,35 @@ describe("пошук у мережі: стан", () => {
     expect(calls.filter((c) => c.method === "GET")).toHaveLength(1);
   });
 
+  it("один запит стану не вдався → результати лишаються, опитування триває з тим самим інтервалом", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const replies: Reply[] = [
+      json(view({ status: "checking", checked: 2, total: 5 })),
+      new TypeError("Failed to fetch"),
+      json(view({ status: "checking", checked: 4, total: 5 })),
+    ];
+    const { calls } = open("/search/abc", () => replies.shift() ?? json(READY));
+    expect(await screen.findByText("Перевірено 2 зі 5")).toBeVisible();
+    await act(() => vi.advanceTimersByTimeAsync(2000));
+    expect(calls).toHaveLength(2);
+    expect(screen.queryByText("Перевірено 2 зі 5")).toBeInTheDocument();
+    expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+    await act(() => vi.advanceTimersByTimeAsync(1000));
+    expect(calls).toHaveLength(2);
+    await act(() => vi.advanceTimersByTimeAsync(1500));
+    expect(calls).toHaveLength(3);
+    expect(await screen.findByText("Перевірено 4 зі 5")).toBeVisible();
+  });
+
+  it("перше завантаження не вдалося → помилка й «Повторити», і повтор показує пошук", async () => {
+    const replies: Reply[] = [new TypeError("Failed to fetch")];
+    open("/search/abc", () => replies.shift() ?? json(READY));
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Не вдалося завантажити");
+    await userEvent.setup().click(within(alert).getByRole("button", { name: "Повторити" }));
+    expect(await results()).toBeVisible();
+  });
+
   it("пошук не знайдено (404) — зрозумілий текст і лист очікування не пропонується", async () => {
     open("/search/abc", () => json({ code: "not_found" }, 404));
     expect(await screen.findByText("Пошук застарів або не знайдений. Повтори пошук.")).toBeVisible();
