@@ -63,6 +63,8 @@ sudo slate install --channel telegram   # свій бот; без --channel — 
 
 ## `--slate-only`
 
+`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (їх перезапускає `slate setup` наприкінці, крок `launch`); єдиний виняток — `slate-address.timer` і `slate-torrserver-watch.timer`, вони стартують одразу (див. release.md).
+
 ## Завислий TorrServer
 
 Бібліотека TorrServer іноді зациклюється й тримає процесор, хоча нічого не качає й не віддає; `Restart=on-failure` не допомагає, бо процес не падає. `slate-torrserver-watch.timer` (через 2 хв після старту й далі щохвилини) запускає `python -m bootstrap.watch_torrserver` від root і перезапускає `torrserver.service` (`systemctl try-restart`), коли виконано все разом:
@@ -76,8 +78,6 @@ sudo slate install --channel telegram   # свій бот; без --channel — 
 Кожен перезапуск пишеться в журнал: `journalctl -u slate-torrserver-watch.service`, рядок «TorrServer завис: 1.5 ядра процесора 5 хв 0 с поспіль, активних роздач нема; перезапускаю torrserver.service» (причина, навантаження, тривалість). Відлік лежить у `/var/lib/slate-torrserver-watch/state.json`.
 
 Права: перевірка працює від root окремим юнітом, як `slate-address`. `slate-api` і `slate-worker` лишаються від користувача `slate` без sudo, polkit і додаткових прав — керувати службами вони не можуть. `slate install` ставить таймер і на новий сервер, і поверх наявної версії (юніти замінюються тим самим текстом, повтор нічого не змінює); після `slate update` зі старішої версії запусти `slate install` ще раз.
-
-`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (їх перезапускає `slate setup` наприкінці, крок `launch`); єдиний виняток — `slate-address.timer`, він стартує одразу (див. release.md).
 
 ## Перевірка
 
