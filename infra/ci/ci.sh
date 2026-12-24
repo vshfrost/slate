@@ -122,16 +122,41 @@ e2e() { # [i/N]: файли частини i з N; без аргументу —
     list="$(python3 infra/ci/e2e_shard.py "$1")"
     while IFS= read -r spec; do specs+=("$spec"); done <<<"$list"
   fi
-  trap 'compose_e2e down -v >/dev/null 2>&1 || true' EXIT
+  # Машина GitHub одноразова, тож там стек не зупиняється; деінде його прибирає й падіння.
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    trap 'compose_e2e down -v >/dev/null 2>&1 || true' EXIT
+  fi
 
-  step "E2E: залежності й типи"
-  npm --prefix e2e ci --no-audit --no-fund
-  npm --prefix e2e run typecheck
+  # Адресу й токен кешу GitHub Actions дає лише workflow; без них образ збирається без цього кешу.
+  local cache=()
+  if [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+    # Кеш type=gha пише лише BuildKit у контейнері; його образ теж не напряму з Docker Hub.
+    docker buildx create --name slate-e2e --driver docker-container \
+      --driver-opt image=mirror.gcr.io/moby/buildkit:v0.35.2 >/dev/null
+    export BUILDX_BUILDER=slate-e2e
+    cache=(-f infra/compose.e2e.cache.yaml)
+  fi
+
+  step "E2E: образи стека, залежності й типи тестів (паралельно)"
+  local deps_log deps pull
+  deps_log="$(mktemp)"
+  { npm --prefix e2e ci --no-audit --no-fund && npm --prefix e2e run typecheck; } >"$deps_log" 2>&1 &
+  deps=$!
+  # Імена образів — у лозі: видно, звідки вони. Усі фейки мають один образ node, тож досить назвати один.
+  compose_e2e config --images | sort -u
+  compose_e2e pull --policy missing postgres fake-telegram &
+  pull=$!
+  compose_e2e ${cache[@]+"${cache[@]}"} build app
+  wait "$pull"
+  wait "$deps" || { cat "$deps_log" >&2; fail "E2E: залежності чи типи тестів не пройшли"; }
+  cat "$deps_log"
 
   step "E2E: стек піднято й тести Playwright${1:+: частина $1}"
-  compose_e2e up -d --build --wait
+  compose_e2e up -d --wait
   (cd e2e && npx playwright test ${specs[@]+"${specs[@]}"})
-  compose_e2e down -v
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    compose_e2e down -v
+  fi
 }
 
 case "${1:-all}" in
