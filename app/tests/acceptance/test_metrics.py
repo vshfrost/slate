@@ -178,7 +178,9 @@ def disk_used(world: World, unit: str, read: int, written: int) -> None:
 
 
 @given(
-    parsers.parse('служба "{unit}" отримала мережею {received:d} МБ і передала {sent:d} МБ')
+    parsers.parse(
+        'служба "{unit}" отримала мережею {received:d} МБ і передала {sent:d} МБ'
+    )
 )
 def network_used(world: World, unit: str, received: int, sent: int) -> None:
     world.systemd.add(unit, received_mb=received, transmitted_mb=sent)

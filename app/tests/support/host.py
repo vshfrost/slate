@@ -132,7 +132,9 @@ class FakeHost:
                 raise HostError(self.broken_sql)
         joined = " ".join(command)
         if tuple(command[:2]) == ("systemctl", "list-units"):
-            return "".join(f"{unit} loaded active running\n" for unit in self.postgres_instances)
+            return "".join(
+                f"{unit} loaded active running\n" for unit in self.postgres_instances
+            )
         if tuple(command[:2]) == ("systemctl", "show"):
             return self._show(command[3:])
         if "SELECT 1 FROM pg_database" in joined:

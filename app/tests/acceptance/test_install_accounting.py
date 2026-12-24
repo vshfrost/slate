@@ -9,6 +9,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from application.install.artifacts import Artifact
 from application.install.run import InstallAll
 from application.install.services import InstallServices
+from application.ports.host import ArchiveKind
 from tests.support.host import FakeHost, accounting_dropin
 from tests.support.units import parse_unit, values
 
@@ -16,7 +17,7 @@ scenarios("features/install_accounting.feature")
 
 VERSION = "1.0-test"
 ADVICE_MARKER = "sudo systemctl restart "
-_DOWNLOADS = {
+_DOWNLOADS: dict[str, tuple[str, ArchiveKind]] = {
     "torrserver": ("TorrServer", "file"),
     "prowlarr": ("Prowlarr", "tar.gz"),
     "flaresolverr": ("FlareSolverr", "tar.gz"),
@@ -55,7 +56,7 @@ def artifacts(host: FakeHost) -> dict[str, Artifact]:
         url = f"https://downloads.test/{key}/{VERSION}"
         host.downloads[url] = data
         result[key] = Artifact(
-            name, VERSION, url, hashlib.sha256(data).hexdigest(), archive  # type: ignore[arg-type]
+            name, VERSION, url, hashlib.sha256(data).hexdigest(), archive
         )
     return result
 
