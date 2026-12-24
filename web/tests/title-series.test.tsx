@@ -1,10 +1,11 @@
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { afterEach, describe, expect, it, vi } from "vitest";
 
 import { board, cardOf, full, json, openAt, requests, type Release, type TitleCard } from "./support/title";
 
 afterEach(() => {
+  vi.useRealTimers();
   vi.unstubAllGlobals();
 });
 
@@ -114,6 +115,23 @@ describe("картка серіалу: «Перестати стежити»", (
     expect(posts()).toEqual(["/board/releases/aa11/unwatch"]);
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
     expect(requests.some((u) => u.pathname === "/board/titles/t1")).toBe(true);
+  });
+
+  it("вибрану роздачу прибрали, поки питання відкрите → вікно зникає, інший сезон не знімається", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const other = full({ id: "n", name: "Рік S02", hash: "n2", series: state({ season: 2, have: 3, total: 8 }) });
+    let card = cardOf({ releases: [other, full({ id: "o", name: "Рік S01", hash: "o1", series: state() })] });
+    openAt(`/title/${card.id}`, (url) => board(card)(url));
+    await screen.findByRole("heading", { level: 1, name: "Дюна" });
+    await userEvent.click(screen.getByRole("button", { name: "Рік S01" }));
+    await userEvent.click(screen.getByRole("button", { name: "Перестати стежити" }));
+    expect(await screen.findByRole("dialog", { name: "Перестати стежити?" })).toBeInTheDocument();
+    // Борда сама перечитує картку: вибраної роздачі вже нема, на її місці інший сезон.
+    card = cardOf({ releases: [other] });
+    await act(() => vi.advanceTimersByTimeAsync(5000));
+    expect(screen.getByText("3 з 8")).toBeInTheDocument();
+    expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
+    expect(posts()).toEqual([]);
   });
 
   it("збій сервера → сказано, стан лишається", async () => {
