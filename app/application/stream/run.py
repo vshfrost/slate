@@ -15,7 +15,12 @@ from application.ports.library import (
     StrmLibrary,
 )
 from application.ports.media import TitleCatalog
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.messenger import (
+    MessageEdit,
+    Messenger,
+    NoticeKind,
+    SentMessage,
+)
 from application.ports.searches import (
     SEARCH_TTL,
     SearchRecord,
@@ -107,7 +112,7 @@ class StreamRelease:
             )
             return
         if self.library is None or not self.stream_base:
-            await self._say(sent, replies.NOT_CONFIGURED)
+            await self._fail(sent, replies.NOT_CONFIGURED)
             return
 
         row = record.rows[int(str(payload["number"])) - 1]
@@ -152,6 +157,11 @@ class StreamRelease:
 
     async def _say(self, sent: SentMessage, text: str) -> None:
         await self.messenger.edit(sent, MessageEdit(text=text))
+
+    async def _fail(self, sent: SentMessage, text: str) -> None:
+        await self.messenger.edit(
+            sent, MessageEdit(text=text, notice=NoticeKind.ADD_FAILED)
+        )
 
     async def _add(
         self,
@@ -226,7 +236,7 @@ class StreamRelease:
                 except TorrentsUnavailable:
                     left_behind = True
         if result is None:
-            await self._say(sent, replies.failed(reason, left_behind=left_behind))
+            await self._fail(sent, replies.failed(reason, left_behind=left_behind))
         return result
 
     async def _files(

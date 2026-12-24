@@ -16,7 +16,13 @@ from application.ports.library import (
     StrmLibrary,
 )
 from application.ports.media import TitleCatalog
-from application.ports.messenger import Messenger, OutgoingMessage
+from application.ports.messenger import (
+    Messenger,
+    NoticeKind,
+    OutgoingMessage,
+    Subject,
+    SubjectKind,
+)
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
     TorrentSource,
@@ -131,8 +137,20 @@ class CheckSeries:
 
     async def notify(self, payload: Mapping[str, JsonValue]) -> None:
         """Окремою задачею: збій чату повторює лише повідомлення."""
+        subject = None
+        tmdb_id = payload.get("tmdb_id")
+        if isinstance(tmdb_id, int):
+            async with self.uow() as tx:
+                work = await tx.works.by_tmdb("tv", tmdb_id)
+            if work is not None:
+                subject = Subject(SubjectKind.TITLE, str(work.id))
         await self.messenger.send(
-            OutgoingMessage(title=str(payload["title"]), text=str(payload["text"]))
+            OutgoingMessage(
+                title=str(payload["title"]),
+                text=str(payload["text"]),
+                subject=subject,
+                notice=NoticeKind.EPISODES,
+            )
         )
 
     async def _load(self, watch: SeriesWatch) -> TorrentSource | None:
@@ -201,6 +219,7 @@ class CheckSeries:
                 {
                     "title": f"{watch.name} · S{watch.season:02d}",
                     "text": replies.new_episodes(len(added), have, watch.total),
+                    "tmdb_id": watch.tmdb_id,
                 },
                 unique_key=f"{SERIES_NOTIFY_JOB}:{watch.id.hex}:{new}",
             )

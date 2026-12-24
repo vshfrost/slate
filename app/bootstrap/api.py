@@ -16,6 +16,7 @@ from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from infrastructure.http.board import install_board
 from infrastructure.http.board_account import install_board_account
+from infrastructure.http.board_notifications import install_board_notifications
 from infrastructure.http.board_prowlarr import install_board_prowlarr
 from infrastructure.http.board_qbittorrent import install_board_qbittorrent
 from infrastructure.http.board_remove import install_board_remove
@@ -133,6 +134,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         unwatch=container.unwatch_release,
     )
     install_board_remove(app, remove=container.board_remove)
+    install_board_notifications(app, notices=container.board_notices)
     install_work_posters(app, poster=container.work_poster)
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author

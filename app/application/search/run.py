@@ -20,6 +20,7 @@ from application.ports.media import (
 )
 from application.ports.messenger import (
     Messenger,
+    NoticeKind,
     OutgoingMessage,
     Subject,
     SubjectKind,
@@ -117,6 +118,7 @@ class DeliverSearch:
                 # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
                 mention=None if record.channel is Channel.BOARD else record.user_id,
                 subject=Subject(SubjectKind.SEARCH, record.id.hex),
+                notice=NoticeKind.SEARCH_READY,
             )
         )
         async with self.uow() as tx:

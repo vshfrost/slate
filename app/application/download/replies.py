@@ -1,6 +1,6 @@
 """Тексти скачування."""
 
-from application.ports.messenger import Button, OutgoingMessage
+from application.ports.messenger import Button, NoticeKind, OutgoingMessage
 from application.ports.torrents import DownloadTorrent
 from application.search.replies import size_text
 from domain.identity.access import Action
@@ -53,7 +53,12 @@ def ready(name: str, *, refreshed: bool, mention: UserId | None) -> OutgoingMess
         if refreshed
         else "\nJellyfin не відповідає: зʼявиться після його наступного сканування"
     )
-    return OutgoingMessage(title=READY_TITLE, text=name + note, mention=mention)
+    return OutgoingMessage(
+        title=READY_TITLE,
+        text=name + note,
+        mention=mention,
+        notice=NoticeKind.DOWNLOADED,
+    )
 
 
 def _name(torrent: DownloadTorrent) -> str:
