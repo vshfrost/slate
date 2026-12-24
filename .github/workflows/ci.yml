@@ -16,7 +16,7 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Actions закріплені за SHA: checkout і setup-uv — версії з hexpy-boilerplate, artifact-и — офіційні релізи.
+# Actions закріплені за SHA: checkout і setup-uv — версії з hexpy-boilerplate, artifact-и й github-script — офіційні релізи.
 jobs:
   lint:
     runs-on: ubuntu-24.04
@@ -108,6 +108,14 @@ jobs:
         part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Адресу й токен кешу GitHub Actions бачать лише actions, не run-кроки: без них ci.sh не кешує образ slate.
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            core.setSecret(process.env.ACTIONS_RUNTIME_TOKEN);
+            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
+              if (process.env[name]) core.exportVariable(name, process.env[name]);
+            }
       - run: infra/ci/ci.sh e2e ${{ matrix.part }}/${{ strategy.job-total }}
 
   # Обов'язкова перевірка. GitHub вважає пропущений job пройденим, тому always() і явна перевірка кожного результату.

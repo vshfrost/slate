@@ -114,6 +114,26 @@ compose_e2e() { # <команда compose…>
   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env "$@"
 }
 
+retry() { # <команда…>: три спроби з паузою — реєстр образів інколи відмовляє на мить
+  local attempt
+  for attempt in 1 2; do
+    "$@" && return 0
+    echo "спроба $attempt з 3 не вдалася, пауза $((attempt * 5)) с" >&2
+    sleep "$((attempt * 5))"
+  done
+  "$@"
+}
+
+# Типовий builder Docker працює з кешем type=gha лише зі сховищем образів containerd: тоді зібраний образ одразу в Docker,
+# без вивантаження з окремого BuildKit (docs.docker.com/build/cache/backends/gha). Перезапускає Docker.
+containerd_store() {
+  local config=/etc/docker/daemon.json current='{}'
+  [ ! -s "$config" ] || current="$(sudo cat "$config")"
+  jq '.features["containerd-snapshotter"] = true' <<<"$current" | sudo tee "$config" >/dev/null
+  sudo systemctl restart docker
+  docker info -f '{{ .DriverStatus }}'
+}
+
 e2e() { # [i/N]: файли частини i з N; без аргументу — всі
   cd "$repo"
 
@@ -122,16 +142,52 @@ e2e() { # [i/N]: файли частини i з N; без аргументу —
     list="$(python3 infra/ci/e2e_shard.py "$1")"
     while IFS= read -r spec; do specs+=("$spec"); done <<<"$list"
   fi
-  trap 'compose_e2e down -v >/dev/null 2>&1 || true' EXIT
+  # Машина GitHub одноразова, тож там стек не зупиняється; деінде його прибирає й падіння.
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    trap 'compose_e2e down -v >/dev/null 2>&1 || true' EXIT
+  fi
 
-  step "E2E: залежності й типи"
-  npm --prefix e2e ci --no-audit --no-fund
-  npm --prefix e2e run typecheck
+  # Кеш образу slate — лише на машині GitHub: налаштування Docker на інших машинах не чіпаємо. Адресу й токен кешу
+  # дає workflow.
+  local cache=()
+  if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+    cache=(-f infra/compose.e2e.cache.yaml)
+  fi
+
+  step "E2E: образи стека, залежності й типи тестів (паралельно)"
+  local deps_log deps build
+  deps_log="$(mktemp)"
+  { npm --prefix e2e ci --no-audit --no-fund && npm --prefix e2e run typecheck; } >"$deps_log" 2>&1 &
+  deps=$!
+  [ -z "${cache[*]-}" ] || containerd_store
+  # Імена образів — у лозі: видно, звідки вони.
+  compose_e2e config --images | sort -u
+  # Збірка йде поруч із pull, в окремій групі процесів (set -m): невдалий pull зупиняє її одразу. Повторюється й
+  # вона, бо тягне базові образи.
+  set -m
+  retry compose_e2e ${cache[@]+"${cache[@]}"} build app </dev/null &
+  build=$!
+  set +m
+  # Усі фейки мають один образ node, тож досить назвати один.
+  if ! retry compose_e2e pull --policy missing postgres fake-telegram; then
+    kill -- "-$build" 2>/dev/null || true
+    fail "E2E: образи postgres і node не завантажились за три спроби (причина вище)"
+  fi
+  wait "$build" || fail "E2E: образ slate не зібрався за три спроби (причина вище)"
+  wait "$deps" || { cat "$deps_log" >&2; fail "E2E: залежності чи типи тестів не пройшли"; }
+  cat "$deps_log"
 
   step "E2E: стек піднято й тести Playwright${1:+: частина $1}"
-  compose_e2e up -d --build --wait
+  compose_e2e up -d --wait
   (cd e2e && npx playwright test ${specs[@]+"${specs[@]}"})
-  compose_e2e down -v
+  # Кеш пише лише перша частина (чи весь набір) і після тестів, щоб запис не відсував їх старт; решта лише читає.
+  if [ -n "${cache[*]-}" ] && [[ ${1:-1/1} == 1/* ]]; then
+    step "E2E: запис кешу образу slate"
+    retry compose_e2e "${cache[@]}" -f infra/compose.e2e.cache-write.yaml build app
+  fi
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    compose_e2e down -v
+  fi
 }
 
 case "${1:-all}" in
