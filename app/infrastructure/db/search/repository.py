@@ -49,6 +49,8 @@ class SqlAlchemySearchRepository:
                     "below": record.below,
                     "min_quality": record.min_quality,
                     "screeners": record.screeners,
+                    "space_left": record.space_left,
+                    "space_counted": record.space_counted,
                     "shown": record.shown,
                 },
             )
@@ -86,5 +88,7 @@ class SqlAlchemySearchRepository:
             below=row.data.get("below", 0),
             min_quality=row.data.get("min_quality", DEFAULT_MIN_QUALITY),
             screeners=row.data.get("screeners", False),
+            space_left=row.data.get("space_left"),
+            space_counted=row.data.get("space_counted", False),
             shown=row.data.get("shown", ""),
         )

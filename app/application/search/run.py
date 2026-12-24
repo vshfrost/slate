@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from application.download.space import SpaceLeft
 from application.ports.clock import Clock
 from application.ports.job_queue import JobAbandoned, JobQueue, JsonValue
 from application.ports.media import (
@@ -109,6 +110,7 @@ class DeliverSearch:
 
     uow: Callable[[], SearchUnitOfWork]
     messenger: Messenger
+    space: SpaceLeft | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Перше надсилання — щойно є що радити; далі правиться те саме повідомлення.
@@ -116,10 +118,15 @@ class DeliverSearch:
         Повтор задачі не надсилає результат удруге: запис під замком, `message_id` у ньому.
         """
         search_id = UUID(str(payload["search_id"]))
+        # Залишок — до замка запису: qBittorrent відповідає не миттєво.
+        left, counted = (
+            (None, False) if self.space is None else await self.space.for_search()
+        )
         async with self.uow() as tx:
             record = await tx.searches.get(search_id, for_update=True)
             if record is None:
                 return
+            record = replace(record, space_left=left, space_counted=counted)
             title = replies.results_title(record)
             text, buttons = replies.results(record)
             shown = _fingerprint(title, text, buttons)

@@ -203,12 +203,33 @@ def _can_stream(row: SearchRow) -> bool:
     )
 
 
-def can_download(row: SearchRow) -> bool:
-    """Перевірена, не 🔴, не AV1, влізе на диск."""
+def left_text(size: int) -> str:
+    """Залишок місця: від'ємний і нуль — «0 ГБ»."""
+    return size_text(size) if size > 0 else "0 ГБ"
+
+
+def _fits(row: SearchRow, left: int | None) -> bool:
+    """Влізе на диск; `left` — залишок місця, `None` — ще не рахували: лише ліміт."""
+    return row.on_disk and (left is None or row.size <= 0 or row.size <= left)
+
+
+def can_download(row: SearchRow, left: int | None = None) -> bool:
+    """Перевірена, не 🔴, не AV1, влізе в залишок місця."""
     return (
         is_checked(row)
-        and row.on_disk
+        and _fits(row, left)
         and not row.advice.startswith("🔴")
+        and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE]
+    )
+
+
+def _too_big(row: SearchRow, left: int | None) -> bool:
+    """Перевірена й придатна, та не влізає в залишок: лише через це її не пропонують."""
+    return (
+        left is not None
+        and is_checked(row)
+        and not _fits(row, left)
+        and (not row.advice.startswith("🔴") or "(не влізе)" in row.advice)
         and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE]
     )
 
@@ -223,15 +244,17 @@ def recommended(row: SearchRow) -> Action | None:
     return None
 
 
-def _candidate(row: SearchRow, min_quality: str, screeners: bool) -> Candidate:
+def _candidate(record: SearchRecord, row: SearchRow) -> Candidate:
     """Лише перевірені, не нижчі за найнижчу якість; екранка — коли їх дозволено, і лише запасною."""
-    wanted = is_wanted(row, min_quality, screeners)
+    wanted = is_wanted(row, record.min_quality, record.screeners)
+    left = record.space_left
     return Candidate(
         languages=tuple(row.langs.split()),
         quality=quality_rank(row),
         streamable=wanted and _can_stream(row),
-        downloadable=wanted and can_download(row),
+        downloadable=wanted and can_download(row, left),
         screener=row.source == "cam",
+        oversized=wanted and _too_big(row, left),
     )
 
 
@@ -245,6 +268,8 @@ class Entry:
 @dataclass(frozen=True, slots=True)
 class Layout:
     groups: tuple[tuple[str, tuple[Entry, ...]], ...]  # (назва групи, рядки)
+    # Роздача, що не влазить, для рядка про місце в кожній групі; `None` — рядка нема.
+    tight: tuple[int | None, ...] = ()
 
     @property
     def picks(self) -> list[Entry]:
@@ -262,17 +287,17 @@ def _trimmed(groups: list[Group]) -> list[Group]:
             groups[i] = replace(groups[i], download=None)
     while lines() > MAX_PICKS:
         groups.pop()
-    return [g for g in groups if g.stream is not None or g.download is not None]
+    return [
+        g
+        for g in groups
+        if g.stream is not None or g.download is not None or g.oversized is not None
+    ]
 
 
 def build_layout(record: SearchRecord) -> Layout:
     groups = _trimmed(
         language_groups(
-            [
-                _candidate(row, record.min_quality, record.screeners)
-                for row in record.rows
-            ],
-            record.languages,
+            [_candidate(record, row) for row in record.rows], record.languages
         )
     )
     number = 0
@@ -288,7 +313,7 @@ def build_layout(record: SearchRecord) -> Layout:
             number += 1
             entries.append(Entry(number, index, mark))
         shown.append((heading(group.language, record.original), tuple(entries)))
-    return Layout(tuple(shown))
+    return Layout(tuple(shown), tuple(group.oversized for group in groups))
 
 
 def is_settled(record: SearchRecord) -> bool:
@@ -299,8 +324,7 @@ def is_settled(record: SearchRecord) -> bool:
     if not record.languages:
         return False
     groups = language_groups(
-        [_candidate(row, record.min_quality, record.screeners) for row in record.rows],
-        record.languages,
+        [_candidate(record, row) for row in record.rows], record.languages
     )
     picked = {
         short_language(group.language): record.rows[group.stream]
@@ -341,10 +365,28 @@ def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
     tail += [f"⚠️ {note}" for note in record.notes]
     if is_checking(record):
         tail.append(CHECKING)
-    blocks = [[title, *(line(e) for e in group)] for title, group in layout.groups]
+
+    def tight(index: int | None) -> list[str]:
+        return [] if index is None else [space_line(record, record.rows[index])]
+
+    blocks = [
+        [title, *(line(e) for e in group), *tight(index)]
+        for (title, group), index in zip(layout.groups, layout.tight, strict=True)
+    ]
     if not blocks:
         blocks = [[nothing_shown(record)]]
     return _joined((*blocks, tail))
+
+
+def space_line(record: SearchRecord, row: SearchRow) -> str:
+    """Краща роздача мови не влазить: її якість, розмір і скільки місця лишилося (чи ліміт, коли залишок невідомий)."""
+    left = record.space_left or 0
+    tail = (
+        f"лишилося {left_text(left)}"
+        if record.space_counted
+        else f"ліміт {size_text(left)}"
+    )
+    return f"Є {screen_text(row)}, {size_text(row.size)} — бракує місця: {tail}"
 
 
 NO_LANGUAGE = "Роздач потрібними мовами нема."

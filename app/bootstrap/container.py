@@ -27,6 +27,7 @@ from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.add import DownloadRelease
 from application.download.remove import DownloadClicks, RemoveDownload
+from application.download.space import SpaceLeft
 from application.download.watch import WatchDownload
 from application.library_refresh import RefreshLibraries
 from application.now.remove import NowClicks, RemoveStream
@@ -438,7 +439,13 @@ def build_container(settings: Settings) -> Container:
             queue=queue,
             crashed=lambda error: logger.warning("Перевірка роздачі впала: %s", error),
         ),
-        deliver_search=DeliverSearch(uow=unit_of_work, messenger=messenger),
+        deliver_search=DeliverSearch(
+            uow=unit_of_work,
+            messenger=messenger,
+            space=SpaceLeft(
+                viewing=unit_of_work, downloads=qbittorrent, profile=profile
+            ),
+        ),
         stream_release=StreamRelease(
             searches=unit_of_work,
             viewing=unit_of_work,

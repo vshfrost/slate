@@ -7,6 +7,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from application.download import replies
+from application.download.space import SpaceLeft
 from application.download.watch import CHECK_EVERY, ready_payload
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
@@ -228,20 +229,13 @@ class DownloadRelease:
         """Чому роздача не вміститься; порожньо — вміститься."""
         if size <= 0:
             return replies.UNKNOWN_SIZE
-        ours = [t for t in torrents if t.category == DOWNLOAD_CATEGORY]
-        async with self.viewing() as tx:
-            # Magnet без метаданих qBittorrent рахує за 0: беремо розмір з історії.
-            stored = await tx.viewing.downloaded_sizes(
-                [t.info_hash for t in ours if t.size <= 0]
-            )
-        used = sum(t.size for t in ours) + sum(stored.values())
-        limit = (await self.profile.current()).limit_bytes
-        if used + size > limit:
-            return replies.over_limit(limit, used, size)
-        free = await self.downloads.free_space()
-        needed = size + sum(t.amount_left for t in torrents) + sum(stored.values())
-        if free is not None and needed > free:
-            return replies.no_space(free, needed)
+        space = await SpaceLeft(
+            viewing=self.viewing, downloads=self.downloads, profile=self.profile
+        ).measure(torrents)
+        if size > space.by_limit:
+            return replies.over_limit(space.limit, space.left, size)
+        if space.by_disk is not None and size > space.by_disk:
+            return replies.no_space(space.left, size)
         return ""
 
     async def _say(self, sent: SentMessage, text: str) -> None:

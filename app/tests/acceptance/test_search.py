@@ -24,6 +24,7 @@ from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DownloadClicks
+from application.download.space import SpaceLeft
 from application.download.watch import CHECK_EVERY, READY_JOB, WatchDownload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobProcessor
@@ -109,6 +110,8 @@ from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_space.feature",
+    "features/search_space_fits.feature",
     "features/search_language_list.feature",
     "features/search_min_quality.feature",
     "features/search_screeners.feature",
@@ -346,6 +349,8 @@ def jobs(
     check_file: CheckFile,
     clock: FakeClock,
     queue: PostgresJobQueue,
+    downloads: FakeDownloads,
+    settings_desk: SettingsDesk,
 ) -> SearchJobs:
     check = SearchCheck(
         uow=uow,
@@ -354,7 +359,13 @@ def jobs(
         clock=clock,
         queue=queue,
     )
-    deliver = DeliverSearch(uow=uow, messenger=messenger)
+    deliver = DeliverSearch(
+        uow=uow,
+        messenger=messenger,
+        space=SpaceLeft(
+            viewing=uow, downloads=downloads, **limit_profile(settings_desk)
+        ),
+    )
     return SearchJobs(portal, engine, clock, check, deliver)
 
 
@@ -895,7 +906,7 @@ def _prowlarr_releases(
             link=row["лінк"],
             info_hash="" if row["трекер"] == "RuTracker" else info_hash_of(row["лінк"]),
             seeders=int(row["сіди"]),
-            size=int(row.get("ГБ", "10")) * GB,
+            size=int(float(row.get("ГБ", "10")) * GB),
         )
         for row in (dict(zip(header, values, strict=True)) for values in rows)
     ]
