@@ -195,6 +195,13 @@ def cabinet_languages(world: World, codes: str) -> None:
     )
 
 
+@given(parsers.parse('в кабінеті найнижча якість "{quality}"'))
+def cabinet_min_quality(world: World, quality: str) -> None:
+    world.client.portal.call(  # type: ignore[union-attr]
+        world.container.settings_desk.change, {"min_quality": quality}
+    )
+
+
 @given("у файлі нема тривалості")
 def file_without_duration(probe: FakeProbe) -> None:
     probe.duration = 0.0
