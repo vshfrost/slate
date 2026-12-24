@@ -162,6 +162,8 @@
 - Показати нове сповіщення — додай `notice=NoticeKind.…` у `OutgoingMessage` (чи `MessageEdit` для помилки в уже надісланому
   повідомленні), а для переходу — `subject`.
 - Сповіщення системи чи телефона не робимо: браузер вимагає для них HTTPS.
+- Тести — Playwright `web/tests/browser/notices.spec.ts` (лічильник, вікно, перехід, «Пошук готовий»; сервер сповіщень —
+  `support/notices.ts`), API — BDD `board_notifications.feature`.
 
 ## Кабінет
 
