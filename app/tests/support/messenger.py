@@ -14,12 +14,13 @@ class FakeMessenger:
         self.edits: list[tuple[SentMessage, MessageEdit]] = []
         self.questions: list[str] = []
         self.unavailable = False
+        self.id_prefix = "m"
 
     async def send(self, message: OutgoingMessage) -> SentMessage:
         if self.unavailable:
             raise MessengerUnavailable("канал недоступний")
         self.sent.append(message)
-        return SentMessage(id=f"m{len(self.sent)}")
+        return SentMessage(id=f"{self.id_prefix}{len(self.sent)}")
 
     async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
         """Запитання з полем відповіді: повертає id, на який людина відповідає."""
