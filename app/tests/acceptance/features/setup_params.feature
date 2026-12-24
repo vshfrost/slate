@@ -51,3 +51,14 @@
     Тоді в базі налаштувань "SLATE_TIMEZONE" дорівнює "Europe/Kyiv"
     І у файлі налаштувань "SLATE_LAN_IP" дорівнює "192.168.1.20"
     І у файлі налаштувань є "# мій коментар"
+
+  Сценарій: Питання беруть типові значення з бази, а не зі старого файлу
+    Дано у файлі налаштувань "SLATE_DOWNLOAD_LIMIT_GB=50"
+    І у базі налаштувань "SLATE_DOWNLOAD_LIMIT_GB" значення "90"
+    Коли запускають крок "params"
+    Тоді в базі налаштувань "SLATE_DOWNLOAD_LIMIT_GB" дорівнює "90"
+
+
+  Сценарій: Майстер питає те саме, що й раніше
+    Коли запускають крок "params"
+    Тоді майстер питав: "SLATE_TIMEZONE", "SLATE_DOWNLOAD_LIMIT_GB", "SLATE_TV_DOLBY_VISION", "SLATE_TV_MAX_MBPS", "SLATE_REMUX_DV_CONVERT"
