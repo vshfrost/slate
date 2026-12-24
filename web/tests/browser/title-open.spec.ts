@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { TitleCard } from "../../src/title/types";
 import { stopClock } from "./support/page";
 import { expect, mockGet, test, type Reply, type Responder } from "./support/test";
-import { cardOf } from "./support/title";
+import { cardOf, mockPlay } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
 
 const WALL_POSTER = "IMG:/works/t1/poster?size=small";
@@ -70,6 +70,7 @@ async function mockBoard(page: Page, card: TitleCard = cardOf(), reply: Reply | 
   const poster = card.poster === null ? null : `${card.poster}?size=small`;
   const requests = await mockWall(page, [item(1, { id: card.id, title: card.title, poster, available: card.available })]);
   await mockGet(page, `/board/titles/${card.id}`, reply);
+  await mockPlay(page, card);
   return requests;
 }
 
@@ -110,7 +111,9 @@ test.describe("відкриття: без переходу", () => {
     await expect(heading(page)).toBeVisible();
     await expect(page.getByText("UA, EN", { exact: true })).toBeVisible();
     expect(await transitions()).toEqual([]);
-    expect(asked).toEqual(["/board/titles/t1"]);
+    // Картка тайтла, що є на телевізорі, питає ще й про відтворення; після відповіді запитів більше нема.
+    await expect(page.getByRole("link", { name: "Відтворити", exact: true })).toBeVisible();
+    expect(asked).toEqual(["/board/titles/t1", "/board/titles/t1/play"]);
   });
 });
 

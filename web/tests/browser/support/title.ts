@@ -1,8 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import type { Note, Release, TitleCard } from "../../../src/title/types";
+import type { Note, Play, Release, TitleCard } from "../../../src/title/types";
 import { rendered } from "./page";
-import { expect, mockGet } from "./test";
+import { expect, mockGet, type Reply } from "./test";
 import { mockPosters } from "./wall";
 
 // Роздача без жодних даних про файл: усе невідомо.
@@ -80,14 +80,27 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   running: false,
   last_played: null,
   note: { text: "", revision: 0 },
+  info_url: "https://www.themoviedb.org/movie/438631?language=uk-UA",
   ...patch,
 });
 
+export const JELLYFIN = "http://192.168.1.20:8096/web/#/details?id=movie-1";
+export const ready = (patch: Partial<Play> = {}): Play => ({ state: "ready", url: JELLYFIN, transcode: "no", reasons: [], ...patch });
+
+// Відповідь GET /board/titles/<id>/play?release=<роздача>.
+export type PlayReply = (release: string) => Reply | Promise<Reply>;
+
+// Картка тайтла, що є на телевізорі, питає про відтворення одразу: типово тайтл готовий, перекодування не потрібне.
+export async function mockPlay(page: Page, card: TitleCard, reply: PlayReply = () => ({ json: ready() })): Promise<void> {
+  await mockGet(page, `/board/titles/${card.id}/play`, (url) => reply(url.searchParams.get("release") ?? ""));
+}
+
 // Відкриває картку напряму за адресою й чекає, доки вона намалюється. `current` — що віддає кожне читання картки
-// (типово та сама `card`). Повертає адреси читань картки по порядку.
-export async function openTitle(page: Page, card: TitleCard, current: () => TitleCard = () => card): Promise<URL[]> {
+// (типово та сама `card`), `play` — що відповідати про відтворення. Повертає адреси читань картки по порядку.
+export async function openTitle(page: Page, card: TitleCard, current: () => TitleCard = () => card, play?: PlayReply): Promise<URL[]> {
   const reads: URL[] = [];
   await mockPosters(page);
+  await mockPlay(page, card, play);
   await mockGet(page, `/board/titles/${card.id}`, (url) => {
     reads.push(url);
     return { json: current() };

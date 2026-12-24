@@ -137,6 +137,10 @@ export const jellyfin = {
   refreshes: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).refreshes,
   sessions: async (): Promise<number> => (await control(`${FAKE_JELLYFIN_URL}/__requests`)).sessions,
   title: (title: Record<string, unknown>) => control(`${FAKE_JELLYFIN_URL}/__titles`, title),
+  /** Предмет Jellyfin для кнопки «Відтворити»: `source` — адреса потоку `.strm`, `playback.reasons` — коди перекодування. */
+  item: (item: Record<string, unknown>) => control(`${FAKE_JELLYFIN_URL}/__items`, item),
+  playbackInfos: async (): Promise<{ id: string; userId: string | null; audioStreamIndex: number | null; profile: boolean }[]> =>
+    (await control(`${FAKE_JELLYFIN_URL}/__requests`)).playbackInfos,
   searches: async (): Promise<{ kind: string; name: string | null; language: string; tmdb: string | null }[]> =>
     (await control(`${FAKE_JELLYFIN_URL}/__requests`)).searches,
 };
