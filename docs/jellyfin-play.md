@@ -2,7 +2,7 @@
 
 Перевірено 2026-12-22 на справжньому Jellyfin 12.4.0 (образ `jellyfin/jellyfin:latest`) і Chromium 161 (Playwright).
 Файли — синтетичні кліпи 3–4 с, зроблені `ffmpeg`; `.strm` вели на звичайний HTTP-сервер із Range. Сервер — 2 ядра CPU без GPU.
-Код застосунку цим документом не змінюється; кнопка на борді — окрема задача (SL-107).
+Висновки цього документа використовує кнопка «Відтворити» на картці тайтла (SL-107, [web.md](web.md#інформація-і-відтворити)): профіль браузера — `infrastructure/media/jellyfin_browser_profile.py`, запити — `infrastructure/media/jellyfin_playback.py`.
 
 ## Підсумок
 
