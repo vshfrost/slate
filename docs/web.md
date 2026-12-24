@@ -84,11 +84,9 @@
 
 - **Невідоме — `null`, порожній перелік — `[]`**: борда пише «невідомо» і «немає». Нуль лишається нулем лише там, де його справді виміряно (`seeders: 0`).
 - **Роздача — один hash.** Повторні додавання не множать роздачі, а додають рядки `history`; дані файлу беруться з найновішого додавання. Роздачі — найновіші першими; торенти поза журналом мають лише hash і назву з TorrServer чи qBittorrent, решта `null`.
-- `origin`: `slate` — є додавання; `outside` — торент є, додавань нема; `watched` — лише перегляд, роздач нема. В останніх двох історія порожня, і вкладка «Історія» каже, чому.
 - `poster` — повна копія slate (`/works/<id>/poster`), без неї `null`. `history[].who` — ім'я з чату чи `null`; `channel` — `board`, `telegram`, у старих записах `notificator`, чи `null`; `method` — `stream` чи `download`.
 - `origin`: `slate` — є додавання; `outside` — торент є, додавань нема; `watched` — лише перегляд, роздач нема; `found` — лише знайдене з листа, нічого не додано. В останніх трьох історія порожня, і вкладка «Історія» каже, чому.
 - `found` — `null` чи `{"id": "<запис листа>", "rows": [{"n": 1, "quality": "2160p WEB-DL", "ua": true, "size": 4e10, "seeders": 12}]}`. Картка показує роздачі з «Стрімити» і «Скачати» (`POST /board/waitlist/<id>/rows/<n>`) та «Ще чекаємо» (`POST …/keep`, [waitlist.md](waitlist.md#борда)).
-- `poster` — повна копія slate (`/works/<id>/poster`), без неї `null`. `history[].who` — ім'я з чату чи `null`; `channel` — `board`, `telegram`, `notificator` чи `null`; `method` — `stream` чи `download`.
 - `remux`: `done`, `clean`, `skipped`, `failed`; борда пише «готово», «не потрібен», «пропущено: кілька відеофайлів», «помилка».
 - `note` — `{text, revision}`: одна спільна нотатка тайтла (`""` і `0`, поки її не писали). `GET` і `PUT /board/titles/<id>/note` — [watched.md](watched.md#нотатка-тайтла).
 - **Живі дані роздачі** (з TorrServer і qBittorrent, не з журналу): `streaming` — торент є в TorrServer; `download` — скачування категорії `slate`: `percent` (0–100, 99 — ще не скачано), `speed` (байт/с), `eta` (секунд, `null` — невідомо), `remux` — стан авторемуксу ([remux.md](remux.md): `waiting`, `analyzing`, `remuxing`, `deferred`, `done`, `clean`, `skipped`, `failed`; `null` — ще нема). Торента нема в qBittorrent — `download: null`. Чужа категорія не показується ніде.
