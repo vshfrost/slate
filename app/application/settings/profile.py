@@ -5,6 +5,7 @@ from typing import Protocol
 
 from application.settings.desk import AppSettings, CurrentSettings
 from domain.releases.chain_profile import ChainConfig, load_chain_config
+from domain.settings.values import DEFAULT_LANGUAGES
 from domain.viewing.advisor import AdvisorConfig, load_advisor_config
 
 GIB = 1024**3
@@ -15,6 +16,7 @@ class ViewProfile:
     limit_bytes: int
     chain: ChainConfig
     advisor: AdvisorConfig
+    languages: tuple[str, ...] = DEFAULT_LANGUAGES  # мови озвучення в порядку груп
 
 
 class CurrentProfile(Protocol):
@@ -31,6 +33,7 @@ def profile_of(settings: AppSettings) -> ViewProfile:
         limit_bytes=settings.download_limit_gb * GIB,
         chain=chain,
         advisor=replace(load_advisor_config({}), client_mbps=chain.link_mbps),
+        languages=settings.languages,
     )
 
 

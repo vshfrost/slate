@@ -137,6 +137,11 @@ _LANGUAGE_CODES = _language_codes()
 QUALITIES = ("4K", "1080p", "720p")
 
 
+def short_language(code: str) -> str | None:
+    """Код мови будь-якого вигляду (`ukr`, `UK`, `fre`) → короткий ISO 639-1; невідомий — `None`."""
+    return _LANGUAGE_CODES.get(code.strip().lower())
+
+
 def parse_languages(raw: object) -> tuple[str, ...]:
     """Список кодів мов у порядку пошуку → короткі коди ISO 639-1 без повторів: `uk` і `ukr` — одна мова."""
     if not isinstance(raw, list | tuple):

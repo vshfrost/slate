@@ -43,7 +43,9 @@ from domain.search.releases import (
     split_year,
 )
 from domain.search.relevance import Fit, judge
+from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
+from domain.settings.values import DEFAULT_LANGUAGES
 from domain.viewing.advisor import AdviceRequest, advise
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
@@ -82,6 +84,8 @@ class Found:
     notes: tuple[str, ...]
     dropped: int = 0  # роздачі інших творів і сезонів
     original: str = ""  # мова оригіналу; порожньо — невідома
+    languages: tuple[str, ...] = DEFAULT_LANGUAGES
+    foreign: int = 0  # роздачі, назва яких називає лише мови не зі списку
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -201,6 +205,8 @@ class RunSearch:
             notes=found.notes,
             dropped=found.dropped,
             original=found.original,
+            languages=found.languages,
+            foreign=found.foreign,
             match=match,
             user_id=user_id,
             title=work.ua or work.en,
@@ -265,6 +271,11 @@ class RunSearch:
         wanted = [
             (r, fit) for r, fit in zip(releases, fits, strict=True) if fit != "other"
         ]
+        # Назва, що прямо називає лише чужі мови, файл не вартує перевірки.
+        listed = [
+            (r, fit) for r, fit in wanted if worth_checking(r.title, profile.languages)
+        ]
+        foreign = len(wanted) - len(listed)
         ranked = sort_by_quality(
             [
                 _Ranked(
@@ -274,7 +285,7 @@ class RunSearch:
                     r,
                     fit == "doubt",
                 )
-                for r, fit in wanted
+                for r, fit in listed
             ],
             profile.chain,
         )[:MAX_ROWS]
@@ -303,6 +314,8 @@ class RunSearch:
             notes=tuple(notes),
             dropped=len(releases) - len(wanted),
             original=original or "",
+            languages=profile.languages,
+            foreign=foreign,
         )
 
     async def _judge(
