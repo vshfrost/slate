@@ -3,9 +3,10 @@
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
-from application.install.services import ChatChannel, InstallServices
+from application.install.services import ChatChannel, InstallServices, render_units
 from bootstrap.cli import main
 from tests.support.host import FakeHost
+from tests.support.units import parse_unit, values
 
 scenarios("features/install_units.feature")
 scenarios("features/install_env.feature")
@@ -196,3 +197,44 @@ def refused(outcome: tuple[object, str], advice: str) -> None:
 @then("на сервері нічого не змінено")
 def nothing_changed(host: FakeHost, before: list[tuple[object, ...]]) -> None:
     assert state(host) == before[0]
+
+
+@given("є наявне встановлення slate без перевірки TorrServer")
+def older_install(host: FakeHost) -> None:
+    host.users.add("slate")
+    host.groups["slate"] = {"slate"}
+    for name, text in render_units().items():
+        if "torrserver-watch" not in name:
+            host.files[f"/etc/systemd/system/{name}"] = text
+    host.enabled |= {"slate-api.service", "slate-worker.service", "slate-address.timer"}
+    host.started.add("slate-address.timer")
+
+
+@then("юніт перевірки TorrServer працює від root")
+def watch_runs_as_root(host: FakeHost) -> None:
+    parsed = parse_unit(
+        host.files["/etc/systemd/system/slate-torrserver-watch.service"]
+    )
+    assert values(parsed, "Service", "User") == []
+
+
+@then("юніти api і worker працюють від slate без підвищення прав")
+def api_worker_unprivileged(host: FakeHost) -> None:
+    for name in ("slate-api", "slate-worker"):
+        text = host.files[f"/etc/systemd/system/{name}.service"]
+        parsed = parse_unit(text)
+        assert values(parsed, "Service", "User") == ["slate"]
+        for word in ("sudo", "systemctl", "polkit", "AmbientCapabilities"):
+            assert word not in text, (name, word)
+        assert not any(
+            v.startswith(("+", "!")) for v in values(parsed, "Service", "ExecStart")
+        )
+
+
+@then("жодного файлу sudoers чи polkit не записано")
+def no_privilege_files(host: FakeHost) -> None:
+    assert not [
+        path
+        for path in host.files
+        if path.startswith(("/etc/sudoers", "/etc/polkit-1", "/usr/share/polkit-1"))
+    ]
