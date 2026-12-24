@@ -105,7 +105,7 @@ jobs:
       fail-fast: false
       matrix:
         # Кожна частина піднімає власний стек; кількість частин — довжина списку.
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       # Адресу й токен кешу GitHub Actions бачать лише actions, не run-кроки: без них ci.sh не кешує образ slate.

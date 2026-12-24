@@ -13,6 +13,13 @@ x-slate-env: &slate-env
   SLATE_TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
   # Адресу Bot API (вона зашита в адаптері) на фейк підміняють e2e/telegram/run.py і runInApp.
   E2E_TELEGRAM_API: http://fake-telegram:8081
+  # Паузи застосунку коротші, ніж типові (app/bootstrap/settings.py): тести на них не чекають.
+  # Задачі на майбутній час, зокрема повтори, воркер бачить лише за таймером опитування.
+  SLATE_WORKER_POLL_SECONDS: "1"
+  SLATE_DOWNLOAD_CHECK_SECONDS: "2"
+  # Довше, ніж триває пошук: перш ніж піде перший повтор, Telegram у тесті встигає відмовити обом подіям.
+  SLATE_DELIVERY_RETRY_BASE_SECONDS: "5"
+  SLATE_SPEED_MEASURE_SECONDS: "1"
 # Страховка: до справжнього Telegram жоден процес стека не дійде, навіть без підміни.
 x-no-real-telegram: &no-real-telegram
   - "api.telegram.org:127.0.0.1"

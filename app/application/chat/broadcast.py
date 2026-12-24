@@ -48,6 +48,7 @@ class ChannelDelivery:
     channel: Channel
     queue: JobQueue
     clock: Clock
+    retry_base: timedelta = RETRY_BASE
 
     async def deliver(self, event_id: UUID) -> None:
         """Одразу; канал недоступний — подію доставить задача."""
@@ -101,7 +102,7 @@ class ChannelDelivery:
             event = await tx.board.get(event_id)
         if event is None:
             return
-        delay = min(RETRY_BASE * 2 ** (attempt - 1), RETRY_MAX)
+        delay = min(self.retry_base * 2 ** (attempt - 1), RETRY_MAX)
         await self.queue.enqueue(
             DELIVER_JOB,
             {
