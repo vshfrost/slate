@@ -3,6 +3,7 @@
 from collections.abc import Awaitable, Callable, Mapping
 from contextlib import AbstractAsyncContextManager, nullcontext
 from dataclasses import dataclass, field, replace
+from datetime import timedelta
 from uuid import UUID
 
 from application.download import replies
@@ -77,6 +78,7 @@ class DownloadRelease:
     profile: CurrentProfile
     temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
     remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
+    check_every: timedelta = CHECK_EVERY  # через скільки перша перевірка скачування
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
     works: LinkWork | None = None  # без нього додавання не звʼязується з твором
@@ -182,7 +184,7 @@ class DownloadRelease:
                         Channel.parse(payload.get("channel")),
                     ),
                     unique_key=f"ready:{view_id.hex}:0",
-                    run_at=self.clock.now() + CHECK_EVERY,
+                    run_at=self.clock.now() + self.check_every,
                 )
                 if self.remux is not None:
                     await self.remux.expect(source.info_hash)

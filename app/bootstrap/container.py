@@ -9,6 +9,7 @@ import logging
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -162,6 +163,7 @@ def build_container(settings: Settings) -> Container:
     chat_channel = _channel_of(settings)
     access_log = LoggingAccessLog()
     queue = PostgresJobQueue(engine, clock)
+    check_every = timedelta(seconds=settings.download_check_seconds)
     settings_desk = SettingsDesk(uow=unit_of_work, clock=clock)
     # Ліміт місця й профіль ТВ читаються з бази щоразу: зміна діє без перезапуску (docs/setup.md).
     # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
@@ -175,6 +177,7 @@ def build_container(settings: Settings) -> Container:
             channel=chat_channel,
             queue=queue,
             clock=clock,
+            retry_base=timedelta(seconds=settings.delivery_retry_base_seconds),
         )
     )
     messenger = Broadcast(
@@ -223,6 +226,7 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         profile=profile,
         temporary=temporary_torrents,
+        speed_seconds=settings.speed_measure_seconds,
     )
     now_list = NowList(
         streamer=torrserver,
@@ -463,6 +467,7 @@ def build_container(settings: Settings) -> Container:
             fulfilled=added,
             works=link_work,
             turn=asyncio.Lock(),
+            check_every=check_every,
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,
@@ -472,6 +477,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             viewing=unit_of_work,
             remux=auto_remux,
+            check_every=check_every,
         ),
         now_list=now_list,
         remove_stream=RemoveStream(
@@ -554,6 +560,7 @@ def build_container(settings: Settings) -> Container:
             starter=start_torrent_file,
             temporary=temporary_torrents,
             warn=logger.warning,
+            speed_seconds=settings.speed_measure_seconds,
         ),
         clean_torrent_file=CleanTorrentFile(
             uow=unit_of_work,
