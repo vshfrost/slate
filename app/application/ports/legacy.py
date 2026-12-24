@@ -7,6 +7,7 @@ from typing import Protocol
 
 from application.ports.played import PlayedRepository
 from application.ports.series import SeriesRepository
+from application.ports.settings import SettingsRepository
 from application.ports.unit_of_work import UnitOfWork
 from application.ports.users import UserRepository
 from application.ports.viewing import ViewingRepository
@@ -74,6 +75,9 @@ class LegacyData:
 
 
 class LegacyUnitOfWork(UnitOfWork, Protocol):
+    @property
+    def settings(self) -> SettingsRepository: ...
+
     @property
     def users(self) -> UserRepository: ...
 

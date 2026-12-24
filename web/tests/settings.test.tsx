@@ -18,6 +18,9 @@ const SAVED = {
   download_limit_gb: 70,
   tv_dolby_vision: true,
   tv_max_mbps: 150,
+  languages: ["uk", "ru"],
+  min_quality: "1080p",
+  screeners: false,
 };
 
 const account = () => ({
@@ -70,6 +73,11 @@ const SERIES = ["Нові серії · перевірка 1", "Нові сер�
 const LIMIT = "Ліміт скачувань, ГБ";
 const TV_DV = "Телевізор показує Dolby Vision";
 const TV_MBPS = "Найбільший бітрейт телевізора, Мбіт/с";
+const LANGS = "Мови пошуку";
+const NEW_LANG = "Нова мова";
+const QUALITY = "Найнижча якість";
+const SCREENERS = "Шукати екранки";
+const shownLanguages = () => within(screen.getByRole("list", { name: LANGS })).getAllByRole("listitem").map((item) => item.textContent);
 const type = (label: string, value: string) => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
@@ -139,6 +147,9 @@ describe("форма налаштувань", () => {
       download_limit_gb: 70,
       tv_dolby_vision: true,
       tv_max_mbps: 150,
+      languages: ["uk", "ru"],
+      min_quality: "1080p",
+      screeners: false,
     });
     expect(fact("Вимкнені трекери")).toHaveTextContent("Toloka");
     expect(fact("Лист очікування")).toHaveTextContent("Щодня о 07:30 і 19:00");
@@ -344,5 +355,150 @@ describe("форма налаштувань", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
     expect(await dialog.findByText("Не вдалося зберегти. Спробуйте ще раз.")).toBeVisible();
     expect(dialog.getByLabelText(WAIT[0] ?? "")).toHaveValue("07:30");
+  });
+
+  it("мови, найнижча якість і екранки — з чинними значеннями, мови в збереженому порядку", async () => {
+    setup({ reads: [form({ settings: { ...SAVED, languages: ["en", "uk", "ru"], min_quality: "720p", screeners: true } })] });
+    const dialog = await edit();
+    expect(shownLanguages()).toEqual([
+      expect.stringContaining("Англійська"),
+      expect.stringContaining("Українська"),
+      expect.stringContaining("Російська"),
+    ]);
+    expect(dialog.getByRole("combobox", { name: QUALITY })).toHaveValue("720p");
+    expect(dialog.getByRole("checkbox", { name: SCREENERS })).toBeChecked();
+  });
+
+  it("якість можна вибрати лише з 4K, 1080p і 720p", async () => {
+    setup();
+    const dialog = await edit();
+    const options = within(dialog.getByRole("combobox", { name: QUALITY })).getAllByRole("option").map((option) => option.textContent);
+    expect(options).toEqual(["4K", "1080p", "720p"]);
+  });
+
+  it("мову додають: вона стає в кінець списку й іде в запиті", async () => {
+    const { puts } = setup();
+    const dialog = await edit();
+    await userEvent.selectOptions(dialog.getByRole("combobox", { name: NEW_LANG }), "Англійська");
+    await userEvent.click(dialog.getByRole("button", { name: "Додати мову" }));
+    expect(shownLanguages()).toHaveLength(3);
+    expect(shownLanguages()[2]).toContain("Англійська");
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(puts()).toHaveLength(1); });
+    expect(puts()[0]?.body).toMatchObject({ languages: ["uk", "ru", "en"] });
+  });
+
+  it("мова, що вже в списку, не пропонується для додавання вдруге", async () => {
+    setup();
+    const dialog = await edit();
+    const options = within(dialog.getByRole("combobox", { name: NEW_LANG })).getAllByRole("option").map((option) => option.textContent);
+    expect(options).not.toContain("Українська");
+    expect(options).not.toContain("Російська");
+    expect(options).toContain("Англійська");
+  });
+
+  it("мову прибирають: решта лишається в порядку", async () => {
+    const { puts } = setup({ reads: [form({ settings: { ...SAVED, languages: ["uk", "ru", "en"] } })] });
+    const dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Прибрати Російська" }));
+    expect(shownLanguages()).toHaveLength(2);
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(puts()).toHaveLength(1); });
+    expect(puts()[0]?.body).toMatchObject({ languages: ["uk", "en"] });
+  });
+
+  it("мову переставляють нижче й вище", async () => {
+    const { puts } = setup({ reads: [form({ settings: { ...SAVED, languages: ["uk", "ru", "en"] } })] });
+    const dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Нижче Українська" }));
+    expect(shownLanguages()[0]).toContain("Російська");
+    await userEvent.click(dialog.getByRole("button", { name: "Вище Англійська" }));
+    expect(shownLanguages().map((line) => line.slice(0, 5))).toEqual(["Росій", "Англі", "Украї"]);
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(puts()).toHaveLength(1); });
+    expect(puts()[0]?.body).toMatchObject({ languages: ["ru", "en", "uk"] });
+  });
+
+  it("перша мова не йде вище, остання — нижче", async () => {
+    setup();
+    const dialog = await edit();
+    expect(dialog.getByRole("button", { name: "Вище Українська" })).toBeDisabled();
+    expect(dialog.getByRole("button", { name: "Нижче Російська" })).toBeDisabled();
+  });
+
+  it("мова, якої нема в короткому переліку, показується кодом і зберігається", async () => {
+    const { puts } = setup({ reads: [form({ settings: { ...SAVED, languages: ["uk", "nl"] } })] });
+    const dialog = await edit();
+    expect(shownLanguages()[1]).toContain("nl");
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(puts()).toHaveLength(1); });
+    expect(puts()[0]?.body).toMatchObject({ languages: ["uk", "nl"] });
+  });
+
+  it("усі мови прибрано → пояснення біля списку, на сервер нічого не йде", async () => {
+    const { puts } = setup();
+    const dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Прибрати Українська" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Прибрати Російська" }));
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    expect(screen.getByRole("list", { name: LANGS })).toHaveAccessibleDescription("Залишіть хоча б одну мову.");
+    expect(puts()).toHaveLength(0);
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
+  it("«Зберегти» надсилає якість і екранки, кабінет показує мови, якість і екранки", async () => {
+    const saved = { ...SAVED, languages: ["en", "uk"], min_quality: "4K", screeners: true };
+    const { puts } = setup({ put: [json(form({ revision: "r2", settings: saved }))] });
+    const dialog = await edit();
+    await userEvent.selectOptions(dialog.getByRole("combobox", { name: QUALITY }), "4K");
+    await userEvent.click(dialog.getByRole("checkbox", { name: SCREENERS }));
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    expect(puts()[0]?.body).toMatchObject({ min_quality: "4K", screeners: true });
+    expect(fact(LANGS)).toHaveTextContent("Англійська, Українська");
+    expect(fact(QUALITY)).toHaveTextContent("4K");
+    expect(fact("Екранки")).toHaveTextContent("Шукати");
+  });
+
+  it("кабінет показує мови, якість і екранки до редагування", async () => {
+    setup();
+    await screen.findByRole("button", { name: "Редагувати" });
+    expect(fact(LANGS)).toHaveTextContent("Українська, Російська");
+    expect(fact(QUALITY)).toHaveTextContent("1080p");
+    expect(fact("Екранки")).toHaveTextContent("Не шукати");
+  });
+
+  it("сервер відмовив щодо мов (422) → його текст біля списку мов", async () => {
+    const message = "Невідомий код мови «xx»";
+    const refusal = json({ code: "invalid_value", message, field_errors: [{ field: "languages", message }], correlation_id: "x" }, 422);
+    setup({ put: [refusal] });
+    const dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(screen.getByRole("list", { name: LANGS })).toHaveAccessibleDescription(message); });
+  });
+
+  it("сервер відмовив щодо якості (422) → його текст біля поля якості", async () => {
+    const message = "Найнижча якість — 4K, 1080p або 720p";
+    const refusal = json({ code: "invalid_value", message, field_errors: [{ field: "min_quality", message }], correlation_id: "x" }, 422);
+    setup({ put: [refusal] });
+    const dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    expect(await dialog.findByRole("combobox", { name: QUALITY })).toHaveAccessibleDescription(message);
+  });
+
+  it("«Скасувати» повертає мови, якість і екранки, нічого не надсилає", async () => {
+    const { puts } = setup();
+    let dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Прибрати Російська" }));
+    await userEvent.selectOptions(dialog.getByRole("combobox", { name: QUALITY }), "720p");
+    await userEvent.click(dialog.getByRole("checkbox", { name: SCREENERS }));
+    await userEvent.click(dialog.getByRole("button", { name: "Скасувати" }));
+    expect(puts()).toHaveLength(0);
+    expect(fact(LANGS)).toHaveTextContent("Українська, Російська");
+    expect(fact(QUALITY)).toHaveTextContent("1080p");
+    dialog = await edit();
+    expect(shownLanguages()).toHaveLength(2);
+    expect(dialog.getByRole("combobox", { name: QUALITY })).toHaveValue("1080p");
+    expect(dialog.getByRole("checkbox", { name: SCREENERS })).not.toBeChecked();
   });
 });

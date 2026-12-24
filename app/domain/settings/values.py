@@ -16,6 +16,9 @@ REMUX_DV = "remux_dv"
 DOWNLOAD_LIMIT_GB = "download_limit_gb"
 TV_DOLBY_VISION = "tv_dolby_vision"
 TV_MAX_MBPS = "tv_max_mbps"
+LANGUAGES = "languages"
+MIN_QUALITY = "min_quality"
+SCREENERS = "screeners"
 
 PAIR = 2
 DEFAULT_TIMES = (time(9), time(18))
@@ -99,3 +102,11 @@ def parse_positive_int(field: str, raw: object) -> int:
             field, f"Потрібне ціле число більше нуля, а не «{raw}»: наприклад 70"
         )
     return raw
+
+
+def parse_languages(raw: object) -> tuple[str, ...]:
+    raise NotImplementedError
+
+
+def parse_quality(raw: object) -> str:
+    raise NotImplementedError

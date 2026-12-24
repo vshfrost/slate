@@ -143,14 +143,59 @@ def stored_no_trackers(portal: BlockingPortal, desk: SettingsDesk) -> None:
     assert portal.call(desk.current).disabled_trackers == frozenset()
 
 
+@then(parsers.parse('в базі мови "{codes}"'))
+def stored_languages(portal: BlockingPortal, desk: SettingsDesk, codes: str) -> None:
+    assert " ".join(portal.call(desk.current).languages) == codes
+
+
+@then(parsers.parse("в базі найнижча якість {quality}"))
+def stored_quality(portal: BlockingPortal, desk: SettingsDesk, quality: str) -> None:
+    assert portal.call(desk.current).min_quality == json.loads(quality)
+
+
+@then(parsers.parse("в базі екранки {state}"))
+def stored_screeners(portal: BlockingPortal, desk: SettingsDesk, state: str) -> None:
+    assert portal.call(desk.current).screeners == (state == "увімкнено")
+
+
+@when(
+    parsers.parse(
+        'людина одним запитом змінює мови на {languages} і якість на "{quality}"'
+    )
+)
+def change_languages_and_quality(
+    portal: BlockingPortal,
+    desk: SettingsDesk,
+    outcome: Outcome,
+    languages: str,
+    quality: str,
+) -> None:
+    async def run() -> None:
+        try:
+            await desk.change(
+                {"languages": json.loads(languages), "min_quality": quality}
+            )
+        except InvalidValue as refusal:
+            outcome.refusal = refusal
+
+    portal.call(run)
+
+
 @given(parsers.parse('людина змінює "{key}" на "{value}"'))
 def change(portal: BlockingPortal, desk: SettingsDesk, key: str, value: str) -> None:
     portal.call(desk.change, {key: value})
 
 
 @given(parsers.parse('людина ставить "{key}" у {value}'))
+@when(parsers.parse('людина ставить "{key}" у {value}'))
 def put_json(portal: BlockingPortal, desk: SettingsDesk, key: str, value: str) -> None:
-    portal.call(desk.change, {key: json.loads(value)})
+    async def run() -> None:
+        try:
+            await desk.change({key: json.loads(value)})
+        except InvalidValue as refusal:
+            raise AssertionError(f"значення не прийнято: {refusal.message}") from None
+
+    portal.call(run)
 
 
 @when(parsers.parse("людина змінює {key} на {value}"))

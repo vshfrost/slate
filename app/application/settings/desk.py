@@ -47,6 +47,9 @@ class AppSettings:
     download_limit_gb: int = DEFAULT_DOWNLOAD_LIMIT_GB
     tv_dolby_vision: bool = True
     tv_max_mbps: int = DEFAULT_TV_MAX_MBPS
+    languages: tuple[str, ...] = ()
+    min_quality: str = ""
+    screeners: bool = False
     # Коли людина востаннє міняла час (чи зону) розкладу; слоти до цього моменту не наздоганяють.
     wait_since: datetime | None = None
     series_since: datetime | None = None

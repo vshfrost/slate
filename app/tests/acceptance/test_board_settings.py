@@ -23,6 +23,7 @@ scenarios("features/board_settings.feature")
 PATH = "/board/settings"
 ACCOUNT = "/board/account"
 PROFILE_KEYS = ("download_limit_gb", "tv_dolby_vision", "tv_max_mbps")
+SEARCH_KEYS = ("languages", "min_quality", "screeners")
 SECRETS = {
     "prowlarr_api_key": "PROWLARR-KEY-SECRET",
     "qbit_password": "QBIT-PASSWORD-SECRET",
@@ -192,8 +193,10 @@ def _body(
     if not trackers:
         del body["disabled_trackers"]
     for key, text in rows[1:]:
-        if key in ("remux", "remux_dv", "tv_dolby_vision"):
+        if key in ("remux", "remux_dv", "tv_dolby_vision", "screeners"):
             body[key] = YES[text]
+        elif key == "languages":
+            body[key] = [] if text == "немає" else text.split()
         elif key in ("download_limit_gb", "tv_max_mbps"):
             body[key] = _number(text)
         elif key in ("wait_times", "series_times", "disabled_trackers"):
@@ -231,7 +234,7 @@ def status_is(world: World, status: int) -> None:
 
 
 def _row_matches(shown: dict[str, Any], row: list[str]) -> None:
-    own = {key: shown[key] for key in shown if key not in PROFILE_KEYS}
+    own = {key: shown[key] for key in shown if key not in PROFILE_KEYS + SEARCH_KEYS}
     assert own == {
         "disabled_trackers": [] if row[0] == "немає" else row[0].split(", "),
         "wait_times": row[1].split(),
@@ -251,6 +254,32 @@ def profile_in_response(world: World, datatable: list[list[str]]) -> None:
         "tv_dolby_vision": YES[row[1]],
         "tv_max_mbps": int(row[2]),
     }
+
+
+@then("мови, якість і екранки у відповіді:")
+def search_in_response(world: World, datatable: list[list[str]]) -> None:
+    row = datatable[1]
+    shown = world.body()["settings"]
+    assert {key: shown.get(key) for key in SEARCH_KEYS} == {
+        "languages": row[0].split(),
+        "min_quality": row[1],
+        "screeners": YES[row[2]],
+    }
+
+
+@then(parsers.parse('в базі мови "{codes}"'))
+def stored_languages(world: World, codes: str) -> None:
+    assert " ".join(_current(world).languages) == codes
+
+
+@then(parsers.parse('в базі найнижча якість "{quality}"'))
+def stored_quality(world: World, quality: str) -> None:
+    assert _current(world).min_quality == quality
+
+
+@then(parsers.parse("в базі екранки {state}"))
+def stored_screeners(world: World, state: str) -> None:
+    assert _current(world).screeners == (state == "увімкнено")
 
 
 @then(parsers.parse("в базі ліміт скачувань {gb:d} ГБ"))

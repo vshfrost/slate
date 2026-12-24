@@ -21,7 +21,7 @@ const account = (qbittorrent: unknown) => ({
   qbittorrent,
   disk: null,
   telegram: { connected: false, group: null, bot: null, command: "slate setup telegram" },
-  settings: { disabled_trackers: [], wait_times: ["09:00"], series_times: ["08:00"], timezone: "Europe/Kyiv", remux: true, remux_dv: false, download_limit_gb: 70, tv_dolby_vision: true, tv_max_mbps: 150 },
+  settings: { disabled_trackers: [], wait_times: ["09:00"], series_times: ["08:00"], timezone: "Europe/Kyiv", remux: true, remux_dv: false, download_limit_gb: 70, tv_dolby_vision: true, tv_max_mbps: 150, languages: ["uk", "ru"], min_quality: "1080p", screeners: false },
   problems: [],
 });
 
