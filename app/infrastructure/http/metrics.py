@@ -105,14 +105,14 @@ class _Exposition(Collector):
             if app.file_bytes is not None:
                 memory.add_metric([app.app, "file"], app.file_bytes)
             restarts.add_metric([app.app, "crash"], app.crashes)
-            for key, value in (
+            for key, counted in (
                 ("disk_read", app.disk_read_bytes),
                 ("disk_written", app.disk_written_bytes),
                 ("network_receive", app.network_receive_bytes),
                 ("network_transmit", app.network_transmit_bytes),
             ):
-                if value is not None:
-                    traffic[key].add_metric([app.app], value)
+                if counted is not None:
+                    traffic[key].add_metric([app.app], counted)
         watching = any(app.app == TORRSERVER_APP for app in data.apps)
         if watching:
             restarts.add_metric([TORRSERVER_APP, "hang"], data.watch.hangs)
