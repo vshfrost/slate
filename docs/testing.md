@@ -151,6 +151,9 @@ npm --prefix web run test:browser      # Playwright: сам збирає бор�
 Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
 `check.sh` не запускає Playwright (ні борди, ні E2E): змінений spec прожени сам
 (`cd web && npx playwright test tests/browser/<x>.spec.ts`; E2E — на піднятому стеку) або напиши в PR, що не запускав.
+Змінив лише `.feature` → `check.sh` не запустить і BDD: знайди його файл тестів (`grep -l <x>.feature
+app/tests/acceptance/test_*.py`) і прожени `infra/ci/check.sh app/tests/acceptance/test_<y>.py` (з аргументами red-check
+пропускається).
 **Запусти `infra/ci/check.sh` без аргументів перед першим push**: він виконує й red-check, а до push коміти ще можна
 переписати. Спершу закоміть зміни — red-check дивиться на коміти, не на робочу копію. Якщо Postgres для BDD не піднявся,
 скрипт падає й називає причину рядком «Postgres для BDD не піднявся».
