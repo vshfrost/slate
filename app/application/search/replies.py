@@ -81,10 +81,10 @@ def _release_title(number: int) -> str:
     return f"Роздача {number}"
 
 
-def already_have(number: int, row: SearchRow) -> OutgoingMessage:
+def already_have(row: SearchRow) -> OutgoingMessage:
     """Роздача вже на стрімі чи в скачуваннях: дубля не додаємо."""
     return OutgoingMessage(
-        title=_release_title(number),
+        title=screen_text(row),
         text="\n".join([row.owned, row.title, "Нічого додавати не треба."]),
         local=True,
     )
@@ -339,6 +339,8 @@ def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
 
     tail = [f"трейлери: {record.trailers}"] if record.trailers else []
     tail += [f"⚠️ {note}" for note in record.notes]
+    if is_checking(record):
+        tail.append(CHECKING)
     blocks = [[title, *(line(e) for e in group)] for title, group in layout.groups]
     if not blocks:
         blocks = [[nothing_shown(record)]]
@@ -346,6 +348,12 @@ def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
 
 
 NO_LANGUAGE = "Роздач потрібними мовами нема."
+CHECKING = "⏳ Перевірка триває"
+
+
+def is_checking(record: SearchRecord) -> bool:
+    """Чи є ще роздачі, яких не перевірено: видача ще може змінитися."""
+    return any(not row.check for row in record.rows)
 
 
 def nothing_shown(record: SearchRecord) -> str:

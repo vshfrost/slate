@@ -85,7 +85,7 @@ class SearchClicks:
         """Номер роздачі: стрім чи скачування одразу."""
         row = await self._with_owned(record.rows[number - 1])
         if row.owned:
-            await self.messenger.send(replies.already_have(number, row))
+            await self.messenger.send(replies.already_have(row))
         else:
             await self._start(action, record, number, user_id, channel)
 
@@ -117,8 +117,13 @@ class SearchClicks:
     ) -> None:
         stream = action is Action.STREAM
         adding = stream_replies.adding if stream else replies.downloading
+        # Номер у видачі міг зсунутися, тож відповідь називає якість роздачі, а не номер.
         sent = await self.messenger.send(
-            replace(adding(number), subject=Subject(SubjectKind.SEARCH, record.id.hex))
+            replace(
+                adding(number),
+                title=replies.screen_text(record.rows[number - 1]),
+                subject=Subject(SubjectKind.SEARCH, record.id.hex),
+            )
         )
         job = STREAM_JOB if stream else DOWNLOAD_JOB
         # Ключ — на хвилину: подвійне натискання додає один раз, а повтор після відмови можливий.

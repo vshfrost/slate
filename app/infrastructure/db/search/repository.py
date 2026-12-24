@@ -49,6 +49,7 @@ class SqlAlchemySearchRepository:
                     "below": record.below,
                     "min_quality": record.min_quality,
                     "screeners": record.screeners,
+                    "shown": record.shown,
                 },
             )
         )
@@ -85,4 +86,5 @@ class SqlAlchemySearchRepository:
             below=row.data.get("below", 0),
             min_quality=row.data.get("min_quality", DEFAULT_MIN_QUALITY),
             screeners=row.data.get("screeners", False),
+            shown=row.data.get("shown", ""),
         )
