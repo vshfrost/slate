@@ -1,8 +1,6 @@
-# Кеш шарів образу slate у кеші GitHub Actions. Накладку підключає лише infra/ci/ci.sh, коли workflow дав
-# адресу й токен кешу (docs/testing.md).
+# Читання кешу шарів образу slate з кешу GitHub Actions. Накладку підключає лише infra/ci/ci.sh на машині GitHub,
+# коли workflow дав адресу й токен кешу (docs/testing.md).
 services:
   app:
     build:
       cache_from: ["type=gha,scope=slate-e2e"]
-      # mode=max — і проміжні стадії (залежності Python, борда). Збій запису кешу збірку не валить.
-      cache_to: ["type=gha,scope=slate-e2e,mode=max,ignore-error=true"]

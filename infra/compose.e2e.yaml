@@ -4,8 +4,8 @@
 # не публікується; порти мають лише app і фейки: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
 # TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086, TVmaze на 18087, Wikidata на 18088 (тест задає, що вони віддають, і читає запити).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
-# Образи — з дзеркала офіційних образів (Amazon ECR Public), а не напряму з Docker Hub: його збій не валить E2E.
-x-node-image: &node-image public.ecr.aws/docker/library/node:24.21.0-alpine
+# Образи — з дзеркала Docker Hub від Google (mirror.gcr.io), а не напряму з Docker Hub: його збій не валить E2E.
+x-node-image: &node-image mirror.gcr.io/library/node:24.21.0-alpine
 x-slate-env: &slate-env
   SLATE_ENVIRONMENT: test
   SLATE_CHAT_CHANNEL: telegram
@@ -19,7 +19,7 @@ x-no-real-telegram: &no-real-telegram
 
 services:
   postgres:
-    image: public.ecr.aws/docker/library/postgres:18.6-trixie # той самий тег, що в compose.yaml
+    image: mirror.gcr.io/library/postgres:18.6-trixie # той самий тег, що в compose.yaml
     ports: !reset []
     # Часті перевірки здоров'я тут і нижче — щоб тести не чекали на старт стека.
     healthcheck:
@@ -51,7 +51,7 @@ services:
     build:
       args:
         NODE_IMAGE: *node-image
-        PYTHON_IMAGE: public.ecr.aws/docker/library/python:3.14.8-slim-trixie
+        PYTHON_IMAGE: mirror.gcr.io/library/python:3.14.8-slim-trixie
     environment: *slate-env
     extra_hosts: *no-real-telegram
     ports: !override
