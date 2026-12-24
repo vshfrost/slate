@@ -87,10 +87,11 @@ class CheckWaiting:
     messenger: Messenger
     ids: IdGenerator
     profile: CurrentProfile
-    warn: Callable[[str], None] | None = None
+    # Нечитна роздача: сюди йде рядок для логу.
+    warn: Callable[[str], None] = lambda _: None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — до наступного слота."""
+        """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — пробує інші роздачі."""
         entry_id = UUID(hex=str(payload["wait_id"]))
         async with self.uow() as tx:
             entry = await tx.waitlist.get(entry_id)
@@ -134,8 +135,9 @@ class CheckWaiting:
     async def _decide(
         self, entry: WaitEntry, rows: list[SearchRow], profile: ViewProfile
     ) -> Decision | None:
-        """Перевіряє файли й вирішує; `None` — файл не вдалося перевірити."""
+        """Перевіряє файли й вирішує; `None` — жоден файл не вдалося перевірити."""
         checked: dict[str, FileVerdict] = {}
+        unread = False
         for _ in range(MAX_CHECKS):
             picks = _picks(entry, rows)
             todo = next_checks(
@@ -145,10 +147,18 @@ class CheckWaiting:
                 break
             index = int(todo[0])
             check = await self.check_file.execute(rows[index])
-            if check.analysis.verdict is Verdict.UNKNOWN:
-                return None
+            # Нечитна роздача стає непотрібною (`unwanted`): її не перевіряють і не пропонують.
             rows[index] = await self.check_file.apply(rows[index], check)
+            if check.analysis.verdict is Verdict.UNKNOWN:
+                unread = True
+                self.warn(
+                    f"Лист, «{entry.name}»: файл роздачі не перевірено — {check.reason}"
+                )
+                continue
             checked[todo[0]] = _VERDICTS[check.analysis.verdict]
+        # Ліміт вичерпано самими нечитними: роздачу, якої не перевіряли, натомість не шлемо.
+        if unread and not checked:
+            return None
         return decide(
             _picks(entry, rows),
             profile.chain,
