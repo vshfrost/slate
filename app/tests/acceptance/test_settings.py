@@ -143,6 +143,19 @@ def stored_no_trackers(portal: BlockingPortal, desk: SettingsDesk) -> None:
     assert portal.call(desk.current).disabled_trackers == frozenset()
 
 
+@then("slate.env не має налаштувань мов, якості й екранок")
+def not_in_env() -> None:
+    names = " ".join(Settings.model_fields)
+    for word in ("language", "quality", "screener"):
+        assert word not in names
+
+
+@then("зі slate.env у базу нічого з цього не переноситься")
+def not_seeded(outcome: Outcome) -> None:
+    seeded = env_seed(_env_settings(outcome.env))
+    assert {"languages", "min_quality", "screeners"}.isdisjoint(seeded)
+
+
 @then(parsers.parse('в базі мови "{codes}"'))
 def stored_languages(portal: BlockingPortal, desk: SettingsDesk, codes: str) -> None:
     assert " ".join(portal.call(desk.current).languages) == codes
