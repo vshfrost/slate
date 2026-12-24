@@ -2,9 +2,9 @@ import type { Page } from "@playwright/test";
 
 import type { Play, TitleCard } from "../../src/title/types";
 import { mockServicePage } from "./support/account";
-import { recordFetches, rendered } from "./support/page";
+import { recordFetches, rendered, stopClock } from "./support/page";
 import { expect, test, type Reply } from "./support/test";
-import { cardOf, full, JELLYFIN, openTitle, ready, type PlayReply } from "./support/title";
+import { cardOf, full, JELLYFIN, nextPoll, openTitle, ready, type PlayReply } from "./support/title";
 
 // Сторінка Jellyfin у новій вкладці — заглушка: до справжньої адреси нічого не йде.
 const JELLYFIN_SITE = "http://192.168.1.20:8096/";
@@ -78,6 +78,18 @@ test.describe("картка: «Відтворити»", () => {
     await expect(playLink(page)).toHaveCount(0);
     expect(await fetches("GET", "/board/titles/t1/play")).toBe(0);
     expect(asked).toEqual([]);
+  });
+
+  test("тайтл прибрали з телевізора, поки картка відкрита → кнопка стає неактивною з поясненням", async ({ page }) => {
+    await stopClock(page);
+    let card = cardOf();
+    await openTitle(page, card, () => card);
+    await expect(playLink(page)).toHaveAttribute("href", JELLYFIN);
+    card = cardOf({ available: false });
+    await nextPoll(page);
+    await expect(playButton(page)).toBeDisabled();
+    await expect(text(page, "Уже немає на телевізорі")).toBeVisible();
+    await expect(playLink(page)).toHaveCount(0);
   });
 
   test("Jellyfin ще не бачить тайтл → кнопка неактивна з поясненням", async ({ page }) => {
