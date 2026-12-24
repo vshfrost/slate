@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 
 import type { Work } from "../../src/search/types";
-import { bodies, mockSend, openBoard, row, searchView, spyFetch, stopClock } from "./support/search";
-import { expect, mockGet, test, type Reply } from "./support/test";
+import { spyFetch, stopClock } from "./support/page";
+import { openBoard, row, searchView } from "./support/search";
+import { bodies, expect, mockGet, mockSend, test, type Reply } from "./support/test";
 import { mockWall } from "./support/wall";
 
 const POLL_MS = 2000;

@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { TitleCard } from "../../src/title/types";
+import { stopClock } from "./support/page";
 import { expect, mockGet, test, type Reply, type Responder } from "./support/test";
 import { cardOf } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
@@ -58,18 +59,13 @@ async function withoutTransitions(page: Page): Promise<void> {
 
 const supportsTransitions = (page: Page) => page.evaluate(() => "startViewTransition" in document);
 
-// Час стоїть: фонове оновлення стіни й картки та межа очікування картки перед переходом не спрацьовують.
-// Самі переходи браузера йдуть своїм часом.
-async function stopClock(page: Page): Promise<void> {
-  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
-}
-
 const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Дюна" });
 const close = (page: Page) => page.getByRole("region", { name: "Картка тайтла" }).getByRole("button", { name: "Закрити" });
 
 // API зі стіною з одним тайтлом і його карткою. Повертає запити стіни.
 async function mockBoard(page: Page, card: TitleCard = cardOf(), reply: Reply | Responder = { json: card }): Promise<URL[]> {
+  // Час стоїть: фонове оновлення стіни й картки та межа очікування картки перед переходом не спрацьовують.
+  // Самі переходи браузера йдуть своїм часом.
   await stopClock(page);
   const poster = card.poster === null ? null : `${card.poster}?size=small`;
   const requests = await mockWall(page, [item(1, { id: card.id, title: card.title, poster, available: card.available })]);

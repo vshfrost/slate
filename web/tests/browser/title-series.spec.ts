@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 
 import type { SeriesState } from "../../src/title/types";
-import { expect, test } from "./support/test";
-import { cardOf, full, mockPost, nextPoll, openTitle, spyWrites, stopClock } from "./support/title";
+import { spyWrites, stopClock } from "./support/page";
+import { expect, mockSend, test } from "./support/test";
+import { cardOf, full, nextPoll, openTitle } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
 
 const UNWATCH = "/board/releases/aa11/unwatch";
@@ -104,7 +105,7 @@ test.describe("картка серіалу: «Перестати стежити�
     await stopClock(page);
     const sent = await spyWrites(page);
     let card = watched();
-    await mockPost(page, UNWATCH, () => {
+    await mockSend(page, "POST", UNWATCH, () => {
       card = cardOf({ releases: [full({ hash: "aa11", series: null })] });
       return { status: 204 };
     });
@@ -135,7 +136,7 @@ test.describe("картка серіалу: «Перестати стежити�
   });
 
   test("збій сервера → сказано, стан лишається", async ({ page }) => {
-    await mockPost(page, UNWATCH, { status: 503, json: { code: "unavailable", message: "Не вдалося" } });
+    await mockSend(page, "POST", UNWATCH, { status: 503, json: { code: "unavailable", message: "Не вдалося" } });
     await openTitle(page, watched());
     await button(page, "Перестати стежити").click();
     await confirm(page).click();

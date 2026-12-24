@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { TorrentView } from "../../src/torrent/types";
-import { GB, mockSend, openBoard, rendered, spyFetch, stopClock } from "./support/search";
-import { expect, mockGet, test } from "./support/test";
+import { rendered, spyFetch, stopClock } from "./support/page";
+import { GB, openBoard } from "./support/search";
+import { expect, mockGet, mockSend, test } from "./support/test";
 import { dropOnPage, FILE_PATH, mockTorrent, torrentFile, torrentWindow, work } from "./support/torrent";
 
 const CHOICE = `${FILE_PATH}/choice`;

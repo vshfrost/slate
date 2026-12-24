@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { WallItem } from "../../src/api";
+import { rendered, stopClock } from "./support/page";
 import { expect, test } from "./support/test";
 import { item, items, mockWall, offsets, wallLinks, wallPart } from "./support/wall";
 
@@ -13,26 +14,6 @@ const scrollTo = (page: Page, edge: "top" | "bottom") =>
   page.evaluate((to) => {
     window.scrollTo(0, to === "top" ? 0 : document.documentElement.scrollHeight);
   }, edge);
-
-// Чекає кадр, у якому спрацьовують спостерігачі за прокруткою. Через IntersectionObserver,
-// а не requestAnimationFrame: той зупиняє годинник тесту.
-const rendered = (page: Page) =>
-  page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const observer = new IntersectionObserver(() => {
-          observer.disconnect();
-          resolve();
-        });
-        observer.observe(document.body);
-      }),
-  );
-
-// Час стоїть, доки тест сам його не посуне.
-async function stopClock(page: Page): Promise<void> {
-  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
-}
 
 test("прокрутка до низу → наступна частина дописується до наявних", async ({ page }) => {
   const requests = await mockWall(page, items(100));

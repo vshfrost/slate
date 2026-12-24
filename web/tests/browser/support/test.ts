@@ -1,4 +1,4 @@
-import { expect, test as base, type Page, type Request } from "@playwright/test";
+import { expect, test as base, type Page, type Request as SentRequest } from "@playwright/test";
 
 export { expect };
 
@@ -7,7 +7,7 @@ export type Reply = { status?: number; json?: unknown } | "offline";
 export type Responder = (url: URL) => Reply | Promise<Reply>;
 
 // Сторінку й файли зібраної борди віддає статичний сервер; усе інше — API.
-function isBoardFile(request: Request, board: string): boolean {
+function isBoardFile(request: SentRequest, board: string): boolean {
   const { origin, pathname } = new URL(request.url());
   if (origin !== board) return false;
   return request.resourceType() === "document" || /^\/(assets|fonts)\//.test(pathname) || pathname === "/favicon.ico";
@@ -44,3 +44,28 @@ export async function mockGet(page: Page, path: string, reply: Reply | Responder
     },
   );
 }
+
+// Запит зі зміною (POST, PUT, DELETE): mockGet підміняє лише GET. Інший метод лишається непідміненим.
+// Повертає запити по порядку.
+export async function mockSend(
+  page: Page,
+  method: "POST" | "PUT" | "DELETE",
+  path: string,
+  reply: Reply | (() => Reply | Promise<Reply>),
+): Promise<SentRequest[]> {
+  const requests: SentRequest[] = [];
+  await page.route(
+    (url) => url.pathname === path,
+    async (route) => {
+      const request = route.request();
+      if (request.method() !== method) return route.fallback();
+      requests.push(request);
+      const answer = typeof reply === "function" ? await reply() : reply;
+      if (answer === "offline") return route.abort();
+      return route.fulfill({ status: answer.status ?? 200, json: answer.json });
+    },
+  );
+  return requests;
+}
+
+export const bodies = (requests: SentRequest[]): unknown[] => requests.map((request): unknown => request.postDataJSON());

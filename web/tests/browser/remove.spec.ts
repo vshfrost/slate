@@ -1,8 +1,9 @@
 import type { Page } from "@playwright/test";
 
 import type { Release, TitleCard } from "../../src/title/types";
-import { expect, test } from "./support/test";
-import { cardOf, full, mockPost, nextPoll, openTitle, spyWrites, stopClock } from "./support/title";
+import { spyWrites, stopClock } from "./support/page";
+import { expect, mockSend, test } from "./support/test";
+import { cardOf, full, nextPoll, openTitle } from "./support/title";
 
 const QUEUED = { status: 202, json: { status: "queued" } };
 
@@ -20,7 +21,7 @@ const removed = (hash: string, mode: "stream" | "files" | "torrent") => ({ metho
 // Картка з підміненим прибиранням роздачі `hash` і журналом запитів зі зміною.
 async function open(page: Page, card: TitleCard, hash = "aa11") {
   const sent = await spyWrites(page);
-  await mockPost(page, removal(hash), QUEUED);
+  await mockSend(page, "POST", removal(hash), QUEUED);
   await openTitle(page, card);
   return sent;
 }
@@ -111,7 +112,7 @@ test.describe("яка саме роздача", () => {
     let card = two();
     await stopClock(page);
     const sent = await spyWrites(page);
-    await mockPost(page, removal("o1"), QUEUED);
+    await mockSend(page, "POST", removal("o1"), QUEUED);
     await openTitle(page, card, () => card);
     const change = (next: TitleCard) => {
       card = next;
@@ -166,7 +167,7 @@ test.describe("після прибирання", () => {
 
   test("картка оновлюється: стрім прибрано → «Доступно» зникає, тайтл лишається", async ({ page }) => {
     let card = cardOf({ available: true, releases: [streaming()] });
-    await mockPost(page, removal("aa11"), () => {
+    await mockSend(page, "POST", removal("aa11"), () => {
       card = cardOf({ available: false, releases: [full()] });
       return QUEUED;
     });
@@ -188,7 +189,7 @@ test.describe("після прибирання", () => {
 
   test("роздачі вже нема (404) → повідомлення, картка оновлюється", async ({ page }) => {
     let card = cardOf({ releases: [streaming()] });
-    await mockPost(page, removal("aa11"), () => {
+    await mockSend(page, "POST", removal("aa11"), () => {
       card = cardOf({ releases: [full()] });
       return { status: 404, json: { detail: "gone" } };
     });
@@ -200,7 +201,7 @@ test.describe("після прибирання", () => {
   });
 
   test("збій сервера → повідомлення, кнопка лишається для повтору", async ({ page }) => {
-    await mockPost(page, removal("aa11"), { status: 500, json: { detail: "boom" } });
+    await mockSend(page, "POST", removal("aa11"), { status: 500, json: { detail: "boom" } });
     await openTitle(page, cardOf({ releases: [streaming()] }));
     await button(page, "Прибрати").click();
     await answer(page, "Так").click();

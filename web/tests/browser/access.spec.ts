@@ -9,11 +9,10 @@ import {
   mockAccount,
   mockServicePage,
   openedTabs,
-  recordFetches,
-  stopClock,
   trackTabs,
   type Answer,
 } from "./support/account";
+import { recordFetches, stopClock } from "./support/page";
 import { expect, mockGet, test } from "./support/test";
 
 // Доступи Prowlarr і qBittorrent з кабінету: кнопка відкриває справжню вкладку, борда подає сигнал, поки вона відкрита.
