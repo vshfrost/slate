@@ -1,4 +1,4 @@
-import { act, render, screen, within } from "@testing-library/react";
+import { act, render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router";
 import { afterEach, describe, expect, it, vi } from "vitest";
@@ -93,7 +93,11 @@ const card = (title: string) => screen.findByRole("link", { name: new RegExp(tit
 
 afterEach(() => {
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
+
+const REFRESH_MS = 5000;
+const passRefresh = (): Promise<unknown> => act(() => vi.advanceTimersByTimeAsync(REFRESH_MS));
 
 describe("стіна: що на ній", () => {
   it("заголовок розділу є завжди, тайтли — посиланнями на картку в порядку відповіді", async () => {
@@ -218,6 +222,62 @@ describe("стіна: підвантаження під час прокрутк�
     await userEvent.setup().click(within(alert).getByRole("button", { name: "Повторити" }));
     await card("Тайтл 49$");
     expect(screen.queryByRole("alert")).not.toBeInTheDocument();
+  });
+});
+
+describe("стіна: фонове оновлення", () => {
+  it("низ стіни досягнуто під час фонового оновлення → наступна частина підвантажується без нової прокрутки", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const hundred = Array.from({ length: 100 }, (_, n) => item(n + 1));
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let fromStart = 0;
+    open(async (url) => {
+      // Другий запит від початку стіни — фонове оновлення: відповідь чекає, доки тест її не відпустить.
+      if (url.searchParams.get("offset") === "0" && ++fromStart === 2) await held;
+      return pages(hundred)(url);
+    });
+    await card("Тайтл 1$");
+    await passRefresh();
+    expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "0"]);
+    await reachBottom();
+    await act(() => {
+      release();
+      return Promise.resolve();
+    });
+    await waitFor(() => {
+      expect(requests.map((r) => r.searchParams.get("offset"))).toEqual(["0", "0", "48"]);
+    });
+    await waitFor(() => {
+      expect(within(screen.getByRole("list", { name: "Тайтли" })).getAllByRole("link")).toHaveLength(96);
+    });
+  });
+
+  it("стіна була порожня, тайтл додали → він з'являється без перезавантаження сторінки", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all: Item[] = [];
+    open(pages(all));
+    expect(await screen.findByText("Тут поки нічого немає")).toBeInTheDocument();
+    all.push(item(1, { title: "Дюна" }));
+    await passRefresh();
+    await waitFor(() => {
+      expect(screen.queryByRole("link", { name: /Дюна/ })).toBeInTheDocument();
+    });
+  });
+
+  it("зі стіни зник останній тайтл → «Тут поки нічого немає»", async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    const all = [item(1, { title: "Дюна" })];
+    open(pages(all));
+    await card("Дюна");
+    all.length = 0;
+    await passRefresh();
+    await waitFor(() => {
+      expect(screen.queryByText("Тут поки нічого немає")).toBeInTheDocument();
+    });
+    expect(screen.queryByRole("link", { name: /Дюна/ })).not.toBeInTheDocument();
   });
 });
 
