@@ -78,6 +78,8 @@ function open(path: string, responder: Responder) {
         path: new URL(url, "http://slate.test").pathname,
         body: typeof init?.body === "string" ? (JSON.parse(init.body) as unknown) : null,
       };
+      // Дзвіночок опитує сервер сам; ці тести його не перевіряють і його запитів не рахують.
+      if (call.path.startsWith("/board/notifications")) return new Response(null, { status: 404 });
       calls.push(call);
       const reply = await responder(call);
       if (reply instanceof Error) throw reply;

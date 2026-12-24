@@ -147,6 +147,8 @@ export function openAt(path: string, responder: Responder) {
     vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(raw, "http://slate.test");
+      // Дзвіночок опитує сервер сам; ці тести його не перевіряють і його запитів не рахують.
+      if (url.pathname.startsWith("/board/notifications")) return new Response(null, { status: 404 });
       requests.push(url);
       return responder(url, init);
     }),
