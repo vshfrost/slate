@@ -68,9 +68,7 @@ def units_to_restart(host: Host, slate_units: Sequence[str]) -> tuple[str, ...]:
     )
     instances = [line.split()[0] for line in listing.splitlines() if line.strip()]
     units = [
-        unit
-        for unit in accounted_units(slate_units)
-        if unit != POSTGRES_TEMPLATE
+        unit for unit in accounted_units(slate_units) if unit != POSTGRES_TEMPLATE
     ] + instances
     shown = host.run(("systemctl", "show", _PROBE, *units))
     stale = []

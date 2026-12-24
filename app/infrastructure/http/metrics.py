@@ -76,7 +76,9 @@ class _Exposition(Collector):
                 "slate_app_disk_read_bytes", "Прочитано з диска службою", labels=["app"]
             ),
             "disk_written": CounterMetricFamily(
-                "slate_app_disk_written_bytes", "Записано на диск службою", labels=["app"]
+                "slate_app_disk_written_bytes",
+                "Записано на диск службою",
+                labels=["app"],
             ),
             "network_receive": CounterMetricFamily(
                 "slate_app_network_receive_bytes",
