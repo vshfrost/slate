@@ -2697,6 +2697,11 @@ def delivered_once(messenger: FakeMessenger) -> None:
     assert len(results) == 1
 
 
+@then("результат ще не надіслано")
+def not_delivered(messenger: FakeMessenger) -> None:
+    assert [m.title for m in messenger.sent] == [ACK_TITLE]
+
+
 @then(parsers.re(r"перевірено по черзі: (?P<links>.+)$"))
 def checked_in_order(streamer: FakeStreamer, links: str) -> None:
     assert streamer.added == [info_hash_of(link) for link in _quoted(links)]
