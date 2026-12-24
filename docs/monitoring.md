@@ -34,12 +34,24 @@ curl http://<адреса сервера>:8000/metrics
 | `slate_app_up` | gauge | `app` | 1 — служба працює, 0 — увімкнена, але не працює |
 | `slate_app_cpu_seconds_total` | counter | `app` | процесорний час служби разом із дочірніми процесами (cgroup `cpu.stat`) |
 | `slate_app_memory_bytes` | gauge | `app`, `type` | `type="anon"` — власна пам'ять; `type="file"` — файловий кеш (cgroup `memory.stat`) |
+| `slate_app_disk_read_bytes_total` | counter | `app` | скільки служба прочитала з диска (`IOReadBytes` systemd) |
+| `slate_app_disk_written_bytes_total` | counter | `app` | скільки служба записала на диск (`IOWriteBytes`) |
+| `slate_app_network_receive_bytes_total` | counter | `app` | скільки служба отримала мережею (`IPIngressBytes`) |
+| `slate_app_network_transmit_bytes_total` | counter | `app` | скільки служба передала мережею (`IPEgressBytes`) |
 | `slate_app_restarts_total` | counter | `app`, `reason` | перезапуски служби, див. нижче |
 | `slate_app_last_restart_timestamp_seconds` | gauge | `app`, `reason="hang"` | коли slate востаннє перезапустив завислий TorrServer (Unix-час); поки зависань не було, рядка нема |
 | `slate_watchdog_last_run_timestamp_seconds` | gauge | `app="torrserver"` | коли перевірка завислого TorrServer востаннє завершилася (Unix-час) |
 
 Пам'ять і процесор служби без запущеного процесу (зупинена) не віддаються: є лише `slate_app_up 0` і лічильник
 перезапусків.
+
+## Диск і мережа
+
+Лічильники ведуть cgroup і BPF-облік systemd, тож вони рахують усю службу разом із дочірніми процесами й ростуть із моменту, коли облік увімкнено (службу запущено з `IOAccounting=yes` і `IPAccounting=yes`); для Prometheus важливий приріст (`rate()`), а не саме число. Служба перезапустилася — лічильник її починається з нуля, для Prometheus це звичайне скидання.
+
+- **Мережа включає обмін між апками всередині сервера:** облік IP не відрізняє зовнішній трафік від локального, тому запити slate до TorrServer, Jellyfin, qBittorrent, Prowlarr чи Postgres (зокрема через `127.0.0.1`) потрапляють і в `transmit` однієї апки, і в `receive` іншої. Розділення на домашню мережу й інтернет нема.
+- Облік для служби не ввімкнено — рядків про диск і мережу для неї нема (не `0`), решта її метрик на місці. Таких служб не лишається після `sudo slate install` і перезапуску працюючих служб ([install.md](install.md#облік-диска-й-мережі)); `slate update` доповнень не пише.
+- Зупинена служба цих рядків теж не має.
 
 ## Перезапуски
 
