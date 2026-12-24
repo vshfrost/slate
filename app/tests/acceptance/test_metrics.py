@@ -1,5 +1,6 @@
 """Кроки для features/metrics.feature."""
 
+import json
 import re
 import shutil
 import time
@@ -734,3 +735,149 @@ def real_folder_measured(world: World) -> None:
     assert size is not None
     assert free is not None
     assert 0 < free <= size
+
+
+# Дашборд і правила сповіщень
+
+_MONITORING = Path(__file__).resolve().parents[3] / "infra" / "monitoring"
+_METRIC_NAME = re.compile(r"\bslate_[a-z_]+")
+_SELECTOR = re.compile(r"\b(slate_[a-z_]+)\{([^}]*)\}")
+_LABEL_NAME = re.compile(r"(\w+)\s*(?:=~|!~|!=|=)")
+
+
+def _asset(name: str) -> str:
+    path = _MONITORING / name
+    assert path.is_file(), f"нема {path}"
+    return path.read_text(encoding="utf-8")
+
+
+def _dashboard() -> dict[str, Any]:
+    loaded = json.loads(_asset("slate-dashboard.json"))
+    assert isinstance(loaded, dict)
+    return loaded
+
+
+def _panels(items: list[dict[str, Any]]) -> Iterator[dict[str, Any]]:
+    for panel in items:
+        yield panel
+        yield from _panels(panel.get("panels", []))
+
+
+def _expressions() -> list[str]:
+    found = [
+        target["expr"]
+        for panel in _panels(_dashboard().get("panels", []))
+        for target in panel.get("targets", [])
+    ]
+    found += re.findall(r"^\s*expr:\s*(.+)$", _asset("slate-alerts.yml"), re.MULTILINE)
+    return found
+
+
+@then("кожна метрика з дашборда й правил сповіщень є у відповіді")
+def monitoring_metrics_exist(world: World) -> None:
+    exposed = {name for name, _ in _samples(world)}
+    used = set(_METRIC_NAME.findall(_asset("slate-dashboard.json")))
+    used |= set(_METRIC_NAME.findall(_asset("slate-alerts.yml")))
+    assert used
+    assert used <= exposed, sorted(used - exposed)
+
+
+@then("кожен вибір за мітками в дашборді й правилах відповідає міткам метрики")
+def monitoring_labels_exist(world: World) -> None:
+    labels: dict[str, set[str]] = {}
+    for name, key in _samples(world):
+        labels.setdefault(name, set()).update(label for label, _ in key)
+    checked = 0
+    for expr in _expressions():
+        for name, selector in _SELECTOR.findall(expr):
+            for label in _LABEL_NAME.findall(selector):
+                assert label in labels[name], (name, label)
+                checked += 1
+    assert checked
+
+
+@then('дашборд має змінні "datasource" і "app"')
+def dashboard_variables(world: World) -> None:
+    variables = {
+        item["name"]: item
+        for item in _dashboard().get("templating", {}).get("list", [])
+    }
+    assert variables["datasource"]["type"] == "datasource"
+    assert variables["datasource"]["query"] == "prometheus"
+    assert variables["app"]["type"] == "query"
+    assert "slate_app_up" in str(variables["app"]["query"])
+
+
+@then("кожен запит дашборда про апку обмежений вибраною апкою")
+def dashboard_filters_by_app(world: World) -> None:
+    exprs = [
+        target["expr"]
+        for panel in _panels(_dashboard().get("panels", []))
+        for target in panel.get("targets", [])
+    ]
+    per_app = [expr for expr in exprs if "slate_app_" in expr]
+    assert per_app
+    for expr in per_app:
+        assert 'app=~"$app"' in expr, expr
+
+
+@then(
+    "дашборд показує процесор, пам'ять, диск, мережу, стан і перезапуски апки, чергу, скачування й місце"
+)
+def dashboard_shows_all(world: World) -> None:
+    text_ = _asset("slate-dashboard.json")
+    for name in (
+        "slate_app_cpu_seconds_total",
+        "slate_app_memory_bytes",
+        "slate_app_disk_read_bytes_total",
+        "slate_app_disk_written_bytes_total",
+        "slate_app_network_receive_bytes_total",
+        "slate_app_network_transmit_bytes_total",
+        "slate_app_up",
+        "slate_dependency_up",
+        "slate_app_restarts_total",
+        "slate_jobs",
+        "slate_jobs_oldest_due_age_seconds",
+        "slate_downloads_active",
+        "slate_downloads_used_bytes",
+        "slate_downloads_limit_bytes",
+        "slate_storage_free_bytes",
+        "slate_storage_size_bytes",
+    ):
+        assert name in text_, name
+
+
+@then(parsers.parse('є правила сповіщень "{names}"'))
+def alert_rules_exist(world: World, names: str) -> None:
+    found = re.findall(
+        r"^\s*-?\s*alert:\s*(\S+)\s*$", _asset("slate-alerts.yml"), re.MULTILINE
+    )
+    assert found == [name.strip() for name in names.split(",")]
+
+
+@then("у правилах нема каналу сповіщень")
+def rules_have_no_channel(world: World) -> None:
+    lines = _asset("slate-alerts.yml").lower().splitlines()
+    text_ = "\n".join(line for line in lines if not line.lstrip().startswith("#"))
+    assert "alert:" in text_
+    for word in ("receiver", "contact", "telegram", "email", "slack", "webhook"):
+        assert word not in text_, word
+
+
+@then("правила про апки мовчать, коли апки нема")
+def rules_silent_without_app(world: World) -> None:
+    # Рядків про не встановлену апку нема, тож порівняння їх не дає; absent() лише для самого slate.
+    for expr in _expressions():
+        for inner in re.findall(r"absent\(([^)]*)\)", expr):
+            assert inner.strip() == "slate_build_info", expr
+    text_ = _asset("slate-alerts.yml")
+    assert "AppNotRunning" in text_
+    assert "slate_app_up == 0" in text_
+
+
+@then("у тексті сповіщення про перезапуск є назва апки й причина")
+def restart_text(world: World) -> None:
+    block = _asset("slate-alerts.yml").split("alert: AppRestarted", 1)[1]
+    block = re.split(r"\n\s*-?\s*alert:", block, maxsplit=1)[0]
+    assert "$labels.app" in block
+    assert "$labels.reason" in block
