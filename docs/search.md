@@ -142,7 +142,7 @@
 
 `WikidataRuntimes` (`infrastructure/media/wikidata.py`, порт `MovieRuntimes`) бере тривалість фільму з Wikidata Query Service; ключ не потрібен.
 
-1. IMDb-id фільму дає Jellyfin (`ProviderIds.Imdb`, поле `TitleMatch.imdb_id`); без нього тривалість невідома.
+1. IMDb-id фільму дає Jellyfin (`ProviderIds.Imdb`, поле `TitleMatch.imdb_id`; перевірка листа очікування бере його з `TitleCatalog.facts`, [waitlist.md](waitlist.md#перевірка)); без нього тривалість невідома.
 2. SPARQL `GET {SLATE_WIKIDATA_URL}?query=…&format=json`: `?f wdt:P345 "<imdb-id>"; wdt:P2047 ?d` — хвилини.
 3. Запит несе `User-Agent: slate/1 (https://github.com/vshfrost/slate)` — Wikidata вимагає назву клієнта. Не змінюй його на загальний.
 4. Wikidata не знає тривалості, відповіла помилкою чи не вклалась у `SLATE_WIKIDATA_TIMEOUT_SECONDS` (3 с) — тривалість

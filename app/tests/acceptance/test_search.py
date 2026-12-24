@@ -469,7 +469,7 @@ def tmdb_knows(
     catalog: FakeCatalog, title: str, language: str, other: str, poster: str
 ) -> None:
     catalog.matches[title, language] = TitleMatch(
-        tmdb_id=1, kind="movie", title=other, poster=poster
+        tmdb_id=1, kind="movie", title=other, poster=poster, imdb_id="tt1"
     )
 
 
@@ -2812,7 +2812,7 @@ def tmdb_knows_with_id(
     poster: str,
 ) -> None:
     catalog.matches[title, language] = TitleMatch(
-        tmdb_id=tmdb, kind="movie", title=other, poster=poster
+        tmdb_id=tmdb, kind="movie", title=other, poster=poster, imdb_id=f"tt{tmdb}"
     )
 
 

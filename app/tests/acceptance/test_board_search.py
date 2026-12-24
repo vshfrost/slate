@@ -170,7 +170,7 @@ def world(
 @given(parsers.parse('каталог знає "{title}" як "{other}" з постером "{poster}"'))
 def catalog_knows(catalog: FakeCatalog, title: str, other: str, poster: str) -> None:
     catalog.matches[title, "en-US"] = TitleMatch(
-        tmdb_id=1, kind="movie", title=other, poster=poster
+        tmdb_id=1, kind="movie", title=other, poster=poster, imdb_id="tt1"
     )
 
 
