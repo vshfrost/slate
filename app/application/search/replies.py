@@ -299,10 +299,7 @@ def is_settled(record: SearchRecord) -> bool:
     if not record.languages:
         return False
     groups = language_groups(
-        [
-            _candidate(row, record.min_quality, record.screeners)
-            for row in record.rows
-        ],
+        [_candidate(row, record.min_quality, record.screeners) for row in record.rows],
         record.languages,
     )
     picked = {
