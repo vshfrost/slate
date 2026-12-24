@@ -26,6 +26,20 @@ class Button:
 class SubjectKind(StrEnum):
     SEARCH = "search"  # id пошуку
     RECORD = "record"  # id запису журналу додавань
+    TITLE = "title"  # id тайтла на борді
+    WAITLIST = "wait"  # лист очікування
+
+
+class NoticeKind(StrEnum):
+    """Подія, яку борда показує в дзвіночку; решта подій лишається лише в чаті."""
+
+    DOWNLOADED = "downloaded"  # скачування готове
+    FOUND = "found"  # знахідка з листа очікування
+    EPISODES = "episodes"  # серіал оновився
+    REMUX = "remux"  # ремукс завершено, відкладено чи не вдався
+    DECIDED = "decided"  # «Виріши за мене»
+    ADD_FAILED = "add_failed"  # роздачу не додано
+    SEARCH_READY = "search_ready"  # пошук завершився
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +63,7 @@ class OutgoingMessage:
     # Список, питання «Так / Ні» чи підказка: лише в канал, де розмову відкрили, а не в усі.
     local: bool = False
     subject: Subject | None = None
+    notice: NoticeKind | None = None  # показати в дзвіночку борди
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -61,6 +76,9 @@ class MessageEdit:
     buttons: tuple[tuple[Button, ...], ...] | None = None
     # Гортання: міняє повідомлення лише в каналі, де натиснули.
     local: bool = False
+    notice: NoticeKind | None = (
+        None  # правка робить подію сповіщенням (помилка додавання)
+    )
 
 
 @dataclass(frozen=True, slots=True)
