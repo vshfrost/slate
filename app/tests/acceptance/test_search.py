@@ -124,6 +124,7 @@ scenarios(
     "features/file_check.feature",
     "features/file_early_fail.feature",
     "features/search_early_finish.feature",
+    "features/search_early_finish_all.feature",
     "features/search_number_start.feature",
     "features/search_number_advice.feature",
     "features/search_old_buttons.feature",
