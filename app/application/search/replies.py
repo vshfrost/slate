@@ -25,13 +25,11 @@ from domain.releases.file_check import Verdict
 from domain.releases.quality_sort import is_wanted
 from domain.releases.release_parse import ParsedRelease
 
-PAGE_SIZE = 8
 ROW_BUTTONS = 3  # ліміт клавіатури: кнопок у рядку
 MAX_QUERY = 100
 MAX_CAPTION = 950  # підпис фото з заголовком; ліміт Telegram 1024
 MIN_NAME = 20  # коротше назва роздачі вже нічого не каже
 ACCEPTED_TITLE = "🔎 Пошук"
-OTHERS_BUTTON = "Інші варіанти"
 
 _RES = {"2160p": "4K", "1080p": "1080p", "720p": "720p"}
 SOURCE = {
@@ -99,26 +97,6 @@ def already_adding(number: int) -> OutgoingMessage:
     )
 
 
-def question(record: SearchRecord, number: int, row: SearchRow) -> OutgoingMessage:
-    """Номер роздачі, яку рядок не радить: питаємо, що з нею робити."""
-    if not is_checked(row):
-        status = _SHORT_VERDICT[Verdict.UNKNOWN]
-    else:
-        status = " · ".join(part for part in (row.advice, *not_playable(row)) if part)
-    args: dict[str, str | int] = {"search": record.id.hex, "n": number}
-    buttons = (
-        Button("▶️ Стрім", Action.STREAM, args),
-        Button("⬇️ Скачати", Action.DOWNLOAD, args),
-        Button("Ні", Action.PAGE, {"search": record.id.hex, "page": record.page}),
-    )
-    return OutgoingMessage(
-        title=_release_title(number),
-        text="\n".join([row.title, "", status, "Стрімити, скачати чи ні?"]),
-        buttons=(buttons,),
-        local=True,
-    )
-
-
 def downloading(number: int) -> OutgoingMessage:
     return OutgoingMessage(
         title=_release_title(number), text="⏳ додаю на скачування …"
@@ -169,11 +147,6 @@ def query_title(query: str) -> str:
     return f"🔎 {short(query)}"
 
 
-def page_count(record: SearchRecord) -> int:
-    """Сторінка 1 — вибір за мовами, далі — «Інші варіанти» по `PAGE_SIZE`."""
-    return 1 + -(-len(build_layout(record).others) // PAGE_SIZE)
-
-
 def quality(res: str, hdr: str, source: str) -> str:
     """«4K Dolby Vision · WEB-DL» — для історії переглянутого."""
     screen = " ".join(w for w in (_RES.get(res, ""), "" if hdr == "SDR" else hdr) if w)
@@ -197,28 +170,12 @@ def size_text(size: int) -> str:
     return f"{gigabytes.replace('.', ',')} ГБ"
 
 
-def _line(row: SearchRow) -> str:
-    """Рядок «Інших варіантів»: якість із джерелом, вага, сідери, прапорець і порада."""
-    seeders = "?" if row.seeders < 0 else str(row.seeders)
-    words = (_RES.get(row.res, ""), "" if row.hdr == "SDR" else row.hdr)
-    source = SOURCE.get(row.source, "")
-    parts = [" ".join(w for w in (*words, source) if w) or "якість невідома"]
-    parts += [size_text(row.size), f"👤{seeders}", "🇺🇦" if row.ua else ""]
-    if is_checked(row):
-        parts += [row.owned or row.advice, *not_playable(row)]
-    else:
-        parts += [row.owned, _SHORT_VERDICT[Verdict.UNKNOWN]]
-    return " · ".join(part for part in parts if part)
-
-
 STREAM_MARK, DOWNLOAD_MARK = "▶️", "⬇️"
 NOT_PLAYABLE = (
     _SHORT_VERDICT[Verdict.SLOW],
     _SHORT_VERDICT[Verdict.BETTER_RELEASE],
 )
-MAX_PICKS = (
-    12  # кнопок — до 5 рядків по 3; останній рядок лишається для «Інших варіантів»
-)
+MAX_PICKS = 12  # кнопок — до 4 рядків по 3; останній рядок лишається для «⏳ Чекати»
 
 
 _HDR_RANK = {"Dolby Vision": 3, "HDR10+": 2, "HDR10": 1}
@@ -281,13 +238,12 @@ def _candidate(row: SearchRow, min_quality: str, screeners: bool) -> Candidate:
 class Entry:
     number: int  # номер у видачі: на кнопці й у рядку
     index: int  # місце роздачі в `record.rows`
-    mark: str  # ▶️ чи ⬇️; порожньо — «інші варіанти»
+    mark: str  # ▶️ чи ⬇️
 
 
 @dataclass(frozen=True, slots=True)
 class Layout:
     groups: tuple[tuple[str, tuple[Entry, ...]], ...]  # (назва групи, рядки)
-    others: tuple[Entry, ...]
 
     @property
     def picks(self) -> list[Entry]:
@@ -320,7 +276,6 @@ def build_layout(record: SearchRecord) -> Layout:
     )
     number = 0
     shown = []
-    picked: set[int] = set()
     for group in groups:
         entries = []
         for index, mark in (
@@ -330,14 +285,9 @@ def build_layout(record: SearchRecord) -> Layout:
             if index is None:
                 continue
             number += 1
-            picked.add(index)
             entries.append(Entry(number, index, mark))
         shown.append((heading(group.language, record.original), tuple(entries)))
-    rest = [
-        i for i, row in enumerate(record.rows) if i not in picked and not row.unwanted
-    ]
-    others = tuple(Entry(number + n, i, "") for n, i in enumerate(rest, 1))
-    return Layout(tuple(shown), others)
+    return Layout(tuple(shown))
 
 
 def _joined(blocks: Sequence[Sequence[str]]) -> str:
@@ -348,31 +298,17 @@ def _name(title: str, width: int) -> str:
     return title if len(title) <= width else title[: width - 1] + "…"
 
 
-def _text(
-    record: SearchRecord,
-    layout: Layout,
-    page: int,
-    entries: Sequence[Entry],
-    width: int | None,
-) -> str:
-    """Текст сторінки; `width` — скільки лишити від назви сумнівної роздачі (`None` — без назв)."""
+def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
+    """Текст видачі; `width` — скільки лишити від назви сумнівної роздачі (`None` — без назв)."""
 
     def line(entry: Entry) -> str:
         row = record.rows[entry.index]
-        if entry.mark:
-            tip = (
-                row.advice.split(" ", 1)[1] if entry.mark == STREAM_MARK else "скачати"
-            )
-            text = f"{entry.number}. {screen_text(row)} · {entry.mark} {tip}"
-        else:
-            text = f"{entry.number}. {_line(row)}"
+        tip = row.advice.split(" ", 1)[1] if entry.mark == STREAM_MARK else "скачати"
+        text = f"{entry.number}. {screen_text(row)} · {entry.mark} {tip}"
         return f"{text}\n{_name(row.title, width)}" if width and row.doubt else text
 
     tail = [f"трейлери: {record.trailers}"] if record.trailers else []
     tail += [f"⚠️ {note}" for note in record.notes]
-    if page > 1:
-        pages = f"Сторінка {page - 1} з {page_count(record) - 1} · інших {len(layout.others)}"
-        return _joined(([line(e) for e in entries], [pages], tail))
     blocks = [[title, *(line(e) for e in group)] for title, group in layout.groups]
     if not blocks:
         blocks = [[nothing_shown(record)]]
@@ -391,39 +327,25 @@ def nothing_shown(record: SearchRecord) -> str:
     return "Не знайшов потрібного." if record.dropped else "Нічого не знайдено."
 
 
-def results(record: SearchRecord, page: int) -> tuple[str, Keyboard]:
-    """Текст і кнопки сторінки `page` (з 1): 1 — за мовами, далі — «Інші варіанти»."""
+def results(record: SearchRecord) -> tuple[str, Keyboard]:
+    """Текст і кнопки видачі: лише групи за мовами; решту роздач не показуємо."""
     layout = build_layout(record)
-    page = min(max(page, 1), page_count(record))
-    if page == 1:
-        entries = layout.picks
-    else:
-        first = (page - 2) * PAGE_SIZE
-        entries = list(layout.others[first : first + PAGE_SIZE])
-    text = _text(record, layout, page, entries, None)
+    entries = layout.picks
+    text = _text(record, layout, None)
     doubtful = sum(record.rows[e.index].doubt for e in entries)
     if doubtful:
         # Місце, що лишилось у підписі, ділимо між назвами сумнівних роздач.
         room = MAX_CAPTION - len(results_title(record)) - len(text)
-        text = _text(record, layout, page, entries, max(MIN_NAME, room // doubtful - 1))
-    return text, _keyboard(record, layout, page, entries)
+        text = _text(record, layout, max(MIN_NAME, room // doubtful - 1))
+    return text, _keyboard(record, entries)
 
 
-def _pick_action(entry: Entry, row: SearchRow) -> Action:
-    """Номер ▶️ стрімить, ⬇️ скачує; в «Інших варіантах» — що радить рядок, а без поради — питання."""
-    if entry.mark:
-        return Action.STREAM if entry.mark == STREAM_MARK else Action.DOWNLOAD
-    return recommended(row) or Action.PICK
-
-
-def _keyboard(
-    record: SearchRecord, layout: Layout, page: int, entries: Sequence[Entry]
-) -> Keyboard:
+def _keyboard(record: SearchRecord, entries: Sequence[Entry]) -> Keyboard:
     search = record.id.hex
     picks = [
         Button(
             str(e.number),
-            _pick_action(e, record.rows[e.index]),
+            Action.STREAM if e.mark == STREAM_MARK else Action.DOWNLOAD,
             {"search": search, "n": e.index + 1},
         )
         for e in entries
@@ -431,17 +353,5 @@ def _keyboard(
     keyboard = [
         tuple(picks[i : i + ROW_BUTTONS]) for i in range(0, len(picks), ROW_BUTTONS)
     ]
-    if page == 1 and layout.others:
-        keyboard.append(
-            (Button(OTHERS_BUTTON, Action.PAGE, {"search": search, "page": 2}),)
-        )
-    elif page > 1:
-        keyboard.append(
-            tuple(
-                Button(label, Action.PAGE, {"search": search, "page": target})
-                for label, target in (("◀️", page - 1), ("▶️", page + 1))
-                if 1 <= target <= page_count(record)
-            )
-        )
     keyboard.append((Button("⏳ Чекати", Action.WAIT, {"search": search}),))
     return tuple(keyboard)

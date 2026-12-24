@@ -12,7 +12,6 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import (
     MessageEdit,
     Messenger,
-    SentMessage,
     Subject,
     SubjectKind,
 )
@@ -33,6 +32,8 @@ from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 
 LOAD_SECONDS = 5.0  # відповідь на номер одразу: .torrent чекаємо недовго
+# «Інші варіанти» з її сторінками й питання про номер лишилися лише в старих повідомленнях.
+_GONE = frozenset({Action.PAGE, Action.PICK})
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -56,8 +57,10 @@ class SearchClicks:
         """`False` — дані кнопки хибні."""
         if action in (Action.WAIT_ADD, Action.WAIT_NONE):
             return await self.waiting.answer(action, data, user_id)
+        if action in _GONE:
+            return False
         search_id = _uuid_of(data.get("search"))
-        number = data.get("page" if action is Action.PAGE else "n")
+        number = data.get("n")
         if search_id is None or (action is not Action.WAIT and not _positive(number)):
             return False
         record = await self._fresh(search_id)
@@ -65,8 +68,6 @@ class SearchClicks:
             await self.messenger.send(replies.search_expired())
         elif action is Action.WAIT:
             await self.waiting.execute(record, user_id)
-        elif action is Action.PAGE and _positive(number):
-            await self._show(record, min(number, replies.page_count(record)))
         elif _positive(number) and number <= len(record.rows):
             await self._release(action, record, number, user_id, channel)
         else:
@@ -81,11 +82,9 @@ class SearchClicks:
         user_id: UserId,
         channel: Channel | None,
     ) -> None:
-        """Номер роздачі: стрім чи скачування одразу; без поради рядка — спершу питання."""
+        """Номер роздачі: стрім чи скачування одразу."""
         row = await self._with_owned(record.rows[number - 1])
-        if action is Action.PICK:
-            await self.messenger.send(replies.question(record, number, row))
-        elif row.owned:
+        if row.owned:
             await self.messenger.send(replies.already_have(number, row))
         else:
             await self._start(action, record, number, user_id, channel)
@@ -161,19 +160,6 @@ class SearchClicks:
         if record is None or self.clock.now() - record.created_at >= SEARCH_TTL:
             return None
         return record
-
-    async def _show(self, record: SearchRecord, page: int) -> None:
-        async with self.uow() as tx:
-            fresh = await tx.searches.get(record.id, for_update=True)
-            if fresh is not None:
-                record = replace(fresh, page=page)
-                await tx.searches.save(record)
-                await tx.commit()
-        text, buttons = replies.results(record, page)
-        await self.messenger.edit(
-            SentMessage(record.message_id),
-            MessageEdit(text=text, buttons=buttons, local=True),
-        )
 
 
 def _positive(value: object) -> TypeGuard[int]:

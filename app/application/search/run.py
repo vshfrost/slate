@@ -107,7 +107,7 @@ class DeliverSearch:
             record = await tx.searches.get(search_id)
         if record is None or record.message_id:
             return
-        text, buttons = replies.results(record, 1)
+        text, buttons = replies.results(record)
         sent = await self.messenger.send(
             OutgoingMessage(
                 title=replies.results_title(record),

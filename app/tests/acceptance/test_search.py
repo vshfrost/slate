@@ -1267,6 +1267,23 @@ def clicks_hidden_number(
     )
 
 
+@when(parsers.parse('людина натискає стару кнопку "{label}"'))
+def clicks_old_page_button(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    label: str,
+) -> None:
+    """«Інші варіанти» лишилися в старих повідомленнях: кнопка несе сторінку 2."""
+    assert label == "Інші варіанти"
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    _click(
+        portal,
+        clicks,
+        Button(label, Action.PAGE, {"search": wait.args["search"], "page": 2}),
+    )
+
+
 @when(parsers.parse('людина двічі натискає кнопку "{label}"'))
 def double_clicks_button(
     portal: BlockingPortal,
@@ -1716,7 +1733,7 @@ def streams_hidden_release(
     run_stream: Callable[[], None],
     number: int,
 ) -> None:
-    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    wait = next(b for b in _buttons(messenger) if b.action is Action.WAIT)
     args = {"search": wait.args["search"], "n": number}
     _click(portal, clicks, Button(str(number), Action.STREAM, args))
     run_stream()
