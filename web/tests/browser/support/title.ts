@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import type { Release, TitleCard } from "../../../src/title/types";
+import type { Note, Release, TitleCard } from "../../../src/title/types";
 import { expect, mockGet } from "./test";
 
 // Роздача без жодних даних про файл: усе невідомо.
@@ -95,4 +95,29 @@ export async function openTitle(page: Page, card: TitleCard): Promise<void> {
   await mockGet(page, `/board/titles/${card.id}`, { json: card });
   await page.goto(`/title/${card.id}`);
   await expect(page.getByRole("heading", { level: 1, name: card.title })).toBeVisible();
+}
+
+// Нотатка тайтла. GET віддає `fresh`; PUT приймає надіслане з наступною ревізією, а `failures` по черзі
+// задає коди відмов для перших збережень. Інший метод лишається непідміненим.
+export async function mockNote(page: Page, card: TitleCard, { failures = [], fresh = card.note }: { failures?: number[]; fresh?: Note } = {}) {
+  const puts: Note[] = [];
+  const reads: string[] = [];
+  const queue = [...failures];
+  await page.route(
+    (url) => url.pathname === `/board/titles/${card.id}/note`,
+    async (route) => {
+      const request = route.request();
+      if (request.method() === "GET") {
+        reads.push(request.url());
+        return route.fulfill({ json: fresh });
+      }
+      if (request.method() !== "PUT") return route.fallback();
+      const sent = request.postDataJSON() as Note;
+      puts.push(sent);
+      const status = queue.shift();
+      if (status !== undefined) return route.fulfill({ status, json: { code: "x", message: "x", field_errors: [] } });
+      return route.fulfill({ json: { text: sent.text, revision: sent.revision + 1 } });
+    },
+  );
+  return { puts, reads };
 }
