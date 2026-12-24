@@ -24,8 +24,8 @@ export function PlayActions({ card, release }: { card: TitleCard; release: Relea
     <div className="mt-6">
       <div className="flex flex-wrap gap-2">
         <a className="btn" href={card.info_url} {...NEW_TAB}>Інформація</a>
-        {/* key: інша роздача — нове питання до Jellyfin з чистого стану. */}
-        <PlayButton key={release?.id ?? ""} card={card} releaseId={release?.id} />
+        {/* key: інша роздача чи тайтл зник з телевізора (картка сама оновлюється) — стара відповідь не лишається. */}
+        <PlayButton key={`${release?.id ?? ""}:${String(card.available)}`} card={card} releaseId={release?.id} />
       </div>
     </div>
   );
