@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from domain.settings.values import short_language
+
 # Код мови з доріжки файлу → (канонічний код, назва групи). Порядок — порядок показу першими.
 _NAMES = {
     "ukr": "Українською",
@@ -20,7 +22,6 @@ _NAMES = {
     "kor": "Корейською",
     "zho": "Китайською",
 }
-_FIRST = ("ukr", "rus", "spa", "eng")
 # Двобуквені й альтернативні трибуквені коди ISO 639 → канонічний.
 _ALIASES = {
     "uk": "ukr",
@@ -85,28 +86,29 @@ def heading(language: str, original: str | None = None) -> str:
     return _NAMES.get(language, f"Мовою «{language}»")
 
 
-def language_groups(candidates: Sequence[Candidate]) -> list[Group]:
-    """Групи за мовами; `candidates` — найякісніші першими.
+def language_groups(
+    candidates: Sequence[Candidate], languages: Sequence[str]
+) -> list[Group]:
+    """Групи за мовами зі списку, у його порядку; `candidates` — найякісніші першими.
 
     ▶️ — перша придатна для стріму роздача мови. ⬇️ — перша придатна для скачування,
     але лише коли вона якісніша за ▶️ (за `quality`, не за місцем у списку) або ▶️ нема.
-    Мова без жодної з двох не потрапляє.
-    Спершу українська, російська, іспанська, англійська, далі — за появою у списку.
+    Мова без жодної з двох не потрапляє; мов поза списком нема. `languages` — короткі коди ISO 639-1.
     """
-    seen: dict[str, None] = {}
+    known: dict[str, str] = {}  # мова зі списку → її канонічний код
     for candidate in candidates:
         for code in candidate.languages:
-            if (language := canonical(code)) is not None:
-                seen[language] = None
-    first = [language for language in _FIRST if language in seen]
-    ordered = first + [language for language in seen if language not in first]
+            short = short_language(code)
+            language = canonical(code)
+            if short is not None and short in languages and language is not None:
+                known.setdefault(short, language)
 
     groups = []
-    for language in ordered:
+    for short in (code for code in languages if code in known):
         mine = [
             index
             for index, candidate in enumerate(candidates)
-            if language in {canonical(code) for code in candidate.languages}
+            if short in {short_language(code) for code in candidate.languages}
         ]
         stream = next((i for i in mine if candidates[i].streamable), None)
         best = next((i for i in mine if candidates[i].downloadable), None)
@@ -115,5 +117,5 @@ def language_groups(candidates: Sequence[Candidate]) -> list[Group]:
         )
         download = best if better else None
         if stream is not None or download is not None:
-            groups.append(Group(language, stream, download))
+            groups.append(Group(known[short], stream, download))
     return groups

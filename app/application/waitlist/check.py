@@ -207,7 +207,7 @@ class CheckWaiting:
 
 
 def _picks(entry: WaitEntry, rows: list[SearchRow]) -> list[WaitPick]:
-    """Рядки видачі для правил листа; id — номер рядка."""
+    """Рядки видачі для правил листа; id — номер рядка. Без мови зі списку — нема."""
     return [
         WaitPick(
             id=str(index),
@@ -220,4 +220,5 @@ def _picks(entry: WaitEntry, rows: list[SearchRow]) -> list[WaitPick]:
             size=row.size,
         )
         for index, row in enumerate(rows)
+        if not row.unwanted
     ]

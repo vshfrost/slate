@@ -11,6 +11,7 @@ from application.ports.unit_of_work import UnitOfWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json
+from domain.settings.values import DEFAULT_LANGUAGES
 
 SEARCH_TTL = timedelta(hours=24)
 
@@ -43,6 +44,9 @@ class SearchRow:
         None  # виміряна чи оцінена швидкість, Мбіт/с; None — невідома
     )
     bitrate_mbps: float | None = None  # скільки потрібно для перегляду; None — невідомо
+    unwanted: bool = (
+        False  # після перевірки: мови зі списку нема, у видачі її не показуємо
+    )
 
     @classmethod
     def restore(cls, data: Mapping[str, Any]) -> SearchRow:
@@ -75,6 +79,10 @@ class SearchRecord:
     channel: Channel | None = None  # звідки шукали; None — невідомо (старі пошуки)
     pending: bool = False  # борда запустила пошук, воркер ще не шукав: рядків нема
     failure: str = ""  # чому пошук не вдався (лише пошук з борди); порожньо — вдався
+    languages: tuple[str, ...] = (
+        DEFAULT_LANGUAGES  # мови зі списку на мить пошуку, у порядку груп
+    )
+    foreign: int = 0  # скільки роздач не перевіряли: у назві лише мови не зі списку
 
 
 class SearchRepository(Protocol):

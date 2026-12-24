@@ -56,17 +56,19 @@ test("«Інші варіанти» відкриває решту роздач, 
   const query = uniqueMarker("pages").replaceAll("-", "");
   const hash = newHash();
   await torrserver.files(hash, [{ id: 1, path: `${query}.2021.mkv`, length: 1000 }]);
-  // Одна придатна роздача йде на першу сторінку. Десять magnet без hash перевірити нема як, тож вони
-  // в «Інших варіантах» і не коштують заміру швидкості; різні трекери й сіди розрізняють рядки.
-  const others = Array.from({ length: 10 }, (_, i) =>
-    release(`${query} 2021 720p WEB-DL`, { indexer: `Tracker${i}`, seeders: 90 - i, magnetUrl: `magnet:?dn=${query}${i}` }),
+  // Одна роздача 1080p йде на першу сторінку. Десять 720p тієї самої мови — в «Інших варіантах»:
+  // неперевірені роздачі з видачі тепер відсіюються, тож кожна має свій hash і файл.
+  const hashes = Array.from({ length: 10 }, newHash);
+  for (const h of hashes) await torrserver.files(h, [{ id: 1, path: `${query}.2021.mkv`, length: 1000 }]);
+  const others = hashes.map((h, i) =>
+    release(`${query} 2021 720p WEB-DL Ukr`, { indexer: `Tracker${i}`, seeders: 90 - i, ...magnet(h) }),
   );
   await find(query, [release(`${query} 2021 1080p WEB-DL Ukr`, magnet(hash)), ...others]);
 
   const rows = (from: number, to: number) =>
     Array.from(
       { length: to - from + 1 },
-      (_, i) => `${from + i}. 720p WEB-DL · 1 ГБ · 👤${92 - from - i} · ❔ не вдалося перевірити`,
+      (_, i) => `${from + i}. 720p WEB-DL · 1 ГБ · 👤${92 - from - i} · 🇺🇦 · 🟢 стрім`,
     ).join("\n");
   const first = "Українською\n1. 1080p · ▶️ стрім";
   const second = `${rows(2, 9)}\n\nСторінка 1 з 2 · інших 10`;

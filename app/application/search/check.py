@@ -1,6 +1,6 @@
 """Перевірка файлу роздачі: тимчасовий торент у TorrServer → ffprobe найбільшого файлу → вердикт."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import timedelta
 from typing import cast
@@ -26,6 +26,8 @@ from domain.releases import ownership
 from domain.releases.chain_profile import effective_hdr
 from domain.releases.file_check import FileAnalysis, Verdict, analyze
 from domain.releases.release_parse import DvProfile, parse_release
+from domain.search.title_languages import named_languages
+from domain.settings.values import short_language
 from domain.viewing.advisor import AdviceRequest, advise
 
 SEARCH_CHECK_JOB = "search_check"
@@ -155,6 +157,7 @@ class CheckFile:
             row = replace(
                 self._from_file(row, check, profile), file=check.analysis.facts
             )
+        row = _by_language(row, check, profile.languages)
         found = check.analysis.dv_profile
         named = parse_release(row.title, row.indexer)
         if found is None:
@@ -209,6 +212,28 @@ class CheckFile:
             speed_mbps=advice.speed_mbps,
             bitrate_mbps=advice.bitrate_mbps,
         )
+
+
+def _by_language(
+    row: SearchRow, check: FileCheck, languages: Sequence[str]
+) -> SearchRow:
+    """Роздача без мови зі списку у видачі не потрібна.
+
+    Файл не прочитано — мови невідомі. Мову доріжок у файлі не вказано — беремо зі списку з назви.
+    """
+    if check.analysis.verdict is Verdict.UNKNOWN:
+        return replace(row, unwanted=True)
+    tracks = row.langs.split()
+    if tracks:
+        return replace(
+            row, unwanted=all(short_language(code) not in languages for code in tracks)
+        )
+    named = [code for code in named_languages(row.title).languages if code in languages]
+    if not named:
+        return replace(row, unwanted=True)
+    return replace(
+        row, langs=" ".join(canonical(code) or code for code in named), unwanted=False
+    )
 
 
 @dataclass(frozen=True, kw_only=True)

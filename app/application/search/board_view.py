@@ -18,8 +18,6 @@ type Status = Literal["searching", "checking", "ready", "failed", "expired"]
 STABLE_STREAM = "Найстабільніший стрім"
 PAUSES = "Можливі паузи: запас швидкості невеликий"
 EXPIRED = "Пошук застарів, повтори."
-NOTHING_FOUND = "Нічого не знайдено."
-NOTHING_RIGHT = "Не знайшов потрібного."
 ON_TV = "Уже на телевізорі"
 _STREAM_ADVICE = "🟢 стрім"  # швидкість удвічі більша за потрібну: поріг порадника
 _BUFFER_ADVICE = "🟡"  # від 1,3 до 2
@@ -87,7 +85,7 @@ def best_download_index(rows: tuple[SearchRow, ...]) -> int | None:
     """Найякісніша роздача з порадою «скачати», що влізе на диск, серед усіх мов; найкращі першими."""
     best: int | None = None
     for index, row in enumerate(rows):
-        if not (
+        if row.unwanted or not (
             "скачати" in row.advice
             and is_quality(row)
             and replies.is_checked(row)
@@ -211,6 +209,6 @@ def _message(
         return EXPIRED
     if status == "failed":
         return record.failure
-    if status == "ready" and not rows:
-        return NOTHING_RIGHT if record.dropped else NOTHING_FOUND
+    if status == "ready" and all(row.unwanted for row in rows):
+        return replies.nothing_shown(record)
     return None

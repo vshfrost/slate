@@ -106,6 +106,9 @@ from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_language_list.feature",
+    "features/search_title_language.feature",
+    "features/search_file_language.feature",
     "features/search_trackers.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
@@ -228,6 +231,19 @@ def cabinet_mbps(
     portal: BlockingPortal, settings_desk: SettingsDesk, mbps: int
 ) -> None:
     portal.call(settings_desk.change, {"tv_max_mbps": mbps})
+
+
+@given(parsers.re(r"в кабінеті мови пошуку (?P<codes>.+)$"))
+@when(parsers.re(r"в кабінеті мови пошуку змінено на (?P<codes>.+)$"))
+def cabinet_languages(
+    portal: BlockingPortal, settings_desk: SettingsDesk, codes: str
+) -> None:
+    portal.call(settings_desk.change, {"languages": _quoted(codes)})
+
+
+@then("жодну роздачу не перевірено")
+def nothing_checked(streamer: FakeStreamer) -> None:
+    assert streamer.added == []
 
 
 @pytest.fixture
@@ -1213,6 +1229,23 @@ def clicks_under_message(
     _click(portal, clicks, found[0])
 
 
+@given(parsers.parse("людина натискає номер {number:d} відсіяної роздачі"))
+@when(parsers.parse("людина натискає номер {number:d} відсіяної роздачі"))
+def clicks_hidden_number(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    number: int,
+) -> None:
+    """Номера в видачі нема, але кнопка зі старого повідомлення ще працює: вона несе місце роздачі."""
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    _click(
+        portal,
+        clicks,
+        Button(str(number), Action.PICK, {"search": wait.args["search"], "n": number}),
+    )
+
+
 @when(parsers.parse('людина двічі натискає кнопку "{label}"'))
 def double_clicks_button(
     portal: BlockingPortal,
@@ -1651,6 +1684,20 @@ def streams_release(
     run_stream: Callable[[], None],
 ) -> None:
     _click(portal, clicks, _first_pick(messenger, Action.STREAM))
+    run_stream()
+
+
+@when(parsers.parse("людина ставить відсіяну роздачу {number:d} на стрім"))
+def streams_hidden_release(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_stream: Callable[[], None],
+    number: int,
+) -> None:
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    args = {"search": wait.args["search"], "n": number}
+    _click(portal, clicks, Button(str(number), Action.STREAM, args))
     run_stream()
 
 

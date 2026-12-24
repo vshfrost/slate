@@ -306,7 +306,9 @@ def _trimmed(groups: list[Group]) -> list[Group]:
 
 
 def build_layout(record: SearchRecord) -> Layout:
-    groups = _trimmed(language_groups([_candidate(row) for row in record.rows]))
+    groups = _trimmed(
+        language_groups([_candidate(row) for row in record.rows], record.languages)
+    )
     number = 0
     shown = []
     picked: set[int] = set()
@@ -322,7 +324,9 @@ def build_layout(record: SearchRecord) -> Layout:
             picked.add(index)
             entries.append(Entry(number, index, mark))
         shown.append((heading(group.language, record.original), tuple(entries)))
-    rest = [i for i in range(len(record.rows)) if i not in picked]
+    rest = [
+        i for i, row in enumerate(record.rows) if i not in picked and not row.unwanted
+    ]
     others = tuple(Entry(number + n, i, "") for n, i in enumerate(rest, 1))
     return Layout(tuple(shown), others)
 
@@ -362,13 +366,19 @@ def _text(
         return _joined(([line(e) for e in entries], [pages], tail))
     blocks = [[title, *(line(e) for e in group)] for title, group in layout.groups]
     if not blocks:
-        blocks = [[_nothing(record)]]
+        blocks = [[nothing_shown(record)]]
     return _joined((*blocks, tail))
 
 
-def _nothing(record: SearchRecord) -> str:
-    if record.rows:
+NO_LANGUAGE = "Роздач потрібними мовами нема."
+
+
+def nothing_shown(record: SearchRecord) -> str:
+    """Чому видача порожня: усе відсіяно за мовою, за твором чи нічого не знайдено."""
+    if any(not row.unwanted for row in record.rows):
         return "Нічого придатного."
+    if record.rows or record.foreign:
+        return NO_LANGUAGE
     return "Не знайшов потрібного." if record.dropped else "Нічого не знайдено."
 
 
