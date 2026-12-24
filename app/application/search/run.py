@@ -32,10 +32,12 @@ from application.settings.profile import CurrentProfile, ViewProfile
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.chain_profile import effective_hdr
+from domain.releases.file_check import Verdict
 from domain.releases.ownership import magnet_hash
 from domain.releases.quality_sort import RankedRow, is_wanted, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
+from domain.search.check_order import check_order
 from domain.search.releases import (
     FoundRelease,
     merge_releases,
@@ -164,14 +166,25 @@ class RunSearch:
             await self._enqueue_checks(record, author)
 
     async def _enqueue_checks(self, record: SearchRecord, author: JsonValue) -> None:
-        """Задача на кожну неперевірену роздачу; нема таких — одразу надсилання."""
-        pending = [index for index, row in enumerate(record.rows) if not row.check]
-        for index in pending:
+        """Задача на кожну обрану неперевірену роздачу; нема таких — одразу надсилання.
+
+        Майже мертві роздачі не перевіряються: вони позначені як неперевірені, у видачі їх нема.
+        """
+        order = check_order(record.rows)
+        pending = [index for index in order if not record.rows[index].check]
+        skipped = {
+            index
+            for index, row in enumerate(record.rows)
+            if not row.check and index not in order
+        }
+        if skipped:
+            await self._skip(record.id, skipped)
+        for place, index in enumerate(pending):
             await self.queue.enqueue(
                 SEARCH_CHECK_JOB,
                 {"search_id": record.id.hex, "index": index, "user_id": author},
                 unique_key=f"{SEARCH_CHECK_JOB}:{record.id.hex}:{index}",
-                run_at=_CHECK_ORDER + timedelta(microseconds=index),
+                run_at=_CHECK_ORDER + timedelta(microseconds=place),
             )
         if not pending:
             await self.queue.enqueue(
@@ -179,6 +192,23 @@ class RunSearch:
                 {"search_id": record.id.hex},
                 unique_key=f"{SEARCH_DELIVER_JOB}:{record.id.hex}",
             )
+
+    async def _skip(self, search_id: UUID, skipped: set[int]) -> None:
+        """Пропущені роздачі — як ті, що не вдалося перевірити: без висновку вони тримали б пошук."""
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id, for_update=True)
+            if record is None:
+                return
+            rows = tuple(
+                replace(
+                    row, check=replies.short_verdict(Verdict.UNKNOWN), unwanted=True
+                )
+                if index in skipped and not row.check
+                else row
+                for index, row in enumerate(record.rows)
+            )
+            await tx.searches.save(replace(record, rows=rows))
+            await tx.commit()
 
     async def _prepare(
         self,
