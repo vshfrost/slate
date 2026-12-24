@@ -97,7 +97,7 @@ class FakeSystemd:
                     "UnitFileState": "",
                     "ControlGroup": "",
                     "NRestarts": "0",
-                    **{key: _NOT_SET for key in _SHOWN[6:]},
+                    **dict.fromkeys(_SHOWN[6:], _NOT_SET),
                 },
             )
             blocks.append("".join(f"{key}={props[key]}\n" for key in _SHOWN))
