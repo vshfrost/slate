@@ -91,13 +91,11 @@ class World:
         return body
 
     def rows(self, body: dict[str, Any]) -> dict[int, dict[str, Any]]:
-        """Усі рядки пошуку за номером: групи, інші варіанти й «найкраще для скачування»."""
+        """Усі рядки пошуку за номером: групи й «найкраще для скачування»."""
         found: dict[int, dict[str, Any]] = {}
         for group in body["groups"]:
             for row in group["rows"]:
                 found[row["n"]] = row
-        for row in body["others"]:
-            found[row["n"]] = row
         if body["best_download"] is not None:
             found[body["best_download"]["n"]] = body["best_download"]
         return found
@@ -501,13 +499,19 @@ def groups_are(world: World, query: str, datatable: list[list[str]]) -> None:
     assert actual == expected
 
 
-@then(parsers.parse('в інших варіантах "{q1}" "{s1}", "{q2}" "{s2}" і "{q3}" "{s3}"'))
-def others_are(
+@then(
+    parsers.parse(
+        'у відповіді нема інших варіантів: лише "{q1}" "{s1}", "{q2}" "{s2}" '
+        'і «найкраще для скачування» "{q3}" "{s3}"'
+    )
+)
+def only_group_rows(
     world: World, q1: str, s1: str, q2: str, s2: str, q3: str, s3: str
 ) -> None:
-    last = _last(world)
+    body = world.get(_last(world))
+    assert "others" not in body
     actual = sorted(
-        (row["quality"], row["source"]) for row in world.get(last)["others"]
+        (row["quality"], row["source"]) for row in world.rows(body).values()
     )
     assert actual == sorted([(q1, s1), (q2, s2), (q3, s3)])
 
@@ -522,13 +526,6 @@ def has_badge(world: World, quality: str, source: str, badge: str) -> None:
 def no_badge(world: World, quality: str, source: str) -> None:
     last = _last(world)
     assert world.row(last, quality, source)["badge"] is None
-
-
-@then(parsers.parse('роздача "{quality}" "{source}" є серед інших варіантів'))
-def among_others(world: World, quality: str, source: str) -> None:
-    last = _last(world)
-    others = world.get(last)["others"]
-    assert any(r["quality"] == quality and r["source"] == source for r in others)
 
 
 @then("жодна роздача не має відзнаки")
@@ -563,11 +560,14 @@ def best_download(world: World, quality: str, source: str) -> None:
     assert [r["n"] for r in flagged] == [best["n"]]
 
 
-@then("поради «скачати» мають дві роздачі, а позначена лише одна")
+@then("у видачі одна роздача з порадою «скачати», і саме вона позначена")
 def download_advice(world: World) -> None:
     last = _last(world)
     rows = world.rows(world.get(last)).values()
-    assert sum("скачати" in r["reason"] for r in rows) == 2
+    assert [r["n"] for r in rows if "скачати" in r["reason"]] == [
+        r["n"] for r in rows if r["best_download"]
+    ]
+    assert sum("скачати" in r["reason"] for r in rows) == 1
 
 
 @then(
