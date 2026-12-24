@@ -40,6 +40,7 @@ from application.ports.messenger import (
 from application.ports.probe import ProbeData
 from application.ports.searches import SearchRow
 from application.ports.torrents import DownloadTorrent, TorrentSource
+from application.search import replies
 from application.search.check import (
     CHECK_TITLE,
     SEARCH_CHECK_JOB,
@@ -47,7 +48,6 @@ from application.search.check import (
     CheckFile,
     SearchCheck,
 )
-from application.search import replies
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import DeliverSearch, RunSearch
@@ -1450,8 +1450,7 @@ def _stored_rows(portal: BlockingPortal, engine: AsyncEngine) -> list[list[Any]]
 @then("в одному пошуку всі роздачі мають висновок, а в другому — жодна")
 def one_search_finished(portal: BlockingPortal, engine: AsyncEngine) -> None:
     done = sorted(
-        sum(bool(row["check"]) for row in rows)
-        for rows in _stored_rows(portal, engine)
+        sum(bool(row["check"]) for row in rows) for rows in _stored_rows(portal, engine)
     )
     assert done == [0, 3]
 
