@@ -1,7 +1,5 @@
 """Кроки для features/telegram_find: запитання «Що шукати?» через процес getUpdates."""
 
-import io
-import json
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
@@ -13,17 +11,13 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from application.chat.use_cases import ChatPerson
 from application.search.check import SEARCH_DELIVER_JOB
 from application.search.owned import OwnedLookup
-from application.search.start import SEARCH_JOB, StartSearch
-from bootstrap.container import build_container
-from bootstrap.settings import Settings
+from application.search.start import SEARCH_JOB
 from domain.identity.access import ACTION_ROLES, Action
 from domain.identity.role import Role
 from tests.support.bot_api import FakeBotApi
 from tests.support.clock import FakeClock
-from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.telegram import register_person, telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
@@ -272,59 +266,6 @@ def presses_note(bot: Bot, sender: int) -> None:
     bot.run()
 
 
-# --- notificator
-
-
-@pytest.fixture
-def notificator() -> FakeMessenger:
-    return FakeMessenger()
-
-
-@when(parsers.parse('людина "{chat_user_id}" пише в notificator "{body}"'))
-def writes_to_notificator(
-    portal: BlockingPortal,
-    database_url: str,
-    notificator: FakeMessenger,
-    chat_user_id: str,
-    body: str,
-) -> None:
-    """Зібраний застосунок з каналом notificator; підмінено лише відправку."""
-    container = build_container(
-        Settings(
-            database_url=database_url,
-            chat_channel="notificator",
-            chat_token="chat-token-for-bdd-0001",  # noqa: S106 — тестовий, не секрет
-            notificator_url="http://notificator:8781",
-            notificator_token="client-token-for-bdd-0002",  # noqa: S106 — тестовий, не секрет
-            chat_callback_url="http://app:8000/chat/action",
-        )
-    )
-    use_case = container.handle_chat_message
-    handle = replace(
-        use_case,
-        messenger=notificator,
-        start_search=StartSearch(
-            messenger=notificator,
-            queue=container.job_queue,
-            ids=use_case.ids,
-            clock=container.clock,
-        ),
-    )
-
-    async def run() -> None:
-        try:
-            await handle.execute(ChatPerson(chat_user_id), body)
-        finally:
-            await container.engine.dispose()
-
-    portal.call(run)
-
-
-@then(parsers.parse('в notificator надіслано "{body}"'))
-def sent_to_notificator(notificator: FakeMessenger, body: str) -> None:
-    assert notificator.sent[-1].text == body, notificator.sent
-
-
 # --- кнопка «🔎 Знайти»
 
 _FIND = "🔎 Знайти"
@@ -353,68 +294,6 @@ def last_has_button(bot: Bot) -> None:
 def all_have_button(bot: Bot) -> None:
     markups = [body.get("reply_markup") for _, body in bot.api.delivered]
     assert markups == [_KEYBOARD, _KEYBOARD], bot.sent()
-
-
-@when(
-    parsers.parse(
-        'notificator отримує від людини "{chat_user_id}" повідомлення '
-        '"{first}", "{second}" і "{third}"'
-    ),
-    target_fixture="notified",
-)
-def notificator_receives(
-    monkeypatch: pytest.MonkeyPatch,
-    portal: BlockingPortal,
-    database_url: str,
-    chat_user_id: str,
-    first: str,
-    second: str,
-    third: str,
-) -> list[dict[str, Any]]:
-    """Справжній адаптер notificator; підмінено лише HTTP."""
-    bodies: list[dict[str, Any]] = []
-
-    def urlopen(request: urllib.request.Request, timeout: float) -> io.BytesIO:
-        assert isinstance(request.data, bytes)
-        bodies.append(json.loads(request.data))
-        return io.BytesIO(b'{"id": "n1"}')
-
-    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
-    container = build_container(
-        Settings(
-            database_url=database_url,
-            chat_channel="notificator",
-            chat_token="chat-token-for-bdd-0001",  # noqa: S106 — тестовий, не секрет
-            notificator_url="http://notificator:8781",
-            notificator_token="client-token-for-bdd-0002",  # noqa: S106 — тестовий, не секрет
-            chat_callback_url="http://app:8000/chat/action",
-        )
-    )
-
-    async def run() -> None:
-        try:
-            for body in (first, second, third):
-                await container.handle_chat_message.execute(
-                    ChatPerson(chat_user_id), body
-                )
-        finally:
-            await container.engine.dispose()
-
-    portal.call(run)
-    return bodies
-
-
-@then(
-    parsers.parse(
-        "notificator прийняв {count:d} повідомлення без кнопки під полем вводу"
-    )
-)
-def notified_without_button(notified: list[dict[str, Any]], count: int) -> None:
-    assert len(notified) == count, notified
-    assert not [
-        body for body in notified if _FIND in json.dumps(body, ensure_ascii=False)
-    ]
-    assert not [body for body in notified if {"keyboard", "reply_markup"} & set(body)]
 
 
 # Повідомлення бота з клавіатурою: натискання приходить відповіддю на нього.

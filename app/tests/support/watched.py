@@ -12,6 +12,7 @@ from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
 from infrastructure.db.unit_of_work import UnitOfWorkFactory
+from tests.support.messenger import FakeMessenger
 
 
 @dataclass(frozen=True)
@@ -29,7 +30,16 @@ def watched(
     listing = WatchedList(
         uow=uow, messenger=messenger, zone=ZoneInfo("Europe/Kyiv"), titles=titles
     )
-    notes = WatchedNotes(uow=uow, messenger=messenger, clock=clock, titles=titles)
+    # Запитання про нотатку йдуть у той самий фейк; за `Broadcast` — в окремий.
+    notes = WatchedNotes(
+        uow=uow,
+        messenger=messenger,
+        clock=clock,
+        titles=titles,
+        questioner=messenger
+        if isinstance(messenger, FakeMessenger)
+        else FakeMessenger(),
+    )
     log = LogList(uow=uow, messenger=messenger, zone=ZoneInfo("Europe/Kyiv"))
     return Watched(
         listing=listing,

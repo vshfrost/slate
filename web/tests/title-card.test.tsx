@@ -188,6 +188,13 @@ describe("картка: вкладка «Історія»", () => {
     expect(cells(rows[1] as HTMLElement)).toEqual([expect.stringMatching(/^01\.01\.2026 \d\d:\d\d$/), "Олена", "Telegram", "Стрім"]);
   });
 
+  it("канал старого запису, якого вже нема (notificator) → «Чат»", async () => {
+    await open(cardOf({ history: [{ at: "2026-01-01T12:00:00Z", who: "Олена", channel: "notificator", method: "stream" }] }));
+    await openTab("Історія");
+    const cells = within(screen.getAllByRole("row")[1] as HTMLElement).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells[2]).toBe("Чат");
+  });
+
   it("автор чи канал невідомі → «невідомо»", async () => {
     await open(cardOf({ history: [{ at: "2026-01-01T12:00:00Z", who: null, channel: null, method: "stream" }] }));
     await openTab("Історія");

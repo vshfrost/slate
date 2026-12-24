@@ -15,6 +15,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.remove import DownloadClicks
@@ -135,6 +136,9 @@ class World:
             watched_list=self._watched().listing,
             watched_notes=self._watched().notes,
             log_view=self._watched().log,
+            find_question=FindQuestion(
+                uow=self.uow, questioner=self.messenger, clock=self.clock
+            ),
             series_list=series_list(self.uow, self.messenger),
             uow=self.uow,
             messenger=self.messenger,

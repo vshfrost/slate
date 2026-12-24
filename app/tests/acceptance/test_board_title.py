@@ -9,7 +9,7 @@ from uuid import UUID
 
 import pytest
 from anyio.from_thread import BlockingPortal
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -108,10 +108,6 @@ def client(
         environment="test",
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
-        chat_token=SecretStr("c" * 16),
-        notificator_url=AnyHttpUrl("http://notificator.invalid"),
-        notificator_token=SecretStr("n" * 16),
-        chat_callback_url=AnyHttpUrl("http://notificator.invalid/chat/action"),
     )
     return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
 
@@ -287,6 +283,20 @@ def _add(
 
 
 _OPTIONS = r"(?: — (?P<options>.+))?"
+
+
+@given(parsers.parse('записи журналу зроблено ще з каналу "{channel}"'))
+def views_from_channel(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, channel: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.session.execute(
+                text("UPDATE views SET channel = :channel"), {"channel": channel}
+            )
+            await tx.commit()
+
+    portal.call(save)
 
 
 @given(

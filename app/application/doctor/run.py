@@ -31,6 +31,11 @@ from application.search.replies import size_text
 from application.setup import webhook
 from application.setup.steps import LIBRARY_NAMES
 from application.setup.wizard import SetupError
+from domain.identity.channel import (
+    REMOVED_CHANNEL,
+    REMOVED_CHANNEL_ADVICE,
+    REMOVED_CHANNEL_NOTE,
+)
 
 NOT_ROOT = (
     "slate doctor читає службові файли й служби: запусти від root (sudo slate doctor)"
@@ -471,13 +476,14 @@ class _Checks:
     # --- Telegram ----------------------------------------------------------------
 
     def _telegram(self) -> list[Finding]:
-        if self._get("SLATE_CHAT_CHANNEL") != "telegram":
-            note = (
-                "канал notificator"
-                if self._get("SLATE_CHAT_CHANNEL") == "notificator"
-                else "Telegram не підключено"
+        channel = self._get("SLATE_CHAT_CHANNEL")
+        if channel != "telegram":
+            finding = (
+                _problem("Telegram", REMOVED_CHANNEL_NOTE, REMOVED_CHANNEL_ADVICE)
+                if channel == REMOVED_CHANNEL
+                else _ok("Telegram", "пропущено: Telegram не підключено")
             )
-            return [_ok("Telegram", f"пропущено: {note}")]
+            return [finding]
         token = self._get("SLATE_TELEGRAM_BOT_TOKEN")
         chat = self._get("SLATE_TELEGRAM_CHAT_ID")
         findings = []

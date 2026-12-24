@@ -74,10 +74,9 @@ def folder(tmp_path: Path) -> Path:
 def _environment(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:
     env = {
         "DATABASE_URL": database_url,
-        "CHAT_TOKEN": "t" * 16,
-        "NOTIFICATOR_URL": "http://notificator.invalid",
-        "NOTIFICATOR_TOKEN": "n" * 16,
-        "CHAT_CALLBACK_URL": "http://slate.invalid/chat/action",
+        "CHAT_CHANNEL": "telegram",
+        "TELEGRAM_BOT_TOKEN": "123456:bot-token-for-bdd",
+        "TELEGRAM_CHAT_ID": "-1001234567890",
         "TIMEZONE": "Europe/Kyiv",
     }
     for name, value in env.items():
@@ -414,10 +413,6 @@ def imported_for_mapped(
 def no_telegram(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "CHAT_CHANNEL",
-        "CHAT_TOKEN",
-        "NOTIFICATOR_URL",
-        "NOTIFICATOR_TOKEN",
-        "CHAT_CALLBACK_URL",
         "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_CHAT_ID",
     ):

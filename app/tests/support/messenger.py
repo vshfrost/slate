@@ -12,6 +12,7 @@ class FakeMessenger:
     def __init__(self) -> None:
         self.sent: list[OutgoingMessage] = []
         self.edits: list[tuple[SentMessage, MessageEdit]] = []
+        self.questions: list[str] = []
         self.unavailable = False
         self.id_prefix = "m"
 
@@ -20,6 +21,12 @@ class FakeMessenger:
             raise MessengerUnavailable("канал недоступний")
         self.sent.append(message)
         return SentMessage(id=f"{self.id_prefix}{len(self.sent)}")
+
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        """Запитання з полем відповіді: повертає id, на який людина відповідає."""
+        question = await self.send(message)
+        self.questions.append(question.id)
+        return question.id
 
     async def edit(self, sent: SentMessage, change: MessageEdit) -> None:
         if self.unavailable:

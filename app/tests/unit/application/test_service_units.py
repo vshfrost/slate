@@ -119,7 +119,7 @@ def test_telegram_is_enabled_only_for_the_telegram_channel() -> None:
         "slate-telegram.service",
         "slate-address.timer",
     )
-    assert units_to_enable("notificator") == (
+    assert units_to_enable(None) == (
         "slate-api.service",
         "slate-worker.service",
         "slate-address.timer",

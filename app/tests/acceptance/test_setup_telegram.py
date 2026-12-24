@@ -1,10 +1,12 @@
 """Кроки для features/setup_telegram.feature."""
 
 import pytest
+from pydantic import ValidationError
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError
+from bootstrap.settings import Settings
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.telegram import BotApi
@@ -285,3 +287,17 @@ def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
 @then("бот нічого не надіслав у групу")
 def nothing_sent(telegram: FakeTelegram) -> None:
     assert telegram.api.bodies("sendMessage") == []
+
+
+@then(parsers.parse('slate читає цей slate.env: канал "{channel}"'))
+def settings_load(
+    session: Session, monkeypatch: pytest.MonkeyPatch, channel: str
+) -> None:
+    # Так systemd передає службам значення файлу: як змінні оточення.
+    for key, value in session.settings.read().items():
+        monkeypatch.setenv(key, value)
+    try:
+        settings = Settings()
+    except ValidationError as error:
+        raise AssertionError(f"налаштування відхилено: {error}") from None
+    assert settings.chat_channel == channel

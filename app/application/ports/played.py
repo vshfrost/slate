@@ -53,4 +53,4 @@ class PlayedUnitOfWork(UnitOfWork, Protocol):
 
 
 class WatchedUnitOfWork(PlayedUnitOfWork, ViewingUnitOfWork, Protocol):
-    """Історія переглянутого й очікування нотатки."""
+    """Історія переглянутого й журнал додавань."""

@@ -12,7 +12,7 @@ from domain.identity.access import Action
 from domain.identity.ids import UserId
 
 _LAST_PAGE = 10_000  # більшу сторінку кнопка не несе
-# Telegram дає id з `token_urlsafe` (бувають «-» і «_»), notificator — свій.
+# Id повідомлення дає адаптер Telegram (`token_urlsafe`): у ньому бувають «-» і «_».
 _MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 

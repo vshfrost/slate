@@ -45,7 +45,7 @@ e2e/
 Стек E2E один — `infra/compose.yaml` + `infra/compose.e2e.yaml`, канал чату — свій бот (`telegram`): API на `127.0.0.1:18000`,
 фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin, TVmaze і Wikidata на `127.0.0.1:18081`, `18082` і
 `18084`–`18088`, Postgres назовні не публікується. Пароль БД, токени й версія збірки для одноразового стека лежать у
-`infra/e2e.env` (тестові, не секрети). Канал `notificator` в E2E не ходить.
+`infra/e2e.env` (тестові, не секрети).
 
 Тести чату ділять один чат фейкового Telegram, тому Playwright працює в одному потоці (`workers: 1`), а кожен тест
 починає з `telegram.reset()`.

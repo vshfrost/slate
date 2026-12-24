@@ -31,7 +31,12 @@ from application.now.show import NowList
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.messenger import Messenger, Questioner
+from application.ports.messenger import (
+    Messenger,
+    MessengerUnavailable,
+    OutgoingMessage,
+    Questioner,
+)
 from application.prowlarr_board.access import BoardAccess
 from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
 from application.qbittorrent_board.board import QBittorrentBoard, QBittorrentLogin
@@ -67,7 +72,7 @@ from application.watched.show import WatchedList
 from application.works.link import LinkWork
 from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
-from bootstrap.settings import Settings, TelegramChat
+from bootstrap.settings import Settings
 from domain.identity.channel import Channel
 from domain.releases.chain_profile import load_chain_config
 from domain.viewing.advisor import load_advisor_config
@@ -84,7 +89,6 @@ from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
 from infrastructure.media.qbittorrent_web import QBittorrentWebSession
-from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
 from infrastructure.telegram.identity import TelegramBotIdentity
@@ -104,7 +108,7 @@ class Container:
     clock: Clock
     job_queue: JobQueue
     settings_desk: SettingsDesk
-    # Канал чату, який вибрано в налаштуваннях (Telegram чи notificator), сам по собі. Use case-и шлють
+    # Канал чату (свій бот Telegram) сам по собі. Use case-и шлють
     # через `Broadcast`, що розсилає в нього й на борду.
     # `None` — зовнішнього каналу нема, slate працює лише з бордою.
     messenger: Messenger | None
@@ -571,16 +575,13 @@ def build_container(settings: Settings) -> Container:
 
 
 def _channel_of(settings: Settings) -> Channel | None:
-    chat = settings.chat()
-    if chat is None:
-        return None
-    return Channel.TELEGRAM if isinstance(chat, TelegramChat) else Channel.NOTIFICATOR
+    return None if settings.chat() is None else Channel.TELEGRAM
 
 
 def _telegram_directory(settings: Settings) -> TelegramBotIdentity | None:
-    """Назви групи й бота знає лише свій бот Telegram; notificator їх не віддає."""
+    """Назви групи й бота для кабінету; без каналу їх нема."""
     chat = settings.chat()
-    if not isinstance(chat, TelegramChat):
+    if chat is None:
         return None
     return TelegramBotIdentity(
         token=chat.bot_token.get_secret_value(), chat_id=chat.chat_id
@@ -590,36 +591,34 @@ def _telegram_directory(settings: Settings) -> TelegramBotIdentity | None:
 def build_messenger(
     settings: Settings, unit_of_work: UnitOfWorkFactory, clock: Clock
 ) -> Messenger | None:
-    """Адаптер вибраного каналу чату; `None` — каналу нема."""
+    """Адаптер свого бота; `None` — каналу нема."""
     chat = settings.chat()
     if chat is None:
         return None
-    if isinstance(chat, TelegramChat):
-        return TelegramMessenger(
-            token=chat.bot_token.get_secret_value(),
-            chat_id=chat.chat_id,
-            unit_of_work=unit_of_work,
-            clock=clock,
-            sleep=asyncio.sleep,
-        )
-    return NotificatorMessenger(
-        base_url=str(chat.url),
-        token=chat.token.get_secret_value(),
-        callback_url=str(chat.callback_url),
-        users=unit_of_work,
-        bot=settings.chat_bot,
+    return TelegramMessenger(
+        token=chat.bot_token.get_secret_value(),
+        chat_id=chat.chat_id,
+        unit_of_work=unit_of_work,
+        clock=clock,
+        sleep=asyncio.sleep,
     )
 
 
 def build_find_question(
     messenger: Messenger | None, unit_of_work: UnitOfWorkFactory, clock: Clock
-) -> FindQuestion | None:
-    questioner = _questioner(messenger)
-    if questioner is None:
-        return None
-    return FindQuestion(uow=unit_of_work, questioner=questioner, clock=clock)
+) -> FindQuestion:
+    return FindQuestion(
+        uow=unit_of_work, questioner=_questioner(messenger), clock=clock
+    )
 
 
-def _questioner(messenger: Messenger | None) -> Questioner | None:
+class _NoChat:
+    """Без каналу чату питати нема в кого: обробники повідомлень тоді ніхто й не викликає."""
+
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        raise MessengerUnavailable("каналу чату нема")
+
+
+def _questioner(messenger: Messenger | None) -> Questioner:
     """Питати вміє лише свій бот Telegram."""
-    return messenger if isinstance(messenger, TelegramMessenger) else None
+    return messenger if isinstance(messenger, TelegramMessenger) else _NoChat()
