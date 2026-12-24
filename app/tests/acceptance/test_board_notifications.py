@@ -341,18 +341,19 @@ def only_unread(world: World, title: str) -> None:
 
 
 @then(parsers.parse('сповіщення веде на "{target}"'))
-@then(parsers.parse("сповіщення веде на {target}"))
 def leads(world: World, target: str) -> None:
     (item,) = world.notifications()["items"]
-    if target == "нікуди":
-        assert item["link"] is None
-    elif target == "лист":
-        assert item["link"] == {"kind": "wait", "id": ""}
-    elif target == "пошук":
-        assert item["link"] == {"kind": "search", "id": SEARCH_ID.hex}
-    else:
-        name = target.removeprefix("тайтл ").strip('"')
-        assert item["link"] == {"kind": "title", "id": str(WORKS[name])}
+    expected: dict[str, Any] = {
+        "нікуди": None,
+        "лист": {"kind": "wait", "id": ""},
+        "пошук": {"kind": "search", "id": SEARCH_ID.hex},
+    }
+    if target.startswith("тайтл "):
+        expected[target] = {
+            "kind": "title",
+            "id": str(WORKS[target.split('"')[1]]),
+        }
+    assert item["link"] == expected[target]
 
 
 @then(parsers.parse("Telegram отримав сповіщень: {count:d}"))
