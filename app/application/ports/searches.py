@@ -67,7 +67,6 @@ class SearchRecord:
     rated: bool = False
     trailers: int = 0
     notes: tuple[str, ...] = ()
-    page: int = 1  # відкрита сторінка: оновлення повідомлення її не перегортає
     match: TitleMatch | None = None  # твір TMDB, за яким шукали
     user_id: UserId | None = None  # хто шукав; None — записаний до появи авторів
     dropped: int = 0  # скільки роздач відсіяно як чужі
