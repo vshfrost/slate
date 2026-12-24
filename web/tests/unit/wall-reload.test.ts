@@ -1,10 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 
-import * as api from "../src/api";
-
-type Reload = (count: number, signal: AbortSignal) => Promise<{ items: { id: string }[]; total: number } | null>;
-// Через простір імен: поки функції нема, тест падає на твердженні, а не на імпорті.
-const reloadWall: Reload = (count, signal) => ((api as { reloadWall?: Reload }).reloadWall ?? (() => Promise.resolve(null)))(count, signal);
+import { reloadWall } from "../../src/api";
 
 const MAX_LIMIT = 200; // app/infrastructure/http/board_titles.py
 
@@ -26,10 +22,9 @@ const serverWith = (total: number) =>
     return Promise.resolve(new Response(JSON.stringify({ items, total, unavailable: [] }), { status: 200 }));
   });
 
-describe("стіна: живе оновлення підвантаженого", () => {
+describe("перечитування підвантаженої стіни", () => {
   it("450 підвантажених тайтлів перечитуються частинами не більше 200, усі на місці й по порядку", async () => {
-    const fetchMock = serverWith(600);
-    vi.stubGlobal("fetch", fetchMock);
+    vi.stubGlobal("fetch", serverWith(600));
     const page = await reloadWall(450, new AbortController().signal);
     expect(page?.items).toHaveLength(450);
     expect(page?.items.map((i) => i.id)).toEqual(Array.from({ length: 450 }, (_, n) => `t${String(n)}`));

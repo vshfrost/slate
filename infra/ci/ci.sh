@@ -2,7 +2,7 @@
 # Повний CI-прогін. Той самий скрипт запускається локально і в GitHub Actions.
 #   infra/ci/ci.sh             → усе послідовно
 #   infra/ci/ci.sh <частина>   → одна частина; так їх паралельно запускає .github/workflows/ci.yml:
-#       lint | tests [i/N] | coverage | web | red-check | release | e2e [i/N]
+#       lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]
 # Секретів не потребує; потрібні uv, Docker і Linux x86_64.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -83,6 +83,21 @@ web() {
 
   step "web: збірка борди"
   npm --prefix web run build
+}
+
+web_e2e() {
+  cd "$repo/web"
+
+  step "web-e2e: залежності (строго за package-lock.json)"
+  npm ci --no-audit --no-fund
+
+  # Лише headless-оболонка Chromium тієї збірки, яку задає версія Playwright з lock-файлу. Системні бібліотеки для неї
+  # на раннері GitHub уже є, тож apt (`--with-deps`) не потрібен.
+  step "web-e2e: Chromium"
+  retry npx playwright install --only-shell chromium
+
+  step "web-e2e: збірка борди й тести в браузері"
+  npm run test:browser
 }
 
 red_check() {
@@ -197,6 +212,7 @@ case "${1:-all}" in
     lint
     tests
     web
+    web_e2e
     red_check
     release
     e2e
@@ -206,8 +222,9 @@ case "${1:-all}" in
   tests) app_deps; tests "${2:-}" ;;
   coverage) app_deps; coverage_total ;;
   web) web ;;
+  web-e2e) web_e2e ;;
   red-check) red_check ;;
   release) release ;;
   e2e) e2e "${2:-}" ;;
-  *) fail "невідома частина '$1': lint | tests [i/N] | coverage | web | red-check | release | e2e [i/N]" ;;
+  *) fail "невідома частина '$1': lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]" ;;
 esac

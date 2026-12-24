@@ -5,9 +5,12 @@
 
 | Вид | Інструмент | Що бачить | Чого не робить |
 |---|---|---|---|
-| Unit | pytest | лише core: `domain` і `application` без адаптерів | жодного IO: мережа, файли, база, годинник, випадковість |
+| Unit | pytest; у `web/` — Vitest | лише core: `domain` і `application` без адаптерів; у борді — чиста логіка (формати, розрахунки) | жодного IO: мережа, файли, база, годинник, випадковість; у `web/` не рендерить |
 | BDD | pytest-bdd, `# language: uk` | use case-и, збирання застосунку й міграції на справжньому Postgres | мережа заборонена, крім Postgres; зовнішні сервіси — фейки з `support/` |
-| E2E | Playwright (TypeScript) | повний compose-стек | не мокає код застосунку |
+| E2E | Playwright (TypeScript) | чат і API: повний compose-стек; борда: зібрана, у Chromium | не мокає код застосунку (борда: підмінено лише API, у браузері) |
+
+У `web/` є лише unit і Playwright. Решту компонентних тестів Vitest (рендер у jsdom, `web/tests/*.test.tsx`) переносять
+SL-146…SL-150: нових таких не додавай.
 
 ## Що тестуємо → де
 
@@ -20,7 +23,8 @@
 | Адаптер свого бота Telegram і `bootstrap.telegram` | BDD з фейковим Bot API, E2E |
 | HTTP-ендпоінти | E2E |
 | Віддача борди сервером | BDD (`board_serving.feature`), E2E |
-| Екрани борди: меню, адреси, стани (`web/`) | Vitest, `npm --prefix web test` ([web.md](web.md)) |
+| Екрани борди: меню, адреси, стани, вигляд (`web/`) | Playwright борди, `web/tests/browser/` ([web.md](web.md)) |
+| Формати й розрахунки борди без рендеру | Unit (Vitest), `web/tests/unit/` |
 | Шлях «повідомлення в чаті → відповідь» (свій бот Telegram) | E2E |
 | MCP з OAuth (екран згоди в браузері) | E2E |
 | Межі шарів (`domain` не імпортує `infrastructure` тощо) | `lint-imports` — статична перевірка, не тест |
@@ -40,6 +44,9 @@ e2e/
   support/      адреса стека, помічники
   fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin — з'являються з адаптерами
   telegram/     запуск процесів slate проти фейкового Telegram (run.py)
+web/tests/
+  browser/      Playwright борди: *.spec.ts, помічники в support/
+  unit/         Vitest без рендеру: *.test.ts
 ```
 
 Стек E2E один — `infra/compose.yaml` + `infra/compose.e2e.yaml`, канал чату — свій бот (`telegram`): API на `127.0.0.1:18000`,
@@ -61,6 +68,19 @@ e2e/
 - Натискай лише кнопку, яку бот справді надіслав (`telegram.press`): дані кнопки лежать у базі.
 - Справжній `api.telegram.org` недосяжний: у `worker` і `telegram` адресу підміняє `e2e/telegram/run.py`, у скриптах
   `runInApp` — сам `runInApp`; процес `app` не підмінений, тож `extra_hosts` у накладці веде цю адресу в нікуди.
+
+## Playwright борди
+
+Зібрану борду віддає `vite preview`, API підміняє сам браузер: стек Docker і slate не потрібні.
+
+- `test` і `expect` бери з `web/tests/browser/support/test.ts`, не з `@playwright/test`: запит до непідміненого API
+  (зокрема постер) обривається й валить тест.
+- `GET` підміняй `mockGet(page, шлях, відповідь)`, стіну з постерами — `mockWall` (`support/wall.ts`).
+- Тести паралельні (`fullyParallel`) і не залежать від порядку.
+- Не чекай справжніх пауз: годинник Playwright (`page.clock`: `install`, `pauseAt`, `runFor`). Із зупиненим годинником
+  `requestAnimationFrame` у сторінці теж стоїть.
+- Без руху миші вказівник Chromium у куті (0, 0), тобто над першою карткою стіни: вона вже «наведена». Перед перевіркою
+  вигляду спокою відведи його (`page.mouse.move`).
 
 ## Фейки і детермінізм
 
@@ -95,6 +115,13 @@ $e2e up -d --build --wait
 (cd e2e && npx playwright test)
 (cd e2e && npx playwright test tests/health.spec.ts)
 $e2e down -v
+
+# Борда. Два перші рядки — один раз
+npm --prefix web ci
+(cd web && npx playwright install chromium)
+npm --prefix web test                  # Vitest
+npm --prefix web run test:browser      # Playwright: сам збирає борду й піднімає vite preview на :4173
+(cd web && npx playwright test tests/browser/wall.spec.ts)
 ```
 
 Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
@@ -112,7 +139,8 @@ jobs, по частині на кожен (`infra/ci/ci.sh <частина>`). �
 | `lint` | `lint` | ruff, mypy, lint-imports, core-only unit |
 | `tests` (5) | `tests i/N` | unit і BDD, у кожної частини свій Postgres; пише покриття |
 | `coverage` | `coverage` | покриття всіх частин разом (рядки+гілки), поріг 80% |
-| `web` | `web` | типи, лінт, тести, збірка борди |
+| `web` | `web` | типи, лінт, тести Vitest, збірка борди |
+| `web-e2e` | `web-e2e` | збірка борди й тести Playwright у Chromium, без Docker |
 | `red-check` | `red-check` | див. нижче |
 | `release` | `release` | архів релізу, встановлення, юніти systemd, compose-конфіг, образ app |
 | `e2e` (6) | `e2e i/N` | у кожної частини свій compose-стек і свої файли тестів |
