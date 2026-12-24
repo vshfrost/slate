@@ -201,9 +201,9 @@ def sent_button(bot: Bot, action: str) -> str:
     return bot.push_button(Action(action))
 
 
-@given("бот надіслав кнопку гортання пошуку, якого вже нема", target_fixture="button")
-def sent_page_button(bot: Bot) -> str:
-    return bot.push_button(Action.PAGE, search="0" * 32, page=2)
+@given("бот надіслав кнопку стріму з пошуку, якого вже нема", target_fixture="button")
+def sent_stream_button(bot: Bot) -> str:
+    return bot.push_button(Action.STREAM, search="0" * 32, n=1)
 
 
 @given("у черзі натискання цієї кнопки")

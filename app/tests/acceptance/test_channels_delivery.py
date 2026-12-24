@@ -198,7 +198,6 @@ def _deliver(
     portal.call(deliver.execute, {"search_id": SEARCH_ID.hex})
 
 
-@given("результат пошуку доставлено")
 @when("результат пошуку доставляється")
 def deliver_result(
     portal: BlockingPortal, uow: UnitOfWorkFactory, channels: Channels
@@ -393,19 +392,6 @@ def list_on_board(portal: BlockingPortal, channels: Channels) -> None:
     portal.call(run)
 
 
-@when("людина з Telegram гортає результат пошуку")
-def pages_in_telegram(
-    portal: BlockingPortal,
-    uow: UnitOfWorkFactory,
-    channels: Channels,
-    queue: PostgresJobQueue,
-    clock: FakeClock,
-) -> None:
-    _, click = chat_handlers(uow, channels, queue, clock, channel=Channel.TELEGRAM)
-    data = {"action": "page", "search": SEARCH_ID.hex, "page": 1}
-    portal.call(click.execute, ChatPerson("1002"), data)
-
-
 # --- перевірки ---
 
 
@@ -440,9 +426,3 @@ def telegram_edits(telegram: FakeMessenger, count: int) -> None:
 @then(parsers.parse('Telegram отримав правку тексту "{text}"'))
 def telegram_edit_text(telegram: FakeMessenger, text: str) -> None:
     assert telegram.edits[-1][1].text == text
-
-
-@then("подія борди про пошук лишилась без змін")
-def board_unchanged(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
-    events = portal.call(board_events, uow)
-    assert [e.version for e in events] == [1]
