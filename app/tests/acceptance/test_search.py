@@ -1442,9 +1442,8 @@ def runs_one_check(portal: BlockingPortal, jobs: SearchJobs) -> None:
 
 def _stored_rows(portal: BlockingPortal, engine: AsyncEngine) -> list[list[Any]]:
     """Рядки кожного збереженого пошуку."""
-    return [
-        data["rows"] for (data,) in _rows(portal, engine, "SELECT data FROM searches")
-    ]
+    stored = _rows(portal, engine, "SELECT data FROM searches")
+    return [cast(dict[str, Any], data)["rows"] for (data,) in stored]
 
 
 @then("в одному пошуку всі роздачі мають висновок, а в другому — жодна")
