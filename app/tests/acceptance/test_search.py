@@ -106,6 +106,9 @@ from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_language_list.feature",
+    "features/search_title_language.feature",
+    "features/search_file_language.feature",
     "features/search_trackers.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
@@ -228,6 +231,19 @@ def cabinet_mbps(
     portal: BlockingPortal, settings_desk: SettingsDesk, mbps: int
 ) -> None:
     portal.call(settings_desk.change, {"tv_max_mbps": mbps})
+
+
+@given(parsers.re(r"в кабінеті мови пошуку (?P<codes>.+)$"))
+@when(parsers.re(r"в кабінеті мови пошуку змінено на (?P<codes>.+)$"))
+def cabinet_languages(
+    portal: BlockingPortal, settings_desk: SettingsDesk, codes: str
+) -> None:
+    portal.call(settings_desk.change, {"languages": _quoted(codes)})
+
+
+@then("жодну роздачу не перевірено")
+def nothing_checked(streamer: FakeStreamer) -> None:
+    assert streamer.added == []
 
 
 @pytest.fixture

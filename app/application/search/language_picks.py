@@ -3,6 +3,8 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from domain.settings.values import DEFAULT_LANGUAGES
+
 # Код мови з доріжки файлу → (канонічний код, назва групи). Порядок — порядок показу першими.
 _NAMES = {
     "ukr": "Українською",
@@ -85,7 +87,9 @@ def heading(language: str, original: str | None = None) -> str:
     return _NAMES.get(language, f"Мовою «{language}»")
 
 
-def language_groups(candidates: Sequence[Candidate]) -> list[Group]:
+def language_groups(
+    candidates: Sequence[Candidate], languages: Sequence[str] = DEFAULT_LANGUAGES
+) -> list[Group]:
     """Групи за мовами; `candidates` — найякісніші першими.
 
     ▶️ — перша придатна для стріму роздача мови. ⬇️ — перша придатна для скачування,

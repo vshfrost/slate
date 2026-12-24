@@ -85,6 +85,7 @@ scenarios(
     "features/wait_choose.feature",
     "features/wait_confirm_limits.feature",
     "features/wait_movie.feature",
+    "features/wait_language.feature",
 )
 
 GB = 1024**3
@@ -621,6 +622,17 @@ def cabinet_dv_off(portal: BlockingPortal, world: World) -> None:
 @given(parsers.parse("в кабінеті найбільший бітрейт телевізора {mbps:d} Мбіт/с"))
 def cabinet_mbps(portal: BlockingPortal, world: World, mbps: int) -> None:
     portal.call(world.desk.change, {"tv_max_mbps": mbps})
+
+
+@given(parsers.re(r"в кабінеті мови пошуку (?P<codes>.+)$"))
+def cabinet_languages(portal: BlockingPortal, world: World, codes: str) -> None:
+    languages = [code.strip().strip('"') for code in codes.split(",")]
+    portal.call(world.desk.change, {"languages": languages})
+
+
+@given(parsers.parse('у файлах листа мова доріжки "{language}"'))
+def wait_file_language(world: World, language: str) -> None:
+    world.probe.audio_language = language
 
 
 @then(parsers.parse('текст повідомлення містить "{fragment}"'))
