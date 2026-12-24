@@ -22,6 +22,7 @@ export function SearchPage() {
   useEffect(() => {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    let shown = false; // пошук уже на екрані й ще йде
     const load = () => {
       loadSearch(id, controller.signal).then(
         (view) => {
@@ -29,10 +30,16 @@ export function SearchPage() {
             setState({ kind: "gone" });
             return;
           }
+          shown = true;
           setState({ kind: "view", view });
           if (view.status === "searching" || view.status === "checking") timer = setTimeout(load, POLL_MS);
         },
-        () => { if (!controller.signal.aborted) setState({ kind: "error" }); },
+        () => {
+          if (controller.signal.aborted) return;
+          // Збій одного опитування не гасить результати: питаємо далі.
+          if (shown) timer = setTimeout(load, POLL_MS);
+          else setState({ kind: "error" });
+        },
       );
     };
     load();
