@@ -5,6 +5,7 @@ import sys
 
 from application.torrserver_watch import WatchTorrServer
 from infrastructure.clock import SystemClock
+from infrastructure.metrics.watch_record import JsonWatchRecord
 from infrastructure.setup.torrserver_watch import (
     HttpActiveTorrents,
     JsonWatchState,
@@ -24,6 +25,7 @@ def main() -> int:
             JsonWatchState(),
             SystemClock(),
             _say,
+            JsonWatchRecord(),
         ).execute()
     except (subprocess.CalledProcessError, OSError) as error:
         print(f"Помилка: перевірка TorrServer не вдалася: {error}", file=sys.stderr)  # noqa: T201 — журнал journald

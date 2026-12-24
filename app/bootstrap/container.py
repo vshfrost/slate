@@ -30,6 +30,7 @@ from application.download.remove import DownloadClicks, RemoveDownload
 from application.download.space import SpaceLeft
 from application.download.watch import WatchDownload
 from application.library_refresh import RefreshLibraries
+from application.metrics.collect import CollectMetrics
 from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
 from application.played.record import RecordPlayback
@@ -41,6 +42,7 @@ from application.ports.messenger import (
     OutgoingMessage,
     Questioner,
 )
+from application.ports.metrics import MetricsSources
 from application.prowlarr_board.access import BoardAccess
 from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
 from application.qbittorrent_board.board import QBittorrentBoard, QBittorrentLogin
@@ -95,6 +97,9 @@ from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
 from infrastructure.media.qbittorrent_web import QBittorrentWebSession
+from infrastructure.metrics.server import ProcServer
+from infrastructure.metrics.systemd import SystemdApps
+from infrastructure.metrics.watch_record import JsonWatchRecord
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
 from infrastructure.telegram.identity import TelegramBotIdentity
@@ -158,6 +163,13 @@ class Container:
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
+    collect_metrics: CollectMetrics
+
+
+def system_metrics() -> MetricsSources:
+    return MetricsSources(
+        apps=SystemdApps(), server=ProcServer(), watch=JsonWatchRecord()
+    )
 
 
 def build_container(settings: Settings) -> Container:
@@ -604,6 +616,7 @@ def build_container(settings: Settings) -> Container:
             settings=settings_desk,
             catalog=catalog,
         ),
+        collect_metrics=CollectMetrics(system_metrics(), settings.version),
     )
 
 

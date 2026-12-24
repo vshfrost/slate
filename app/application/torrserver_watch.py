@@ -5,6 +5,7 @@ from datetime import timedelta
 
 from application.install.service_units import TORRSERVER
 from application.ports.clock import Clock
+from application.ports.metrics import WatchRecord
 from application.ports.torrents import TorrentsUnavailable
 from application.ports.torrserver_watch import (
     ActiveTorrents,
@@ -18,22 +19,29 @@ BUSY_FOR = timedelta(minutes=5)
 
 
 class WatchTorrServer:
-    def __init__(
+    def __init__(  # noqa: PLR0913, PLR0917 — порти однієї перевірки
         self,
         process: TorrServerProcess,
         torrents: ActiveTorrents,
         state: WatchState,
         clock: Clock,
         say: Callable[[str], None],
+        record: WatchRecord,
     ) -> None:
         self._process = process
         self._torrents = torrents
         self._state = state
         self._clock = clock
         self._say = say
+        self._record = record
 
     def execute(self) -> None:
-        """Один тік таймера: порівнює з попереднім знімком і за потреби перезапускає TorrServer.
+        """Один тік таймера; що перевірка завершилася, записується для `/metrics` (збій — без запису)."""
+        self._check()
+        self._record.checked(self._clock.now())
+
+    def _check(self) -> None:
+        """Порівнює з попереднім знімком і за потреби перезапускає TorrServer.
 
         Перезапуск лише коли весь час від `busy_since` навантаження було не менше `BUSY_CORES`,
         а список роздач відповідав і активних у ньому не було. Будь-що інше — відлік спочатку.
@@ -81,6 +89,7 @@ class WatchTorrServer:
                 f"активних роздач нема; перезапускаю {TORRSERVER}"
             )
             self._process.restart()
+            self._record.hung(now)
             self._state.save(None)
 
     def _nobody_watching(self) -> bool:

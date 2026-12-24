@@ -7,7 +7,11 @@ from pytest_bdd import given, parsers, scenarios, then, when
 
 from application.torrserver_watch import WatchTorrServer
 from tests.support.clock import FakeClock
-from tests.support.torrserver_watch import FakeTorrServer, FakeWatchState
+from tests.support.torrserver_watch import (
+    FakeTorrServer,
+    FakeWatchRecord,
+    FakeWatchState,
+)
 
 scenarios("features/torrserver_watch.feature")
 
@@ -25,10 +29,20 @@ def journal() -> list[str]:
 
 
 @pytest.fixture
+def record() -> FakeWatchRecord:
+    return FakeWatchRecord()
+
+
+@pytest.fixture
 def watch(
-    server: FakeTorrServer, clock: FakeClock, journal: list[str]
+    server: FakeTorrServer,
+    clock: FakeClock,
+    journal: list[str],
+    record: FakeWatchRecord,
 ) -> WatchTorrServer:
-    return WatchTorrServer(server, server, FakeWatchState(), clock, journal.append)
+    return WatchTorrServer(
+        server, server, FakeWatchState(), clock, journal.append, record
+    )
 
 
 def _tick(watch: WatchTorrServer, server: FakeTorrServer) -> None:
@@ -128,3 +142,25 @@ def journal_empty(journal: list[str]) -> None:
 @then(parsers.parse('у списку TorrServer лишилася збережена роздача "{info_hash}"'))
 def saved_kept(server: FakeTorrServer, info_hash: str) -> None:
     assert info_hash in server.saved
+
+
+@then(parsers.parse("записано {count:d} зависання"))
+@then(parsers.parse("записано {count:d} зависань"))
+def hangs_recorded(record: FakeWatchRecord, count: int) -> None:
+    assert len(record.hangs) == count
+
+
+@then("час останнього зависання — зараз")
+def hang_time_is_now(record: FakeWatchRecord, clock: FakeClock) -> None:
+    assert record.hangs[-1] == clock.now()
+
+
+@when("перевірка спрацьовує")
+def check_runs(watch: WatchTorrServer, server: FakeTorrServer) -> None:
+    _tick(watch, server)
+
+
+@then("час останньої перевірки — зараз")
+def run_time_is_now(record: FakeWatchRecord, clock: FakeClock) -> None:
+    assert record.runs
+    assert record.runs[-1] == clock.now()
