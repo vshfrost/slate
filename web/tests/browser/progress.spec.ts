@@ -2,8 +2,9 @@ import type { Page } from "@playwright/test";
 
 import type { WallItem } from "../../src/api";
 import type { Download, Release } from "../../src/title/types";
+import { stopClock } from "./support/page";
 import { expect, test } from "./support/test";
-import { cardOf, full, nextPoll, openTitle, stopClock } from "./support/title";
+import { cardOf, full, nextPoll, openTitle } from "./support/title";
 import { item, mockWall } from "./support/wall";
 
 const downloading = (percent: number, patch: Partial<Download> = {}): Release =>

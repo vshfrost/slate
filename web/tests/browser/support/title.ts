@@ -1,7 +1,9 @@
 import type { Page } from "@playwright/test";
 
 import type { Note, Release, TitleCard } from "../../../src/title/types";
-import { expect, mockGet, type Reply } from "./test";
+import { rendered } from "./page";
+import { expect, mockGet } from "./test";
+import { mockPosters } from "./wall";
 
 // Роздача без жодних даних про файл: усе невідомо.
 export const bare = (patch: Partial<Release> = {}): Release => ({
@@ -81,19 +83,11 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   ...patch,
 });
 
-// Порожній прямокутник 2:3 замість постера картки: постер теж віддає API.
-async function mockPoster(page: Page): Promise<void> {
-  await page.route(
-    (url) => /^\/works\/[^/]+\/poster$/.test(url.pathname),
-    (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' }),
-  );
-}
-
 // Відкриває картку напряму за адресою й чекає, доки вона намалюється. `current` — що віддає кожне читання картки
 // (типово та сама `card`). Повертає адреси читань картки по порядку.
 export async function openTitle(page: Page, card: TitleCard, current: () => TitleCard = () => card): Promise<URL[]> {
   const reads: URL[] = [];
-  await mockPoster(page);
+  await mockPosters(page);
   await mockGet(page, `/board/titles/${card.id}`, (url) => {
     reads.push(url);
     return { json: current() };
@@ -103,61 +97,9 @@ export async function openTitle(page: Page, card: TitleCard, current: () => Titl
   return reads;
 }
 
-type Answer = Exclude<Reply, "offline">;
-
-// POST за шляхом: mockGet підміняє лише GET. Інший метод лишається непідміненим.
-export async function mockPost(page: Page, path: string, reply: Answer | (() => Answer)): Promise<void> {
-  await page.route(
-    (url) => url.pathname === path,
-    async (route) => {
-      if (route.request().method() !== "POST") return route.fallback();
-      const answer = typeof reply === "function" ? reply() : reply;
-      return route.fulfill({ status: answer.status ?? 200, json: answer.json });
-    },
-  );
-}
-
-export type Sent = { method: string; path: string; body: unknown };
-
-// Журнал запитів зі зміною (усе, крім GET) у самій сторінці, самих запитів не міняє. Запис з'являється тієї ж миті,
-// що й fetch, тож «запиту не було» перевіряється без пауз. Викликати до відкриття сторінки.
-export async function spyWrites(page: Page): Promise<() => Promise<Sent[]>> {
-  await page.addInitScript(() => {
-    const log: Sent[] = [];
-    const real = window.fetch.bind(window);
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const method = init?.method ?? "GET";
-      if (method !== "GET") {
-        const url = new URL(input instanceof Request ? input.url : input, window.location.href);
-        const body: unknown = typeof init?.body === "string" ? JSON.parse(init.body) : null;
-        log.push({ method, path: url.pathname, body });
-      }
-      return real(input, init);
-    };
-    Object.assign(window, { writeLog: log });
-  });
-  return () => page.evaluate(() => (window as unknown as { writeLog: Sent[] }).writeLog);
-}
-
-// Час стоїть, доки тест сам його не посуне. Викликати до відкриття сторінки.
-export async function stopClock(page: Page): Promise<void> {
-  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
-}
-
 // Наступне фонове оновлення борди (раз на 5 с). Спершу кадр: React уже виконав ефекти й поставив таймер.
-// Кадр — через IntersectionObserver, а не requestAnimationFrame: той зупиняє годинник тесту.
 export async function nextPoll(page: Page): Promise<void> {
-  await page.evaluate(
-    () =>
-      new Promise<void>((resolve) => {
-        const observer = new IntersectionObserver(() => {
-          observer.disconnect();
-          resolve();
-        });
-        observer.observe(document.body);
-      }),
-  );
+  await rendered(page);
   await page.clock.runFor(5000);
 }
 

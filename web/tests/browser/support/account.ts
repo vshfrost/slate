@@ -78,32 +78,6 @@ export async function mockSettings(page: Page, { reads = [{ json: settingsForm()
   return sent;
 }
 
-// Записує кожен fetch борди в самій сторінці в мить виклику: відсутність запиту так перевіряється без гонки з мережею.
-// Викликати до `goto`. Повертає лічильник запитів за методом і шляхом.
-export async function recordFetches(page: Page): Promise<(method: string, path: string) => Promise<number>> {
-  await page.addInitScript(() => {
-    const log: string[] = [];
-    const send = window.fetch.bind(window);
-    Object.assign(window, { fetchLog: log });
-    window.fetch = (input: RequestInfo | URL, init?: RequestInit) => {
-      const url = input instanceof Request ? input.url : String(input);
-      log.push(`${init?.method ?? "GET"} ${new URL(url, window.location.href).pathname}`);
-      return send(input, init);
-    };
-  });
-  return (method, path) =>
-    page.evaluate(
-      (line) => (window as unknown as { fetchLog: string[] }).fetchLog.filter((one) => one === line).length,
-      `${method} ${path}`,
-    );
-}
-
-// Час стоїть, доки тест сам його не посуне.
-export async function stopClock(page: Page): Promise<void> {
-  await page.clock.install({ time: new Date("2026-01-01T00:00:00Z") });
-  await page.clock.pauseAt(new Date("2026-01-01T01:00:00Z"));
-}
-
 // Відповідь, яку тест віддає лише тоді, коли сам скаже.
 export function heldAnswer(answer: Answer): { reply: Promise<Answer>; release: () => void } {
   let release: () => void = () => undefined;

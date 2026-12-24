@@ -12,9 +12,7 @@ export default defineConfig(({ mode }) => ({
   test: {
     // Лише *.test.*: файли Playwright (tests/browser/*.spec.ts) Vitest не запускає.
     include: ["tests/**/*.test.{ts,tsx}"],
-    environment: "jsdom",
     globals: true,
-    setupFiles: ["./tests/setup.ts"],
     // styles.css читається тестами як текст (?raw), тож vitest не має його обнуляти.
     css: { include: [/styles\.css/] },
   },

@@ -26,10 +26,10 @@ export function wallPart(url: URL, all: WallItem[], unavailable: string[] = []):
   return { json: body };
 }
 
-// Порожній прямокутник 2:3 замість постера: постери теж віддає API.
-async function mockPosters(page: Page): Promise<void> {
+// Порожній прямокутник 2:3 замість постера тайтла чи запису листа очікування: постери теж віддає API.
+export async function mockPosters(page: Page): Promise<void> {
   await page.route(
-    (url) => /^\/works\/[^/]+\/poster$/.test(url.pathname),
+    (url) => /^\/(?:works|board\/waitlist)\/[^/]+\/poster$/.test(url.pathname),
     (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' }),
   );
 }

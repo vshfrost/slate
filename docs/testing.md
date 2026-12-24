@@ -9,8 +9,7 @@
 | BDD | pytest-bdd, `# language: uk` | use case-и, збирання застосунку й міграції на справжньому Postgres | мережа заборонена, крім Postgres; зовнішні сервіси — фейки з `support/` |
 | E2E | Playwright (TypeScript) | чат і API: повний compose-стек; борда: зібрана, у Chromium | не мокає код застосунку (борда: підмінено лише API, у браузері) |
 
-У `web/` є лише unit і Playwright. Решту компонентних тестів Vitest (рендер у jsdom, `web/tests/*.test.tsx`) переносять
-SL-146…SL-150: нових таких не додавай.
+У `web/` є лише unit і Playwright: компонентних тестів (рендер у jsdom) нема, і нових не додавай.
 
 ## Що тестуємо → де
 
@@ -75,7 +74,10 @@ web/tests/
 
 - `test` і `expect` бери з `web/tests/browser/support/test.ts`, не з `@playwright/test`: запит до непідміненого API
   (зокрема постер) обривається й валить тест.
-- `GET` підміняй `mockGet(page, шлях, відповідь)`, стіну з постерами — `mockWall` (`support/wall.ts`).
+- `GET` підміняй `mockGet(page, шлях, відповідь)`, інші методи — `mockSend(page, метод, шлях, відповідь)`, стіну з
+  постерами — `mockWall` (`support/wall.ts`).
+- Годинник, кадр і журнал `fetch` («запиту не було») — `stopClock`, `rendered`, `spyFetch`, `spyWrites` і
+  `recordFetches` з `support/page.ts`; своїх копій не пиши.
 - Тести паралельні (`fullyParallel`) і не залежать від порядку.
 - Не чекай справжніх пауз: годинник Playwright (`page.clock`: `install`, `pauseAt`, `runFor`). Із зупиненим годинником
   `requestAnimationFrame` у сторінці теж стоїть.
@@ -119,7 +121,7 @@ $e2e down -v
 # Борда. Два перші рядки — один раз
 npm --prefix web ci
 (cd web && npx playwright install chromium)
-npm --prefix web test                  # Vitest
+npm --prefix web test                  # Vitest: unit
 npm --prefix web run test:browser      # Playwright: сам збирає борду й піднімає vite preview на :4173
 (cd web && npx playwright test tests/browser/wall.spec.ts)
 ```
@@ -132,18 +134,17 @@ npm --prefix web run test:browser      # Playwright: сам збирає бор�
 ### CI на GitHub
 
 `infra/ci/ci.sh` без аргументів проганяє все послідовно. `.github/workflows/ci.yml` запускає той самий скрипт паралельними
-jobs, по частині на кожен (`infra/ci/ci.sh <частина>`). Нову команду CI додавай у функцію цього скрипта, не в workflow.
+jobs (`infra/ci/ci.sh <частина>`): по частині на кожен, лише в job-і `lint` їх дві. Нову команду CI додавай у функцію цього скрипта, не в workflow.
 
 | Job | Частина | Що перевіряє |
 |---|---|---|
-| `lint` | `lint` | ruff, mypy, lint-imports, core-only unit |
-| `tests` (5) | `tests i/N` | unit і BDD, у кожної частини свій Postgres; пише покриття |
+| `lint` | `lint`, далі `web` | ruff, mypy, lint-imports, core-only unit; у `web/` — типи, лінт, unit |
+| `tests` (6) | `tests i/N` | unit і BDD, у кожної частини свій Postgres; пише покриття |
 | `coverage` | `coverage` | покриття всіх частин разом (рядки+гілки), поріг 80% |
-| `web` | `web` | типи, лінт, тести Vitest, збірка борди |
 | `web-e2e` | `web-e2e` | збірка борди й тести Playwright у Chromium, без Docker |
 | `red-check` | `red-check` | див. нижче |
-| `release` | `release` | архів релізу, встановлення, юніти systemd, compose-конфіг, образ app |
-| `e2e` (6) | `e2e i/N` | у кожної частини свій compose-стек і свої файли тестів |
+| `release` | `release` | архів релізу, встановлення, юніти systemd, compose-конфіг |
+| `e2e` (6) | `e2e i/N` | збірка образу app; у кожної частини свій compose-стек і свої файли тестів |
 | `ci` | — | обов'язкова перевірка: зелена, лише коли всі jobs вище мають `success` |
 
 - E2E на GitHub кешує шари образу slate в кеші GitHub Actions: поки залежності не змінились, `ffmpeg` і пакети Python у
@@ -158,14 +159,18 @@ jobs, по частині на кожен (`infra/ci/ci.sh <частина>`). �
 - Стек після тестів `ci.sh` на GitHub не зупиняє (машина одноразова); локально прибирає (`down -v`), і після падіння теж.
 - Образи стека E2E (`node`, `postgres`, бази `python` і `node` образу slate) беруться з `mirror.gcr.io`, не напряму з
   Docker Hub (анонімний ліміт Amazon ECR Public спільні адреси раннерів вичерпують). Версію змінюєш у `compose.yaml` чи
-  `app.Dockerfile` → зміни й у `compose.e2e.yaml`.
+  `app.Dockerfile` → зміни й у `compose.e2e.yaml`: образ із типовими базами Dockerfile CI не збирає.
 - Новий job додай у `needs` job-а `ci`, інакше його падіння не блокує PR.
 - Не став `if:` на job: пропущений job для `ci` — провал. Умову тримай у скрипті, як у `red_check.py`.
+- Крок `web` у job-і `lint` має `if: ${{ !cancelled() }}`: падіння однієї половини не ховає результат другої.
 - Кількість частин — довжина `matrix.part` у `ci.yml`; більше ніде її не задавай.
 - Новий файл тестів потрапляє в частину сам. pytest ділить `infra/ci/ci_shard.py`, E2E — `infra/ci/e2e_shard.py`: файл
   іде цілим, рівність — за секундами в `SECONDS` кожного; помітно повільний новий файл додай туди.
-- Час файлів pytest — наприкінці лога кожної `tests`-частини. Оновлюючи `SECONDS`, відніми «найдовший setup» (старт
-  Postgres) від часу його файлу.
+- Виняток — файли зі `SPLIT` у `ci_shard.py` (зараз `test_search.py`): їхні тести розходяться по шматках через один, а
+  шматки — по частинах, тож тести такого файлу не мають залежати один від одного.
+- Час файлів pytest — наприкінці лога кожної `tests`-частини. Оновлюючи `SECONDS`, бери медіану трьох прогонів і в
+  кожному відніми «найдовший setup» (старт Postgres) від часу його файлу. Поділений файл друкується в кількох частинах:
+  його час — сума по них.
 - `testMatch`, `testIgnore`, `projects` чи інший `testDir` у `playwright.config.ts` → онови `e2e_shard.py`, інакше він падає.
 - Файл тестів не має покладатися на стан від інших файлів: у частині є лише свої, на власній базі чи стеку.
 

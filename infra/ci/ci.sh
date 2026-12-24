@@ -3,6 +3,7 @@
 #   infra/ci/ci.sh             → усе послідовно
 #   infra/ci/ci.sh <частина>   → одна частина; так їх паралельно запускає .github/workflows/ci.yml:
 #       lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]
+#   (lint і web там — два кроки одного job-а `lint`).
 # Секретів не потребує; потрібні uv, Docker і Linux x86_64.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -76,13 +77,11 @@ web() {
   step "web: залежності (строго за package-lock.json)"
   npm --prefix web ci --no-audit --no-fund
 
-  step "web: типи, лінт, тести"
+  # Збірку борди перевіряє web-e2e: Playwright збирає її перед тестами.
+  step "web: типи, лінт, unit"
   npm --prefix web run typecheck
   npm --prefix web run lint
   npm --prefix web test
-
-  step "web: збірка борди"
-  npm --prefix web run build
 }
 
 web_e2e() {
@@ -119,10 +118,8 @@ release() {
 
   step "infra: compose-конфіг валідний"
   # Placeholder лише для інтерполяції: справжній пароль — в infra/.env, у CI він не потрібен.
+  # Сам образ app тут не збирається: з того самого Dockerfile його збирає кожна частина e2e.
   SLATE_DB_PASSWORD=ci-config-check docker compose -f infra/compose.yaml config -q
-
-  step "infra: образ app збирається"
-  docker build -q -f infra/docker/app.Dockerfile -t slate-app:ci .
 }
 
 compose_e2e() { # <команда compose…>

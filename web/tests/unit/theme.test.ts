@@ -1,9 +1,9 @@
 import { describe, expect, it } from "vitest";
 
-import page from "../index.html?raw";
-import css from "../src/styles.css?raw";
+import page from "../../index.html?raw";
+import css from "../../src/styles.css?raw";
 
-const fonts = import.meta.glob("../public/fonts/*", { query: "?raw", import: "default" });
+const fonts = import.meta.glob("../../public/fonts/*", { query: "?raw", import: "default" });
 
 // Блок @media за початком умови, з вкладеними дужками.
 function media(condition: string): string {

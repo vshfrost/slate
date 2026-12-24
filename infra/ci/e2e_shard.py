@@ -15,31 +15,31 @@ from typing import NoReturn
 E2E = Path(__file__).resolve().parents[2] / "e2e"
 # Типовий testMatch Playwright.
 TEST_FILE = re.compile(r".+\.(spec|test)\.(c|m)?[jt]sx?")
-# Секунди файлу: сума часу його тестів у прогоні CI 51544913364 (2026-12-24), заокруглена, не менше 1.
-# Нові файли — по DEFAULT_SECONDS.
+# Секунди файлу: сума часу його тестів у прогоні CI, медіана трьох прогонів 2026-12-24 (51552023090, 51552294532,
+# 51552393866), заокруглена, не менше 1. Нові файли — по DEFAULT_SECONDS.
 SECONDS = {
     "waitlist-buttons.spec.ts": 26,
     "now-buttons.spec.ts": 14,
     "chat-failures.spec.ts": 13,
+    "messenger.spec.ts": 12,
     "download.spec.ts": 11,
-    "messenger.spec.ts": 11,
-    "jellyfin-webhook.spec.ts": 10,
-    "search.spec.ts": 8,
-    "search-buttons.spec.ts": 7,
+    "chat-group.spec.ts": 7,
+    "search.spec.ts": 7,
     "wikidata.spec.ts": 7,
+    "jellyfin-webhook.spec.ts": 6,
+    "search-buttons.spec.ts": 6,
     "waitlist-movie.spec.ts": 6,
-    "chat-group.spec.ts": 5,
     "watched.spec.ts": 5,
     "chat.spec.ts": 4,
     "check.spec.ts": 4,
+    "series.spec.ts": 4,
     "stream.spec.ts": 4,
     "waitlist.spec.ts": 4,
     "chat-logs.spec.ts": 3,
     "now.spec.ts": 3,
-    "series.spec.ts": 3,
     "series-buttons.spec.ts": 2,
-    "board.spec.ts": 1,
     "board-to-chat.spec.ts": 1,
+    "board.spec.ts": 1,
     "chat-version.spec.ts": 1,
     "download-remove.spec.ts": 1,
     "health.spec.ts": 1,

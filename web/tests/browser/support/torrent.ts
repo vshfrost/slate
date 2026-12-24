@@ -1,8 +1,8 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { TorrentView, TorrentWork } from "../../../src/torrent/types";
-import { GB, mockSend } from "./search";
-import { expect, mockGet } from "./test";
+import { GB } from "./search";
+import { expect, mockGet, mockSend } from "./test";
 
 export const FILE_PATH = "/torrent-files/f1";
 

@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import { bodies, mockSend, openBoard, rendered, spyFetch, stopClock, type Fetched } from "./support/search";
-import { expect, mockGet, test } from "./support/test";
+import { rendered, spyFetch, stopClock, type Fetched } from "./support/page";
+import { openBoard } from "./support/search";
+import { bodies, expect, mockGet, mockSend, test } from "./support/test";
 import {
   dropOnPage,
   FILE_PATH,

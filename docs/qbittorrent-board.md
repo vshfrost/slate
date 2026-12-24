@@ -55,6 +55,6 @@ qBittorrent: заборонений запит до qBittorrent не доход�
 
 Пароля й сесії qBittorrent нема в адресі, відповідях борди й журналах; адреса вкладки — лише `http://<хост>:<порт>/`.
 
-Перевірка (без мережі): unit `test_qbittorrent_policy.py`, BDD `board_qbittorrent.feature`, `setup_qbittorrent.feature`, Vitest
-`web/tests/qbittorrent.test.tsx`; адаптер `infrastructure/media/qbittorrent_web.py` — E2E `e2e/tests/qbittorrent-board.spec.ts`
+Перевірка (без мережі): unit `test_qbittorrent_policy.py`, BDD `board_qbittorrent.feature`, `setup_qbittorrent.feature`, Playwright
+`web/tests/browser/access.spec.ts`; адаптер `infrastructure/media/qbittorrent_web.py` — E2E `e2e/tests/qbittorrent-board.spec.ts`
 (фейковий qBittorrent з входом).

@@ -1,6 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { fact, mockAccount, mockSettings, recordFetches, SETTINGS, settingsForm, type Answer } from "./support/account";
+import { fact, mockAccount, mockSettings, SETTINGS, settingsForm, type Answer } from "./support/account";
+import { recordFetches } from "./support/page";
 import { expect, test } from "./support/test";
 
 // Форма налаштувань у кабінеті.
