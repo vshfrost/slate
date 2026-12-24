@@ -36,6 +36,7 @@ from tests.support.torrents import (
 scenarios(
     "features/board_search.feature",
     "features/board_search_actions.feature",
+    "features/board_search_early.feature",
 )
 
 GB = 1024**3

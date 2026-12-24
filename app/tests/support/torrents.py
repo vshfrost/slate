@@ -38,6 +38,9 @@ class FakeStreamer:
         self.speeds: list[float] = []  # Мбіт/с: по одному на замір, далі нулі
         self.speed_waits: list[float] = []  # скільки секунд просили міряти
         self.files_delay = 0.0  # с, за які TorrServer віддає список файлів
+        self.file_waits: list[float] = []  # скільки секунд просили чекати список файлів
+        self.peer_count = 3  # скільки пірів бачить TorrServer
+        self._waited: dict[str, float] = {}  # hash → скільки вже чекали список файлів
         self.topics: dict[str, str] = {}  # .torrent-лінк → hash, який віддає зараз
         self.dead_links: set[str] = set()
         self.files_by_hash: dict[str, list[TorrentFile]] = {}
@@ -72,10 +75,17 @@ class FakeStreamer:
 
     async def files(self, info_hash: str, within: float) -> list[TorrentFile]:
         self._check()
+        self.file_waits.append(within)
         if self.no_files:
             self._clock.advance(timedelta(seconds=within))
             return []
-        self._clock.advance(timedelta(seconds=self.files_delay))
+        # Список зʼявляється через `files_delay` від першого запиту, скільки б разів не питали.
+        remaining = self.files_delay - self._waited.get(info_hash, 0.0)
+        if remaining > within:
+            self._waited[info_hash] = self._waited.get(info_hash, 0.0) + within
+            self._clock.advance(timedelta(seconds=within))
+            return []
+        self._clock.advance(timedelta(seconds=max(remaining, 0.0)))
         if info_hash in self.files_by_hash:
             return list(self.files_by_hash[info_hash])
         if self.file_list is not None:
@@ -85,6 +95,10 @@ class FakeStreamer:
             TorrentFile(2, 20 * GB, "Film/film.mkv"),
             TorrentFile(3, 100, "Film/subs.srt"),
         ]
+
+    async def peers(self, info_hash: str) -> int:
+        self._check()
+        return self.peer_count
 
     async def viewed(self, info_hash: str) -> set[int]:
         self._check()

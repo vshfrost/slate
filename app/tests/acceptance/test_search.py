@@ -47,6 +47,7 @@ from application.search.check import (
     CheckFile,
     SearchCheck,
 )
+from application.search import replies
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import DeliverSearch, RunSearch
@@ -65,6 +66,7 @@ from domain.identity.channel import Channel
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
+from domain.releases.file_check import Verdict
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
 from domain.works.work import Work as JournalWork
@@ -120,6 +122,8 @@ scenarios(
     "features/search_messages.feature",
     "features/search_failures.feature",
     "features/file_check.feature",
+    "features/file_early_fail.feature",
+    "features/search_early_finish.feature",
     "features/search_number_start.feature",
     "features/search_number_advice.feature",
     "features/search_old_buttons.feature",
@@ -1402,6 +1406,63 @@ def qbit_down(downloads: FakeDownloads) -> None:
 @given("TorrServer не віддає список файлів")
 def no_files(streamer: FakeStreamer) -> None:
     streamer.no_files = True
+
+
+@given("у TorrServer на роздачі нема ні пірів, ні списку файлів")
+def no_peers_no_files(streamer: FakeStreamer) -> None:
+    streamer.no_files = True
+    streamer.peer_count = 0
+
+
+@then(parsers.re(r"список файлів чекали: (?P<waits>[\d, ]+) секунд"))
+def files_waited(streamer: FakeStreamer, waits: str) -> None:
+    assert streamer.file_waits == [float(x) for x in waits.split(",")]
+
+
+@then("ffprobe нічого не читав")
+def probe_untouched(probe: FakeProbe) -> None:
+    assert probe.calls == []
+
+
+@then(parsers.parse('роздачу "{link}" перевіряли'))
+def was_checked(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) in streamer.added
+
+
+@then(parsers.parse('роздачу "{link}" не перевіряли'))
+def was_not_checked(streamer: FakeStreamer, link: str) -> None:
+    assert info_hash_of(link) not in streamer.added
+
+
+@when("виконано одну перевірку")
+def runs_one_check(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    portal.call(jobs.run_check, portal.call(jobs.claim_check))
+
+
+def _stored_rows(portal: BlockingPortal, engine: AsyncEngine) -> list[list[Any]]:
+    """Рядки кожного збереженого пошуку."""
+    return [
+        data["rows"] for (data,) in _rows(portal, engine, "SELECT data FROM searches")
+    ]
+
+
+@then("в одному пошуку всі роздачі мають висновок, а в другому — жодна")
+def one_search_finished(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    done = sorted(
+        sum(bool(row["check"]) for row in rows)
+        for rows in _stored_rows(portal, engine)
+    )
+    assert done == [0, 3]
+
+
+@then("в кожному пошуку одна придатна роздача")
+def one_usable_each(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    unknown = replies.short_verdict(Verdict.UNKNOWN)
+    usable = [
+        sum(row["check"] not in ("", unknown) for row in rows)
+        for rows in _stored_rows(portal, engine)
+    ]
+    assert usable == [1, 1]
 
 
 @given(parsers.parse('роздача "{link}" вже є в TorrServer'))
