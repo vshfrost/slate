@@ -51,6 +51,7 @@ from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.series.unwatch import UnwatchRelease
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.settings.profile import LiveProfile
@@ -138,6 +139,7 @@ class Container:
     check_waiting: CheckWaiting
     scan_series: ScanSeries
     check_series: CheckSeries
+    unwatch_release: UnwatchRelease
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
@@ -523,6 +525,7 @@ def build_container(settings: Settings) -> Container:
             queue=queue,
             viewing=unit_of_work,
         ),
+        unwatch_release=UnwatchRelease(uow=unit_of_work),
         wait_desk=WaitDesk(
             uow=unit_of_work,
             waiting=add_to_waitlist,
@@ -570,6 +573,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             messenger=messenger,
             settings=settings_desk,
+            catalog=catalog,
         ),
     )
 

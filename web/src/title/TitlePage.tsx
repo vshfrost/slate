@@ -18,6 +18,7 @@ import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
 import { NoteTab } from "./NoteTab";
 import { ReleaseActions } from "./ReleaseActions";
+import { SeriesStatus } from "./SeriesStatus";
 import type { TitleCard } from "./types";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
@@ -146,8 +147,10 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
           {card.watched && <Badge state="watched" />}
           {card.found !== null && <Badge state="found" />}
           {card.wishlist && <Badge state="wishlist" />}
+          {card.running && <span className="rounded-full bg-secondary px-2 text-sm">Ще виходить</span>}
           {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
         </div>
+        {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
         {card.found !== null && <FoundActions found={card.found} />}
         {card.releases.length > 1 && (
           <div role="group" aria-label="Роздача" className="mt-6 flex flex-wrap gap-2">
@@ -158,6 +161,8 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
             ))}
           </div>
         )}
+        {/* key: відкрите питання «Перестати стежити» не переходить на іншу роздачу. */}
+        {release !== undefined && <SeriesStatus key={release.id} release={release} onChanged={reload} />}
         {release?.download != null && <DownloadBlock download={release.download} />}
         {release !== undefined && <ReleaseActions release={release} reload={reload} />}
         <div className="mt-6">

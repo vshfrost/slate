@@ -70,13 +70,15 @@
 
 ```json
 {"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster", "available": true, "downloading": null,
- "watched": false, "wishlist": false, "origin": "slate", "found": null, "unavailable": [],
+ "watched": false, "wishlist": false, "origin": "slate", "found": null, "unavailable": [], "running": false,
+ "last_played": {"at": "2026-03-02T21:30:00Z", "season": 1, "episode": 4},
  "releases": [{"id": "<hash>", "name": "…", "quality": "2160p", "audio_languages": ["UA", "EN"],
                "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "HDR10", "frame_rate": 23.976, "bitrate": 45000000},
                "audio": [{"language": "EN", "codec": "truehd", "channels": 8, "bitrate": null, "title": null, "spatial": "Dolby Atmos"}],
                "subtitles": [], "duration": 9300, "size": 58000000000, "release_name": "…", "tracker": "Toloka", "hash": "…",
                "seeders": 12, "leechers": 3, "advice": "…", "check": "…", "peak_mbps": 41.5, "average_mbps": 35.2,
                "download_seconds": 5400, "download_complete": true, "remux": "clean",
+               "series": {"season": 1, "have": 5, "total": 10, "new": 2, "stale": false},
                "streaming": false, "kept": false,
                "download": {"percent": 40, "speed": 4800000, "eta": 600, "remux": null}}],
  "history": [{"at": "2026-01-01T12:00:00Z", "who": "Влад", "channel": "board", "method": "stream"}]}
@@ -84,6 +86,8 @@
 
 - **Невідоме — `null`, порожній перелік — `[]`**: борда пише «невідомо» і «немає». Нуль лишається нулем лише там, де його справді виміряно (`seeders: 0`).
 - **Роздача — один hash.** Повторні додавання не множать роздачі, а додають рядки `history`; дані файлу беруться з найновішого додавання. Роздачі — найновіші першими; торенти поза журналом мають лише hash і назву з TorrServer чи qBittorrent, решта `null`.
+- `running` — серіал ще виходить (TVmaze `Running`); завершений чи невідомо — `false`. Лише в картці: на стіні позначки нема. `releases[].series` — стан сезону за цією роздачею (`have` з `total`, `new` нових непереглянутих серій, `stale` — роздача не оновлюється), `null` — не стежимо; кілька сезонів — кілька роздач, борда показує стан вибраної. Звідки це береться й `POST /board/releases/<hash>/unwatch` («Перестати стежити», торент лишається) — [series.md](series.md#ще-виходить-і-стан-у-картці-борди).
+- `last_played` — найновіший запис «переглянуто» тайтла (`at`); серіал додає `season` і `episode` (остання додивлена серія сезону), фільм має їх `null`. Нічого не переглянуто — `null`. Дані — таблиця `played` ([watched.md](watched.md)).
 - `poster` — повна копія slate (`/works/<id>/poster`), без неї `null`. `history[].who` — ім'я з чату чи `null`; `channel` — `board`, `telegram`, у старих записах `notificator`, чи `null`; `method` — `stream` чи `download`.
 - `origin`: `slate` — є додавання; `outside` — торент є, додавань нема; `watched` — лише перегляд, роздач нема; `found` — лише знайдене з листа, нічого не додано. В останніх трьох історія порожня, і вкладка «Історія» каже, чому.
 - `found` — `null` чи `{"id": "<запис листа>", "rows": [{"n": 1, "quality": "2160p WEB-DL", "ua": true, "size": 4e10, "seeders": 12}]}`. Картка показує роздачі з «Стрімити» і «Скачати» (`POST /board/waitlist/<id>/rows/<n>`) та «Ще чекаємо» (`POST …/keep`, [waitlist.md](waitlist.md#борда)).

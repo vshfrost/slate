@@ -21,11 +21,29 @@ from application.board.wall import (
 from application.ports.notes import TitleNote
 from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import DownloadTorrent
-from application.ports.wall import WallRelease
+from application.ports.wall import WallRelease, WallSeries
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 
 Origin = Literal["slate", "outside", "watched", "found"]
+
+
+@dataclass(frozen=True, slots=True)
+class SeriesState:
+    """Сезон під стеженням slate: скільки серій є, скільки нових і чи роздача не оновлюється."""
+
+    season: int
+    have: int
+    total: int
+    new: int
+    stale: bool
+
+
+@dataclass(frozen=True, slots=True)
+class LastPlayed:
+    at: datetime
+    season: int | None  # серіал: сезон найновішого перегляду
+    episode: int | None  # серіал: остання додивлена серія
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +79,7 @@ class Release:
     download_seconds: float | None
     download_complete: bool | None
     remux: str | None
+    series: SeriesState | None
     streaming: bool = False  # торент є в TorrServer
     kept: bool = False  # торент прибрано, файли лишились у Jellyfin
     download: DownloadState | None = None
@@ -102,10 +121,24 @@ class TitleCard:
     unavailable: list[str]
     releases: list[Release]
     history: list[HistoryItem]
+    running: bool  # серіал ще виходить за TVmaze; невідомо чи завершений — `False`
+    last_played: LastPlayed | None
     note: TitleNote
 
 
-def _release(latest: WallRelease) -> Release:
+def _series(watch: WallSeries | None) -> SeriesState | None:
+    if watch is None:
+        return None
+    return SeriesState(
+        season=watch.season,
+        have=watch.have,
+        total=watch.total,
+        new=watch.new,
+        stale=watch.stale,
+    )
+
+
+def _release(latest: WallRelease, watch: WallSeries | None) -> Release:
     file = latest.file
     audio = None if file is None else list(file.audio)
     languages = (
@@ -135,10 +168,11 @@ def _release(latest: WallRelease) -> Release:
         download_seconds=latest.download_seconds,
         download_complete=latest.download_complete,
         remux=latest.remux_result,
+        series=_series(watch),
     )
 
 
-def _outside(info_hash: str, name: str) -> Release:
+def _outside(info_hash: str, name: str, watch: WallSeries | None) -> Release:
     """Торент, якого нема в журналі: відомі лише hash і назва."""
     return Release(
         id=info_hash,
@@ -162,6 +196,7 @@ def _outside(info_hash: str, name: str) -> Release:
         download_seconds=None,
         download_complete=None,
         remux=None,
+        series=_series(watch),
     )
 
 
@@ -178,15 +213,21 @@ class BuildTitle:
             raise NotFound("Тайтла нема")
         async with self.uow() as tx:
             additions = await tx.wall.releases(entry.hashes)
+            watches = {w.info_hash: w for w in await tx.wall.series(entry.hashes)}
             note = await tx.notes.get(entry.key)
         by_hash: dict[str, WallRelease] = {}
         for (
             addition
         ) in additions:  # новіші першими: перше додавання роздачі — найновіше
             by_hash.setdefault(addition.info_hash, addition)
-        releases = [_release(latest) for latest in by_hash.values()]
+        releases = [
+            _release(latest, watches.get(latest.info_hash))
+            for latest in by_hash.values()
+        ]
         releases += [
-            _outside(info_hash, gathered.outside.get(info_hash, ""))
+            _outside(
+                info_hash, gathered.outside.get(info_hash, ""), watches.get(info_hash)
+            )
             for info_hash in sorted(entry.hashes - by_hash.keys())
         ]
         states = await self._remux_states(gathered.torrents)
@@ -217,6 +258,8 @@ class BuildTitle:
                 )
                 for a in additions
             ],
+            running=entry.work is not None and entry.work.running is True,
+            last_played=_last_played(entry),
             note=note,
         )
 
@@ -242,6 +285,14 @@ def _download(
         speed=torrent.speed,
         eta=torrent.eta,
         remux=remuxes.get(torrent.info_hash.lower()),
+    )
+
+
+def _last_played(entry: Entry) -> LastPlayed | None:
+    if entry.played_at is None:
+        return None
+    return LastPlayed(
+        at=entry.played_at, season=entry.played_season, episode=entry.played_episode
     )
 
 

@@ -41,6 +41,8 @@ class FakeCatalog:
         self.original: str | None = None  # мова оригіналу, ISO 639-3
         self.original_asked = 0
         self.episodes: int | None = None
+        # Чи серіал ще виходить за TVmaze: `None` — TVmaze серіалу не знає.
+        self.running: bool | None = None
         self.work = WorkDetails()
         self.season = 1  # найновіший сезон серіалу
         self.seasons: set[int] = set()  # сезони серіалу; порожньо — невідомо
@@ -101,6 +103,13 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.episodes
+
+    async def show_running(self, tmdb_id: int) -> bool | None:
+        if self.real is not None:
+            return await self.real.show_running(tmdb_id)
+        if self.down:
+            raise CatalogUnavailable("Каталог не відповідає")
+        return self.running
 
     async def newest_season(self, tmdb_id: int) -> int:
         if self.real is not None:
