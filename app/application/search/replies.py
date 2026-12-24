@@ -22,7 +22,7 @@ from application.search.language_picks import (
 )
 from domain.identity.access import Action
 from domain.releases.file_check import Verdict
-from domain.releases.quality_sort import is_quality
+from domain.releases.quality_sort import is_wanted
 from domain.releases.release_parse import ParsedRelease
 
 PAGE_SIZE = 8
@@ -183,8 +183,10 @@ def quality(res: str, hdr: str, source: str) -> str:
 def screen_text(row: SearchRow) -> str:
     """Якість на екрані: «4K Dolby Vision», «1080p»."""
     screen = "" if row.hdr == "SDR" else row.hdr
+    cam = SOURCE["cam"] if row.source == "cam" else ""
     return (
-        " ".join(w for w in (_RES.get(row.res, ""), screen) if w) or "якість невідома"
+        " ".join(w for w in (_RES.get(row.res, ""), screen, cam) if w)
+        or "якість невідома"
     )
 
 
@@ -263,14 +265,15 @@ def recommended(row: SearchRow) -> Action | None:
     return None
 
 
-def _candidate(row: SearchRow) -> Candidate:
-    """Лише якісні (≥1080p, не екранка) й перевірені."""
-    quality = is_quality(row)
+def _candidate(row: SearchRow, min_quality: str, screeners: bool) -> Candidate:
+    """Лише перевірені, не нижчі за найнижчу якість; екранка — коли їх дозволено, і лише запасною."""
+    wanted = is_wanted(row, min_quality, screeners)
     return Candidate(
         languages=tuple(row.langs.split()),
         quality=quality_rank(row),
-        streamable=quality and _can_stream(row),
-        downloadable=quality and can_download(row),
+        streamable=wanted and _can_stream(row),
+        downloadable=wanted and can_download(row),
+        screener=row.source == "cam",
     )
 
 
@@ -307,7 +310,13 @@ def _trimmed(groups: list[Group]) -> list[Group]:
 
 def build_layout(record: SearchRecord) -> Layout:
     groups = _trimmed(
-        language_groups([_candidate(row) for row in record.rows], record.languages)
+        language_groups(
+            [
+                _candidate(row, record.min_quality, record.screeners)
+                for row in record.rows
+            ],
+            record.languages,
+        )
     )
     number = 0
     shown = []
@@ -375,7 +384,7 @@ NO_LANGUAGE = "Роздач потрібними мовами нема."
 
 def nothing_shown(record: SearchRecord) -> str:
     """Чому видача порожня: усе відсіяно за мовою, за твором чи нічого не знайдено."""
-    if any(not row.unwanted for row in record.rows):
+    if record.below or any(not row.unwanted for row in record.rows):
         return "Нічого придатного."
     if record.rows or record.foreign:
         return NO_LANGUAGE

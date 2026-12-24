@@ -5,7 +5,7 @@ from typing import Protocol
 
 from application.settings.desk import AppSettings, CurrentSettings
 from domain.releases.chain_profile import ChainConfig, load_chain_config
-from domain.settings.values import DEFAULT_LANGUAGES
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 from domain.viewing.advisor import AdvisorConfig, load_advisor_config
 
 GIB = 1024**3
@@ -17,6 +17,10 @@ class ViewProfile:
     chain: ChainConfig
     advisor: AdvisorConfig
     languages: tuple[str, ...] = DEFAULT_LANGUAGES  # мови озвучення в порядку груп
+    min_quality: str = (
+        DEFAULT_MIN_QUALITY  # нижчі роздачі не перевіряємо й не показуємо
+    )
+    screeners: bool = False  # чи брати екранки
 
 
 class CurrentProfile(Protocol):
@@ -34,6 +38,8 @@ def profile_of(settings: AppSettings) -> ViewProfile:
         chain=chain,
         advisor=replace(load_advisor_config({}), client_mbps=chain.link_mbps),
         languages=settings.languages,
+        min_quality=settings.min_quality,
+        screeners=settings.screeners,
     )
 
 

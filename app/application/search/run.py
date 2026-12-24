@@ -33,7 +33,7 @@ from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.chain_profile import effective_hdr
 from domain.releases.ownership import magnet_hash
-from domain.releases.quality_sort import RankedRow, sort_by_quality
+from domain.releases.quality_sort import RankedRow, is_wanted, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
 from domain.search.releases import (
@@ -45,7 +45,7 @@ from domain.search.releases import (
 from domain.search.relevance import Fit, judge
 from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
-from domain.settings.values import DEFAULT_LANGUAGES
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 from domain.viewing.advisor import AdviceRequest, advise
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
@@ -86,6 +86,11 @@ class Found:
     original: str = ""  # мова оригіналу; порожньо — невідома
     languages: tuple[str, ...] = DEFAULT_LANGUAGES
     foreign: int = 0  # роздачі, назва яких називає лише мови не зі списку
+    below: int = (
+        0  # роздачі нижчі за найнижчу якість, а також екранки, коли їх не дозволено
+    )
+    min_quality: str = DEFAULT_MIN_QUALITY
+    screeners: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -207,6 +212,9 @@ class RunSearch:
             original=found.original,
             languages=found.languages,
             foreign=found.foreign,
+            below=found.below,
+            min_quality=found.min_quality,
+            screeners=found.screeners,
             match=match,
             user_id=user_id,
             title=work.ua or work.en,
@@ -276,19 +284,23 @@ class RunSearch:
             (r, fit) for r, fit in wanted if worth_checking(r.title, profile.languages)
         ]
         foreign = len(wanted) - len(listed)
-        ranked = sort_by_quality(
-            [
-                _Ranked(
-                    parse_release(r.title, r.indexer),
-                    r.seeders,
-                    r.size,
-                    r,
-                    fit == "doubt",
-                )
-                for r, fit in listed
-            ],
-            profile.chain,
-        )[:MAX_ROWS]
+        parsed = [
+            _Ranked(
+                parse_release(r.title, r.indexer),
+                r.seeders,
+                r.size,
+                r,
+                fit == "doubt",
+            )
+            for r, fit in listed
+        ]
+        # Нижчу за найнижчу якість роздачу, невідому роздільність і зайву екранку не перевіряємо.
+        suited = [
+            row
+            for row in parsed
+            if is_wanted(row.release, profile.min_quality, profile.screeners)
+        ]
+        ranked = sort_by_quality(suited, profile.chain)[:MAX_ROWS]
 
         runtime: int | None = None
         original: str | None = None
@@ -316,6 +328,9 @@ class RunSearch:
             original=original or "",
             languages=profile.languages,
             foreign=foreign,
+            below=len(parsed) - len(suited),
+            min_quality=profile.min_quality,
+            screeners=profile.screeners,
         )
 
     async def _judge(

@@ -10,7 +10,7 @@ from application.ports.media import TitleMatch
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.settings.values import DEFAULT_LANGUAGES
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 from infrastructure.db.search.tables import SearchResultRow
 
 
@@ -47,6 +47,9 @@ class SqlAlchemySearchRepository:
                     "failure": record.failure,
                     "languages": list(record.languages),
                     "foreign": record.foreign,
+                    "below": record.below,
+                    "min_quality": record.min_quality,
+                    "screeners": record.screeners,
                 },
             )
         )
@@ -81,4 +84,7 @@ class SqlAlchemySearchRepository:
             failure=row.data.get("failure", ""),
             languages=tuple(row.data.get("languages", DEFAULT_LANGUAGES)),
             foreign=row.data.get("foreign", 0),
+            below=row.data.get("below", 0),
+            min_quality=row.data.get("min_quality", DEFAULT_MIN_QUALITY),
+            screeners=row.data.get("screeners", False),
         )

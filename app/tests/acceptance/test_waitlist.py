@@ -86,6 +86,7 @@ scenarios(
     "features/wait_confirm_limits.feature",
     "features/wait_movie.feature",
     "features/wait_language.feature",
+    "features/wait_quality.feature",
 )
 
 GB = 1024**3
@@ -628,6 +629,21 @@ def cabinet_mbps(portal: BlockingPortal, world: World, mbps: int) -> None:
 def cabinet_languages(portal: BlockingPortal, world: World, codes: str) -> None:
     languages = [code.strip().strip('"') for code in codes.split(",")]
     portal.call(world.desk.change, {"languages": languages})
+
+
+@given(parsers.parse('в кабінеті найнижча якість "{quality}"'))
+def cabinet_min_quality(portal: BlockingPortal, world: World, quality: str) -> None:
+    portal.call(world.desk.change, {"min_quality": quality})
+
+
+@given("в кабінеті екранки ввімкнено")
+def cabinet_screeners_on(portal: BlockingPortal, world: World) -> None:
+    portal.call(world.desk.change, {"screeners": True})
+
+
+@then("жодного файлу листа не перевірено")
+def nothing_probed(world: World) -> None:
+    assert world.probe.calls == []
 
 
 @given(parsers.parse('у файлах листа мова доріжки "{language}"'))

@@ -107,6 +107,8 @@ from tests.support.wikidata import FakeWikidata
 scenarios(
     "features/search_two_languages.feature",
     "features/search_language_list.feature",
+    "features/search_min_quality.feature",
+    "features/search_screeners.feature",
     "features/search_title_language.feature",
     "features/search_file_language.feature",
     "features/search_trackers.feature",
@@ -239,6 +241,25 @@ def cabinet_languages(
     portal: BlockingPortal, settings_desk: SettingsDesk, codes: str
 ) -> None:
     portal.call(settings_desk.change, {"languages": _quoted(codes)})
+
+
+@given(parsers.parse('в кабінеті найнижча якість "{quality}"'))
+@when(parsers.parse('в кабінеті найнижча якість змінено на "{quality}"'))
+def cabinet_min_quality(
+    portal: BlockingPortal, settings_desk: SettingsDesk, quality: str
+) -> None:
+    portal.call(settings_desk.change, {"min_quality": quality})
+
+
+@given("в кабінеті екранки ввімкнено")
+@when("в кабінеті екранки ввімкнено")
+def cabinet_screeners_on(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"screeners": True})
+
+
+@when("в кабінеті екранки вимкнено")
+def cabinet_screeners_off(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"screeners": False})
 
 
 @then("жодну роздачу не перевірено")
@@ -893,7 +914,7 @@ def prowlarr_many(index: FakeIndex, query: str, count: int) -> None:
 def prowlarr_long_names(index: FakeIndex, query: str, count: int) -> None:
     index.releases[query] = [
         FoundRelease(
-            title=f"Дуже довга назва {'роздачі ' * 20}v{n}",
+            title=f"Дуже довга назва {'роздачі ' * 20}1080p v{n}",
             indexer="Toloka",
             link=f"long{n}",
             size=10 * GB,
