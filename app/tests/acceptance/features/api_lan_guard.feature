@@ -57,12 +57,6 @@
     Тоді відповідь 200
     І чужий Host "evil.example" відхиляється
 
-  Сценарій: Хост адреси зворотного виклику чату працює
-    Дано чат через notificator із зворотною адресою "http://app:8000/chat/action"
-    Коли надсилають GET "/healthz" із Host "app:8000"
-    Тоді відповідь 200
-    І чужий Host "evil.example" відхиляється
-
   Сценарій: Зміна чогось із чужим Origin — відмова
     Коли надсилають POST "/jellyfin/webhook" із Origin "https://evil.example"
     Тоді відповідь 403 з кодом "origin_not_allowed"
@@ -106,16 +100,6 @@
     Тоді відповідь 401
     І чужий Origin "https://evil.example" на POST відхиляється
 
-  Сценарій: /chat/inbound без токена — 401
-    Коли надсилають POST "/chat/inbound" без Origin
-    Тоді відповідь 401
-    І чужий Origin "https://evil.example" на POST відхиляється
-
-  Сценарій: /chat/action без токена — 401
-    Коли надсилають POST "/chat/action" без Origin
-    Тоді відповідь 401
-    І чужий Origin "https://evil.example" на POST відхиляється
-
   Сценарій: Помилки мають один формат: невідомий шлях
     Коли надсилають GET "/nema-takoho" із Host "192.168.1.20"
     Тоді відповідь 404 у єдиному форматі помилок
@@ -139,3 +123,15 @@
     І у відповіді нема "slate-box"
     І відповідь 403 з кодом "host_not_allowed"
     І чужий Origin "https://evil.example" на POST відхиляється
+
+  Сценарій: Залишки налаштувань notificator не відкривають /chat/inbound і /chat/action
+    Дано в оточенні лишилися поля notificator
+    Коли надсилають POST "/chat/inbound" без Origin
+    Тоді відповідь 404 у єдиному форматі помилок
+    Коли надсилають POST "/chat/action" без Origin
+    Тоді відповідь 404 у єдиному форматі помилок
+
+  Сценарій: Хост адреси зворотного виклику, що лишилася від notificator, не дозволено
+    Дано в оточенні лишилися поля notificator
+    Коли надсилають GET "/healthz" із Host "app:8000"
+    Тоді відповідь 403 з кодом "host_not_allowed"

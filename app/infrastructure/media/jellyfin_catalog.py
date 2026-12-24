@@ -126,12 +126,14 @@ class JellyfinCatalog:
     async def facts(self, match: TitleMatch) -> Work:
         names = [match.title]
         year = None
+        imdb_id = None
         for language in NAME_LANGUAGES:
             title = await self._by_id(match.kind, match.tmdb_id, language)
             if title is None:
                 continue
             names.append(title.name)
             year = year or release_year(title.production_year, title.premiere_date)
+            imdb_id = imdb_id or title.imdb_id
         seasons: frozenset[int] = frozenset()
         if match.kind == "tv":
             # TVmaze мовчить — сезони невідомі, за ними нічого не відсіюємо.
@@ -142,6 +144,7 @@ class JellyfinCatalog:
             names=tuple(dict.fromkeys(names)),
             year=year,
             seasons=seasons,
+            imdb_id=imdb_id,
         )
 
     async def runtime_min(self, match: TitleMatch) -> int | None:

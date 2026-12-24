@@ -1,4 +1,4 @@
-# Той самий infra/ci/ci.sh, що й локально. Секрет: NOTIFICATOR_DEPLOY_KEY (deploy key notificator лише на читання, для E2E).
+# Той самий infra/ci/ci.sh, що й локально, паралельними частинами. Секретів не потребує.
 name: CI
 
 on:
@@ -8,9 +8,6 @@ on:
   workflow_dispatch:
   # Реліз (release.yml) проганяє той самий CI перед збіркою.
   workflow_call:
-    secrets:
-      NOTIFICATOR_DEPLOY_KEY:
-        required: true
 
 permissions:
   contents: read
@@ -19,12 +16,70 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
+# Actions закріплені за SHA: checkout і setup-uv — версії з hexpy-boilerplate, artifact-и — офіційні релізи.
 jobs:
-  ci:
+  lint:
     runs-on: ubuntu-24.04
-    timeout-minutes: 20
+    timeout-minutes: 10
     steps:
-      # Actions закріплені за SHA: версії приходять із hexpy-boilerplate.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.23"
+      - run: infra/ci/ci.sh lint
+
+  tests:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    strategy:
+      # Кожна частина має звітувати сама: падіння однієї не скасовує решту.
+      fail-fast: false
+      matrix:
+        # Кількість частин — довжина списку (strategy.job-total), окремо її не задавай.
+        part: [1, 2, 3]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.23"
+      - run: infra/ci/ci.sh tests ${{ matrix.part }}/${{ strategy.job-total }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-part-${{ matrix.part }}
+          path: coverage-parts/
+          if-no-files-found: error
+          overwrite: true
+          retention-days: 1
+
+  coverage:
+    needs: tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          version: "0.12.23"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: coverage-part-*
+          path: coverage-parts
+          merge-multiple: true
+      - run: infra/ci/ci.sh coverage
+
+  web:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: infra/ci/ci.sh web
+
+  # Job іде на кожній події, а поза pull_request red_check.py сам себе пропускає: так `ci` не мусить вгадувати,
+  # чи пропущена частина мала право не запускатися.
+  red-check:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
       # Уся історія: red-check шукає червону точку PR і порівнює тести з merge-base.
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -32,25 +87,40 @@ jobs:
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
         with:
           version: "0.12.23"
-      # Версію notificator задає infra/notificator.ref (лише SHA): його оновлення не потребує права workflow.
-      - name: Версія notificator
-        id: notificator
-        run: |
-          sha=$(cat infra/notificator.ref 2>/dev/null || true)
-          if [[ ! $sha =~ ^([0-9a-f]{40}|[0-9a-f]{64})$ ]]; then
-            echo "::error file=infra/notificator.ref::Файл має містити лише SHA коміту notificator (40 або 64 малі hex-символи)"
-            exit 1
-          fi
-          echo "sha=$sha" >> "$GITHUB_OUTPUT"
-      # E2E піднімає справжній notificator: його код — у приватному репо, читається deploy key.
+          # Поза pull_request нічого не встановлюється: порожній кеш — не помилка.
+          ignore-nothing-to-cache: true
+      - run: infra/ci/ci.sh red-check
+
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          repository: vshfrost/notificator
-          ref: ${{ steps.notificator.outputs.sha }}
-          ssh-key: ${{ secrets.NOTIFICATOR_DEPLOY_KEY }}
-          path: .notificator
-          persist-credentials: false
-      - name: CI
-        run: infra/ci/ci.sh
+      - run: infra/ci/ci.sh release
+
+  e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    strategy:
+      fail-fast: false
+      matrix:
+        # Кожна частина піднімає власний стек; кількість частин — довжина списку.
+        part: [1, 2, 3, 4]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: infra/ci/ci.sh e2e ${{ matrix.part }}/${{ strategy.job-total }}
+
+  # Обов'язкова перевірка. GitHub вважає пропущений job пройденим, тому always() і явна перевірка кожного результату.
+  # Нову частину додавай і в needs.
+  ci:
+    if: always()
+    needs: [lint, tests, coverage, web, red-check, release, e2e]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Усі частини пройшли
         env:
-          NOTIFICATOR_SRC: ${{ github.workspace }}/.notificator
+          NEEDS: ${{ toJSON(needs) }}
+        run: |
+          jq -r 'to_entries[] | "\(.key): \(.value.result)"' <<<"$NEEDS"
+          jq -e 'length > 0 and all(.[]; .result == "success")' <<<"$NEEDS" >/dev/null

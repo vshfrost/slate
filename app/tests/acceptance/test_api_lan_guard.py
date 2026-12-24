@@ -5,7 +5,7 @@ from dataclasses import dataclass
 from typing import Any
 
 import pytest
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
@@ -23,7 +23,6 @@ class World:
     server_name: str = "slate-box"
     lan_ip: str = "192.168.1.20"
     allowed: tuple[str, ...] = ()
-    callback: str = "http://notificator.invalid/chat/action"
     response: Any = None
 
 
@@ -41,10 +40,6 @@ def _client(
         database_url=SecretStr(database_url),
         lan_ip=world.lan_ip,
         allowed_hosts=world.allowed,
-        chat_token=SecretStr("c" * 16),
-        notificator_url=AnyHttpUrl("http://notificator.invalid"),
-        notificator_token=SecretStr("n" * 16),
-        chat_callback_url=AnyHttpUrl(world.callback),
         jellyfin_webhook_secret=SecretStr(_WEBHOOK_SECRET),
     )
     return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
@@ -68,9 +63,15 @@ def allow_name(world: World, name: str) -> None:
     world.allowed = (name,)
 
 
-@given(parsers.parse('чат через notificator із зворотною адресою "{url}"'))
-def callback(world: World, url: str) -> None:
-    world.callback = url
+@given("в оточенні лишилися поля notificator")
+def leftovers(monkeypatch: pytest.MonkeyPatch) -> None:
+    for name, value in (
+        ("CHAT_TOKEN", "chat-token-for-bdd-0001"),
+        ("NOTIFICATOR_URL", "http://notificator.invalid"),
+        ("NOTIFICATOR_TOKEN", "client-token-for-bdd-0002"),
+        ("CHAT_CALLBACK_URL", "http://app:8000/chat/action"),
+    ):
+        monkeypatch.setenv(f"SLATE_{name}", value)
 
 
 def _send(client: TestClient, method: str, path: str, headers: dict[str, str]) -> Any:

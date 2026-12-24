@@ -12,7 +12,12 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
-from application.ports.torrents import Downloads, TorrentStreamer, TorrentsUnavailable
+from application.ports.torrents import (
+    Downloads,
+    DownloadTorrent,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
 from application.ports.wall import WallUnitOfWork, WallWork
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.viewing.authorship import plain_name
@@ -65,6 +70,8 @@ class Gathered:
     entries: list[Entry]
     streams: dict[str, str]  # hash (нижній регістр) → назва в TorrServer
     progress: dict[str, float]  # hash → частка скачаного в категорії slate
+    torrents: dict[str, DownloadTorrent]  # hash → торент категорії slate
+    kept: set[str]  # hash: торент прибрано, файли лишились у Jellyfin
     outside: dict[str, str]  # hash → назва торента, якого нема в журналі
     unavailable: list[str]
 
@@ -80,7 +87,8 @@ class BuildWall:
         page = gathered.entries[offset : offset + limit]
         return WallPage(
             items=[
-                wall_item(e, gathered.streams.keys(), gathered.progress) for e in page
+                wall_item(e, gathered.streams.keys(), gathered.progress, gathered.kept)
+                for e in page
             ],
             total=len(gathered.entries),
             unavailable=gathered.unavailable,
@@ -91,6 +99,7 @@ class BuildWall:
             works = await tx.wall.works()
             additions = await tx.wall.additions()
             played = await tx.wall.played()
+            kept = await tx.wall.kept()
         unavailable: list[str] = []
         try:
             streaming = await self.streamer.listed()
@@ -98,11 +107,13 @@ class BuildWall:
             streaming = {}
             unavailable.append(TORRSERVER)
         progress: dict[str, float] = {}
+        owned: dict[str, DownloadTorrent] = {}
         names: dict[str, str] = {}
         try:
             for torrent in await self.downloads.torrents():
                 if torrent.category == DOWNLOAD_CATEGORY:
                     progress[torrent.info_hash.lower()] = torrent.progress
+                    owned[torrent.info_hash.lower()] = torrent
                     names[torrent.info_hash.lower()] = torrent.name
         except TorrentsUnavailable:
             unavailable.append(QBITTORRENT)
@@ -144,6 +155,8 @@ class BuildWall:
             entries=ordered,
             streams=streams,
             progress=progress,
+            torrents=owned,
+            kept=kept,
             outside=outside,
             unavailable=unavailable,
         )
@@ -192,12 +205,17 @@ def title_id(entry: Entry) -> str:
 
 
 def wall_item(
-    entry: Entry, streams: Collection[str], progress: dict[str, float]
+    entry: Entry,
+    streams: Collection[str],
+    progress: dict[str, float],
+    kept: Collection[str] = (),
 ) -> WallItem:
     owned = entry.hashes
     loading = [progress[h] for h in owned if h in progress and progress[h] < 1]
-    available = any(h in streams for h in owned) or any(
-        progress.get(h, 0) >= 1 for h in owned
+    available = (
+        any(h in streams for h in owned)
+        or any(progress.get(h, 0) >= 1 for h in owned)
+        or any(h in kept for h in owned)
     )
     return WallItem(
         id=title_id(entry),

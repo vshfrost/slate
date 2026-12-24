@@ -31,8 +31,8 @@ export type WallPage = { items: WallItem[]; total: number; unavailable: string[]
 
 export const WALL_PART = 48;
 
-export async function loadWall(offset: number, signal: AbortSignal): Promise<WallPage | null> {
-  const query = `limit=${String(WALL_PART)}&offset=${String(offset)}`;
+export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART): Promise<WallPage | null> {
+  const query = `limit=${String(limit)}&offset=${String(offset)}`;
   const response = await fetch(`/board/titles?${query}`, { signal, headers: { Accept: "application/json" } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
@@ -40,4 +40,19 @@ export async function loadWall(offset: number, signal: AbortSignal): Promise<Wal
   // Порожня відповідь (`[]`, `{}`, `null`) — як і скрізь на борді, «Тут поки нічого немає».
   if (!Array.isArray(page?.items)) return null;
   return page as WallPage;
+}
+
+export const WALL_REFRESH_PART = 200; // не більше за `MAX_LIMIT` сервера
+
+// Перечитує вже підвантажену стіну (від початку, `count` тайтлів) частинами, які сервер приймає.
+export async function reloadWall(count: number, signal: AbortSignal): Promise<WallPage | null> {
+  let whole: WallPage | null = null;
+  while (whole === null || whole.items.length < count) {
+    const offset = whole?.items.length ?? 0;
+    const part = await loadWall(offset, signal, Math.min(WALL_REFRESH_PART, count - offset));
+    if (part === null) return whole;
+    if (part.items.length === 0) break; // тайтлів поменшало: лишаємо те, що є
+    whole = whole === null ? part : { ...part, items: [...whole.items, ...part.items] };
+  }
+  return whole;
 }

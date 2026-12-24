@@ -20,16 +20,16 @@
     Коли виконують установлення сервісів
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-telegram.service, slate-address.timer"
 
-  Сценарій: Файл налаштувань без каналу дає канал notificator
+  Сценарій: Файл налаштувань без каналу — лише борда
     Дано є файл налаштувань з вмістом "SLATE_DATABASE_URL=postgresql+psycopg://slate@db/slate"
     Коли виконують установлення сервісів
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"
 
   Сценарій: Канал, вказаний явно, вирішує, що вмикати, а файл налаштувань не чіпає
-    Дано є файл налаштувань з вмістом "SLATE_CHAT_CHANNEL=notificator"
+    Дано є файл налаштувань з вмістом "SLATE_CHAT_CHANNEL="
     Коли виконують установлення сервісів для каналу "telegram"
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-telegram.service, slate-address.timer"
-    І файл налаштувань лишився з вмістом "SLATE_CHAT_CHANNEL=notificator" і правами "0640"
+    І файл налаштувань лишився з вмістом "SLATE_CHAT_CHANNEL=" і правами "0640"
 
   Сценарій: Шаблон налаштувань каналу telegram просить токен бота й чат
     Коли виконують установлення сервісів для каналу "telegram"
@@ -37,18 +37,28 @@
     І у файлі налаштувань є рядок "# SLATE_TELEGRAM_CHAT_ID="
     І у файлі налаштувань немає рядка "# SLATE_CHAT_TOKEN="
 
-  Сценарій: Шаблон налаштувань каналу notificator просить токени й адреси notificator
-    Коли виконують установлення сервісів для каналу "notificator"
-    Тоді у файлі налаштувань є рядок "SLATE_CHAT_CHANNEL=notificator"
-    І у файлі налаштувань є рядок "# SLATE_CHAT_TOKEN="
-    І у файлі налаштувань є рядок "# SLATE_NOTIFICATOR_URL="
-    І у файлі налаштувань немає рядка "# SLATE_TELEGRAM_BOT_TOKEN="
-
   Сценарій: Без каналу новий файл налаштувань нічого не вибирає й не просить полів каналу
     Коли виконують установлення сервісів
     Тоді у файлі налаштувань є рядок "# SLATE_CHAT_CHANNEL="
-    І у файлі налаштувань немає рядка "SLATE_CHAT_CHANNEL=notificator"
-    І у файлі налаштувань немає рядка "# SLATE_CHAT_TOKEN="
+    І у файлі налаштувань немає рядка "SLATE_CHAT_CHANNEL=telegram"
     І у файлі налаштувань немає рядка "# SLATE_TELEGRAM_BOT_TOKEN="
     І увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer"
     І вимкнено сервіси "slate-telegram.service"
+
+  Структура сценарію: <команда> на старому slate.env з каналом notificator відмовляє з порадою
+    Дано сервер Debian 13 з файлом налаштувань "SLATE_CHAT_CHANNEL=notificator"
+    Коли виконують команду "<команда>"
+    Тоді команда відмовила: канал notificator прибрано, виконай "slate setup telegram"
+    І на сервері нічого не змінено
+
+    Приклади:
+      | команда                                       |
+      | slate install                                 |
+      | slate install --slate-only                    |
+      | slate install --slate-only --channel telegram |
+
+  Сценарій: slate install --channel notificator відхиляється з порадою
+    Дано сервер Debian 13 без файлу налаштувань
+    Коли виконують команду "slate install --slate-only --channel notificator"
+    Тоді команда відмовила: канал notificator прибрано, виконай "slate setup telegram"
+    І на сервері нічого не змінено

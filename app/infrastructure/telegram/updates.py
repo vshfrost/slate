@@ -123,7 +123,7 @@ class TelegramUpdates:
         if status == HTTPStatus.CONFLICT:
             logger.error(
                 "Telegram getUpdates: HTTP 409 — бота вже читає хтось інший (другий процес, "
-                "notificator чи вебхук). Лиши одного читача."
+                "інша програма чи вебхук). Лиши одного читача."
             )
             return False
         if status != HTTPStatus.OK or not isinstance(updates, list):
@@ -267,7 +267,7 @@ def _message_id(message: object) -> str | None:
 
 
 def _person(sender: object) -> ChatPerson | None:
-    """Людина, а не бот; імʼя складається так само, як у notificator."""
+    """Людина, а не бот; імʼя — імʼя й прізвище, а без них username."""
     if not isinstance(sender, dict) or sender.get("is_bot") is not False:
         return None
     if not isinstance(chat_user_id := sender.get("id"), int):

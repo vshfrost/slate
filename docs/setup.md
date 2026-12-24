@@ -68,7 +68,7 @@ slate працює без Telegram: борда й API не потребують 
   як підключити пізніше, нічого не пише в `slate.env` і йде до наступного кроку; `slate-telegram` не запускається.
 - `slate setup telegram` не питає «Підключити?», а відразу просить токен і групу. Після нього Telegram — другий канал поруч із бордою:
   пишеться `SLATE_CHAT_CHANNEL=telegram`, а `slate setup launch` вмикає `slate-telegram` на старт при завантаженні й запускає її.
-  Канал один: якщо був notificator, його замінює Telegram.
+  Старий `slate.env` з `SLATE_CHAT_CHANNEL=notificator` крок переводить на Telegram ([chat.md](chat.md#перехід-з-notificator)).
 - Telegram уже підключений (є токен і група) → загальний прохід крок пропускає без питання, `slate.env` не змінюється.
 - `--answers`: `{"telegram:connect": true, "SLATE_TELEGRAM_BOT_TOKEN": "…"}`; без `telegram:connect` загальний прохід Telegram пропускає.
 
@@ -83,11 +83,11 @@ slate працює без Telegram: борда й API не потребують 
 2. `SLATE_API_HOST=0.0.0.0`: API слухає всі адреси, тому зміна IP сервера не потребує нового прив'язування. Пускає лише ufw
    (правило тільки для `SLATE_LAN_CIDR`; вимкнений ufw лишається вимкненим) і перевірка нижче.
 3. Перевірка `Host` (на кожен запит, включно з `/healthz`): дозволені `localhost`, `127.0.0.1`, `SLATE_LAN_IP`, ім'я сервера
-   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому) і хост `SLATE_CHAT_CALLBACK_URL`. Решта → `403`,
+   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому). Решта → `403`,
    `code=host_not_allowed`. Так сторінка чужого сайту не дістане API через підміну DNS.
 4. Перевірка `Origin`: запит, що щось змінює (не `GET`/`HEAD`/`OPTIONS`), із заголовком `Origin` від чужого імені чи `null` → `403`,
-   `code=origin_not_allowed`. Запит без `Origin` (notificator, плагін Jellyfin) проходить, але `/chat/*` і `/jellyfin/webhook`
-   і далі вимагають свій токен; відкритий лише `/healthz`.
+   `code=origin_not_allowed`. Запит без `Origin` (плагін Jellyfin) проходить, але `/jellyfin/webhook`
+   і далі вимагає свій токен.
 5. Усі помилки API мають одне тіло `{code, message, field_errors, correlation_id}` (і 404/405 від самого фреймворку): без ключів,
    лінків трекерів, шляхів і внутрішніх повідомлень.
 6. IP сервера змінився → `slate-address.timer` оновлює `SLATE_LAN_IP`, додає правило ufw на порт API для нової мережі й
@@ -205,7 +205,7 @@ slate працює без Telegram: борда й API не потребують 
 7. Окремий `slate setup telegram` наприкінці радить `slate setup launch`: решта служб читає нові налаштування лише після
    перезапуску.
 8. Три спроби без команди → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
-   майстер просить зняти webhook (`deleteWebhook`). Канал notificator майстер не налаштовує.
+   майстер просить зняти webhook (`deleteWebhook`).
 
 ## Крок `jellyfin`
 

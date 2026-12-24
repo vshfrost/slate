@@ -20,7 +20,7 @@
 - [doctor.md](doctor.md) — `slate doctor`: перевірка служб, бази й зв'язків після `setup` чи `update`, попередження й проблеми, коди виходу.
 - [install.md](install.md) — `slate install`: що ставиться, звідки, порти, закріплені суми, помилки й повтор, пароль бази.
 - [release.md](release.md) — як випустити реліз за тегом `v*`, поставити slate з архіву й оновити його (`slate update`).
-- [chat.md](chat.md) — канали чату (`SLATE_CHAT_CHANNEL`, необов'язковий: без нього лише борда); свій бот Telegram; чат через notificator: вхід, ролі, `Messenger`, налаштування, як додати дію.
+- [chat.md](chat.md) — канал чату (`SLATE_CHAT_CHANNEL`, необов'язковий: без нього лише борда): свій бот Telegram, перехід з notificator, вхід, ролі, `Messenger`, налаштування, як додати дію.
 - [adapters.md](adapters.md) — як додати зовнішній сервіс: порт, адаптер, фейки, тести.
 - [prowlarr-board.md](prowlarr-board.md) — Prowlarr з кабінету борди: проксі на окремому порту, доступ із сигналом борди (3 хв), вхід без другого входу, WebSocket, запасний шлях.
 - [qbittorrent-board.md](qbittorrent-board.md) — qBittorrent з кабінету борди: що дозволено (черга, пауза, швидкість), решта — відмова сервера; той самий доступ із сигналом, що для Prowlarr.

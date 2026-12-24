@@ -14,6 +14,30 @@ export function clock(seconds: number): string {
   return `${String(h)}:${String(m).padStart(2, "0")}:${String(total % 60).padStart(2, "0")}`;
 }
 
+// Швидкість скачування: байт/с у МБ/с (десяткових, як у qBittorrent).
+export const transfer = (bytesPerSecond: number): string => `${decimal(Math.round(bytesPerSecond / 1e5) / 10)} МБ/с`;
+
+export function remaining(seconds: number | null): string {
+  if (seconds === null) return UNKNOWN;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 1) return "менше хвилини";
+  if (minutes < 60) return `${String(minutes)} хв`;
+  const rest = minutes % 60;
+  return rest === 0 ? `${String(Math.floor(minutes / 60))} год` : `${String(Math.floor(minutes / 60))} год ${String(rest)} хв`;
+}
+
+const REMUX_LIVE: Record<string, string> = {
+  waiting: "очікує черги",
+  analyzing: "аналіз",
+  remuxing: "триває",
+  deferred: "відкладено",
+  done: "готово",
+  clean: "не потрібен",
+  skipped: "пропущено: кілька відеофайлів",
+  failed: "помилка",
+};
+export const remuxLive = (state: string | null): string => (state === null ? "ще не почався" : (REMUX_LIVE[state] ?? state));
+
 export const megabits = (bps: number) => `${decimal(Math.round(bps / 1e5) / 10)} Мбіт/с`;
 export const speed = mbps;
 export const size = (bytes: number) => gigabytes(bytes);

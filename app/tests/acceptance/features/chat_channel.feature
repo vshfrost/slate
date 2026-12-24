@@ -5,22 +5,6 @@
   Передумова:
     Дано задана лише адреса бази
 
-  Структура сценарію: Без вибраного каналу діє notificator
-    Дано задані поля notificator
-    І канал чату в оточенні "<значення>"
-    Коли читаємо налаштування чату
-    Тоді обрано канал "notificator"
-
-    Приклади:
-      | значення    |
-      |             |
-      | notificator |
-
-  Сценарій: Змінної каналу нема зовсім
-    Дано задані поля notificator
-    Коли читаємо налаштування чату
-    Тоді обрано канал "notificator"
-
   Сценарій: Telegram не потребує полів notificator
     Дано канал чату в оточенні "telegram"
     І задані поля telegram
@@ -48,28 +32,11 @@
       | TELEGRAM_CHAT_ID   | не задано | telegram_chat_id   |
       | TELEGRAM_CHAT_ID   | порожня | telegram_chat_id   |
 
-  Структура сценарію: Notificator без свого поля відхиляється з назвою поля
-    Дано задані поля notificator
-    Але SLATE_<змінна> <стан>
-    Коли читаємо налаштування чату
-    Тоді помилка налаштувань називає поле "<поле>"
-
-    Приклади:
-      | змінна            | стан    | поле              |
-      | CHAT_TOKEN        | не задано | chat_token        |
-      | CHAT_TOKEN        | порожня | chat_token        |
-      | NOTIFICATOR_URL   | не задано | notificator_url   |
-      | NOTIFICATOR_URL   | порожня | notificator_url   |
-      | NOTIFICATOR_TOKEN | не задано | notificator_token |
-      | NOTIFICATOR_TOKEN | порожня | notificator_token |
-      | CHAT_CALLBACK_URL | не задано | chat_callback_url |
-      | CHAT_CALLBACK_URL | порожня | chat_callback_url |
-
   Сценарій: Невідомий канал відхиляється з переліком допустимих
     Дано канал чату в оточенні "signal"
     Коли читаємо налаштування чату
     Тоді помилка налаштувань називає поле "chat_channel"
-    І помилка налаштувань перелічує "notificator" і "telegram"
+    І помилка налаштувань пропонує "telegram" і не пропонує "notificator"
 
   Сценарій: Токен бота не видно в repr і логах
     Дано канал чату в оточенні "telegram"
@@ -88,11 +55,6 @@
       | процес     |
       | застосунок |
       | worker     |
-
-  Сценарій: Типовий канал отримує адаптер notificator
-    Дано задані поля notificator
-    Коли запускаємо застосунок
-    Тоді контейнер підставив адаптер notificator
 
   Сценарій: З Telegram входу від notificator нема
     Дано канал чату в оточенні "telegram"
@@ -127,3 +89,48 @@
   Сценарій: Без каналу маршрутів /chat/inbound і /chat/action нема
     Коли запускаємо застосунок
     Тоді маршрутів /chat/inbound і /chat/action нема
+
+  Структура сценарію: Канал notificator прибрано — <процес> не стартує й радить slate setup telegram
+    Дано канал чату в оточенні "notificator"
+    І задані поля notificator
+    Коли запускаємо <процес>
+    Тоді запуск відхилено: канал notificator прибрано, виконай "slate setup telegram"
+
+    Приклади:
+      | процес     |
+      | застосунок |
+      | worker     |
+
+  Сценарій: Канал notificator без своїх полів — та сама порада, а не вимога їх заповнити
+    Дано канал чату в оточенні "notificator"
+    Коли читаємо налаштування чату
+    Тоді помилка налаштувань називає поле "chat_channel"
+    І помилка налаштувань каже "канал notificator прибрано"
+    І помилка налаштувань каже "slate setup telegram"
+
+  Структура сценарію: Залишки налаштувань notificator без каналу не заважають: лише борда
+    Дано у slate.env лишилася SLATE_<змінна>="<значення>"
+    Коли читаємо налаштування чату
+    Тоді каналу чату нема
+
+    Приклади:
+      | змінна            | значення                    |
+      | CHAT_TOKEN        | chat-token-for-bdd-0001     |
+      | CHAT_TOKEN        | короткий                    |
+      | NOTIFICATOR_URL   | не адреса                   |
+      | NOTIFICATOR_TOKEN | short                       |
+      | CHAT_CALLBACK_URL | http://app:8000/chat/action |
+
+  Структура сценарію: Залишки налаштувань notificator не заважають своєму боту
+    Дано канал чату в оточенні "telegram"
+    І задані поля telegram
+    І у slate.env лишилася SLATE_<змінна>="<значення>"
+    Коли читаємо налаштування чату
+    Тоді обрано канал "telegram"
+
+    Приклади:
+      | змінна            | значення  |
+      | CHAT_TOKEN        | короткий  |
+      | NOTIFICATOR_URL   | не адреса |
+      | NOTIFICATOR_TOKEN | short     |
+      | CHAT_CALLBACK_URL | не адреса |

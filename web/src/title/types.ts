@@ -26,6 +26,9 @@ export type Release = {
   download_complete: boolean | null;
   remux: string | null;
   series: SeriesState | null;
+  streaming: boolean;
+  kept: boolean;
+  download: Download | null;
 };
 
 // Стеження slate за сезоном: `new` — нових непереглянутих серій, `stale` — роздача не оновлюється.
@@ -34,7 +37,12 @@ export type SeriesState = { season: number; have: number; total: number; new: nu
 // Найновіший перегляд; для серіалу ще сезон і остання додивлена серія.
 export type LastPlayed = { at: string; season: number | null; episode: number | null };
 
+// Скачування slate у qBittorrent: живі дані, не з журналу. `eta`: `null` — невідомо.
+export type Download = { percent: number; speed: number; eta: number | null; remux: string | null };
+
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
+
+export type Note = { text: string; revision: number };
 
 export type TitleCard = {
   id: string;
@@ -50,4 +58,5 @@ export type TitleCard = {
   history: HistoryItem[];
   running: boolean;
   last_played: LastPlayed | null;
+  note: Note;
 };

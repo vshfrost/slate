@@ -167,3 +167,12 @@
     Коли запускають крок "telegram"
     Тоді у файлі налаштувань "SLATE_TELEGRAM_CHAT_ID" дорівнює "-100500"
     І у виводі майстра є "Кнопку «🔎 Знайти» показати не вдалося"
+
+  Сценарій: Старий slate.env з каналом notificator переходить на свого бота
+    Дано бот з токеном "111:good"
+    І у файлі налаштувань "SLATE_DATABASE_URL=postgresql+psycopg://slate@db/slate\nSLATE_CHAT_CHANNEL=notificator\nSLATE_CHAT_TOKEN=old\nSLATE_NOTIFICATOR_URL=http://notificator:8781"
+    І на питання "SLATE_TELEGRAM_BOT_TOKEN" відповідь "111:good"
+    І в групі -100500 пише Іван з id 777
+    Коли запускають крок "telegram"
+    Тоді у файлі налаштувань "SLATE_CHAT_CHANNEL" дорівнює "telegram"
+    І slate читає цей slate.env: канал "telegram"

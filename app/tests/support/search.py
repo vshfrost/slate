@@ -77,6 +77,9 @@ class FakeCatalog:
             return await self.real.runtime_min(match)
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
+        # Як у справжнього каталогу: тривалість фільму — лише за IMDb-id.
+        if match.kind == "movie" and match.imdb_id is None:
+            return None
         return self.runtime
 
     async def original_language(self, match: TitleMatch) -> str | None:
@@ -127,4 +130,5 @@ class FakeCatalog:
             names=tuple(dict.fromkeys(name for name in names if name)),
             year=self.work.year,
             seasons=frozenset(self.seasons),
+            imdb_id=match.imdb_id or f"tt{match.tmdb_id}",
         )

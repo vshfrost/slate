@@ -6,6 +6,7 @@ from datetime import timedelta
 from anyio.from_thread import BlockingPortal
 
 from application.chat.broadcast import DELIVER_JOB, Broadcast, ChannelDelivery
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.download.remove import DownloadClicks
 from application.jobs.processor import JobProcessor
@@ -131,6 +132,9 @@ def chat_handlers(
         watched_notes=parts.notes,
         log_view=parts.log,
         series_list=series_list(uow, messenger),
+        find_question=FindQuestion(
+            uow=uow, questioner=channels.external or FakeMessenger(), clock=clock
+        ),
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),

@@ -55,7 +55,7 @@
 
 ## Розсилка в канали
 
-Борда є завжди, Telegram чи notificator — другий канал. `Broadcast` реалізує порт `Messenger` ([chat.md](chat.md#розсилка-в-усі-канали)):
+Борда є завжди, Telegram — другий канал. `Broadcast` реалізує порт `Messenger` ([chat.md](chat.md#розсилка-в-усі-канали)):
 подія спершу лягає в `board_events` (це доставка в борду), а зовнішній канал отримує її одразу чи задачею `channel_deliver`
 (`application/chat/broadcast.py`).
 
@@ -71,5 +71,5 @@
 `searches.user_id` і `waitlist.user_id` — хто додав; NULL — записано до появи авторів. Задачі `search`,
 `search_check`, `stream`, `download`, `download_ready`, `remux`, `wait_check` несуть `user_id` у
 payload і передають його далі. `search`, `stream`, `download` і `download_ready` несуть ще й `channel`
-(`board`, `telegram`, `notificator`; у старих задач його нема): звідки дія, для журналу й для тегів. Нова задача в цьому ланцюжку робить так само й читає поле через
+(`board`, `telegram`; у старих задач його нема чи там прибраний `notificator`, що читається як невідомий): звідки дія, для журналу й для тегів. Нова задача в цьому ланцюжку робить так само й читає поле через
 `payload.get`: у черзі можуть лежати задачі без нього.

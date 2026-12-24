@@ -13,10 +13,9 @@ TITLE = "📜 Переглянуте"
 LOG_TITLE = "🧾 Журнал додавань"
 EMPTY = "Ще нічого не переглянуто."
 GONE = "Цього запису вже нема."
-NOT_AUTHOR = "Нотатку може залишити лише той, хто додав"
 PAGE_SIZE = 20
 _GROUP = 10
-# notificator: до 5 рядків по 3 кнопки; під номерами лишаємо рядок гортання.
+# Ліміт клавіатури: до 5 рядків по 3 кнопки; під номерами лишаємо рядок гортання.
 _DIRECT = 12
 _PER_ROW = 3
 # Сторінка з 20 записів мусить уміститися в 4096 знаків Telegram.
@@ -100,13 +99,6 @@ def keyboard(page: Page, message_id: str, *, group: int | None = None) -> Keyboa
 
 def message(text: str, title: str = TITLE, *, local: bool = False) -> OutgoingMessage:
     return OutgoingMessage(title=title, text=text, local=local)
-
-
-def ask_note(title: str, minutes: int) -> str:
-    return (
-        f"Напиши нотатку до «{short(title, _TITLE)}» "
-        f"наступним повідомленням (чекаю {minutes} хв)."
-    )
 
 
 def note_question(title: str, user_id: UserId) -> OutgoingMessage:

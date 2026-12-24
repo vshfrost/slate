@@ -255,7 +255,6 @@ TORRSERVER_CACHE_MB = "SLATE_TORRSERVER_CACHE_MB"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
 CHAT_CHANNEL = "SLATE_CHAT_CHANNEL"
-NOTIFICATOR_URL = "SLATE_NOTIFICATOR_URL"
 BOOTSTRAP_USERS = "SLATE_BOOTSTRAP_USERS"
 TIMEZONE = "SLATE_TIMEZONE"
 DOWNLOAD_LIMIT_GB = "SLATE_DOWNLOAD_LIMIT_GB"
@@ -1085,8 +1084,8 @@ def _import_step(legacy: LegacyImport) -> Step:
 
 
 def _external_channel(ctx: StepContext) -> bool:
-    """Чи підключено канал чату (Telegram або notificator): людей тоді дає він."""
-    return bool(ctx.current.get(CHAT_CHANNEL) or ctx.current.get(NOTIFICATOR_URL))
+    """Чи підключено Telegram: людей чату тоді дає він."""
+    return ctx.current.get(CHAT_CHANNEL) == "telegram"
 
 
 def _match_people(

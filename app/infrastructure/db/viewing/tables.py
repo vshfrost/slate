@@ -43,12 +43,14 @@ class ViewRow(Base):
     work_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("works.id", ondelete="SET NULL"), index=True
     )
-    # Звідки додали: board, telegram чи notificator. NULL — невідомо (записи до появи колонки).
+    # Звідки додали: board чи telegram (у старих записах — і notificator). NULL — невідомо.
     channel: Mapped[str | None] = mapped_column(String(16))
+    # Торент прибрано, а скачані файли лишились у Jellyfin: тайтл і далі «доступний».
+    files_kept: Mapped[bool] = mapped_column(server_default=false())
 
 
 class NotePromptRow(Base):
-    """Хто зараз пише нотатку й до якого запису."""
+    """Очікування нотатки прибраного каналу; не читається, таблицю не видаляємо."""
 
     __tablename__ = "note_prompts"
 

@@ -29,6 +29,9 @@ export type Release = {
   download_complete: boolean | null;
   remux: string | null;
   series: SeriesState | null;
+  streaming: boolean;
+  kept: boolean;
+  download: { percent: number; speed: number; eta: number | null; remux: string | null } | null;
 };
 export type SeriesState = { season: number; have: number; total: number; new: number; stale: boolean };
 export type LastPlayed = { at: string; season: number | null; episode: number | null };
@@ -47,6 +50,7 @@ export type TitleCard = {
   history: HistoryItem[];
   running: boolean;
   last_played: LastPlayed | null;
+  note: { text: string; revision: number };
 };
 
 // Роздача без жодних даних про файл: усе невідомо.
@@ -73,6 +77,9 @@ export const bare = (patch: Partial<Release> = {}): Release => ({
   download_complete: null,
   remux: null,
   series: null,
+  streaming: false,
+  kept: false,
+  download: null,
   ...patch,
 });
 
@@ -118,6 +125,7 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   history: [{ at: "2026-01-01T12:00:00Z", who: "Влад", channel: "board", method: "stream" }],
   running: false,
   last_played: null,
+  note: { text: "", revision: 0 },
   ...patch,
 });
 
@@ -125,18 +133,18 @@ export const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
 
 export const requests: URL[] = [];
-export type Responder = (url: URL) => Response | Promise<Response>;
+export type Responder = (url: URL, init?: RequestInit) => Response | Promise<Response>;
 
 // Відкриває борду за адресою; мережа підмінена відповідачем.
 export function openAt(path: string, responder: Responder) {
   requests.length = 0;
   vi.stubGlobal(
     "fetch",
-    vi.fn(async (input: string | URL | Request) => {
+    vi.fn(async (input: string | URL | Request, init?: RequestInit) => {
       const raw = typeof input === "string" ? input : input instanceof URL ? input.href : input.url;
       const url = new URL(raw, "http://slate.test");
       requests.push(url);
-      return responder(url);
+      return responder(url, init);
     }),
   );
   return render(<RouterProvider router={createMemoryRouter(routes, { initialEntries: [path] })} />);

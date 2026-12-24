@@ -11,6 +11,8 @@ afterEach(() => {
 const open = async (card: TitleCard) => {
   openAt(`/title/${card.id}`, board(card));
   await screen.findByRole("heading", { level: 1, name: card.title });
+  // Першою відкривається «Нотатка»; ці тести дивляться на дані файлу.
+  await userEvent.click(screen.getByRole("tab", { name: "Файл" }));
 };
 // Значення рядка вкладки «Файл» за підписом.
 const row = (label: string): HTMLElement => {
@@ -87,9 +89,9 @@ describe("картка: перемикач роздач", () => {
 });
 
 describe("картка: вкладка «Файл»", () => {
-  it("вкладки «Файл» та «Історія»; «Файл» відкрита першою", async () => {
+  it("вкладки «Нотатка», «Файл» та «Історія»", async () => {
     await open(cardOf());
-    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Файл", "Історія"]);
+    expect(screen.getAllByRole("tab").map((t) => t.textContent)).toEqual(["Нотатка", "Файл", "Історія"]);
     expect(screen.getByRole("tab", { name: "Файл" })).toHaveAttribute("aria-selected", "true");
   });
 
@@ -184,6 +186,13 @@ describe("картка: вкладка «Історія»", () => {
     const cells = (r: HTMLElement) => within(r).getAllByRole("cell").map((c) => c.textContent);
     expect(cells(rows[0] as HTMLElement)).toEqual([expect.stringMatching(/^03\.01\.2026 \d\d:\d\d$/), "Влад", "Веб-борда", "Скачування"]);
     expect(cells(rows[1] as HTMLElement)).toEqual([expect.stringMatching(/^01\.01\.2026 \d\d:\d\d$/), "Олена", "Telegram", "Стрім"]);
+  });
+
+  it("канал старого запису, якого вже нема (notificator) → «Чат»", async () => {
+    await open(cardOf({ history: [{ at: "2026-01-01T12:00:00Z", who: "Олена", channel: "notificator", method: "stream" }] }));
+    await openTab("Історія");
+    const cells = within(screen.getAllByRole("row")[1] as HTMLElement).getAllByRole("cell").map((c) => c.textContent);
+    expect(cells[2]).toBe("Чат");
   });
 
   it("автор чи канал невідомі → «невідомо»", async () => {
