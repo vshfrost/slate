@@ -17,6 +17,7 @@ import { FoundActions } from "./FoundActions";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
 import { NoteTab } from "./NoteTab";
+import { PlayActions } from "./PlayActions";
 import { ReleaseActions } from "./ReleaseActions";
 import { SeriesStatus } from "./SeriesStatus";
 import type { TitleCard } from "./types";
@@ -161,6 +162,7 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
             ))}
           </div>
         )}
+        <PlayActions card={card} release={release} />
         {/* key: відкрите питання «Перестати стежити» не переходить на іншу роздачу. */}
         {release !== undefined && <SeriesStatus key={release.id} release={release} onChanged={reload} />}
         {release?.download != null && <DownloadBlock download={release.download} />}
