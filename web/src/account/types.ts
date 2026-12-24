@@ -24,6 +24,9 @@ export type Settings = {
   download_limit_gb: number;
   tv_dolby_vision: boolean;
   tv_max_mbps: number;
+  languages: string[];
+  min_quality: string;
+  screeners: boolean;
 };
 
 export type Account = {

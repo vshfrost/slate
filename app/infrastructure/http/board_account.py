@@ -93,6 +93,9 @@ def _body(
             "download_limit_gb": shown.download_limit_gb,
             "tv_dolby_vision": shown.tv_dolby_vision,
             "tv_max_mbps": shown.tv_max_mbps,
+            "languages": list(shown.languages),
+            "min_quality": shown.min_quality,
+            "screeners": shown.screeners,
         },
         "problems": [
             {"service": problem.service, "text": problem.text}
