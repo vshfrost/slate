@@ -75,3 +75,9 @@ class MetricsSources:
     apps: SystemApps
     server: ServerResources
     watch: WatchRecord
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DiskUsage:
+    size_bytes: int
+    free_bytes: int
