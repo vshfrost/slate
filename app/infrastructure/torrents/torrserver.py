@@ -145,9 +145,13 @@ class TorrServer:
     async def peers(self, info_hash: str) -> int:
         # Не /stream?stat: без метаданих він висить, а `get` відповідає одразу.
         view = await self._torrents({"action": "get", "hash": info_hash}, _CALL_TIMEOUT)
-        found = view.get("total_peers") if isinstance(view, dict) else None
-        # Поля нема — не знаємо, чи є піри: вважаємо, що є.
-        return found if isinstance(found, int) else 1
+        if not isinstance(view, dict):
+            # Не знаємо, чи є піри: вважаємо, що є.
+            return 1
+        # `total_peers` рахує й напіввідкриті з'єднання DHT, у мертвої роздачі він теж > 0.
+        # Живих пірів показує `active_peers`: у мертвої його нема (null).
+        found = view.get("active_peers")
+        return found if isinstance(found, int) else 0
 
     async def remove(self, info_hash: str) -> None:
         body = json.dumps({"action": "rem", "hash": info_hash}).encode()
