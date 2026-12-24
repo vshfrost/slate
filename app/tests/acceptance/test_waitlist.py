@@ -116,6 +116,7 @@ class World:
     probe: FakeProbe = field(default_factory=FakeProbe)
     downloads: FakeDownloads = field(default_factory=FakeDownloads)
     works: dict[int, Work] = field(default_factory=dict)
+    warnings: list[str] = field(default_factory=list)  # лог перевірки листа
     # Фейки під справжнім каталогом (`catalog.real`).
     jellyfin: FakeJellyfinSearch = field(default_factory=FakeJellyfinSearch)
     wikidata: FakeWikidata = field(default_factory=FakeWikidata)
@@ -216,6 +217,7 @@ class World:
             ),
             messenger=self.messenger,
             ids=self.ids,
+            warn=self.warnings.append,
             **chain_profile(self.desk),
         )
 
@@ -713,9 +715,25 @@ def probe_fails(world: World) -> None:
     world.probe.failing = True
 
 
+@given(parsers.re(r"ffprobe не читає файли роздач (?P<links>.+)$"))
+def probe_fails_for(world: World, links: str) -> None:
+    world.probe.unreadable = {info_hash_of(link) for link in _quoted(links)}
+
+
 @given("ffprobe знову читає файли")
 def probe_works(world: World) -> None:
     world.probe.failing = False
+    world.probe.unreadable = set()
+
+
+@then(
+    parsers.parse(
+        'у лозі листа рядків про нечитну роздачу з "{title}" і "{reason}": {count:d}'
+    )
+)
+def logged_unreadable(world: World, title: str, reason: str, count: int) -> None:
+    found = [line for line in world.warnings if title in line and reason in line]
+    assert len(found) == count, world.warnings
 
 
 @given("Prowlarr для листа недоступний")

@@ -507,6 +507,7 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             ids=UuidGenerator(),
             profile=profile,
+            warn=logger.warning,
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
