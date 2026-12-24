@@ -94,6 +94,7 @@ def _add_work(
     title: str,
     year: int,
     kind: str,
+    other_title: str = "",
 ) -> UUID:
     """Твір створюється один раз: повторне додавання тієї ж назви бере наявний."""
     if title in world.works:
@@ -107,6 +108,7 @@ def _add_work(
                     id=work_id,
                     kind="tv" if kind == "tv" else "movie",
                     title=title,
+                    other_title=other_title,
                     year=year,
                 )
             )
@@ -159,6 +161,23 @@ def movie_added(
     at: str,
 ) -> None:
     work_id = _add_work(portal, uow, world, title, year, "movie")
+    _add_view(portal, uow, world, link=link, title=title, at=at, work_id=work_id)
+
+
+@given(
+    parsers.parse('роздача "{link}" додана як "{title}" ("{other}") {year:d} "{at}"')
+)
+def movie_added_with_original(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    title: str,
+    other: str,
+    year: int,
+    at: str,
+) -> None:
+    work_id = _add_work(portal, uow, world, title, year, "movie", other)
     _add_view(portal, uow, world, link=link, title=title, at=at, work_id=work_id)
 
 
@@ -374,6 +393,44 @@ def open_wall_page(client: TestClient, world: World, limit: int, offset: int) ->
     world.response = client.get(
         "/board/titles", params={"limit": limit, "offset": offset}
     )
+
+
+FILTERS = {
+    "На телевізорі": "tv",
+    "Усе додане": "all",
+    "Серіали": "series",
+    "Переглянуте": "watched",
+    "Скачуються": "downloading",
+    "Інше": "other",
+}
+
+
+@when(parsers.parse('на стіні шукають "{query}"'))
+def search_wall(client: TestClient, world: World, query: str) -> None:
+    world.response = client.get("/board/titles", params={"q": query})
+
+
+@when(parsers.parse('на стіні шукають "{query}" з limit {limit:d} і offset {offset:d}'))
+def search_wall_page(
+    client: TestClient, world: World, query: str, limit: int, offset: int
+) -> None:
+    world.response = client.get(
+        "/board/titles", params={"q": query, "limit": limit, "offset": offset}
+    )
+
+
+@when(parsers.parse('на стіні шукають "{query}" з фільтром "{name}"'))
+def search_wall_filtered(
+    client: TestClient, world: World, query: str, name: str
+) -> None:
+    world.response = client.get(
+        "/board/titles", params={"q": query, "filter": FILTERS[name]}
+    )
+
+
+@when(parsers.parse('відкривають стіну з фільтром "{name}"'))
+def open_wall_filtered(client: TestClient, world: World, name: str) -> None:
+    world.response = client.get("/board/titles", params={"filter": FILTERS[name]})
 
 
 @then(parsers.parse("відповідь {status:d}"))
