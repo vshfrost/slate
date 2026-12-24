@@ -15,6 +15,7 @@ from application.ports.library import (
     MediaServerUnavailable,
     StrmLibrary,
 )
+from application.ports.media import TitleCatalog
 from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
@@ -24,6 +25,7 @@ from application.ports.torrents import (
 )
 from application.search.trackers import is_disabled
 from application.series import replies
+from application.series.status import refresh_running
 from application.settings.desk import CurrentSettings
 from domain.jobs.cron import daily
 from domain.releases.library import StrmEntry, series_entries, stream_line
@@ -82,6 +84,7 @@ class CheckSeries:
     media_server: MediaServer
     messenger: Messenger
     settings: CurrentSettings
+    catalog: TitleCatalog
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:
@@ -93,6 +96,7 @@ class CheckSeries:
             watch.indexer, (await self.settings.current()).disabled_trackers
         ):
             return
+        await refresh_running(self.uow, self.catalog, watch.tmdb_id)
         listed = await self.streamer.listed()
         source = await self._load(watch)
         present = watch.info_hash in listed

@@ -80,6 +80,13 @@ class TitleCatalog(Protocol):
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...
 
+    async def show_running(self, tmdb_id: int) -> bool | None:
+        """Серіал ще виходить (TVmaze `Running`); `False` — завершений чи інший стан; `None` — TVmaze серіалу не знає.
+
+        Raises: CatalogUnavailable: TVmaze не відповів.
+        """
+        ...
+
     async def facts(self, match: TitleMatch) -> Work:
         """Назви всіма мовами, рік і сезони твору — для відбору роздач; IMDb-id — для листа очікування."""
         ...

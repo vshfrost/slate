@@ -106,6 +106,13 @@ class SqlAlchemyWorksRepository:
         column = WorkRow.poster_small if small else WorkRow.poster
         return await self._session.scalar(select(column).where(WorkRow.id == work_id))
 
+    async def set_running(self, tmdb_id: int, running: bool) -> None:
+        await self._session.execute(
+            update(WorkRow)
+            .where(WorkRow.kind == "tv", WorkRow.tmdb_id == tmdb_id)
+            .values(running=running)
+        )
+
     async def listing(self) -> list[Work]:
         rows = await self._session.execute(_select().order_by(WorkRow.title))
         return [_work(tuple(row)) for row in rows]

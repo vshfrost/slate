@@ -2,7 +2,8 @@
 # Повний CI-прогін. Той самий скрипт запускається локально і в GitHub Actions.
 #   infra/ci/ci.sh             → усе послідовно
 #   infra/ci/ci.sh <частина>   → одна частина; так їх паралельно запускає .github/workflows/ci.yml:
-#       lint | tests [i/N] | coverage | web | red-check | release | e2e [i/N]
+#       lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]
+#   (lint і web там — два кроки одного job-а `lint`).
 # Секретів не потребує; потрібні uv, Docker і Linux x86_64.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
@@ -76,13 +77,26 @@ web() {
   step "web: залежності (строго за package-lock.json)"
   npm --prefix web ci --no-audit --no-fund
 
-  step "web: типи, лінт, тести"
+  # Збірку борди перевіряє web-e2e: Playwright збирає її перед тестами.
+  step "web: типи, лінт, unit"
   npm --prefix web run typecheck
   npm --prefix web run lint
   npm --prefix web test
+}
 
-  step "web: збірка борди"
-  npm --prefix web run build
+web_e2e() {
+  cd "$repo/web"
+
+  step "web-e2e: залежності (строго за package-lock.json)"
+  npm ci --no-audit --no-fund
+
+  # Лише headless-оболонка Chromium тієї збірки, яку задає версія Playwright з lock-файлу. Системні бібліотеки для неї
+  # на раннері GitHub уже є, тож apt (`--with-deps`) не потрібен.
+  step "web-e2e: Chromium"
+  retry npx playwright install --only-shell chromium
+
+  step "web-e2e: збірка борди й тести в браузері"
+  npm run test:browser
 }
 
 red_check() {
@@ -104,14 +118,32 @@ release() {
 
   step "infra: compose-конфіг валідний"
   # Placeholder лише для інтерполяції: справжній пароль — в infra/.env, у CI він не потрібен.
+  # Сам образ app тут не збирається: з того самого Dockerfile його збирає кожна частина e2e.
   SLATE_DB_PASSWORD=ci-config-check docker compose -f infra/compose.yaml config -q
-
-  step "infra: образ app збирається"
-  docker build -q -f infra/docker/app.Dockerfile -t slate-app:ci .
 }
 
 compose_e2e() { # <команда compose…>
   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env "$@"
+}
+
+retry() { # <команда…>: три спроби з паузою — реєстр образів інколи відмовляє на мить
+  local attempt
+  for attempt in 1 2; do
+    "$@" && return 0
+    echo "спроба $attempt з 3 не вдалася, пауза $((attempt * 5)) с" >&2
+    sleep "$((attempt * 5))"
+  done
+  "$@"
+}
+
+# Типовий builder Docker працює з кешем type=gha лише зі сховищем образів containerd: тоді зібраний образ одразу в Docker,
+# без вивантаження з окремого BuildKit (docs.docker.com/build/cache/backends/gha). Перезапускає Docker.
+containerd_store() {
+  local config=/etc/docker/daemon.json current='{}'
+  [ ! -s "$config" ] || current="$(sudo cat "$config")"
+  jq '.features["containerd-snapshotter"] = true' <<<"$current" | sudo tee "$config" >/dev/null
+  sudo systemctl restart docker
+  docker info -f '{{ .DriverStatus }}'
 }
 
 e2e() { # [i/N]: файли частини i з N; без аргументу — всі
@@ -122,16 +154,53 @@ e2e() { # [i/N]: файли частини i з N; без аргументу —
     list="$(python3 infra/ci/e2e_shard.py "$1")"
     while IFS= read -r spec; do specs+=("$spec"); done <<<"$list"
   fi
-  trap 'compose_e2e down -v >/dev/null 2>&1 || true' EXIT
+  # Машина GitHub одноразова, тож там стек не зупиняється; деінде його прибирає й падіння.
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    trap 'compose_e2e down -v >/dev/null 2>&1 || true' EXIT
+  fi
 
-  step "E2E: залежності й типи"
-  npm --prefix e2e ci --no-audit --no-fund
-  npm --prefix e2e run typecheck
+  # Кеш образу slate — лише на машині GitHub: налаштування Docker на інших машинах не чіпаємо. Адресу й токен кешу
+  # дає workflow.
+  local cache=()
+  if [ "${RUNNER_ENVIRONMENT:-}" = github-hosted ] && [ -n "${ACTIONS_RUNTIME_TOKEN:-}" ]; then
+    cache=(-f infra/compose.e2e.cache.yaml)
+  fi
+
+  step "E2E: образи стека, залежності й типи тестів (паралельно)"
+  local deps_log deps build
+  deps_log="$(mktemp)"
+  { npm --prefix e2e ci --no-audit --no-fund && npm --prefix e2e run typecheck; } >"$deps_log" 2>&1 &
+  deps=$!
+  [ -z "${cache[*]-}" ] || containerd_store
+  # Імена образів — у лозі: видно, звідки вони.
+  compose_e2e config --images | sort -u
+  # Збірка йде поруч із pull, в окремій групі процесів (set -m): невдалий pull зупиняє її одразу. Повторюється й
+  # вона, бо тягне базові образи.
+  set -m
+  retry compose_e2e ${cache[@]+"${cache[@]}"} build app </dev/null &
+  build=$!
+  set +m
+  # Усі фейки мають один образ node, тож досить назвати один.
+  if ! retry compose_e2e pull --policy missing postgres fake-telegram; then
+    kill -- "-$build" 2>/dev/null || true
+    fail "E2E: образи postgres і node не завантажились за три спроби (причина вище)"
+  fi
+  wait "$build" || fail "E2E: образ slate не зібрався за три спроби (причина вище)"
+  wait "$deps" || { cat "$deps_log" >&2; fail "E2E: залежності чи типи тестів не пройшли"; }
+  cat "$deps_log"
 
   step "E2E: стек піднято й тести Playwright${1:+: частина $1}"
-  compose_e2e up -d --build --wait
+  compose_e2e up -d --wait
   (cd e2e && npx playwright test ${specs[@]+"${specs[@]}"})
-  compose_e2e down -v
+  # Кеш пише лише прогін на main, і в ньому лише перша частина (чи весь набір), після тестів, щоб запис не відсував
+  # їх старт. PR і тег релізу його тільки читають: запис їх затримував би, а кеш main вони й так бачать.
+  if [ -n "${cache[*]-}" ] && [ "${GITHUB_REF:-}" = refs/heads/main ] && [[ ${1:-1/1} == 1/* ]]; then
+    step "E2E: запис кешу образу slate"
+    retry compose_e2e "${cache[@]}" -f infra/compose.e2e.cache-write.yaml build app
+  fi
+  if [ "${GITHUB_ACTIONS:-}" != true ]; then
+    compose_e2e down -v
+  fi
 }
 
 case "${1:-all}" in
@@ -140,6 +209,7 @@ case "${1:-all}" in
     lint
     tests
     web
+    web_e2e
     red_check
     release
     e2e
@@ -149,8 +219,9 @@ case "${1:-all}" in
   tests) app_deps; tests "${2:-}" ;;
   coverage) app_deps; coverage_total ;;
   web) web ;;
+  web-e2e) web_e2e ;;
   red-check) red_check ;;
   release) release ;;
   e2e) e2e "${2:-}" ;;
-  *) fail "невідома частина '$1': lint | tests [i/N] | coverage | web | red-check | release | e2e [i/N]" ;;
+  *) fail "невідома частина '$1': lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]" ;;
 esac

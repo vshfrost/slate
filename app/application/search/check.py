@@ -61,6 +61,7 @@ class CheckFile:
     clock: Clock
     profile: CurrentProfile
     temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
+    speed_seconds: float = SPEED_SECONDS
 
     async def execute(self, row: SearchRow) -> FileCheck:
         """Торент, якого в TorrServer не було, прибирається — і після збою."""
@@ -138,7 +139,7 @@ class CheckFile:
             # Прогрів змушує TorrServer качати на повну; ffprobe потім читає вже з буфера.
             await self.streamer.preload(info_hash, file_id)
             peak = await self.streamer.peak_speed(
-                info_hash, min(SPEED_SECONDS, left() / 2)
+                info_hash, min(self.speed_seconds, left() / 2)
             )
         except TorrentsUnavailable:
             return None

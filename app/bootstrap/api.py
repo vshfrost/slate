@@ -130,6 +130,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         wall=container.board_wall,
         title=container.board_title,
         notes=container.title_notes,
+        unwatch=container.unwatch_release,
     )
     install_board_remove(app, remove=container.board_remove)
     install_work_posters(app, poster=container.work_poster)

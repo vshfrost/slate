@@ -38,6 +38,7 @@ from application.settings.schedule import ConfiguredScheduler
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.library import TorrentFile, series_entries, stream_line
+from domain.works.work import Work
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -56,6 +57,7 @@ scenarios(
     "features/series_update.feature",
     "features/series_dead.feature",
     "features/series_list.feature",
+    "features/series_status.feature",
 )
 
 BASE = "http://tv.lan:8090"
@@ -107,6 +109,11 @@ def media_server() -> FakeMediaServer:
 
 
 @pytest.fixture
+def catalog() -> FakeCatalog:
+    return FakeCatalog()
+
+
+@pytest.fixture
 def root(tmp_path: Path) -> Path:
     path = tmp_path / "strm"
     path.mkdir()
@@ -132,6 +139,7 @@ def watched_show(
     uow: UnitOfWorkFactory,
     clock: FakeClock,
     streamer: FakeStreamer,
+    catalog: FakeCatalog,
     root: Path,
     world: World,
     name: str,
@@ -174,9 +182,7 @@ def watched_show(
         message_id="m0",
         rows=(row,),
     )
-    catalog = FakeCatalog()
     # Кількість серій сезону віддає TMDB.
-
     catalog.episodes = total
     record = replace(record, match=TitleMatch(tmdb_id=1, kind="tv", title=name))
     register = RegisterSeries(
@@ -223,6 +229,7 @@ def check(
     streamer: FakeStreamer,
     media_server: FakeMediaServer,
     messenger: FakeMessenger,
+    catalog: FakeCatalog,
     root: Path,
 ) -> CheckSeries:
     return CheckSeries(
@@ -235,6 +242,7 @@ def check(
         media_server=media_server,
         messenger=messenger,
         settings=SettingsDesk(uow=uow, clock=clock),
+        catalog=catalog,
     )
 
 
@@ -662,3 +670,63 @@ def new_kept(
     assert new in streamer.kept
     assert new in streamer.torrents
     assert not dropped, "перевірка прибрала роздачу посеред заміни"
+
+
+@given(parsers.parse('у базі є твір серіалу "{name}" з id TMDB {tmdb_id:d}'))
+def tv_work(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, name: str, tmdb_id: int
+) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.works.add(
+                Work(
+                    id=uuid5(NAMESPACE_URL, f"work-{name}"),
+                    kind="tv",
+                    title=name,
+                    year=YEAR,
+                    tmdb_id=tmdb_id,
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given("TVmaze каже, що серіал триває")
+def tvmaze_running(catalog: FakeCatalog) -> None:
+    catalog.running, catalog.down = True, False
+
+
+@given("TVmaze каже, що серіал завершений")
+def tvmaze_ended(catalog: FakeCatalog) -> None:
+    catalog.running, catalog.down = False, False
+
+
+@given("TVmaze не знає серіал")
+def tvmaze_unknown(catalog: FakeCatalog) -> None:
+    catalog.running, catalog.down = None, False
+
+
+@given("TVmaze не відповідає")
+def tvmaze_down(catalog: FakeCatalog) -> None:
+    catalog.down = True
+
+
+def _running(portal: BlockingPortal, uow: UnitOfWorkFactory, name: str) -> bool | None:
+    async def read() -> bool | None:
+        async with uow() as tx:
+            works = [w for w in await tx.wall.works() if w.title == name]
+        assert len(works) == 1, works
+        return works[0].running
+
+    return portal.call(read)
+
+
+@then(parsers.parse('твір "{name}" ще виходить'))
+def still_airing(portal: BlockingPortal, uow: UnitOfWorkFactory, name: str) -> None:
+    assert _running(portal, uow, name) is True
+
+
+@then(parsers.parse('твір "{name}" не має позначки «ще виходить»'))
+def not_airing(portal: BlockingPortal, uow: UnitOfWorkFactory, name: str) -> None:
+    assert _running(portal, uow, name) is False

@@ -9,6 +9,7 @@ import logging
 import secrets
 from collections.abc import Mapping
 from dataclasses import dataclass
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -51,6 +52,7 @@ from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.series.unwatch import UnwatchRelease
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.settings.profile import LiveProfile
@@ -138,6 +140,7 @@ class Container:
     check_waiting: CheckWaiting
     scan_series: ScanSeries
     check_series: CheckSeries
+    unwatch_release: UnwatchRelease
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
@@ -160,6 +163,7 @@ def build_container(settings: Settings) -> Container:
     chat_channel = _channel_of(settings)
     access_log = LoggingAccessLog()
     queue = PostgresJobQueue(engine, clock)
+    check_every = timedelta(seconds=settings.download_check_seconds)
     settings_desk = SettingsDesk(uow=unit_of_work, clock=clock)
     # Ліміт місця й профіль ТВ читаються з бази щоразу: зміна діє без перезапуску (docs/setup.md).
     # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
@@ -173,6 +177,7 @@ def build_container(settings: Settings) -> Container:
             channel=chat_channel,
             queue=queue,
             clock=clock,
+            retry_base=timedelta(seconds=settings.delivery_retry_base_seconds),
         )
     )
     messenger = Broadcast(
@@ -221,6 +226,7 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         profile=profile,
         temporary=temporary_torrents,
+        speed_seconds=settings.speed_measure_seconds,
     )
     now_list = NowList(
         streamer=torrserver,
@@ -461,6 +467,7 @@ def build_container(settings: Settings) -> Container:
             fulfilled=added,
             works=link_work,
             turn=asyncio.Lock(),
+            check_every=check_every,
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,
@@ -470,6 +477,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             viewing=unit_of_work,
             remux=auto_remux,
+            check_every=check_every,
         ),
         now_list=now_list,
         remove_stream=RemoveStream(
@@ -503,6 +511,7 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             ids=UuidGenerator(),
             profile=profile,
+            warn=logger.warning,
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
@@ -523,6 +532,7 @@ def build_container(settings: Settings) -> Container:
             queue=queue,
             viewing=unit_of_work,
         ),
+        unwatch_release=UnwatchRelease(uow=unit_of_work),
         wait_desk=WaitDesk(
             uow=unit_of_work,
             waiting=add_to_waitlist,
@@ -550,6 +560,7 @@ def build_container(settings: Settings) -> Container:
             starter=start_torrent_file,
             temporary=temporary_torrents,
             warn=logger.warning,
+            speed_seconds=settings.speed_measure_seconds,
         ),
         clean_torrent_file=CleanTorrentFile(
             uow=unit_of_work,
@@ -570,6 +581,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             messenger=messenger,
             settings=settings_desk,
+            catalog=catalog,
         ),
     )
 

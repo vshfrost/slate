@@ -25,3 +25,5 @@ class WorkRow(Base):
     # Копії постера: NULL — ще не завантажено.
     poster: Mapped[bytes | None] = mapped_column(LargeBinary)
     poster_small: Mapped[bytes | None] = mapped_column(LargeBinary)
+    # Серіал ще виходить за TVmaze; NULL — невідомо.
+    running: Mapped[bool | None]

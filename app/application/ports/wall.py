@@ -17,6 +17,7 @@ class WallWork:
     other_title: str
     year: int | None
     has_poster: bool
+    running: bool | None  # серіал ще виходить; `None` — невідомо
     kind: str = ""  # movie чи tv
     tmdb_id: int | None = None  # невідомий — каталог мовчав при додаванні
 
@@ -39,6 +40,20 @@ class WallPlayed:
     title: str
     year: int | None
     played_at: datetime
+    season: int | None = None  # серіал: сезон запису
+    last_episode: int | None = None  # серіал: остання додивлена серія сезону
+
+
+@dataclass(frozen=True, slots=True)
+class WallSeries:
+    """Сезон, за яким slate стежить: яка роздача, скільки серій, нових і чи роздача жива."""
+
+    info_hash: str  # нижній регістр
+    season: int
+    have: int
+    total: int
+    new: int
+    stale: bool  # роздача не оновлюється (мертва)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -77,6 +92,10 @@ class WallRepository(Protocol):
         ...
 
     async def played(self) -> list[WallPlayed]: ...
+
+    async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
+        """Стеження за цими роздачами (hash у нижньому регістрі)."""
+        ...
 
     async def kept(self) -> set[str]:
         """Hash (нижній регістр) роздач, чий торент прибрано, а файли лишились у Jellyfin."""

@@ -81,6 +81,12 @@ class Settings(BaseSettings):
     job_retry_max_seconds: float = Field(default=3600, gt=0)
     # Воркер, що працює над задачею, поновлює захоплення; без поновлення стільки часу вона покинута.
     job_abandoned_after_seconds: float = Field(default=60, gt=0)
+    # Як часто перевіряти, чи скачалося.
+    download_check_seconds: float = Field(default=30, gt=0)
+    # Пауза перед першим повтором доставки в чат; кожна наступна вдвічі довша, до години.
+    delivery_retry_base_seconds: float = Field(default=30, gt=0)
+    # Скільки міряти швидкість роздачі перед порадою.
+    speed_measure_seconds: float = Field(default=8, gt=0)
     # Коли перевіряти неповні серіали, за `timezone`: `09:00,18:00`.
     series_check_times: Annotated[tuple[time, ...], NoDecode] = (time(9), time(18))
     # Слот розкладу, що минув давніше, не наздоганяємо.

@@ -15,22 +15,37 @@ from typing import NoReturn
 E2E = Path(__file__).resolve().parents[2] / "e2e"
 # Типовий testMatch Playwright.
 TEST_FILE = re.compile(r".+\.(spec|test)\.(c|m)?[jt]sx?")
-# Найповільніші файли, секунди з прогону CI (2026-12). Решта й нові файли — по DEFAULT_SECONDS.
+# Секунди файлу: сума часу його тестів у прогоні CI, медіана трьох прогонів 2026-12-24 (51552023090, 51552294532,
+# 51552393866), заокруглена, не менше 1. Нові файли — по DEFAULT_SECONDS.
 SECONDS = {
-    "download.spec.ts": 82,
-    "waitlist-buttons.spec.ts": 38,
-    "chat-failures.spec.ts": 37,
-    "search.spec.ts": 29,
-    "now-buttons.spec.ts": 21,
-    "wikidata.spec.ts": 21,
-    "search-buttons.spec.ts": 19,
-    "watched.spec.ts": 19,
-    "chat.spec.ts": 18,
-    "stream.spec.ts": 18,
-    "check.spec.ts": 18,
-    "messenger.spec.ts": 14,
-    "waitlist.spec.ts": 11,
-    "series.spec.ts": 11,
+    "waitlist-buttons.spec.ts": 26,
+    "now-buttons.spec.ts": 14,
+    "chat-failures.spec.ts": 13,
+    "messenger.spec.ts": 12,
+    "download.spec.ts": 11,
+    "chat-group.spec.ts": 7,
+    "search.spec.ts": 7,
+    "wikidata.spec.ts": 7,
+    "jellyfin-webhook.spec.ts": 6,
+    "search-buttons.spec.ts": 6,
+    "waitlist-movie.spec.ts": 6,
+    "watched.spec.ts": 5,
+    "chat.spec.ts": 4,
+    "check.spec.ts": 4,
+    "series.spec.ts": 4,
+    "stream.spec.ts": 4,
+    "waitlist.spec.ts": 4,
+    "chat-logs.spec.ts": 3,
+    "now.spec.ts": 3,
+    "series-buttons.spec.ts": 2,
+    "board-to-chat.spec.ts": 1,
+    "board.spec.ts": 1,
+    "chat-version.spec.ts": 1,
+    "download-remove.spec.ts": 1,
+    "health.spec.ts": 1,
+    "journal-buttons.spec.ts": 1,
+    "prowlarr-board.spec.ts": 1,
+    "qbittorrent-board.spec.ts": 1,
 }
 DEFAULT_SECONDS = 4
 

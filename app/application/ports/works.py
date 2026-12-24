@@ -32,6 +32,10 @@ class WorksRepository(Protocol):
 
     async def listing(self) -> list[Work]: ...
 
+    async def set_running(self, tmdb_id: int, running: bool) -> None:
+        """Серіал ще виходить чи ні; твору з цим id TMDB нема — нічого."""
+        ...
+
     async def of_view(self, view_id: UUID) -> Work | None:
         """Твір додавання; `None` — додавання без твору."""
         ...

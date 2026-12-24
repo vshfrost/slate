@@ -1,0 +1,6 @@
+# Читання кешу шарів образу slate з кешу GitHub Actions. Накладку підключає лише infra/ci/ci.sh на машині GitHub,
+# коли workflow дав адресу й токен кешу (docs/testing.md).
+services:
+  app:
+    build:
+      cache_from: ["type=gha,scope=slate-e2e"]

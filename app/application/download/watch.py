@@ -55,6 +55,7 @@ class WatchDownload:
     media_server: MediaServer
     viewing: Callable[[], ViewingUnitOfWork]
     remux: AutoRemux | None = None
+    check_every: timedelta = CHECK_EVERY
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Прибраний торент більше не чекають."""
@@ -130,7 +131,7 @@ class WatchDownload:
             READY_JOB,
             {**payload, "step": step},
             unique_key=f"ready:{payload['view_id']}:{step}",
-            run_at=self.clock.now() + CHECK_EVERY,
+            run_at=self.clock.now() + self.check_every,
         )
 
 

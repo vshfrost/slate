@@ -20,6 +20,7 @@ class Show:
     imdb: str | None = None
     tvdb: int | None = None
     average_runtime: int | None = None
+    status: str | None = None  # «Running», «Ended»…
     seasons: dict[int, int | None] = field(default_factory=dict)
 
 
@@ -56,6 +57,7 @@ class FakeTvmaze:
                     "id": show.id,
                     "runtime": None,
                     "averageRuntime": show.average_runtime,
+                    "status": show.status,
                 }
             )
         wanted = path.removeprefix("/shows/").removesuffix("/seasons")

@@ -38,7 +38,7 @@
 Вкладка Prowlarr відкрита з борди через `window.open` без `noopener` (інакше борда не бачить закриття), тож сторінка Prowlarr
 може змінити адресу вкладки борди — це довірений сервіс домашньої мережі.
 
-Перевірка (без мережі): BDD `board_prowlarr.feature`, unit `test_prowlarr_board_access.py`, Vitest `web/tests/prowlarr.test.tsx`;
+Перевірка (без мережі): BDD `board_prowlarr.feature`, unit `test_prowlarr_board_access.py`, Playwright `web/tests/browser/access.spec.ts`;
 адаптер `infrastructure/media/prowlarr_web.py` — E2E `e2e/tests/prowlarr-board.spec.ts` (фейковий Prowlarr із входом за формою).
 
 ## Перевірка проксі (SL-95)
