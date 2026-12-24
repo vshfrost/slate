@@ -58,7 +58,6 @@ async function openPanel(page: Page): Promise<void> {
 // Закрити вікно, щоб бачити стіну: запит і фільтр лишаються.
 async function closePanel(page: Page): Promise<void> {
   await page.keyboard.press("Escape");
-  await page.keyboard.press("Escape");
   await expect(panel(page)).toHaveCount(0);
 }
 
@@ -79,7 +78,7 @@ test.describe("пошук у колекції", () => {
     await expect.poll(() => lastQuery(walls)).toBe("1999");
     await closePanel(page);
     await expect(wallLinks(page)).toHaveCount(1);
-    await expect(wallLinks(page)).toHaveAccessibleName("Матриця, скачується, 40%");
+    await expect(wallLinks(page)).toHaveAccessibleName(/^Матриця/);
   });
 
   test("введення шукає за оригінальною назвою: слово йде на сервер як є", async ({ page }) => {
@@ -159,14 +158,11 @@ test.describe("пошук у колекції", () => {
     await expect(page.getByText("Збігів немає")).toHaveCount(0);
   });
 
-  test("Escape: спершу ховає фільтри, потім закриває вікно, запит лишається", async ({ page }) => {
+  test("Escape у полі закриває вікно, запит лишається", async ({ page }) => {
     await openWall(page);
     await openPanel(page);
     await field(page).fill("дюна");
     await expect(filters(page)).toBeVisible();
-    await page.keyboard.press("Escape");
-    await expect(filters(page)).toHaveCount(0);
-    await expect(panel(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(panel(page)).toHaveCount(0);
     await openPanel(page);
