@@ -149,6 +149,9 @@ scenarios(
     "features/search_checked.feature",
     "features/search_unchecked.feature",
     "features/search_resume.feature",
+    "features/search_first_result.feature",
+    "features/search_first_result_groups.feature",
+    "features/search_first_result_clicks.feature",
     "features/search_by_language.feature",
     "features/search_view.feature",
     "features/search_other_options.feature",
@@ -1288,6 +1291,51 @@ def clicks_old_page_button(
         clicks,
         Button(label, Action.PAGE, {"search": wait.args["search"], "page": 2}),
     )
+
+
+@pytest.fixture
+def remembered() -> list[Button]:
+    """Кнопки, що людина бачила в старому вигляді повідомлення."""
+    return []
+
+
+@when(parsers.parse('людина запам\'ятовує кнопку "{label}"'))
+def remembers_button(
+    messenger: FakeMessenger, remembered: list[Button], label: str
+) -> None:
+    remembered.append(next(b for b in _buttons(messenger) if b.text == label))
+
+
+@when("людина натискає запам'ятовану кнопку")
+def clicks_remembered(
+    portal: BlockingPortal, clicks: HandleChatClick, remembered: list[Button]
+) -> None:
+    _click(portal, clicks, remembered[-1])
+
+
+@then(parsers.parse('стрім поставлено для роздачі "{link}"'))
+def stream_for_release(portal: BlockingPortal, engine: AsyncEngine, link: str) -> None:
+    async def read() -> list[str]:
+        async with engine.connect() as conn:
+            jobs = await conn.execute(
+                text("SELECT payload FROM jobs WHERE kind = 'stream'")
+            )
+            found = []
+            for (payload,) in jobs:
+                data = await conn.execute(
+                    text("SELECT data FROM searches WHERE id = :id"),
+                    {"id": UUID(payload["search_id"])},
+                )
+                rows = data.scalar_one()["rows"]
+                found.append(rows[int(payload["number"]) - 1]["link"])
+            return found
+
+    assert portal.call(read) == [link]
+
+
+@then(parsers.parse('відповідь на натискання має заголовок "{title}"'))
+def reply_title(messenger: FakeMessenger, title: str) -> None:
+    assert messenger.sent[-1].title == title
 
 
 @when(parsers.parse('людина двічі натискає кнопку "{label}"'))
