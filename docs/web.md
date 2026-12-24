@@ -2,7 +2,7 @@
 
 Каркас борди: за адресою slate одразу відкривається стіна тайтлів із меню праворуч, без входу. Тема й спільні компоненти (Liquid Archive) — нижче, вміст розділів — окремі задачі; поведінка й токени макета — [web-board/README.md](web-board/README.md).
 
-Код — `web/` (React, TypeScript, Vite, Tailwind, Vitest). Лише комп'ютер, вікно від 1024 px.
+Код — `web/` (React, TypeScript, Vite, Tailwind; тести — Vitest і Playwright). Лише комп'ютер, вікно від 1024 px.
 
 ## Адреси
 
@@ -199,13 +199,14 @@ npm --prefix web ci               # залежності строго за packa
 npm --prefix web run dev          # розробка на :5173, запити /board/* йдуть на 127.0.0.1:8000
 npm --prefix web run typecheck    # tsc --noEmit
 npm --prefix web run lint         # eslint (strictTypeChecked)
-npm --prefix web test             # Vitest: меню, адреси, стани розділів
+npm --prefix web test             # Vitest: unit і ще не перенесені компонентні тести
+npm --prefix web run test:browser # Playwright: борда в Chromium (раз: cd web && npx playwright install chromium)
 npm --prefix web run build        # tsc і vite build у web/dist
 ```
 
 - Борда з сервера: `SLATE_WEB_DIR=$PWD/web/dist` і запуск API ([setup.md](setup.md)), далі `http://<адреса slate>:8000/`.
-- `infra/ci/check.sh` ганяє типи, лінт і тести, якщо змінено файли в `web/` і стоїть `web/node_modules`. `infra/ci/ci.sh` робить усе: залежності, типи, лінт, тести й збірку, а `infra/release/bundle.sh` збирає борду в архів.
-- Тести фронтенду лежать у `web/tests/`; мережа в них підмінена (`fetch`), а `IntersectionObserver` у `setup.ts` порожній — стіна `tests/wall.test.tsx` ставить свій. API стіни — BDD `board_wall.feature`. Віддачу борди сервером перевіряють BDD `board_serving.feature` і E2E `e2e/tests/board.spec.ts`.
+- `infra/ci/check.sh` ганяє типи, лінт і тести, якщо змінено файли в `web/` і стоїть `web/node_modules`. `infra/ci/ci.sh` робить усе: залежності, типи, лінт, тести, збірку й Playwright борди, а `infra/release/bundle.sh` збирає борду в архів.
+- У `web/` є лише unit і Playwright ([testing.md](testing.md#playwright-борди)). Меню, адреси, стани розділу й стіну перевіряє Playwright у `web/tests/browser/`, перечитування стіни — unit `web/tests/unit/`. Решту компонентних тестів Vitest у `web/tests/` (мережа — `fetch`, `IntersectionObserver` — порожній у `setup.ts`) переносять SL-146…SL-150: нових не додавай. API стіни — BDD `board_wall.feature`. Віддачу борди сервером перевіряють BDD `board_serving.feature` і E2E `e2e/tests/board.spec.ts`.
 - Нові залежності `web/` — точні версії, не новіші за 14 днів від релізу (`npm install --save-exact --before=<дата>`).
 - Шрифти (Montserrat, Open Sans) — з макета, разом з ліцензіями OFL у `web/public/fonts/`.
 
