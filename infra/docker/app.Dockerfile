@@ -1,16 +1,18 @@
-# syntax=docker/dockerfile:1
 # Образ backend (app/). Контекст збірки — корінь репо.
+# Базові образи з Docker Hub; стек E2E бере їх із дзеркала (infra/compose.e2e.yaml).
+ARG NODE_IMAGE=node:24.21.0-alpine
+ARG PYTHON_IMAGE=python:3.14.8-slim-trixie
 FROM ghcr.io/astral-sh/uv:0.12.23 AS uv
 
 # Борда (web/): збирається тут, у образі лишаються лише готові файли — Node у ньому нема.
-FROM node:24.21.0-alpine AS board
+FROM ${NODE_IMAGE} AS board
 WORKDIR /board
 COPY web/package.json web/package-lock.json ./
 RUN npm ci --no-audit --no-fund
 COPY web/ ./
 RUN npm run build
 
-FROM python:3.14.8-slim-trixie AS build
+FROM ${PYTHON_IMAGE} AS build
 COPY --from=uv /uv /usr/local/bin/uv
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \
@@ -27,7 +29,7 @@ COPY app/bootstrap bootstrap
 COPY --from=board /board/dist bootstrap/board
 RUN uv sync --locked --no-default-groups --no-editable
 
-FROM python:3.14.8-slim-trixie
+FROM ${PYTHON_IMAGE}
 # ffprobe (пакет ffmpeg) читає заголовки файлу роздачі під час перевірки, ffmpeg ремуксить скачане.
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg && rm -rf /var/lib/apt/lists/*
 RUN useradd --system --uid 10001 --no-create-home slate

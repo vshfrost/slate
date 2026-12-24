@@ -1,0 +1,6 @@
+# Запис того самого кешу: поверх compose.e2e.cache.yaml, лише в одній частині E2E (infra/ci/ci.sh).
+services:
+  app:
+    build:
+      # mode=max — і проміжні стадії (залежності Python, борда). Збій запису кешу збірку не валить.
+      cache_to: ["type=gha,scope=slate-e2e,mode=max,ignore-error=true"]

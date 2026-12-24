@@ -10,9 +10,9 @@ export default defineConfig(({ mode }) => ({
     proxy: { "/board": "http://127.0.0.1:8000" },
   },
   test: {
-    environment: "jsdom",
+    // Лише *.test.*: файли Playwright (tests/browser/*.spec.ts) Vitest не запускає.
+    include: ["tests/**/*.test.{ts,tsx}"],
     globals: true,
-    setupFiles: ["./tests/setup.ts"],
     // styles.css читається тестами як текст (?raw), тож vitest не має його обнуляти.
     css: { include: [/styles\.css/] },
   },

@@ -16,8 +16,9 @@ concurrency:
   group: ci-${{ github.ref }}
   cancel-in-progress: true
 
-# Actions закріплені за SHA: checkout і setup-uv — версії з hexpy-boilerplate, artifact-и — офіційні релізи.
+# Actions закріплені за SHA: checkout і setup-uv — версії з hexpy-boilerplate, artifact-и й github-script — офіційні релізи.
 jobs:
+  # Статичні перевірки app і web. Крок web іде й після падіння першого, а job тоді однаково червоний.
   lint:
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -27,6 +28,8 @@ jobs:
         with:
           version: "0.12.23"
       - run: infra/ci/ci.sh lint
+      - if: ${{ !cancelled() }}
+        run: infra/ci/ci.sh web
 
   tests:
     runs-on: ubuntu-24.04
@@ -36,7 +39,7 @@ jobs:
       fail-fast: false
       matrix:
         # Кількість частин — довжина списку (strategy.job-total), окремо її не задавай.
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
@@ -67,12 +70,13 @@ jobs:
           merge-multiple: true
       - run: infra/ci/ci.sh coverage
 
-  web:
+  # Борда в Chromium з API, підміненим у браузері: стек Docker не потрібен.
+  web-e2e:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 5
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: infra/ci/ci.sh web
+      - run: infra/ci/ci.sh web-e2e
 
   # Job іде на кожній події, а поза pull_request red_check.py сам себе пропускає: так `ci` не мусить вгадувати,
   # чи пропущена частина мала право не запускатися.
@@ -105,16 +109,24 @@ jobs:
       fail-fast: false
       matrix:
         # Кожна частина піднімає власний стек; кількість частин — довжина списку.
-        part: [1, 2, 3, 4]
+        part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # Адресу й токен кешу GitHub Actions бачать лише actions, не run-кроки: без них ci.sh не кешує образ slate.
+      - uses: actions/github-script@3a2844b7e9c422d3c10d287c895573f7108da1b3 # v9.0.0
+        with:
+          script: |
+            core.setSecret(process.env.ACTIONS_RUNTIME_TOKEN);
+            for (const name of ['ACTIONS_RUNTIME_TOKEN', 'ACTIONS_RESULTS_URL', 'ACTIONS_CACHE_URL', 'ACTIONS_CACHE_SERVICE_V2']) {
+              if (process.env[name]) core.exportVariable(name, process.env[name]);
+            }
       - run: infra/ci/ci.sh e2e ${{ matrix.part }}/${{ strategy.job-total }}
 
   # Обов'язкова перевірка. GitHub вважає пропущений job пройденим, тому always() і явна перевірка кожного результату.
   # Нову частину додавай і в needs.
   ci:
     if: always()
-    needs: [lint, tests, coverage, web, red-check, release, e2e]
+    needs: [lint, tests, coverage, web-e2e, red-check, release, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:

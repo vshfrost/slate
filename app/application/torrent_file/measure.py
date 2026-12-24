@@ -55,6 +55,7 @@ class MeasureTorrentFile:
     temporary: TemporaryTorrents
     # Збій, якого не чекали: сюди йде лише тип помилки (у тексті може бути вміст файлу).
     warn: Callable[[str], None] = lambda _: None
+    speed_seconds: float = SPEED_SECONDS
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повтор після збою міряє заново; готовий чи вибраний файл не чіпає."""
@@ -167,7 +168,7 @@ class MeasureTorrentFile:
         try:
             # Прогрів змушує TorrServer качати на повну; ffprobe потім читає вже з буфера.
             await self.streamer.preload(record.info_hash, biggest.id)
-            total = min(SPEED_SECONDS, left() / 2)
+            total = min(self.speed_seconds, left() / 2)
             peak, spent = 0.0, 0.0
             while spent < total:
                 if await self._chosen(record.id):
