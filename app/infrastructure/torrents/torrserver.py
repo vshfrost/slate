@@ -123,8 +123,12 @@ class TorrServer:
         url = f"/stream?{urlencode({'link': info_hash})}&stat"
         deadline = time.monotonic() + within
         while (left := deadline - time.monotonic()) > 0:
-            payload = await asyncio.to_thread(self._call, url, timeout=left)
-            view = _json(payload)
+            try:
+                payload = await asyncio.to_thread(self._call, url, timeout=left)
+                view = _json(payload)
+            except TorrentsUnavailable:
+                # Без метаданих TorrServer тримає цей запит відкритим: тайм-аут — це «ще нема».
+                view = None
             stats = view.get("file_stats") if isinstance(view, dict) else None
             files = [
                 TorrentFile(
@@ -139,8 +143,8 @@ class TorrServer:
         return []
 
     async def peers(self, info_hash: str) -> int:
-        url = f"/stream?{urlencode({'link': info_hash})}&stat"
-        view = _json(await asyncio.to_thread(self._call, url, timeout=_CALL_TIMEOUT))
+        # Не /stream?stat: без метаданих він висить, а `get` відповідає одразу.
+        view = await self._torrents({"action": "get", "hash": info_hash}, _CALL_TIMEOUT)
         found = view.get("total_peers") if isinstance(view, dict) else None
         # Поля нема — не знаємо, чи є піри: вважаємо, що є.
         return found if isinstance(found, int) else 1
