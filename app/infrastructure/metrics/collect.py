@@ -1,4 +1,4 @@
-"""Збір метрик для `GET /metrics`."""
+"""Збір метрик для `GET /metrics`: джерела питаються одночасно, тож це не ядро (там asyncio заборонено)."""
 
 import asyncio
 from collections.abc import Awaitable, Callable

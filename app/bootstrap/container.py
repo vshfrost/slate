@@ -30,7 +30,6 @@ from application.download.remove import DownloadClicks, RemoveDownload
 from application.download.space import SpaceLeft
 from application.download.watch import WatchDownload
 from application.library_refresh import RefreshLibraries
-from application.metrics.collect import CollectMetrics
 from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
 from application.played.record import RecordPlayback
@@ -97,6 +96,7 @@ from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
 from infrastructure.media.qbittorrent_web import QBittorrentWebSession
+from infrastructure.metrics.collect import CollectMetrics
 from infrastructure.metrics.database import PostgresMetricsDatabase
 from infrastructure.metrics.dependencies import HttpDependency
 from infrastructure.metrics.server import ProcServer

@@ -17,7 +17,7 @@ from prometheus_client.core import (
 from prometheus_client.registry import Collector
 
 from application.metrics.apps import TORRSERVER_APP
-from application.metrics.collect import CollectMetrics, Metrics
+from infrastructure.metrics.collect import CollectMetrics, Metrics
 
 
 class _Exposition(Collector):
