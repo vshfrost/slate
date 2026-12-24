@@ -4,6 +4,10 @@
 //     SearchInfo.Name — пошук мовою запиту, SearchInfo.ProviderIds.Tmdb — той самий твір іншою мовою
 //   POST /__titles → {query, id, title, poster_path, names, release_date, seasons}: твір на такий пошук ;
 //                    {query, status}: помилка. seasons → це серіал (без ProductionYear, лише PremiereDate)
+//   GET /Items?IncludeItemTypes=…&StartIndex&Limit з тим самим ключем → предмети з /__items (Id, Type, SeriesId, ProviderIds, MediaSources[].Path)
+//   GET /Users → один користувач tv; GET /Shows/<id>/Episodes → перша серія серіалу
+//   POST /Items/<id>/PlaybackInfo?UserId=… → без AudioStreamIndex: DefaultAudioStreamIndex 1, DirectPlay; з ним — відповідь за playback предмета
+//   POST /__items → {id, type: Movie|Episode|Series, seriesId, tmdb, source, playback: {reasons: [коди]}}: предмет Jellyfin; reasons порожні чи нема — без перекодування
 //   GET /__requests → кількість оновлень {refreshes}, запитів сесій {sessions} і пошуків {searches: [{kind, name, language, tmdb}]}
 import { createServer } from "node:http";
 
@@ -13,6 +17,8 @@ let refreshes = 0;
 let sessions = 0;
 const titles = [];
 const searches = [];
+const items = [];
+const playbackInfos = [];
 
 function send(res, status, payload) {
   res.writeHead(status, { "content-type": "application/json" });
@@ -46,7 +52,11 @@ createServer((req, res) => {
   const chunks = [];
   req.on("data", (chunk) => chunks.push(chunk));
   req.on("end", () => {
-    if (req.url === "/__requests") return send(res, 200, { refreshes, sessions, searches });
+    if (req.url === "/__requests") return send(res, 200, { refreshes, sessions, searches, playbackInfos });
+    if (req.url === "/__items" && req.method === "POST") {
+      items.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
+      return send(res, 200, { ok: true });
+    }
     if (req.url === "/__titles" && req.method === "POST") {
       titles.push(JSON.parse(Buffer.concat(chunks).toString("utf8")));
       return send(res, 200, { ok: true });
@@ -56,6 +66,58 @@ createServer((req, res) => {
       if (!authorized) return send(res, 401, {});
       sessions += 1;
       return send(res, 200, [{ UserName: "tv" }]);
+    }
+    const url = new URL(req.url ?? "/", "http://fake");
+    if (req.method === "GET" && url.pathname === "/Items") {
+      if (!authorized) return send(res, 401, {});
+      const types = (url.searchParams.get("IncludeItemTypes") ?? "").split(",");
+      const start = Number(url.searchParams.get("StartIndex") ?? "0");
+      const limit = Number(url.searchParams.get("Limit") ?? "100");
+      const found = items.filter((i) => types.includes(i.type)).slice(start, start + limit);
+      return send(res, 200, {
+        Items: found.map((i) => ({
+          Id: i.id,
+          Type: i.type,
+          SeriesId: i.seriesId ?? null,
+          ProviderIds: i.tmdb ? { Tmdb: String(i.tmdb) } : {},
+          MediaSources: i.source ? [{ Path: i.source }] : [],
+        })),
+      });
+    }
+    if (req.method === "GET" && url.pathname === "/Users") {
+      if (!authorized) return send(res, 401, {});
+      return send(res, 200, [{ Id: "user-tv", Name: "tv" }]);
+    }
+    const episodes = /^\/Shows\/([^/]+)\/Episodes$/.exec(url.pathname);
+    if (req.method === "GET" && episodes) {
+      if (!authorized) return send(res, 401, {});
+      const first = items.find((i) => i.type === "Episode" && i.seriesId === episodes[1]);
+      return send(res, 200, { Items: first ? [{ Id: first.id }] : [] });
+    }
+    const info = /^\/Items\/([^/]+)\/PlaybackInfo$/.exec(url.pathname);
+    if (req.method === "POST" && info) {
+      if (!authorized) return send(res, 401, {});
+      const item = items.find((i) => i.id === info[1]);
+      if (!item) return send(res, 404, {});
+      const body = JSON.parse(Buffer.concat(chunks).toString("utf8"));
+      playbackInfos.push({
+        id: item.id,
+        userId: url.searchParams.get("UserId"),
+        audioStreamIndex: body.AudioStreamIndex ?? null,
+        profile: Boolean(body.DeviceProfile?.DirectPlayProfiles),
+      });
+      if (body.AudioStreamIndex === undefined) {
+        return send(res, 200, { MediaSources: [{ DefaultAudioStreamIndex: 1, SupportsDirectPlay: true, SupportsDirectStream: true }] });
+      }
+      const reasons = item.playback?.reasons ?? [];
+      if (reasons.length === 0) return send(res, 200, { MediaSources: [{ SupportsDirectPlay: true, SupportsDirectStream: true }] });
+      return send(res, 200, {
+        MediaSources: [{
+          SupportsDirectPlay: false,
+          SupportsDirectStream: false,
+          TranscodingUrl: `/videos/${item.id}/master.m3u8?MediaSourceId=x&TranscodeReasons=${reasons.join(",")}`,
+        }],
+      });
     }
     const remote = /^\/Items\/RemoteSearch\/(Movie|Series)$/.exec(req.url ?? "");
     if (req.method === "POST" && remote) {

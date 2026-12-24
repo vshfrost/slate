@@ -1,7 +1,7 @@
 """Кроки для features/board_title.feature."""
 
 import socket
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any
@@ -23,6 +23,7 @@ from application.download.remove import (
 )
 from application.now.remove import STREAM_REMOVE_JOB, RemoveStream
 from application.ports.job_queue import JobQueue
+from application.ports.playback import Found, Transcoding
 from application.ports.played import Played
 from application.ports.remux import Remux
 from application.ports.series import SeriesWatch
@@ -45,11 +46,13 @@ from infrastructure.library.strm import FilesystemStrmLibrary
 from tests.support.clock import FakeClock
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.playback import FakePlayback
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
 scenarios(
     "features/board_title.feature",
+    "features/board_play.feature",
     "features/board_title_series.feature",
     "features/board_progress.feature",
     "features/board_remove.feature",
@@ -92,12 +95,18 @@ def downloads() -> FakeDownloads:
 
 
 @pytest.fixture
+def playback() -> FakePlayback:
+    return FakePlayback()
+
+
+@pytest.fixture
 def client(
     monkeypatch: pytest.MonkeyPatch,
     database_url: str,
     streamer: FakeStreamer,
     downloads: FakeDownloads,
     clock: FakeClock,
+    playback: FakePlayback,
 ) -> TestClient:
     # Зовнішні сервіси — фейки: мережі в BDD нема.
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
@@ -105,6 +114,7 @@ def client(
     monkeypatch.setattr(
         "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
     )
+    monkeypatch.setattr("bootstrap.container.JellyfinPlayback", lambda **_: playback)
     monkeypatch.setattr(socket, "gethostname", lambda: "slate-box")
     monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
     settings = Settings(
@@ -1254,3 +1264,112 @@ def card_history(client: TestClient, title: str, count: int) -> None:
 @then(parsers.parse("роздача {number:d} лишила файли в Jellyfin"))
 def kept_files(world: World, number: int) -> None:
     assert _release(world, number).get("kept") is True
+
+
+@given(parsers.parse('у твору "{title}" id TMDB {tmdb_id:d}'))
+def has_tmdb_id(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    title: str,
+    tmdb_id: int,
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            work = await tx.works.get(world.works[title])
+            assert work is not None
+            await tx.works.update(replace(work, tmdb_id=tmdb_id))
+            await tx.commit()
+
+    portal.call(save)
+
+
+@given(
+    parsers.re(
+        r'Jellyfin бачить роздачу "(?P<link>[^"]+)" як "(?P<item>[^"]+)", '
+        r"перекодування (?P<verdict>не потрібне|потрібне: .+|не вдалося перевірити)"
+    )
+)
+def jellyfin_sees(playback: FakePlayback, link: str, item: str, verdict: str) -> None:
+    playback.seen[info_hash_of(link)] = Found(link_id=item, probe_id=item)
+    if verdict == "не потрібне":
+        playback.verdicts[item] = Transcoding(needed=False)
+    elif verdict.startswith("потрібне"):
+        codes = tuple(c.strip() for c in verdict.split(": ", 1)[1].split(","))
+        playback.verdicts[item] = Transcoding(needed=True, reasons=codes)
+    else:
+        playback.verdicts[item] = Transcoding(needed=None)
+
+
+@given("Jellyfin не відповідає")
+def jellyfin_down(playback: FakePlayback) -> None:
+    playback.down = True
+
+
+def _play(client: TestClient, world: World, title_id: str, link: str) -> None:
+    world.response = client.get(
+        f"/board/titles/{title_id}/play", params={"release": info_hash_of(link)}
+    )
+
+
+@when(parsers.parse('просять відтворити роздачу "{link}" тайтла "{title}"'))
+def play_release(client: TestClient, world: World, link: str, title: str) -> None:
+    wall = client.get("/board/titles").json()["items"]
+    found = [item for item in wall if item["title"] == title]
+    assert len(found) == 1, [item["title"] for item in wall]
+    _play(client, world, found[0]["id"], link)
+
+
+@when(parsers.parse('просять відтворити роздачу "{link}" за id тайтла "{title_id}"'))
+def play_by_id(client: TestClient, world: World, link: str, title_id: str) -> None:
+    _play(client, world, title_id, link)
+
+
+@then(parsers.parse('посилання «Інформація» "{url}"'))
+def info_link_is(world: World, url: str) -> None:
+    assert _card(world).get("info_url") == url
+
+
+def _play_body(world: World) -> dict[str, Any]:
+    assert world.response.status_code == 200, world.response.text
+    body: dict[str, Any] = world.response.json()
+    return body
+
+
+@then(parsers.parse('відтворення готове: посилання "{url}", перекодування "{verdict}"'))
+def play_ready(world: World, url: str, verdict: str) -> None:
+    body = _play_body(world)
+    assert (body["state"], body["url"], body["transcode"]) == ("ready", url, verdict)
+
+
+@then("причин перекодування немає")
+def no_reasons(world: World) -> None:
+    assert _play_body(world)["reasons"] == []
+
+
+@then(parsers.parse("причини перекодування: {reasons}"))
+def reasons_are(world: World, reasons: str) -> None:
+    expected = [part.strip().strip('"') for part in reasons.split('", "')]
+    assert _play_body(world)["reasons"] == expected
+
+
+@then(parsers.parse('відтворення неможливе: "{state}"'))
+def play_refused(world: World, state: str) -> None:
+    body = _play_body(world)
+    assert (body["state"], body["url"]) == (state, None)
+
+
+@then(parsers.parse('Jellyfin питали про роздачу "{link}"'))
+def jellyfin_asked_release(playback: FakePlayback, link: str) -> None:
+    assert [h for _, h in playback.finds] == [info_hash_of(link)]
+
+
+@then(parsers.parse('Jellyfin питали про id TMDB {tmdb_id:d} і роздачу "{link}"'))
+def jellyfin_asked_tmdb(playback: FakePlayback, tmdb_id: int, link: str) -> None:
+    assert playback.finds == [(tmdb_id, info_hash_of(link))]
+
+
+@then("Jellyfin не питали")
+def jellyfin_not_asked(playback: FakePlayback) -> None:
+    assert playback.finds == []
+    assert playback.probed == []

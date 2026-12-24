@@ -13,23 +13,27 @@
 
 ## Що тестуємо → де
 
-| Що перевіряємо | Де |
-|---|---|
-| Правило домену (інваріант, обчислення, перехід стану) | Unit |
-| Use case, ролі й доступи, збереження в базі, черга, розклад | BDD |
-| Міграції, налаштування з оточення, збирання застосунку (`bootstrap`) | BDD |
-| Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, Jellyfin) | E2E |
-| Адаптер свого бота Telegram і `bootstrap.telegram` | BDD з фейковим Bot API, E2E |
-| HTTP-ендпоінти | E2E |
-| Віддача борди сервером | BDD (`board_serving.feature`), E2E |
-| Екрани борди: меню, адреси, стани, вигляд (`web/`) | Playwright борди, `web/tests/browser/` ([web.md](web.md)) |
-| Формати й розрахунки борди без рендеру | Unit (Vitest), `web/tests/unit/` |
-| Шлях «повідомлення в чаті → відповідь» (свій бот Telegram) | E2E |
-| MCP з OAuth (екран згоди в браузері) | E2E |
-| Межі шарів (`domain` не імпортує `infrastructure` тощо) | `lint-imports` — статична перевірка, не тест |
+| Що змінюю | Тест | Куди файл | Job CI |
+|---|---|---|---|
+| Правило домену (інваріант, обчислення, перехід стану) | Unit | `app/tests/unit/{domain,application}/test_*.py` | `lint`, `tests` |
+| Use case, ролі й доступи, збереження в базі, черга, розклад | BDD | `app/tests/acceptance/`: `features/*.feature` + `test_*.py` | `tests` |
+| Міграції, налаштування з оточення, збирання застосунку (`bootstrap`) | BDD | те саме | `tests` |
+| Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, Jellyfin) | E2E | `e2e/tests/*.spec.ts` | `e2e` |
+| Адаптер свого бота Telegram і `bootstrap.telegram` | BDD з фейковим Bot API, E2E | `app/tests/acceptance/`, `e2e/tests/` | `tests`, `e2e` |
+| HTTP-ендпоінти | E2E | `e2e/tests/*.spec.ts` | `e2e` |
+| Віддача борди сервером | BDD (`board_serving.feature`), E2E | `app/tests/acceptance/`, `e2e/tests/board.spec.ts` | `tests`, `e2e` |
+| Екрани борди: меню, адреси, стани, вигляд ([web.md](web.md)) | Playwright борди | `web/tests/browser/*.spec.ts` | `web-e2e` |
+| Формати й розрахунки борди без рендеру | Unit (Vitest) | `web/tests/unit/*.test.ts` | `lint` (крок `web`) |
+| Шлях «повідомлення в чаті → відповідь» (свій бот Telegram) | E2E | `e2e/tests/*.spec.ts` | `e2e` |
+| MCP з OAuth (екран згоди в браузері) | E2E | `e2e/tests/*.spec.ts` | `e2e` |
+| Архів релізу, встановлення з нього, юніти systemd (`infra/release/`) | перевірки-скрипти | `infra/release/check-*.sh` | `release` |
+| Межі шарів (`domain` не імпортує `infrastructure` тощо) | `lint-imports` — статична перевірка, не тест | `app/pyproject.toml` | `lint` |
 
-Сумнів між Unit і BDD → BDD: чистий домен без IO лишається в Unit, усе, що торкається бази чи кількох об'єктів, — у BDD.
-Нова поведінка репозиторію чи API — новий рядок сценарію, а не окремий вид тесту.
+- Бери найдешевший вид тесту, який бачить поведінку. Сумнів між Unit і BDD → BDD: чистий домен без IO лишається в Unit,
+  усе, що торкається бази чи кількох об'єктів, — у BDD.
+- Нова поведінка репозиторію чи API — новий рядок сценарію, а не окремий вид тесту.
+- Новий файл тестів CI бере за іменем (`test_*.py`, `*.spec.ts`, `*.test.ts`): `infra/ci/` і `.github/` для нього не
+  міняй.
 
 ## Розкладка
 
@@ -37,16 +41,18 @@
 app/tests/
   unit/         домен без IO
   acceptance/   features/*.feature (# language: uk) і кроки поруч
-  support/      фікстури (час, ID, портал для async), заборона IO, фейки зовнішніх сервісів (з'являться з адаптерами)
+  support/      фікстури (час, ID, портал для async), заборона IO, фейки зовнішніх сервісів
 e2e/
   tests/        *.spec.ts
   support/      адреса стека, помічники
-  fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin — з'являються з адаптерами
+  fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin, TVmaze, Wikidata
   telegram/     запуск процесів slate проти фейкового Telegram (run.py)
 web/tests/
   browser/      Playwright борди: *.spec.ts, помічники в support/
   unit/         Vitest без рендеру: *.test.ts
 ```
+
+`*.test.tsx` не пиши: Vitest іде в node без DOM, усе з рендером — у Playwright борди.
 
 Стек E2E один — `infra/compose.yaml` + `infra/compose.e2e.yaml`, канал чату — свій бот (`telegram`): API на `127.0.0.1:18000`,
 фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin, TVmaze і Wikidata на `127.0.0.1:18081`, `18082` і
@@ -72,8 +78,13 @@ web/tests/
 
 Зібрану борду віддає `vite preview`, API підміняє сам браузер: стек Docker і slate не потрібні.
 
+- Один spec на розділ чи фічу борди: розділ уже має spec — дописуй у нього.
 - `test` і `expect` бери з `web/tests/browser/support/test.ts`, не з `@playwright/test`: запит до непідміненого API
   (зокрема постер) обривається й валить тест.
+- Зміна додає запит, який борда шле на кожній сторінці (як-от опитування в меню) → дай йому типовий `mockGet` один раз
+  у фікстурі `test` (`support/test.ts`); запит кожної картки тайтла — в `openTitle` (`support/title.ts`). Інакше впадуть
+  усі spec, що його не підміняють. Тест перекриває типову відповідь своїм `mockGet`: маршрут, доданий пізніше,
+  перемагає.
 - `GET` підміняй `mockGet(page, шлях, відповідь)`, інші методи — `mockSend(page, метод, шлях, відповідь)`, стіну з
   постерами — `mockWall` (`support/wall.ts`).
 - Годинник, кадр і журнал `fetch` («запиту не було») — `stopClock`, `rendered`, `spyFetch`, `spyWrites` і
@@ -83,6 +94,17 @@ web/tests/
   `requestAnimationFrame` у сторінці теж стоїть.
 - Без руху миші вказівник Chromium у куті (0, 0), тобто над першою карткою стіни: вона вже «наведена». Перед перевіркою
   вигляду спокою відведи його (`page.mouse.move`).
+
+```ts
+import { expect, test } from "./support/test";
+import { mockWall } from "./support/wall";
+
+test("порожня стіна → «Тут поки нічого немає»", async ({ page }) => {
+  await mockWall(page, []);
+  await page.goto("/");
+  await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
+});
+```
 
 ## Фейки і детермінізм
 
@@ -127,6 +149,11 @@ npm --prefix web run test:browser      # Playwright: сам збирає бор�
 ```
 
 Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
+`check.sh` не запускає Playwright (ні борди, ні E2E): змінений spec прожени сам
+(`cd web && npx playwright test tests/browser/<x>.spec.ts`; E2E — на піднятому стеку) або напиши в PR, що не запускав.
+Змінив лише `.feature` → `check.sh` не запустить і BDD: знайди його файл тестів (`grep -l <x>.feature
+app/tests/acceptance/test_*.py`) і прожени `infra/ci/check.sh app/tests/acceptance/test_<y>.py` (з аргументами red-check
+пропускається).
 **Запусти `infra/ci/check.sh` без аргументів перед першим push**: він виконує й red-check, а до push коміти ще можна
 переписати. Спершу закоміть зміни — red-check дивиться на коміти, не на робочу копію. Якщо Postgres для BDD не піднявся,
 скрипт падає й називає причину рядком «Postgres для BDD не піднявся».
@@ -135,6 +162,11 @@ npm --prefix web run test:browser      # Playwright: сам збирає бор�
 
 `infra/ci/ci.sh` без аргументів проганяє все послідовно. `.github/workflows/ci.yml` запускає той самий скрипт паралельними
 jobs (`infra/ci/ci.sh <частина>`): по частині на кожен, лише в job-і `lint` їх дві. Нову команду CI додавай у функцію цього скрипта, не в workflow.
+
+- Ціль — увесь CI не довше 2:00.
+- Нових job-ів і частин без окремого рішення не додавай. Одночасно зараз стартує до 16 jobs (`coverage` і `ci` чекають
+  на інші) — це стеля: зайві ставали б у чергу за лімітом раннерів.
+- Зміни в `infra/ci/` (зокрема `SECONDS`, `SPLIT`) і `.github/` — окремим PR, не в PR з фічею: їх перевіряє людина.
 
 | Job | Частина | Що перевіряє |
 |---|---|---|
@@ -165,7 +197,8 @@ jobs (`infra/ci/ci.sh <частина>`): по частині на кожен, �
 - Крок `web` у job-і `lint` має `if: ${{ !cancelled() }}`: падіння однієї половини не ховає результат другої.
 - Кількість частин — довжина `matrix.part` у `ci.yml`; більше ніде її не задавай.
 - Новий файл тестів потрапляє в частину сам. pytest ділить `infra/ci/ci_shard.py`, E2E — `infra/ci/e2e_shard.py`: файл
-  іде цілим, рівність — за секундами в `SECONDS` кожного; помітно повільний новий файл додай туди.
+  іде цілим, рівність — за секундами в `SECONDS` кожного. Фіча з помітно повільним новим файлом іде без ваги: напиши
+  про це в PR, а `SECONDS` онови окремим PR.
 - Виняток — файли зі `SPLIT` у `ci_shard.py` (зараз `test_search.py`): їхні тести розходяться по шматках через один, а
   шматки — по частинах, тож тести такого файлу не мають залежати один від одного.
 - Час файлів pytest — наприкінці лога кожної `tests`-частини. Оновлюючи `SECONDS`, бери медіану трьох прогонів і в
@@ -175,6 +208,9 @@ jobs (`infra/ci/ci.sh <частина>`): по частині на кожен, �
 - Файл тестів не має покладатися на стан від інших файлів: у частині є лише свої, на власній базі чи стеку.
 
 ### Red-check
+
+Red-check бачить лише pytest у `app/tests/`; червоний запуск Playwright і Vitest доводиш сам
+([Test-first](#test-first)).
 
 Крок `red-check` (`infra/ci/red_check.py`, лише stdlib) є в `infra/ci/ci.sh` (після тестів, на GitHub — окремий job) і в `infra/ci/check.sh` (першим). Сам скрипт діє, лише коли задано `GITHUB_BASE_REF` (у CI — в pull request): без нього пише «пропущено» й виходить з 0. Він бере останній `test:` коміт перед першим не-`test:` комітом PR (червона точка), у тимчасовому `git worktree` проганяє там нові й змінені тести PR і вимагає, щоб нові тести падали лише з `AssertionError` чи `NotImplementedError`. Тест, що пройшов, або падіння з `ImportError`, помилкою збору чи відсутньою фікстурою — CI червоний. Нема `test:` комітів — крок нічого не перевіряє. Потрібна повна історія: checkout job-а `red-check` у `.github/workflows/ci.yml` має `fetch-depth: 0`.
 
@@ -188,13 +224,24 @@ jobs (`infra/ci/ci.sh <частина>`): по частині на кожен, �
 4. Не послабляй перевірок і не бери очікувані значення з запуску коду; очікування пиши літералами з вимог.
 5. У PR: список поведінок, команда й падіння червоного запуску, SHA червоного коміту.
 
+Для `web/` і `e2e/` червоний запуск — вручну на червоному коміті, бо red-check їх не бачить:
+
+```bash
+(cd web && npx playwright test tests/browser/<x>.spec.ts)   # борда
+(cd web && npx vitest run tests/unit/<x>.test.ts)           # unit борди
+(cd e2e && npx playwright test tests/<x>.spec.ts)           # E2E, стек піднятий (див. «Команди»)
+```
+
+Годиться лише падіння на `expect`. Непідмінений запит до API, помилка імпорту чи збірки — ще не червоний: спершу додай
+мок чи заглушку.
+
 ### Що йде в `test:` коміт
 
 Перевірку `rules-check` дає хост, у репо її нема: `rules-check --base origin/main` для гілки, `rules-check --pr <URL>` для PR. Вона читає diff кожного `test:` коміту рядок за рядком. Файл поза папками тестів може мати в ньому лише заглушки; будь-яка логіка в ньому — `Rules-check: fail dev 14.4`. Заглушка — лише те, що в таблиці нижче.
 
 Папки тестів: `tests/`, `test/` (лише корінь репо), `**/tests/` (зокрема `app/tests/`) і `e2e/`. Усе в них дозволено без обмежень: тести, фейки, `support/`, `fixtures/`, `conftest.py`, кроки BDD, `.feature`.
 
-Поза цими папками в `test:` коміт іде лише заглушка. Рядки з оголошеннями (поля, константи, `return`, `self.x = x`, псевдоніми, проводка) рахуються лише в `.py`; в інших файлах дозволені лише порожні рядки, коментарі, імпорти, декоратори й сигнатури з порожнім тілом:
+Поза цими папками (зокрема в `web/src/`; `web/tests/` — папка тестів) в `test:` коміт іде лише заглушка. Рядки з оголошеннями (поля, константи, `return`, `self.x = x`, псевдоніми, проводка) рахуються лише в `.py`; в інших файлах дозволені лише порожні рядки, коментарі, імпорти, декоратори й сигнатури з порожнім тілом:
 
 | Дозволено | Приклад |
 |---|---|
@@ -235,25 +282,33 @@ jobs (`infra/ci/ci.sh <частина>`): по частині на кожен, �
 
 ## Приклади
 
-Ілюстрація стилю: цих файлів у репо ще нема, перші з'являться з першою поведінкою.
+Борда — у розділі [Playwright борди](#playwright-борди).
 
-`app/tests/acceptance/features/search.feature`:
+`app/tests/acceptance/features/board_serving.feature` (кроки — `app/tests/acceptance/test_board_serving.py`):
 
 ```gherkin
 # language: uk
-Функціонал: Пошук фільму
+Функціонал: API slate віддає борду
 
-  Сценарій: Знайдений реліз із сідами потрапляє у відповідь
-    Дано Prowlarr знає реліз "Dune" 2021 з 50 сідами
-    Коли користувач просить знайти "Dune" 2021
-    Тоді у відповіді є реліз "Dune" 2021 з 50 сідами
+  Передумова:
+    Дано зібрана борда з файлами index.html і assets/app.js
+
+  Сценарій: Корінь віддає борду без входу
+    Коли відкривають "/"
+    Тоді відповідь 200 типу "text/html"
+    І у відповіді є сторінка борди
 ```
 
-`e2e/tests/search.spec.ts`:
+E2E чату (`e2e/tests/<фіча>.spec.ts`):
 
 ```ts
 import { expect, test } from "@playwright/test";
+
 import { prowlarr, telegram, uniqueMarker, USER_ID } from "../support/stack";
+
+test.beforeEach(async () => {
+  await telegram.reset();
+});
 
 test("назва фільму в чаті приводить до пошуку й відповіді", async () => {
   const query = uniqueMarker("dune");

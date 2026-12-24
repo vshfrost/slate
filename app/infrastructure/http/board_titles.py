@@ -8,10 +8,11 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, FastAPI, Query, Response
+from fastapi import APIRouter, FastAPI, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
 
 from application.board.note import TitleNotes
+from application.board.play import BuildPlay
 from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
 from application.board.wall import BuildWall, WallItem
 from application.ports.notes import TitleNote
@@ -21,6 +22,15 @@ from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
 MAX_NOTE = 4000
+
+
+class PlayBody(BaseModel):
+    """Що з кнопкою «Відтворити»: `ready` — є посилання; решта — кнопка неактивна з поясненням."""
+
+    state: Literal["ready", "not_on_tv", "not_seen", "jellyfin_down"]
+    url: str | None  # сторінка тайтла у Jellyfin; лише для `ready`
+    transcode: Literal["no", "yes", "unknown"]  # лише для `ready`
+    reasons: list[str]  # чому потрібне перекодування, людськими словами
 
 
 class WallItemBody(BaseModel):
@@ -166,6 +176,7 @@ class TitleBody(BaseModel):
     unavailable: list[str]
     releases: list[ReleaseBody]
     history: list[HistoryBody]
+    info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
     running: bool  # серіал ще виходить; завершений чи невідомо — `false`
     last_played: LastPlayedBody | None  # найновіший перегляд; `null` — не переглядали
     note: NoteBody
@@ -233,6 +244,7 @@ def _title(card: TitleCard) -> TitleBody:
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
+        info_url=card.info_url,
         running=card.running,
         last_played=None
         if card.last_played is None
@@ -253,6 +265,13 @@ def _body(item: WallItem) -> WallItemBody:
         found=item.found,
         wishlist=item.wishlist,
     )
+
+
+def _jellyfin_url(request: Request, port: int) -> str:
+    """Jellyfin стоїть на тому ж хості, що й борда, на своєму порту: людина входить у нього за цією адресою."""
+    host = request.url.hostname or ""
+    host = f"[{host}]" if ":" in host else host
+    return f"{request.url.scheme}://{host}:{port}"
 
 
 def install_board_titles(
@@ -293,5 +312,25 @@ def install_board_titles(
     @router.put("/board/titles/{title_id}/note", response_model=NoteBody)
     async def save_note(title_id: str, body: NoteIn) -> NoteBody:
         return _note(await notes.save(title_id, body.text, body.revision))
+
+    app.include_router(router)
+
+
+def install_board_play(app: FastAPI, *, play: BuildPlay, jellyfin_port: int) -> None:
+    router = APIRouter(tags=["board"])
+
+    @router.get("/board/titles/{title_id}/play", response_model=PlayBody)
+    async def play_card(
+        title_id: str, request: Request, release: Annotated[str, Query()]
+    ) -> PlayBody:
+        result = await play.execute(
+            title_id, release, jellyfin_url=_jellyfin_url(request, jellyfin_port)
+        )
+        return PlayBody(
+            state=result.state,
+            url=result.url,
+            transcode=result.transcode,
+            reasons=result.reasons,
+        )
 
     app.include_router(router)

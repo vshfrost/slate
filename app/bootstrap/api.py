@@ -22,7 +22,7 @@ from infrastructure.http.board_qbittorrent import install_board_qbittorrent
 from infrastructure.http.board_remove import install_board_remove
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_settings import install_board_settings
-from infrastructure.http.board_titles import install_board_titles
+from infrastructure.http.board_titles import install_board_play, install_board_titles
 from infrastructure.http.board_waitlist import install_board_waitlist
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
@@ -132,6 +132,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         title=container.board_title,
         notes=container.title_notes,
         unwatch=container.unwatch_release,
+    )
+    install_board_play(
+        app,
+        play=container.board_play,
+        jellyfin_port=container.settings.jellyfin_url.port or 8096,
     )
     install_board_remove(app, remove=container.board_remove)
     install_board_notifications(app, notices=container.board_notices)
