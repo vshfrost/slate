@@ -36,7 +36,12 @@ class WatchTorrServer:
         self._record = record
 
     def execute(self) -> None:
-        """Один тік таймера: порівнює з попереднім знімком і за потреби перезапускає TorrServer.
+        """Один тік таймера; що перевірка завершилася, записується для `/metrics` (збій — без запису)."""
+        self._check()
+        self._record.checked(self._clock.now())
+
+    def _check(self) -> None:
+        """Порівнює з попереднім знімком і за потреби перезапускає TorrServer.
 
         Перезапуск лише коли весь час від `busy_since` навантаження було не менше `BUSY_CORES`,
         а список роздач відповідав і активних у ньому не було. Будь-що інше — відлік спочатку.
@@ -84,6 +89,7 @@ class WatchTorrServer:
                 f"активних роздач нема; перезапускаю {TORRSERVER}"
             )
             self._process.restart()
+            self._record.hung(now)
             self._state.save(None)
 
     def _nobody_watching(self) -> bool:

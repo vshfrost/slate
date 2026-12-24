@@ -29,6 +29,7 @@ from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
 from infrastructure.http.jellyfin import install_jellyfin_webhook
 from infrastructure.http.lan_guard import LanGuard
+from infrastructure.http.metrics import install_metrics
 from infrastructure.http.prowlarr_proxy import (
     create_prowlarr_proxy,
     serve_prowlarr_proxy,
@@ -116,6 +117,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     app.add_middleware(CorrelationIdMiddleware)
     install_error_handlers(app)
     app.include_router(health_router())
+    install_metrics(app, collect=container.collect_metrics)
     # Борда: сторінка й файли без входу.
     if (directory := board_dir(container.settings)) is not None:
         install_board(app, directory)
