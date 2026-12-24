@@ -1,7 +1,8 @@
 """Плагін pytest для infra/ci/ci.sh: `--shard=i/N` лишає i-ту з N частин зібраних тестів.
 
 Ділиться те, що зібрав сам pytest, тому новий файл чи тека потрапляють у якусь частину без змін тут. Файл тестів іде
-в одну частину цілим; частини вирівнюються за виміряним часом файлів (SECONDS впливає лише на рівність).
+в одну частину цілим, крім названих у SPLIT; частини вирівнюються за виміряним часом файлів (SECONDS впливає лише на
+рівність).
 Наприкінці частина друкує час кожного свого файлу: з лога CI беруться числа для SECONDS.
 """
 
@@ -13,7 +14,8 @@ import pytest
 
 # Файли від 1 с: медіана трьох прогонів CI 2026-12-24 (51552023090, 51552294532, 51552393866). Решта й нові файли —
 # по DEFAULT_SECONDS. Оновлюючи, відніми в кожному прогоні «найдовший setup» частини від його файлу: це старт
-# Postgres, один на частину, хоч який файл перший.
+# Postgres, один на частину, хоч який файл перший. Файл зі SPLIT друкується в кількох частинах: його час — сума по них,
+# а старт Postgres віднімається там, де він стався.
 SECONDS = {
     "tests/acceptance/test_search.py": 33.8,
     "tests/acceptance/test_job_parallel.py": 17.7,
@@ -62,6 +64,10 @@ SECONDS = {
     "tests/unit/test_qbittorrent_folder.py": 1.0,
 }
 DEFAULT_SECONDS = 0.3
+# Файл → на скільки шматків його ділити: надто довгий, щоб іти в одну частину цілим. Шматок k з n — кожен n-й тест
+# файлу, починаючи з k-го: важкі сусідні сценарії розходяться по шматках, а порядок у частині лишається як у файлі.
+# Тести такого файлу не мають залежати один від одного.
+SPLIT = {"tests/acceptance/test_search.py": 2}
 
 
 def pytest_addoption(parser: pytest.Parser) -> None:
@@ -77,18 +83,26 @@ def pytest_collection_modifyitems(config: pytest.Config, items: list[pytest.Item
     if not (index.isdigit() and total.isdigit() and 1 <= int(index) <= int(total)):
         raise pytest.UsageError(f"--shard: очікується i/N з 1 ≤ i ≤ N, а не {spec!r}")
 
-    # Найдовші файли першими, кожен — у найкоротшу на цю мить частину; порядок однаковий у всіх частинах.
-    modules = {item.nodeid.split("::")[0] for item in items}
+    # Одиниця поділу — файл або шматок файлу зі SPLIT: (файл, номер шматка).
+    units: dict[tuple[str, int], list[str]] = {}
+    seen: Counter[str] = Counter()
+    for item in items:
+        module = item.nodeid.split("::")[0]
+        units.setdefault((module, seen[module] % SPLIT.get(module, 1)), []).append(item.nodeid)
+        seen[module] += 1
+    weights = {unit: SECONDS.get(unit[0], DEFAULT_SECONDS) / SPLIT.get(unit[0], 1) for unit in units}
+
+    # Найдовші одиниці першими, кожна — у найкоротшу на цю мить частину; порядок однаковий у всіх частинах.
     loads = [0.0] * int(total)
     own: set[str] = set()
-    for module in sorted(modules, key=lambda name: (-SECONDS.get(name, DEFAULT_SECONDS), name)):
+    for unit in sorted(units, key=lambda unit: (-weights[unit], unit)):
         lightest = loads.index(min(loads))
-        loads[lightest] += SECONDS.get(module, DEFAULT_SECONDS)
+        loads[lightest] += weights[unit]
         if lightest == int(index) - 1:
-            own.add(module)
+            own.update(units[unit])
 
-    selected = [item for item in items if item.nodeid.split("::")[0] in own]
-    config.hook.pytest_deselected(items=[item for item in items if item.nodeid.split("::")[0] not in own])
+    selected = [item for item in items if item.nodeid in own]
+    config.hook.pytest_deselected(items=[item for item in items if item.nodeid not in own])
     items[:] = selected
 
 
