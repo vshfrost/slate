@@ -39,18 +39,28 @@ async function openCardWithBadges(page: Page): Promise<Locator> {
   await page.goto("/");
   const card = wallLinks(page);
   await expect(card).toBeVisible();
+  // Вказівник Chromium від початку в куті (0, 0), тобто на першій картці: відводимо його на порожній низ меню.
+  const menu = await box(page.getByRole("navigation", { name: "Меню" }));
+  await page.mouse.move(menu.x + menu.width / 2, menu.y + menu.height - 1);
   return card;
+}
+
+// Вигляд спокою. Тести наведення й фокуса теж починають із нього, інакше зміна нічого не доводить.
+async function expectResting(card: Locator): Promise<void> {
+  const poster = card.locator(".wall-poster");
+  await expect(poster).toHaveCSS("filter", "grayscale(1)");
+  await expect(poster).toHaveCSS("transform", "none");
+  await expect(card.locator(".wall-title")).toHaveCSS("opacity", "0");
+  await expect(card.locator(".wall-badges")).toHaveCSS("opacity", "1");
 }
 
 test("у спокої: постер 2:3 на всю картку без заокруглень, холодний дуотон, назву не видно", async ({ page }) => {
   const card = await openCardWithBadges(page);
+  await expectResting(card);
   const poster = card.locator(".wall-poster");
-  await expect(poster).toHaveCSS("filter", "grayscale(1)");
-  await expect(poster).toHaveCSS("transform", "none");
   await expect(poster).toHaveCSS("object-fit", "cover");
   await expect(poster).toHaveCSS("border-radius", "0px");
   await expect(card).toHaveCSS("border-radius", "0px");
-  await expect(card.locator(".wall-title")).toHaveCSS("opacity", "0");
   const size = await box(card);
   expect(size.height / size.width).toBeCloseTo(1.5, 1);
   const picture = await box(poster);
@@ -85,6 +95,7 @@ const STATES: [string, (page: Page, card: Locator) => Promise<void>][] = [
 for (const [state, enter] of STATES) {
   test(`${state}: колір, збільшення 1,075, назву видно, значки зникли з очей, але не з тексту`, async ({ page }) => {
     const card = await openCardWithBadges(page);
+    await expectResting(card);
     await enter(page, card);
     const poster = card.locator(".wall-poster");
     await expect(poster).toHaveCSS("filter", "none");
@@ -97,6 +108,7 @@ for (const [state, enter] of STATES) {
 
 test("фокус на картці видно контуром усередині неї", async ({ page }) => {
   const card = await openCardWithBadges(page);
+  await expect(card).toHaveCSS("outline-style", "none");
   await page.getByRole("link", { name: "Кабінет" }).focus();
   await page.keyboard.press("Tab");
   await expect(card).toBeFocused();
