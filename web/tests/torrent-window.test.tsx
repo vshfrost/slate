@@ -212,9 +212,11 @@ describe("вибір: «Стрімити», «Скачати», «Виріши �
     dropOnPage([file()]);
     const dialog = await torrentWindow();
     await userEvent.setup({ advanceTimers: vi.advanceTimersByTime }).click(within(dialog).getByRole("button", { name: "Закрити" }));
-    const before = calls.length;
+    // Лише стан файлу: порожня стіна під вікном теж оновлюється й має власні запити.
+    const polls = () => calls.filter((c) => c.method === "GET" && c.path === "/torrent-files/f1");
+    const before = polls().length;
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(calls).toHaveLength(before);
+    expect(polls()).toHaveLength(before);
   });
 });
 
@@ -246,9 +248,11 @@ describe("замір: три етапи", () => {
     await torrentWindow();
     await act(() => vi.advanceTimersByTimeAsync(2000));
     await waitFor(() => { expect(screen.getByText("Радимо стрімити")).toBeVisible(); });
-    const before = calls.length;
+    // Лише стан файлу: порожня стіна під вікном теж оновлюється й має власні запити.
+    const polls = () => calls.filter((c) => c.method === "GET" && c.path === "/torrent-files/f1");
+    const before = polls().length;
     await act(() => vi.advanceTimersByTimeAsync(10_000));
-    expect(calls).toHaveLength(before);
+    expect(polls()).toHaveLength(before);
   });
 });
 
