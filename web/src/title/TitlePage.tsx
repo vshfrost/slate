@@ -157,7 +157,8 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
             ))}
           </div>
         )}
-        {release !== undefined && <SeriesStatus release={release} onChanged={reload} />}
+        {/* key: відкрите питання «Перестати стежити» не переходить на іншу роздачу. */}
+        {release !== undefined && <SeriesStatus key={release.id} release={release} onChanged={reload} />}
         {release?.download != null && <DownloadBlock download={release.download} />}
         {release !== undefined && <ReleaseActions release={release} reload={reload} />}
         <div className="mt-6">
