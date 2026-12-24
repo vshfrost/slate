@@ -74,13 +74,10 @@ web/tests/
 
 - `test` і `expect` бери з `web/tests/browser/support/test.ts`, не з `@playwright/test`: запит до непідміненого API
   (зокрема постер) обривається й валить тест.
-- Дзвіночок питає `GET /board/notifications` на кожній сторінці, тож `test` типово віддає порожній список (свій `mockGet`
-  чи `mockNotices` з `support/notices.ts` це перекриває), а `spyFetch`, похідні від нього й `fetchedPaths` саме це
-  опитування не записують.
 - `GET` підміняй `mockGet(page, шлях, відповідь)`, інші методи — `mockSend(page, метод, шлях, відповідь)`, стіну з
   постерами — `mockWall` (`support/wall.ts`).
-- Годинник, кадр і журнал `fetch` («запиту не було») — `stopClock`, `rendered`, `spyFetch`, `spyWrites`,
-  `recordFetches` і `fetchedPaths` з `support/page.ts`; своїх копій не пиши.
+- Годинник, кадр і журнал `fetch` («запиту не було») — `stopClock`, `rendered`, `spyFetch`, `spyWrites` і
+  `recordFetches` з `support/page.ts`; своїх копій не пиши.
 - Тести паралельні (`fullyParallel`) і не залежать від порядку.
 - Не чекай справжніх пауз: годинник Playwright (`page.clock`: `install`, `pauseAt`, `runFor`). Із зупиненим годинником
   `requestAnimationFrame` у сторінці теж стоїть.

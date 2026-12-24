@@ -164,6 +164,7 @@
 - Сповіщення системи чи телефона не робимо: браузер вимагає для них HTTPS.
 - Тести — Playwright `web/tests/browser/notices.spec.ts` (лічильник, вікно, перехід, «Пошук готовий»; сервер сповіщень —
   `support/notices.ts`), API — BDD `board_notifications.feature`.
+- У тестах `test` типово віддає порожній `GET /board/notifications` (свій список — `mockNotices`), а `spyFetch` і `fetchedPaths` не записують лише це опитування.
 
 ## Кабінет
 
