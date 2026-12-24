@@ -49,3 +49,8 @@
     Тоді є файли "/etc/systemd/system/slate-torrserver-watch.service, /etc/systemd/system/slate-torrserver-watch.timer"
     І запущено таймер "slate-torrserver-watch.timer"
     І увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer, slate-torrserver-watch.timer"
+
+  Сценарій: Api і worker прав керувати службами не отримують
+    Коли виконують установлення сервісів
+    Тоді юніти api і worker працюють від slate без підвищення прав
+    І жодного файлу sudoers чи polkit не записано

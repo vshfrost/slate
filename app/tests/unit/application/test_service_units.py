@@ -152,3 +152,9 @@ def test_torrserver_check_repeats_every_minute_from_boot() -> None:
     assert values(parsed, "Timer", "OnUnitActiveSec") == ["1min"]
     assert values(parsed, "Install", "WantedBy") == ["timers.target"]
 
+
+@pytest.mark.parametrize("name", ["slate-api", "slate-worker", "slate-telegram"])
+def test_slate_services_do_not_get_rights_to_manage_systemd_units(name: str) -> None:
+    text = render_units()[f"{name}.service"]
+    for word in ("sudo", "systemctl", "polkit", "AmbientCapabilities", "User=root"):
+        assert word not in text

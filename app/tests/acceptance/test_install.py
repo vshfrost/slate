@@ -216,3 +216,25 @@ def watch_runs_as_root(host: FakeHost) -> None:
         host.files["/etc/systemd/system/slate-torrserver-watch.service"]
     )
     assert values(parsed, "Service", "User") == []
+
+
+@then("юніти api і worker працюють від slate без підвищення прав")
+def api_worker_unprivileged(host: FakeHost) -> None:
+    for name in ("slate-api", "slate-worker"):
+        text = host.files[f"/etc/systemd/system/{name}.service"]
+        parsed = parse_unit(text)
+        assert values(parsed, "Service", "User") == ["slate"]
+        for word in ("sudo", "systemctl", "polkit", "AmbientCapabilities"):
+            assert word not in text, (name, word)
+        assert not any(
+            v.startswith(("+", "!")) for v in values(parsed, "Service", "ExecStart")
+        )
+
+
+@then("жодного файлу sudoers чи polkit не записано")
+def no_privilege_files(host: FakeHost) -> None:
+    assert not [
+        path
+        for path in host.files
+        if path.startswith(("/etc/sudoers", "/etc/polkit-1", "/usr/share/polkit-1"))
+    ]
