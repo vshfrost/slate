@@ -24,6 +24,7 @@ from domain.identity.access import Action
 from domain.releases.file_check import Verdict
 from domain.releases.quality_sort import is_wanted
 from domain.releases.release_parse import ParsedRelease
+from domain.settings.values import short_language
 
 ROW_BUTTONS = 3  # ліміт клавіатури: кнопок у рядку
 MAX_QUERY = 100
@@ -288,6 +289,38 @@ def build_layout(record: SearchRecord) -> Layout:
             entries.append(Entry(number, index, mark))
         shown.append((heading(group.language, record.original), tuple(entries)))
     return Layout(tuple(shown))
+
+
+def is_settled(record: SearchRecord) -> bool:
+    """Кращого вже не буде: кожна мова зі списку має ▶️, а неперевірені за назвою не якісніші за ці ▶️.
+
+    Тоді решту роздач можна не перевіряти. Екранка як ▶️ — ще не остаточно: її може витіснити звичайна.
+    """
+    if not record.languages:
+        return False
+    groups = language_groups(
+        [
+            _candidate(row, record.min_quality, record.screeners)
+            for row in record.rows
+        ],
+        record.languages,
+    )
+    picked = {
+        short_language(group.language): record.rows[group.stream]
+        for group in groups
+        if group.stream is not None
+    }
+    if not set(record.languages) <= picked.keys():
+        return False
+    if any(row.source == "cam" for row in picked.values()):
+        return False
+    worst = min(quality_rank(row) for row in picked.values())
+    return not any(
+        not row.check
+        and is_wanted(row, record.min_quality, record.screeners)
+        and quality_rank(row) > worst
+        for row in record.rows
+    )
 
 
 def _joined(blocks: Sequence[Sequence[str]]) -> str:

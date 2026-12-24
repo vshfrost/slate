@@ -138,6 +138,13 @@ class TorrServer:
             await asyncio.sleep(min(_POLL, max(0.0, deadline - time.monotonic())))
         return []
 
+    async def peers(self, info_hash: str) -> int:
+        url = f"/stream?{urlencode({'link': info_hash})}&stat"
+        view = _json(await asyncio.to_thread(self._call, url, timeout=_CALL_TIMEOUT))
+        found = view.get("total_peers") if isinstance(view, dict) else None
+        # Поля нема — не знаємо, чи є піри: вважаємо, що є.
+        return found if isinstance(found, int) else 1
+
     async def remove(self, info_hash: str) -> None:
         body = json.dumps({"action": "rem", "hash": info_hash}).encode()
         # Відповідь на rem порожня.
