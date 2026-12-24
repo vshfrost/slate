@@ -12,7 +12,12 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
-from application.ports.torrents import Downloads, TorrentStreamer, TorrentsUnavailable
+from application.ports.torrents import (
+    Downloads,
+    DownloadTorrent,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
 from application.ports.wall import WallUnitOfWork, WallWork
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.viewing.authorship import plain_name
@@ -41,7 +46,7 @@ class WallPage:
 
 
 @dataclass(slots=True)
-class _Entry:
+class Entry:
     key: str
     title: str
     year: int | None = None
@@ -56,6 +61,19 @@ class _Entry:
         return self.added_at or self.played_at
 
 
+@dataclass(frozen=True, slots=True)
+class Gathered:
+    """Усе, з чого складається стіна: записи (новіші першими) і стан джерел."""
+
+    entries: list[Entry]
+    streams: dict[str, str]  # hash (нижній регістр) → назва в TorrServer
+    progress: dict[str, float]  # hash → частка скачаного в категорії slate
+    torrents: dict[str, DownloadTorrent]  # hash → торент категорії slate
+    kept: set[str]  # hash: торент прибрано, файли лишились у Jellyfin
+    outside: dict[str, str]  # hash → назва торента, якого нема в журналі
+    unavailable: list[str]
+
+
 @dataclass(frozen=True, kw_only=True)
 class BuildWall:
     uow: Callable[[], WallUnitOfWork]
@@ -63,10 +81,23 @@ class BuildWall:
     downloads: Downloads
 
     async def execute(self, *, offset: int, limit: int) -> WallPage:
+        gathered = await self.gather()
+        page = gathered.entries[offset : offset + limit]
+        return WallPage(
+            items=[
+                wall_item(e, gathered.streams.keys(), gathered.progress, gathered.kept)
+                for e in page
+            ],
+            total=len(gathered.entries),
+            unavailable=gathered.unavailable,
+        )
+
+    async def gather(self) -> Gathered:
         async with self.uow() as tx:
             works = await tx.wall.works()
             additions = await tx.wall.additions()
             played = await tx.wall.played()
+            kept = await tx.wall.kept()
         unavailable: list[str] = []
         try:
             streaming = await self.streamer.listed()
@@ -74,16 +105,18 @@ class BuildWall:
             streaming = {}
             unavailable.append(TORRSERVER)
         progress: dict[str, float] = {}
+        owned: dict[str, DownloadTorrent] = {}
         names: dict[str, str] = {}
         try:
             for torrent in await self.downloads.torrents():
                 if torrent.category == DOWNLOAD_CATEGORY:
                     progress[torrent.info_hash.lower()] = torrent.progress
+                    owned[torrent.info_hash.lower()] = torrent
                     names[torrent.info_hash.lower()] = torrent.name
         except TorrentsUnavailable:
             unavailable.append(QBITTORRENT)
 
-        entries = _Entries(works)
+        entries = Entries(works)
         for addition in additions:
             entry = entries.of(addition.work_id, addition.title, None, release=True)
             entry.hashes.add(addition.info_hash.lower())
@@ -113,19 +146,22 @@ class BuildWall:
                 e.key,
             ),
         )
-        page = ordered[offset : offset + limit]
-        return WallPage(
-            items=[_item(entry, streams.keys(), progress) for entry in page],
-            total=len(ordered),
+        return Gathered(
+            entries=ordered,
+            streams=streams,
+            progress=progress,
+            torrents=owned,
+            kept=kept,
+            outside=outside,
             unavailable=unavailable,
         )
 
 
-class _Entries:
+class Entries:
     """Записи стіни: твір — за id, без твору — за назвою (збігається з назвою твору — до нього)."""
 
     def __init__(self, works: list[WallWork]) -> None:
-        self._by_key: dict[str, _Entry] = {}
+        self._by_key: dict[str, Entry] = {}
         self._works = {work.id: work for work in works}
         self._by_name: dict[str, WallWork] = {}
         for work in works:
@@ -133,12 +169,12 @@ class _Entries:
                 if plain := plain_name(name):
                     self._by_name.setdefault(plain, work)
 
-    def all(self) -> list[_Entry]:
+    def all(self) -> list[Entry]:
         return list(self._by_key.values())
 
     def of(
         self, work_id: UUID | None, title: str, year: int | None, *, release: bool
-    ) -> _Entry:
+    ) -> Entry:
         """`release` — назва роздачі з позначками якості й сезону; інакше це вже назва тайтла."""
         work = self._works.get(work_id) if work_id is not None else None
         head, head_year = release_head(title) if release else (title, None)
@@ -150,24 +186,34 @@ class _Entries:
 
     def _entry(
         self, key: str, title: str, year: int | None, work: WallWork | None
-    ) -> _Entry:
+    ) -> Entry:
         if key not in self._by_key:
-            self._by_key[key] = _Entry(key=key, title=title, year=year, work=work)
+            self._by_key[key] = Entry(key=key, title=title, year=year, work=work)
         return self._by_key[key]
 
 
-def _item(
-    entry: _Entry, streams: Collection[str], progress: dict[str, float]
+def title_id(entry: Entry) -> str:
+    """Id тайтла на стіні й у адресі картки: id твору, без твору — хеш ключа."""
+    if entry.work:
+        return str(entry.work.id)
+    return "t-" + hashlib.sha256(entry.key.encode()).hexdigest()[:16]
+
+
+def wall_item(
+    entry: Entry,
+    streams: Collection[str],
+    progress: dict[str, float],
+    kept: Collection[str] = (),
 ) -> WallItem:
     owned = entry.hashes
     loading = [progress[h] for h in owned if h in progress and progress[h] < 1]
-    available = any(h in streams for h in owned) or any(
-        progress.get(h, 0) >= 1 for h in owned
+    available = (
+        any(h in streams for h in owned)
+        or any(progress.get(h, 0) >= 1 for h in owned)
+        or any(h in kept for h in owned)
     )
     return WallItem(
-        id=str(entry.work.id)
-        if entry.work
-        else "t-" + hashlib.sha256(entry.key.encode()).hexdigest()[:16],
+        id=title_id(entry),
         title=entry.title,
         year=entry.year,
         poster=f"/works/{entry.work.id}/poster?size=small"

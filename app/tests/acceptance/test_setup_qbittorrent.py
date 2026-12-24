@@ -7,6 +7,7 @@ import pytest
 from anyio.from_thread import BlockingPortal
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from application.ports.setup import FirewallRule
 from application.setup.steps import build_steps
 from application.setup.wizard import Setup, SetupError
 from bootstrap.settings import Settings
@@ -25,7 +26,12 @@ def qbit(tmp_path: Path) -> FakeQbittorrent:
     return FakeQbittorrent(tmp_path / "qbittorrent" / "qBittorrent.conf")
 
 
-def _setup(session: Session, qbit: FakeQbittorrent) -> Setup:
+@pytest.fixture
+def ufw() -> FakeUfw:
+    return FakeUfw()
+
+
+def _setup(session: Session, qbit: FakeQbittorrent, ufw: FakeUfw) -> Setup:
     api = QBittorrentWebApi(
         urlopen=qbit.urlopen, attempts=2, pause=0, sleep=lambda _: None
     )
@@ -35,15 +41,15 @@ def _setup(session: Session, qbit: FakeQbittorrent) -> Setup:
     steps = build_steps(
         FakeNetwork([]),
         LocalFolders(),
-        UfwFirewall(FakeUfw()),
+        UfwFirewall(ufw),
         qbittorrent=(api, profile),
     )
     return Setup(steps, session.prompter(), session.settings)
 
 
-def _run(session: Session, qbit: FakeQbittorrent) -> None:
+def _run(session: Session, qbit: FakeQbittorrent, ufw: FakeUfw) -> None:
     try:
-        _setup(session, qbit).run("qbittorrent")
+        _setup(session, qbit, ufw).run("qbittorrent")
     except SetupError as error:
         session.error = error
 
@@ -73,8 +79,8 @@ def answer_retry_once(session: Session, key: str) -> None:
 
 
 @given(parsers.parse('крок "qbittorrent" уже пройдено'))
-def qbittorrent_done(session: Session, qbit: FakeQbittorrent) -> None:
-    _run(session, qbit)
+def qbittorrent_done(session: Session, qbit: FakeQbittorrent, ufw: FakeUfw) -> None:
+    _run(session, qbit, ufw)
     assert session.error is None, session.error
 
 
@@ -90,13 +96,15 @@ def conf_gets_line(qbit: FakeQbittorrent, line: str) -> None:
 
 
 @when('запускають крок "qbittorrent"')
-def run_qbittorrent(session: Session, qbit: FakeQbittorrent) -> None:
-    _run(session, qbit)
+def run_qbittorrent(session: Session, qbit: FakeQbittorrent, ufw: FakeUfw) -> None:
+    _run(session, qbit, ufw)
 
 
 @when('запускають крок "qbittorrent" ще раз')
-def run_qbittorrent_again(session: Session, qbit: FakeQbittorrent) -> None:
-    _run(session, qbit)
+def run_qbittorrent_again(
+    session: Session, qbit: FakeQbittorrent, ufw: FakeUfw
+) -> None:
+    _run(session, qbit, ufw)
 
 
 @then("qBittorrent стартував один раз")
@@ -178,3 +186,26 @@ def torrent_still_there(session: Session, qbit: FakeQbittorrent, name: str) -> N
 @then(parsers.parse('конфіг qBittorrent має рядок "{line}"'))
 def conf_has_line(qbit: FakeQbittorrent, line: str) -> None:
     assert line in qbit.conf_path.read_text().splitlines()
+
+
+@then(parsers.parse('ufw дозволяє порт {port:d} з "{source}"'))
+def ufw_allows(ufw: FakeUfw, port: int, source: str) -> None:
+    assert FirewallRule(source, port) in ufw.rules, ufw.rules
+
+
+@then(parsers.parse("ufw не дозволяє порт {port:d}"))
+def ufw_denies(ufw: FakeUfw, port: int) -> None:
+    assert all(rule.port != port for rule in ufw.rules), ufw.rules
+
+
+@then(parsers.parse("ufw має рівно 1 правило для порту {port:d}"))
+def ufw_has_one(ufw: FakeUfw, port: int) -> None:
+    assert len([rule for rule in ufw.rules if rule.port == port]) == 1, ufw.rules
+
+
+@then(parsers.parse('майстер каже, що порт проксі qBittorrent не відкрито: "{reason}"'))
+def proxy_not_opened(session: Session, reason: str) -> None:
+    assert any(
+        "порт проксі qBittorrent не відкрито" in line and reason in line
+        for line in session.output
+    ), session.output

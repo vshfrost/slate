@@ -17,11 +17,11 @@
 | Use case, ролі й доступи, збереження в базі, черга, розклад | BDD |
 | Міграції, налаштування з оточення, збирання застосунку (`bootstrap`) | BDD |
 | Адаптер зовнішнього сервісу (Prowlarr, TorrServer, qBittorrent, Jellyfin) | E2E |
-| Адаптер свого бота Telegram, зокрема `bootstrap.telegram` (доки його нема в стеку E2E) | BDD з фейковим Bot API |
+| Адаптер свого бота Telegram і `bootstrap.telegram` | BDD з фейковим Bot API, E2E |
 | HTTP-ендпоінти | E2E |
 | Віддача борди сервером | BDD (`board_serving.feature`), E2E |
 | Екрани борди: меню, адреси, стани (`web/`) | Vitest, `npm --prefix web test` ([web.md](web.md)) |
-| Шлях «повідомлення в чаті → відповідь» через notificator | E2E |
+| Шлях «повідомлення в чаті → відповідь» (свій бот Telegram) | E2E |
 | MCP з OAuth (екран згоди в браузері) | E2E |
 | Межі шарів (`domain` не імпортує `infrastructure` тощо) | `lint-imports` — статична перевірка, не тест |
 
@@ -39,33 +39,26 @@ e2e/
   tests/        *.spec.ts
   support/      адреса стека, помічники
   fakes/        фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin — з'являються з адаптерами
-  notificator/  запуск справжнього notificator у стеку E2E (run.py) і його конфіг
-  telegram/     запуск процесів slate з каналом telegram проти фейка (run.py)
+  telegram/     запуск процесів slate проти фейкового Telegram (run.py)
 ```
 
-Стек E2E — `infra/compose.yaml` + `infra/compose.e2e.yaml` + накладка каналу чату: API на `127.0.0.1:18000`, фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin, TVmaze і Wikidata на
-`127.0.0.1:18081`, `18082` і `18084`–`18088`,
-Postgres і notificator назовні не публікуються. Пароль БД, токени й версія збірки для одноразового стека лежать у
+Стек E2E один — `infra/compose.yaml` + `infra/compose.e2e.yaml`, канал чату — свій бот (`telegram`): API на `127.0.0.1:18000`,
+фейкові Telegram, Prowlarr, TorrServer, qBittorrent, Jellyfin, TVmaze і Wikidata на `127.0.0.1:18081`, `18082` і
+`18084`–`18088`, Postgres назовні не публікується. Пароль БД, токени й версія збірки для одноразового стека лежать у
 `infra/e2e.env` (тестові, не секрети).
 
-E2E мають два варіанти, `infra/ci/ci.sh` ганяє обидва:
-
-| Канал | Накладка | Що читає чат | Які тести |
-|---|---|---|---|
-| `notificator` (типово) | `infra/compose.e2e.notificator.yaml` | справжній notificator | `e2e/tests/*.spec.ts` |
-| `telegram` | `infra/compose.e2e.telegram.yaml` | сервіс `telegram` (`bootstrap.telegram`) | `e2e/tests/telegram/*.spec.ts` |
-
-Тести й `serviceLog` бачать варіант зі змінної `SLATE_E2E_CHANNEL`; вона має відповідати накладці піднятого стека. Канал
-`telegram` не потребує ні `NOTIFICATOR_SRC`, ні deploy key: `e2e/telegram/run.py` лише підміняє в `worker` і `telegram`
-адресу Bot API на фейк.
-
-Notificator у стеку справжній: його код (репо `vshfrost/notificator`, приватне) монтується з каталогу `NOTIFICATOR_SRC`;
-`e2e/notificator/run.py` підміняє лише адресу Telegram Bot API (у notificator вона зашита) і `listen`. Змінну
-`NOTIFICATOR_SRC` треба задати для кожної команди `docker compose` з накладкою notificator, зокрема `logs` (його читає `serviceLog`).
-У CI workflow клонує notificator (зафіксований коміт) у `.notificator` секретом `NOTIFICATOR_DEPLOY_KEY` (приватна частина
-read-only deploy key репо `vshfrost/notificator`); новий коміт notificator — записати його SHA (один рядок) у `infra/notificator.ref`.
 Тести чату ділять один чат фейкового Telegram, тому Playwright працює в одному потоці (`workers: 1`), а кожен тест
 починає з `telegram.reset()`.
+
+- Звичайний текст у групі бот не читає: пошук — `/find <назва>`, нотатка — відповідь на запитання бота
+  (`telegram.say(…, replyTo)`).
+- Фейковий Telegram уміє (помічники — `e2e/support/chat.ts`): повідомлення з іншого чату чи від бота, `getMe`
+  (бот `slate_e2e_bot`), меню команд окремо від журналу, повторну віддачу останнього оновлення й збій вибраних методів
+  (відмова чи обрив). Збій після тесту знімай (`faults.restore()`), зупинену службу `telegram` запускай (`reader.start()`).
+- Процес `app` не дістає фейкового Telegram: подія, яку він шле в чат сам, доходить через повтор доставки за 30 с.
+- Натискай лише кнопку, яку бот справді надіслав (`telegram.press`): дані кнопки лежать у базі.
+- Справжній `api.telegram.org` недосяжний: у `worker` і `telegram` адресу підміняє `e2e/telegram/run.py`, у скриптах
+  `runInApp` — сам `runInApp`; процес `app` не підмінений, тож `extra_hosts` у накладці веде цю адресу в нікуди.
 
 ## Фейки і детермінізм
 
@@ -75,7 +68,7 @@ read-only deploy key репо `vshfrost/notificator`); новий коміт not
 - BDD: база справжня (Postgres у testcontainers), не SQLite і не in-memory адаптер. Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`. Де випадкові порти контейнерів недосяжні (rootless-сервер), задай `TEST_POSTGRES_PORT=18432` — фіксований порт.
 - Фейк зовнішнього сервісу — один на сервіс, у `app/tests/support/` (BDD) і `e2e/fakes/` (E2E). Він запам'ятовує виклики й
   віддає їх тесту (`GET /__requests`, `DELETE /__requests`), як `e2e/automation/fake-telegram.mjs` у joboffer.
-- E2E: читач чату справжній (notificator або slate), підмінений лише Telegram Bot API (фейк віддає чергу для `getUpdates` і приймає `sendMessage`).
+- E2E: читач чату справжній (`bootstrap.telegram`), підмінений лише Telegram Bot API (фейк віддає чергу для `getUpdates` і приймає `sendMessage`).
   Браузер — лише для екрана згоди OAuth; усе інше йде HTTP-запитами й повідомленнями в чат.
 - Тест створює власні дані з неповторним ідентифікатором: стек E2E живе між прогонами. Тести не залежать від порядку.
 - Очікування в E2E — `expect.poll` / `expect(...).toPass()`, не `sleep`.
@@ -95,15 +88,7 @@ uv --directory app run lint-imports
 npm --prefix e2e ci
 (cd e2e && npx playwright install chromium)
 
-# Канал telegram
-e2e="docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.telegram.yaml --env-file infra/e2e.env"
-$e2e up -d --build --wait
-(cd e2e && SLATE_E2E_CHANNEL=telegram npx playwright test)
-$e2e down -v
-
-# Канал notificator; NOTIFICATOR_SRC — каталог з клоном vshfrost/notificator
-export NOTIFICATOR_SRC=/шлях/до/notificator
-e2e="docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.notificator.yaml --env-file infra/e2e.env"
+e2e="docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env"
 $e2e up -d --build --wait
 (cd e2e && npx playwright test)
 (cd e2e && npx playwright test tests/health.spec.ts)
@@ -111,10 +96,39 @@ $e2e down -v
 ```
 
 Локально під час роботи запускай лише тести, яких торкається зміна (`infra/ci/check.sh`); повний набір — для CI на GitHub.
+**Запусти `infra/ci/check.sh` без аргументів перед першим push**: він виконує й red-check, а до push коміти ще можна
+переписати. Спершу закоміть зміни — red-check дивиться на коміти, не на робочу копію. Якщо Postgres для BDD не піднявся,
+скрипт падає й називає причину рядком «Postgres для BDD не піднявся».
 
-### Red-check у CI
+### CI на GitHub
 
-Крок `red-check` у `infra/ci/ci.sh` (після тестів, `infra/ci/red_check.py`, лише stdlib) працює тільки в pull request: без `GITHUB_BASE_REF` пише «пропущено» й виходить з 0. Він бере останній `test:` коміт перед першим не-`test:` комітом PR (червона точка), у тимчасовому `git worktree` проганяє там нові й змінені тести PR і вимагає, щоб нові тести падали лише з `AssertionError` чи `NotImplementedError`. Тест, що пройшов, або падіння з `ImportError`, помилкою збору чи відсутньою фікстурою — CI червоний. Нема `test:` комітів — крок нічого не перевіряє. Потрібна повна історія: checkout у `.github/workflows/ci.yml` має `fetch-depth: 0`. Локально: `GITHUB_BASE_REF=main python3 infra/ci/red_check.py`.
+`infra/ci/ci.sh` без аргументів проганяє все послідовно. `.github/workflows/ci.yml` запускає той самий скрипт паралельними
+jobs, по частині на кожен (`infra/ci/ci.sh <частина>`). Нову команду CI додавай у функцію цього скрипта, не в workflow.
+
+| Job | Частина | Що перевіряє |
+|---|---|---|
+| `lint` | `lint` | ruff, mypy, lint-imports, core-only unit |
+| `tests` (3) | `tests i/N` | unit і BDD, у кожної частини свій Postgres; пише покриття |
+| `coverage` | `coverage` | покриття всіх частин разом (рядки+гілки), поріг 80% |
+| `web` | `web` | типи, лінт, тести, збірка борди |
+| `red-check` | `red-check` | див. нижче |
+| `release` | `release` | архів релізу, встановлення, юніти systemd, compose-конфіг, образ app |
+| `e2e` (4) | `e2e i/N` | у кожної частини свій compose-стек і свої файли тестів |
+| `ci` | — | обов'язкова перевірка: зелена, лише коли всі jobs вище мають `success` |
+
+- Новий job додай у `needs` job-а `ci`, інакше його падіння не блокує PR.
+- Не став `if:` на job: пропущений job для `ci` — провал. Умову тримай у скрипті, як у `red_check.py`.
+- Кількість частин — довжина `matrix.part` у `ci.yml`; більше ніде її не задавай.
+- Новий файл тестів потрапляє в частину сам. pytest ділить `infra/ci/ci_shard.py` (файл іде цілим, рівність — за кількістю
+  тестів), E2E — `infra/ci/e2e_shard.py` (за секундами в `SECONDS`; помітно повільний новий файл додай туди).
+- `testMatch`, `testIgnore`, `projects` чи інший `testDir` у `playwright.config.ts` → онови `e2e_shard.py`, інакше він падає.
+- Файл тестів не має покладатися на стан від інших файлів: у частині є лише свої, на власній базі чи стеку.
+
+### Red-check
+
+Крок `red-check` (`infra/ci/red_check.py`, лише stdlib) є в `infra/ci/ci.sh` (після тестів, на GitHub — окремий job) і в `infra/ci/check.sh` (першим). Сам скрипт діє, лише коли задано `GITHUB_BASE_REF` (у CI — в pull request): без нього пише «пропущено» й виходить з 0. Він бере останній `test:` коміт перед першим не-`test:` комітом PR (червона точка), у тимчасовому `git worktree` проганяє там нові й змінені тести PR і вимагає, щоб нові тести падали лише з `AssertionError` чи `NotImplementedError`. Тест, що пройшов, або падіння з `ImportError`, помилкою збору чи відсутньою фікстурою — CI червоний. Нема `test:` комітів — крок нічого не перевіряє. Потрібна повна історія: checkout job-а `red-check` у `.github/workflows/ci.yml` має `fetch-depth: 0`.
+
+Локально `infra/ci/check.sh` задає `GITHUB_BASE_REF=main` сам; red-check пропускається, коли передано файли аргументами або нема `origin/main`. Провал red-check не спиняє решту перевірок, але скрипт завершується з помилкою. Поки на гілці лише `test:` коміти, red-check проходить на правильних червоних тестах, а крок pytest далі падає — так і має бути, код виходу ненульовий. Окремо: `GITHUB_BASE_REF=main python3 infra/ci/red_check.py`.
 
 ## Test-first
 
@@ -189,12 +203,12 @@ $e2e down -v
 
 ```ts
 import { expect, test } from "@playwright/test";
-import { chat, fakes, newChatId } from "../support/stack";
+import { prowlarr, telegram, uniqueMarker, USER_ID } from "../support/stack";
 
 test("назва фільму в чаті приводить до пошуку й відповіді", async () => {
-  const chatId = newChatId();
-  await fakes.prowlarr.release({ title: "Dune", year: 2021, seeders: 50 });
-  await chat.say(chatId, "Dune 2021");
-  await expect.poll(() => chat.lastReply(chatId)).toContain("Dune");
+  const query = uniqueMarker("dune");
+  await prowlarr.releases(query, [{ title: `${query} 2021 1080p`, seeders: 50, categories: [{ id: 2000 }] }]);
+  await telegram.say(USER_ID, `/find ${query}`);
+  await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
 });
 ```

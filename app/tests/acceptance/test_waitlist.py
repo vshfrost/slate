@@ -1,11 +1,12 @@
 """Кроки для features/wait_*.feature: лист очікування на справжньому Postgres."""
 
 import re
+import urllib.request
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
-from typing import Literal
+from typing import Any, Literal
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -14,6 +15,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.remove import DownloadClicks
@@ -52,8 +54,13 @@ from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
+from infrastructure.media.jellyfin_catalog import JellyfinCatalog
+from infrastructure.media.tvmaze import TvmazeShows
+from infrastructure.media.wikidata import WikidataRuntimes
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
+from tests.support.jellyfin_catalog import API_KEY, BASE_URL, FakeJellyfinSearch
+from tests.support.jellyfin_catalog import Work as JellyfinWork
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
@@ -67,6 +74,8 @@ from tests.support.torrents import (
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import Watched
 from tests.support.watched import watched as watched_parts
+from tests.support.wikidata import BASE_URL as WIKIDATA_URL
+from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/wait_list.feature",
@@ -76,6 +85,7 @@ scenarios(
     "features/wait_confirm.feature",
     "features/wait_choose.feature",
     "features/wait_confirm_limits.feature",
+    "features/wait_movie.feature",
 )
 
 GB = 1024**3
@@ -105,6 +115,9 @@ class World:
     probe: FakeProbe = field(default_factory=FakeProbe)
     downloads: FakeDownloads = field(default_factory=FakeDownloads)
     works: dict[int, Work] = field(default_factory=dict)
+    # Фейки під справжнім каталогом (`catalog.real`).
+    jellyfin: FakeJellyfinSearch = field(default_factory=FakeJellyfinSearch)
+    wikidata: FakeWikidata = field(default_factory=FakeWikidata)
 
     def __post_init__(self) -> None:
         self.streamer = FakeStreamer(self.clock)
@@ -123,6 +136,9 @@ class World:
             watched_list=self._watched().listing,
             watched_notes=self._watched().notes,
             log_view=self._watched().log,
+            find_question=FindQuestion(
+                uow=self.uow, questioner=self.messenger, clock=self.clock
+            ),
             series_list=series_list(self.uow, self.messenger),
             uow=self.uow,
             messenger=self.messenger,
@@ -318,6 +334,80 @@ def runtime(world: World, minutes: int) -> None:
     world.catalog.episodes = 8
 
 
+@given(
+    parsers.parse(
+        'каталог листа — Jellyfin з фільмом {number:d} "{ua}" / "{en}" року {year:d} і Wikidata'
+    )
+)
+def real_catalog(
+    monkeypatch: pytest.MonkeyPatch,
+    world: World,
+    number: int,
+    ua: str,
+    en: str,
+    year: int,
+) -> None:
+    world.works[number] = Work("movie", WorkDetails(ua=ua, en=en, year=year))
+    world.jellyfin.works.append(
+        JellyfinWork(
+            kind="movie", tmdb_id=number, names={"uk": ua, "en": en}, year=year
+        )
+    )
+
+    def urlopen(request: urllib.request.Request, timeout: float | None = None) -> Any:
+        wikidata = request.full_url.startswith(WIKIDATA_URL)
+        fake: Any = world.wikidata if wikidata else world.jellyfin
+        return fake.urlopen(request, timeout)
+
+    monkeypatch.setattr(urllib.request, "urlopen", urlopen)
+    world.catalog.real = JellyfinCatalog(
+        base_url=BASE_URL,
+        api_key=API_KEY,
+        timeout=1,
+        wikidata=WikidataRuntimes(base_url=WIKIDATA_URL, timeout=1),
+        tvmaze=TvmazeShows(base_url="http://tvmaze.test", timeout=1),
+    )
+
+
+@given(
+    parsers.parse(
+        "Wikidata листа знає тривалість фільму {number:d}: {minutes:d} хвилин"
+    )
+)
+def wikidata_runtime(world: World, number: int, minutes: int) -> None:
+    world.wikidata.minutes[f"tt{number}"] = minutes
+
+
+@given(parsers.parse("Jellyfin листа не знає IMDb-id фільму {number:d}"))
+def no_imdb_id(world: World, number: int) -> None:
+    next(w for w in world.jellyfin.works if w.tmdb_id == number).ids = {}
+
+
+@given(parsers.parse("Jellyfin листа дізнався IMDb-id фільму {number:d}"))
+def imdb_id_known(world: World, number: int) -> None:
+    next(w for w in world.jellyfin.works if w.tmdb_id == number).ids = None
+
+
+@given("Wikidata листа не відповідає")
+def wikidata_silent(world: World) -> None:
+    world.wikidata.silent = True
+
+
+@given("Wikidata листа знову відповідає")
+def wikidata_answers(world: World) -> None:
+    world.wikidata.silent = False
+
+
+@given("Jellyfin листа не відповідає")
+def jellyfin_down(world: World) -> None:
+    world.jellyfin.down = True
+
+
+@given("Jellyfin листа знову відповідає")
+def jellyfin_up(world: World) -> None:
+    world.jellyfin.down = False
+
+
 @given(parsers.parse("найновішим сезоном став {season:d}"))
 @when(parsers.parse("найновішим сезоном став {season:d}"))
 def new_season(world: World, season: int) -> None:
@@ -491,6 +581,7 @@ def presses_old(portal: BlockingPortal, world: World, person: str, label: str) -
 
 @when(parsers.parse('людина "{person}" тисне в листі "{label}" того ж повідомлення'))
 def presses_same(portal: BlockingPortal, world: World, person: str, label: str) -> None:
+    assert _offers(world), "повідомлення про роздачу нема"
     _press(portal, world, person, _offers(world)[-1], label)
 
 
@@ -500,6 +591,7 @@ def presses_same(portal: BlockingPortal, world: World, person: str, label: str) 
 def presses_first(
     portal: BlockingPortal, world: World, person: str, label: str
 ) -> None:
+    assert _offers(world), "повідомлення про роздачу нема"
     _press(portal, world, person, _offers(world)[0], label)
 
 
@@ -614,8 +706,13 @@ def check_time(portal: BlockingPortal, world: World) -> None:
 def check_fails(portal: BlockingPortal, world: World) -> None:
     jobs = _scan(portal, world)
     assert jobs, "перевірок тайтлів нема в черзі"
-    with pytest.raises(Exception, match=r"Prowlarr|канал"):
+    failure: Exception | None = None
+    try:
         portal.call(world.check_waiting().execute, jobs[0].payload)
+    except Exception as error:
+        failure = error
+    assert failure is not None, "перевірка тайтла пройшла без помилки"
+    assert re.search(r"Prowlarr|канал", str(failure)), repr(failure)
 
 
 @given("планова задача листа виконується")

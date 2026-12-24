@@ -1,5 +1,7 @@
 """Налаштування з бази: читання для тих, хто їх виконує, і зміна з перевіркою."""
 
+import hashlib
+import json
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, time
@@ -8,6 +10,7 @@ from typing import Protocol
 from application.ports.clock import Clock
 from application.ports.job_queue import JsonValue
 from application.ports.settings import SettingsUnitOfWork, StoredSetting
+from domain.settings.errors import SettingsChanged
 from domain.settings.values import (
     DEFAULT_TIMES,
     DEFAULT_TIMEZONE,
@@ -71,6 +74,24 @@ def _parse(key: str, raw: object) -> JsonValue:
     raise InvalidValue(key, f"Невідоме налаштування: {key}")
 
 
+def as_json(current: AppSettings) -> dict[str, JsonValue]:
+    """Шість налаштувань у тому вигляді, в якому вони лежать у базі й їдуть у відповіді API."""
+    return {
+        TRACKERS_OFF: sorted(current.disabled_trackers),
+        WAIT_TIMES: _times_json(current.wait_times),
+        SERIES_TIMES: _times_json(current.series_times),
+        TIMEZONE: current.timezone,
+        REMUX: current.remux,
+        REMUX_DV: current.remux_dv,
+    }
+
+
+def revision_of(current: AppSettings) -> str:
+    """Відбиток чинних значень: правка зі старим відбитком означає, що налаштування вже змінили."""
+    text = json.dumps(as_json(current), sort_keys=True, ensure_ascii=False)
+    return hashlib.sha256(text.encode()).hexdigest()[:16]
+
+
 def _latest(*moments: datetime | None) -> datetime | None:
     known = [moment for moment in moments if moment is not None]
     return max(known) if known else None
@@ -113,6 +134,28 @@ class SettingsDesk:
     async def current(self) -> AppSettings:
         async with self.uow() as tx:
             return _read(await tx.settings.all())
+
+    async def change_if_unchanged(
+        self, revision: str, values: Mapping[str, object]
+    ) -> AppSettings:
+        """Як `change`, але лише коли налаштування ще ті, що людина бачила (`revision_of`); інакше `SettingsChanged`.
+
+        Записуються лише значення, що справді змінились: час розкладу не зсувається даремно.
+        """
+        checked = {key: _parse(key, raw) for key, raw in values.items()}
+        async with self.uow() as tx:
+            await tx.settings.lock()
+            before = _read(await tx.settings.all())
+            if revision_of(before) != revision:
+                raise SettingsChanged
+            known = as_json(before)
+            await tx.settings.put(
+                {key: raw for key, raw in checked.items() if known[key] != raw},
+                self.clock.now(),
+            )
+            after = _read(await tx.settings.all())
+            await tx.commit()
+            return after
 
     async def change(self, values: Mapping[str, object]) -> None:
         """Усе або нічого. Неправильне значення — `InvalidValue` з поясненням, база не змінюється."""

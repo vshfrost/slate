@@ -1,23 +1,47 @@
-# Спільна частина стека E2E (фейки й порти). Канал чату додає друга накладка — compose.e2e.notificator.yaml
-# або compose.e2e.telegram.yaml (docs/testing.md):
-#   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.<канал>.yaml \
-#     --env-file infra/e2e.env up -d --build --wait
+# Накладка стека E2E поверх compose.yaml: свій бот slate проти фейкового Telegram і решта фейків (docs/testing.md):
+#   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
 # API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres назовні
 # не публікується; порти мають лише app і фейки: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
 # TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086, TVmaze на 18087, Wikidata на 18088 (тест задає, що вони віддають, і читає запити).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
+x-slate-env: &slate-env
+  SLATE_ENVIRONMENT: test
+  SLATE_CHAT_CHANNEL: telegram
+  SLATE_TELEGRAM_BOT_TOKEN: ${FAKE_TELEGRAM_TOKEN:?задай FAKE_TELEGRAM_TOKEN}
+  SLATE_TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
+  # Адресу Bot API (вона зашита в адаптері) на фейк підміняють e2e/telegram/run.py і runInApp.
+  E2E_TELEGRAM_API: http://fake-telegram:8081
+# Страховка: до справжнього Telegram жоден процес стека не дійде, навіть без підміни.
+x-no-real-telegram: &no-real-telegram
+  - "api.telegram.org:127.0.0.1"
+
 services:
   postgres:
     ports: !reset []
+  # Результати пошуку й решту повідомлень з черги шле worker.
   worker:
-    environment:
-      SLATE_ENVIRONMENT: test
+    command: ["python", "/run_telegram.py", "bootstrap.worker"]
+    environment: *slate-env
+    extra_hosts: *no-real-telegram
+    volumes:
+      - ../e2e/telegram/run.py:/run_telegram.py:ro
+    depends_on:
+      fake-telegram: { condition: service_healthy }
+  # Читач чату (docs/chat.md): ті самі образ і налаштування, що й у worker.
+  telegram:
+    extends: { file: compose.yaml, service: worker }
+    command: ["python", "/run_telegram.py", "bootstrap.telegram"]
+    environment: *slate-env
+    extra_hosts: *no-real-telegram
+    volumes:
+      - ../e2e/telegram/run.py:/run_telegram.py:ro
   app:
-    environment:
-      SLATE_ENVIRONMENT: test
+    environment: *slate-env
+    extra_hosts: *no-real-telegram
     ports: !override
       - "127.0.0.1:18000:8000"
       - "127.0.0.1:18089:18089"
+      - "127.0.0.1:18090:18090"
     depends_on:
       postgres: { condition: service_healthy }
       fake-telegram: { condition: service_healthy }

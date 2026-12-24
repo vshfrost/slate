@@ -33,17 +33,17 @@ logger = logging.getLogger(__name__)
 NO_WEBSOCKET = (
     "WebSocket через slate не потрібен: Prowlarr сам переходить на звичайні запити."
 )
-_NOT_RETURNED = frozenset(
+NOT_RETURNED = frozenset(
     {"set-cookie", "connection", "keep-alive", "transfer-encoding", "upgrade"}
 )
-_ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
+ALL_METHODS = ["GET", "HEAD", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"]
 
 
-def _text(status: int, text: str) -> Response:
+def text_response(status: int, text: str) -> Response:
     return PlainTextResponse(text, status_code=status)
 
 
-def _target(request: Request) -> str:
+def request_target(request: Request) -> str:
     """Шлях і рядок запиту так, як їх надіслав браузер (без повторного кодування)."""
     path = request.scope.get("raw_path")
     target = path.decode("latin-1") if path else request.url.path
@@ -51,7 +51,7 @@ def _target(request: Request) -> str:
     return f"{target}?{query}" if query else target
 
 
-def _closing(body: Iterator[bytes], close: Any) -> Iterator[bytes]:
+def closing(body: Iterator[bytes], close: Any) -> Iterator[bytes]:
     try:
         yield from body
     finally:
@@ -63,9 +63,9 @@ def create_prowlarr_proxy(
 ) -> Starlette:
     async def handle(request: Request) -> Response:
         if not board.allows(request.cookies.get(COOKIE)):
-            return _text(403, CLOSED)
+            return text_response(403, CLOSED)
         if "upgrade" in request.headers:
-            return _text(400, NO_WEBSOCKET)
+            return text_response(400, NO_WEBSOCKET)
         headers = [
             (name.decode("latin-1"), value.decode("latin-1"))
             for name, value in request.scope["headers"]
@@ -74,19 +74,19 @@ def create_prowlarr_proxy(
             upstream = await run_in_threadpool(
                 board.forward,
                 request.method,
-                _target(request),
+                request_target(request),
                 headers,
                 await request.body(),
             )
         except ProwlarrBoardError as error:
-            return _text(502, error.text)
+            return text_response(502, error.text)
         shown = {
             name: value
             for name, value in upstream.headers
-            if name.lower() not in _NOT_RETURNED
+            if name.lower() not in NOT_RETURNED
         }
         return StreamingResponse(
-            _closing(upstream.body, upstream.close),
+            closing(upstream.body, upstream.close),
             status_code=upstream.status,
             headers=shown,
             background=BackgroundTask(upstream.close),
@@ -97,12 +97,12 @@ def create_prowlarr_proxy(
         Middleware(CorrelationIdMiddleware),
     ]
     return Starlette(
-        routes=[Route("/{path:path}", handle, methods=_ALL_METHODS)],
+        routes=[Route("/{path:path}", handle, methods=ALL_METHODS)],
         middleware=middleware[::-1],
     )
 
 
-class _InnerServer(uvicorn.Server):
+class InnerServer(uvicorn.Server):
     """Другий сервер у процесі slate: сигнали зупинки ловить лише перший."""
 
     @contextlib.contextmanager
@@ -112,9 +112,9 @@ class _InnerServer(uvicorn.Server):
 
 @contextlib.asynccontextmanager
 async def serve_prowlarr_proxy(
-    app: ASGIApp, *, host: str, port: int
+    app: ASGIApp, *, host: str, port: int, name: str = "Prowlarr"
 ) -> AsyncIterator[None]:
-    """Слухає порт проксі, поки живе slate. Порт зайнятий — slate працює далі, лише без Prowlarr з борди."""
+    """Слухає порт проксі, поки живе slate. Порт зайнятий — slate працює далі, лише без `name` з борди."""
     sock = socket.socket(
         socket.AF_INET6 if ":" in host else socket.AF_INET, socket.SOCK_STREAM
     )
@@ -124,7 +124,8 @@ async def serve_prowlarr_proxy(
     except OSError as error:
         sock.close()
         logger.warning(
-            "Prowlarr з борди недоступний: порт %s не вдалося зайняти (%s)",
+            "%s з борди недоступний: порт %s не вдалося зайняти (%s)",
+            name,
             port,
             error.strerror,
         )
@@ -134,7 +135,7 @@ async def serve_prowlarr_proxy(
     config = uvicorn.Config(
         app, log_level="warning", access_log=False, lifespan="off", ws="none"
     )
-    server = _InnerServer(config)
+    server = InnerServer(config)
     task = asyncio.create_task(server.serve(sockets=[sock]))
     try:
         yield

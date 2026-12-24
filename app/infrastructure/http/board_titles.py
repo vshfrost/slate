@@ -1,14 +1,25 @@
-"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`)."""
+"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`); `GET /board/titles/<id>`: повна картка.
 
-from typing import Annotated
+Нотатка тайтла — одна, спільна: у картці й у `GET`/`PUT /board/titles/<id>/note`. `revision` — відбиток прочитаного:
+`PUT` зі старою ревізією дістає 409 `note_changed`, людина перечитує нотатку й зберігає ще раз. Порожній текст стирає.
+"""
+
+from dataclasses import asdict
+from datetime import datetime
+from typing import Annotated, Literal
 
 from fastapi import APIRouter, FastAPI, Query
-from pydantic import BaseModel
+from pydantic import BaseModel, ConfigDict, Field
 
+from application.board.note import TitleNotes
+from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
 from application.board.wall import BuildWall, WallItem
+from application.ports.notes import TitleNote
+from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
+MAX_NOTE = 4000
 
 
 class WallItemBody(BaseModel):
@@ -27,6 +38,161 @@ class WallBody(BaseModel):
     unavailable: list[str]  # `torrserver`, `qbittorrent`: джерела, що не відповіли
 
 
+class VideoBody(BaseModel):
+    codec: str | None
+    width: int | None
+    height: int | None
+    hdr: str | None
+    frame_rate: float | None
+    bitrate: int | None  # біт/с
+
+
+class AudioBody(BaseModel):
+    language: str | None
+    codec: str | None
+    channels: int | None
+    bitrate: int | None  # біт/с
+    title: str | None
+    spatial: str | None  # «Dolby Atmos», «DTS:X»
+
+
+class SubtitleBody(BaseModel):
+    language: str | None
+    format: str | None
+    title: str | None
+
+
+class DownloadBody(BaseModel):
+    percent: int  # 0..100; 99 — ще не скачано
+    speed: int  # байт/с
+    eta: int | None  # секунд; `null` — невідомо
+    remux: (
+        str | None
+    )  # waiting, analyzing, remuxing, deferred, done, clean, skipped, failed
+
+
+class ReleaseBody(BaseModel):
+    """Роздача тайтла й дані її файлу; `null` — невідомо, `[]` — перевірено, нічого нема."""
+
+    id: str
+    name: str
+    quality: str | None
+    audio_languages: list[str] | None
+    video: VideoBody | None
+    audio: list[AudioBody] | None
+    subtitles: list[SubtitleBody] | None
+    duration: float | None  # секунд
+    size: int | None  # байт
+    release_name: str | None  # назва на трекері
+    tracker: str | None
+    hash: str
+    seeders: int | None
+    leechers: int | None
+    advice: str | None
+    check: str | None
+    peak_mbps: float | None
+    average_mbps: float | None
+    download_seconds: float | None
+    download_complete: bool | None
+    remux: str | None  # done, clean, skipped, failed
+    streaming: bool  # торент є в TorrServer
+    kept: bool  # торент прибрано, файли лишились у Jellyfin
+    download: DownloadBody | None  # скачування slate у qBittorrent; `null` — нема
+
+
+class HistoryBody(BaseModel):
+    at: datetime
+    who: str | None
+    channel: str | None  # board, telegram; у старих записах — notificator
+    method: Literal["stream", "download"]
+
+
+class NoteBody(BaseModel):
+    text: str
+    revision: int  # 0 — нотатку ще не писали
+
+
+class NoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=MAX_NOTE)  # порожній — стерти
+    revision: int = Field(ge=0)  # та, що людина бачила
+
+
+class TitleBody(BaseModel):
+    id: str
+    title: str
+    year: int | None
+    poster: str | None  # повна копія slate; `None` — нема
+    available: bool
+    downloading: int | None
+    watched: bool
+    origin: Literal["slate", "outside", "watched"]
+    unavailable: list[str]
+    releases: list[ReleaseBody]
+    history: list[HistoryBody]
+    note: NoteBody
+
+
+def _video(video: VideoFacts) -> VideoBody:
+    return VideoBody(**asdict(video))
+
+
+def _audio(track: AudioFacts) -> AudioBody:
+    return AudioBody(**asdict(track))
+
+
+def _subtitle(track: SubtitleFacts) -> SubtitleBody:
+    return SubtitleBody(**asdict(track))
+
+
+def _release(release: Release) -> ReleaseBody:
+    fields = {
+        name: getattr(release, name)
+        for name in ReleaseBody.model_fields
+        if name not in {"video", "audio", "subtitles", "download"}
+    }
+    return ReleaseBody(
+        **fields,
+        video=None if release.video is None else _video(release.video),
+        audio=None if release.audio is None else [_audio(t) for t in release.audio],
+        subtitles=None
+        if release.subtitles is None
+        else [_subtitle(t) for t in release.subtitles],
+        download=None
+        if release.download is None
+        else DownloadBody(**asdict(release.download)),
+    )
+
+
+def _history(item: HistoryItem) -> HistoryBody:
+    return HistoryBody(
+        at=item.at, who=item.who, channel=item.channel, method=item.method
+    )
+
+
+def _note(note: TitleNote) -> NoteBody:
+    return NoteBody(text=note.text, revision=note.revision)
+
+
+def _title(card: TitleCard) -> TitleBody:
+    item = card.item
+    return TitleBody(
+        id=item.id,
+        title=item.title,
+        year=item.year,
+        poster=card.poster,
+        available=item.available,
+        downloading=item.downloading,
+        watched=item.watched,
+        origin=card.origin,
+        unavailable=card.unavailable,
+        releases=[_release(r) for r in card.releases],
+        history=[_history(h) for h in card.history],
+        note=_note(card.note),
+    )
+
+
 def _body(item: WallItem) -> WallItemBody:
     return WallItemBody(
         id=item.id,
@@ -39,7 +205,9 @@ def _body(item: WallItem) -> WallItemBody:
     )
 
 
-def install_board_titles(app: FastAPI, *, wall: BuildWall) -> None:
+def install_board_titles(
+    app: FastAPI, *, wall: BuildWall, title: BuildTitle, notes: TitleNotes
+) -> None:
     router = APIRouter(tags=["board"])
 
     @router.get("/board/titles", response_model=WallBody)
@@ -53,5 +221,17 @@ def install_board_titles(app: FastAPI, *, wall: BuildWall) -> None:
             total=page.total,
             unavailable=page.unavailable,
         )
+
+    @router.get("/board/titles/{title_id}", response_model=TitleBody)
+    async def card(title_id: str) -> TitleBody:
+        return _title(await title.execute(title_id))
+
+    @router.get("/board/titles/{title_id}/note", response_model=NoteBody)
+    async def read_note(title_id: str) -> NoteBody:
+        return _note(await notes.read(title_id))
+
+    @router.put("/board/titles/{title_id}/note", response_model=NoteBody)
+    async def save_note(title_id: str, body: NoteIn) -> NoteBody:
+        return _note(await notes.save(title_id, body.text, body.revision))
 
     app.include_router(router)

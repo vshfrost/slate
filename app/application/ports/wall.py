@@ -1,11 +1,13 @@
 """Порт читання стіни борди: твори, додавання й перегляди одним зрізом."""
 
+from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
+from domain.releases.file_facts import FileFacts
 
 
 @dataclass(frozen=True, slots=True)
@@ -37,12 +39,46 @@ class WallPlayed:
     played_at: datetime
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class WallRelease:
+    """Одне додавання з усім, що журнал зберіг для картки; `None` — невідомо."""
+
+    title: str
+    quality: str
+    tracker: str
+    info_hash: str
+    added_at: datetime
+    downloaded: bool
+    who: str  # імʼя з чату; порожньо — невідомо
+    channel: str | None
+    original_title: str | None
+    release_size: int | None
+    seeders: int | None
+    leechers: int | None
+    advice: str | None
+    check_verdict: str | None
+    file: FileFacts | None
+    peak_mbps: float | None
+    average_mbps: float | None
+    download_seconds: float | None
+    download_complete: bool | None
+    remux_result: str | None
+
+
 class WallRepository(Protocol):
     async def works(self) -> list[WallWork]: ...
 
     async def additions(self) -> list[WallAddition]: ...
 
     async def played(self) -> list[WallPlayed]: ...
+
+    async def kept(self) -> set[str]:
+        """Hash (нижній регістр) роздач, чий торент прибрано, а файли лишились у Jellyfin."""
+        ...
+
+    async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
+        """Усі додавання цих роздач (hash у нижньому регістрі), найновіші першими."""
+        ...
 
 
 class WallUnitOfWork(UnitOfWork, Protocol):

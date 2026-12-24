@@ -10,7 +10,7 @@ from domain.identity.access import Action
 TITLE = "📺 Серіали"
 EMPTY = "Жодного серіалу для оновлення."
 GONE = "Цього серіалу вже нема в списку."
-# notificator: до 5 рядків по 3 кнопки.
+# Ліміт клавіатури: до 5 рядків по 3 кнопки.
 _BUTTONS, _PER_ROW = 15, 3
 # Список мусить уміститися в 4096 знаків Telegram.
 _ROWS, _NAME = 40, 60

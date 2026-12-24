@@ -20,15 +20,6 @@
     Коли виконують установлення сервісів для каналу "telegram"
     Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-telegram.service, slate-address.timer, slate-torrserver-watch.timer"
 
-  Сценарій: Канал notificator не вмикає процес Telegram
-    Коли виконують установлення сервісів для каналу "notificator"
-    Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer, slate-torrserver-watch.timer"
-    І вимкнено сервіси "slate-telegram.service"
-
-  Сценарій: Без вказаного каналу ставиться канал notificator
-    Коли виконують установлення сервісів
-    Тоді увімкнено сервіси "slate-api.service, slate-worker.service, slate-address.timer, slate-torrserver-watch.timer"
-
   Сценарій: Користувач slate, що вже є, не створюється вдруге
     Дано системний користувач "slate" уже є
     Коли виконують установлення сервісів

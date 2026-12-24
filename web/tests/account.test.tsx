@@ -26,6 +26,7 @@ const account = (extra: Record<string, unknown> = {}) => ({
     remux_dv: false,
   },
   prowlarr: { available: true, command: null },
+  qbittorrent: { available: true, command: null },
   problems: [],
   ...extra,
 });
@@ -130,11 +131,15 @@ describe("кабінет", () => {
     expect(fact("Ремукс")).toHaveTextContent("Вимкнено");
   });
 
-  it("налаштування лише для перегляду: єдина кнопка кабінету — Prowlarr, полів нема", async () => {
+  it("налаштування змінює лише «Редагувати»: полів у кабінеті нема, поки форму не відкрито", async () => {
     open(account());
     const main = await page();
     await main.findByText("slate 1.4.2");
-    expect(main.getAllByRole("button").map((button) => button.getAttribute("aria-label"))).toEqual(["Prowlarr · відкрити в новій вкладці"]);
+    expect(main.getAllByRole("button").map((button) => button.getAttribute("aria-label") ?? button.textContent)).toEqual([
+      "Prowlarr · відкрити в новій вкладці",
+      "qBittorrent · відкрити в новій вкладці",
+      "Редагувати",
+    ]);
     for (const role of ["textbox", "checkbox", "combobox", "switch"]) {
       expect(main.queryAllByRole(role)).toHaveLength(0);
     }

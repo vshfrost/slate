@@ -189,7 +189,6 @@ class World:
 
     def __post_init__(self) -> None:
         self.env = {
-            "SLATE_CHAT_CHANNEL": "notificator",
             "SLATE_DATABASE_URL": f"postgresql+psycopg://slate:{DATABASE_PASSWORD}@127.0.0.1:5432/slate",
             "SLATE_QBIT_URL": "http://127.0.0.1:8080",
             "SLATE_QBIT_USER": self.qbit_login[0],

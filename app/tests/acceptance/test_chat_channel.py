@@ -13,7 +13,6 @@ from bootstrap.api import create_app
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from bootstrap.worker import build_worker
-from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.telegram.messenger import TelegramMessenger
 
 scenarios("features/chat_channel.feature")
@@ -78,6 +77,11 @@ def variable_empty(monkeypatch: pytest.MonkeyPatch, name: str) -> None:
     monkeypatch.setenv(f"SLATE_{name}", "")
 
 
+@given(parsers.parse('у slate.env лишилася SLATE_{name}="{value}"'))
+def leftover(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
+    monkeypatch.setenv(f"SLATE_{name}", value)
+
+
 @when("читаємо налаштування чату", target_fixture="result")
 def read_settings() -> Result:
     try:
@@ -134,12 +138,28 @@ def error_names_field(result: Result, field: str) -> None:
     assert [error["loc"] for error in result.errors()] == [(field,)]
 
 
-@then(parsers.parse('помилка налаштувань перелічує "{first}" і "{second}"'))
-def error_lists_values(result: Result, first: str, second: str) -> None:
+@then(parsers.parse('помилка налаштувань пропонує "{allowed}" і не пропонує "{gone}"'))
+def error_lists_values(result: Result, allowed: str, gone: str) -> None:
     assert isinstance(result, ValidationError)
     message = result.errors()[0]["msg"]
-    assert f"'{first}'" in message
-    assert f"'{second}'" in message
+    assert f"'{allowed}'" in message
+    assert gone not in message
+
+
+@then(parsers.parse('помилка налаштувань каже "{fragment}"'))
+def error_says(result: Result, fragment: str) -> None:
+    assert isinstance(result, ValidationError)
+    assert fragment in result.errors()[0]["msg"]
+
+
+@then(parsers.parse('запуск відхилено: канал notificator прибрано, виконай "{advice}"'))
+def start_refused(started: tuple[list[Container], object], advice: str) -> None:
+    built, error = started
+    assert built == []
+    assert isinstance(error, ValidationError), repr(error)
+    message = error.errors()[0]["msg"]
+    assert "канал notificator прибрано" in message
+    assert advice in message
 
 
 @then("токена бота нема ні в repr, ні в лозі")
@@ -153,12 +173,11 @@ def token_hidden(result: Result, caplog: pytest.LogCaptureFixture) -> None:
 Started = tuple[list[Container], object]
 
 
-@then(parsers.re(r"контейнер підставив адаптер (?P<channel>Telegram|notificator)"))
-def adapter_used(started: Started, channel: str) -> None:
+@then("контейнер підставив адаптер Telegram")
+def adapter_used(started: Started) -> None:
     built, process = started
     assert not isinstance(process, Exception), repr(process)
-    adapter = TelegramMessenger if channel == "Telegram" else NotificatorMessenger
-    assert [type(container.messenger) for container in built] == [adapter]
+    assert [type(container.messenger) for container in built] == [TelegramMessenger]
 
 
 @then("маршрутів /chat/inbound і /chat/action нема")

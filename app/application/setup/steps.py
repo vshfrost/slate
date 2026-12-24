@@ -255,7 +255,6 @@ TORRSERVER_CACHE_MB = "SLATE_TORRSERVER_CACHE_MB"
 TELEGRAM_BOT_TOKEN = "SLATE_TELEGRAM_BOT_TOKEN"  # noqa: S105 — назва змінної, не секрет
 TELEGRAM_CHAT_ID = "SLATE_TELEGRAM_CHAT_ID"
 CHAT_CHANNEL = "SLATE_CHAT_CHANNEL"
-NOTIFICATOR_URL = "SLATE_NOTIFICATOR_URL"
 BOOTSTRAP_USERS = "SLATE_BOOTSTRAP_USERS"
 TIMEZONE = "SLATE_TIMEZONE"
 DOWNLOAD_LIMIT_GB = "SLATE_DOWNLOAD_LIMIT_GB"
@@ -350,9 +349,36 @@ def _url_problem(value: str) -> str | None:
     return "Адреса починається з http:// або https://"
 
 
+QBIT_PROXY_PORT = "SLATE_QBIT_PROXY_PORT"
+_DEFAULT_QBIT_PROXY_PORT = "8093"
+
+
+def _open_qbittorrent_proxy(ctx: StepContext, firewall: Firewall) -> None:
+    """qBittorrent з кабінету (docs/qbittorrent-board.md): окремий порт проксі для домашньої мережі.
+
+    Власний порт qBittorrent (8080) слухає лише 127.0.0.1 і в ufw не відкривається ніколи.
+    Доступ на порту проксі дає лише кнопка в кабінеті, а ufw пускає лише домашню мережу.
+    """
+    cidr = ctx.current.get(LAN_CIDR)
+    if not cidr:
+        ctx.say(
+            "Проксі: порт проксі qBittorrent не відкрито: не знаю домашньої мережі (SLATE_LAN_CIDR)."
+        )
+        return
+    port = ctx.current.get(QBIT_PROXY_PORT) or _DEFAULT_QBIT_PROXY_PORT
+    ctx.save({QBIT_PROXY_PORT: port})
+    rule = FirewallRule(cidr, int(port))
+    if not firewall.has_rule(rule):
+        firewall.allow(rule)
+    ctx.say(
+        f"qBittorrent відкривається з кабінету slate на порту {port}/tcp (лише для {cidr}; доступ дає кнопка в кабінеті)."
+    )
+
+
 def _qbittorrent_step(
     api: QBittorrentApi,
     profile: QBittorrentProfile,
+    firewall: Firewall,
     new_password: Callable[[], str],
 ) -> Step:
     def run(ctx: StepContext) -> None:
@@ -398,6 +424,7 @@ def _qbittorrent_step(
                 QBIT_SAVE_PATH: save_path,
             }
         )
+        _open_qbittorrent_proxy(ctx, firewall)
 
     return Step(
         "qbittorrent",
@@ -1057,8 +1084,8 @@ def _import_step(legacy: LegacyImport) -> Step:
 
 
 def _external_channel(ctx: StepContext) -> bool:
-    """Чи підключено канал чату (Telegram або notificator): людей тоді дає він."""
-    return bool(ctx.current.get(CHAT_CHANNEL) or ctx.current.get(NOTIFICATOR_URL))
+    """Чи підключено Telegram: людей чату тоді дає він."""
+    return ctx.current.get(CHAT_CHANNEL) == "telegram"
 
 
 def _match_people(
@@ -1149,6 +1176,7 @@ def build_steps(  # noqa: PLR0913 — порти кроків і два пара
         steps.append(
             _qbittorrent_step(
                 *qbittorrent,
+                firewall,
                 new_password or _no_password_generator,
             )
         )

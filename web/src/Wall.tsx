@@ -1,7 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
-import { Link } from "react-router";
+import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { Link, useNavigate } from "react-router";
 
-import { loadWall, type WallItem, type WallPage } from "./api";
+import { loadWall, reloadWall, type WallItem, type WallPage } from "./api";
+import { OUTAGES } from "./outages";
+import { POLL_MS } from "./poll";
+import { preloadCard, withinWait } from "./title/preload";
+import { canAnimate, openCard } from "./transition";
 import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
@@ -12,12 +16,6 @@ type State =
   | { kind: "error" }
   | { kind: "empty" }
   | { kind: "ready"; page: WallPage; more: "idle" | "loading" | "error" };
-
-// Що сказати, коли джерело стану мовчить: стіна лишається, але значок може бути неточним.
-const OUTAGES: Record<string, string> = {
-  torrserver: "TorrServer не відповідає: значок «Доступно» може бути неточним.",
-  qbittorrent: "qBittorrent не відповідає: значок «Скачується» може бути неточним.",
-};
 
 // Головний екран: стіна постерів усього, що є в slate; довга стіна підвантажується під час прокрутки.
 export function Wall() {
@@ -63,6 +61,28 @@ function WallData({ retry }: { retry: () => void }) {
         setState((s) => (s.kind === "ready" ? { ...s, more: "error" } : { kind: "error" }));
       },
     );
+  }, []);
+
+  // Стіна жива: відсотки скачування, значок «доступно» й прибрані (також з Telegram) тайтли оновлюються самі.
+  // Оновлюється вже підвантажене, без зайвого: прокрутка й підвантаження не збиваються.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const current = signal.current;
+      if (current === null || busy.current || loaded.current === 0 || document.hidden) return;
+      busy.current = true;
+      reloadWall(loaded.current, current).then(
+        (page) => {
+          busy.current = false;
+          if (page === null) return;
+          loaded.current = page.items.length;
+          setState((s) => (s.kind === "ready" ? { kind: "ready", page, more: s.more } : s));
+        },
+        () => {
+          busy.current = false; // збій оновлення лишає на екрані те, що вже є
+        },
+      );
+    }, POLL_MS);
+    return () => { clearInterval(timer); };
   }, []);
 
   const loadMore = useCallback(() => {
@@ -139,12 +159,21 @@ function WallData({ retry }: { retry: () => void }) {
 }
 
 function Card({ item }: { item: WallItem }) {
+  const navigate = useNavigate();
+  const to = `/title/${encodeURIComponent(item.id)}`;
+  // Звичайний клік розгортає постер у картку; клік із Ctrl, Shift чи середня кнопка лишаються браузеру.
+  const open = (event: MouseEvent<HTMLAnchorElement>) => {
+    if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+    event.preventDefault();
+    const link = event.currentTarget;
+    openCard(link, () => navigate(to, { flushSync: true }), canAnimate() ? withinWait(preloadCard(item.id)) : undefined);
+  };
   return (
-    <Link to={`/title/${encodeURIComponent(item.id)}`} className="wall-card">
+    <Link to={to} className="wall-card" onClick={open}>
       {item.poster === null ? (
-        <NoPoster className="wall-poster" />
+        <NoPoster className="wall-poster" data-poster-of={item.id} />
       ) : (
-        <img src={item.poster} alt="" className="wall-poster" loading="lazy" />
+        <img src={item.poster} alt="" className="wall-poster" data-poster-of={item.id} loading="lazy" />
       )}
       <span className="wall-title">{item.title}</span>
       <span className="wall-badges">

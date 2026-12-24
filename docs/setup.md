@@ -36,7 +36,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `folders` | теки медіа, скачувань і `.strm`; власник `slate`, група qBittorrent, права `2775` | `SLATE_MEDIA_DIR`, `SLATE_DOWNLOADS_DIR`, `SLATE_STRM_DIR`, `SLATE_QBIT_GROUP` |
 | `firewall` | `ufw allow from <LAN> to any port <порт> proto tcp` для Jellyfin і TorrServer, плюс `7359/udp` — автопошук Jellyfin: застосунок на ТВ сам знаходить сервер | — (бере `SLATE_LAN_CIDR` і порти з `network`) |
 | `api` (після `telegram`) | відкриває API slate для домашньої мережі: порт (типово 8000), `SLATE_API_HOST=0.0.0.0`, `ufw allow from <LAN> to any port <порт> proto tcp`; зайнятий порт → пояснення, нічого не міняється | `SLATE_API_HOST`, `SLATE_API_PORT` (бере `SLATE_LAN_IP` і `SLATE_LAN_CIDR` з `network`) |
-| `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` |
+| `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` (+ `SLATE_QBIT_PROXY_PORT`, якщо відома локальна мережа) |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, `SLATE_PROWLARR_PROXY_PORT`, якщо вхід задав slate) |
@@ -68,7 +68,7 @@ slate працює без Telegram: борда й API не потребують 
   як підключити пізніше, нічого не пише в `slate.env` і йде до наступного кроку; `slate-telegram` не запускається.
 - `slate setup telegram` не питає «Підключити?», а відразу просить токен і групу. Після нього Telegram — другий канал поруч із бордою:
   пишеться `SLATE_CHAT_CHANNEL=telegram`, а `slate setup launch` вмикає `slate-telegram` на старт при завантаженні й запускає її.
-  Канал один: якщо був notificator, його замінює Telegram.
+  Старий `slate.env` з `SLATE_CHAT_CHANNEL=notificator` крок переводить на Telegram ([chat.md](chat.md#перехід-з-notificator)).
 - Telegram уже підключений (є токен і група) → загальний прохід крок пропускає без питання, `slate.env` не змінюється.
 - `--answers`: `{"telegram:connect": true, "SLATE_TELEGRAM_BOT_TOKEN": "…"}`; без `telegram:connect` загальний прохід Telegram пропускає.
 
@@ -83,11 +83,11 @@ slate працює без Telegram: борда й API не потребують 
 2. `SLATE_API_HOST=0.0.0.0`: API слухає всі адреси, тому зміна IP сервера не потребує нового прив'язування. Пускає лише ufw
    (правило тільки для `SLATE_LAN_CIDR`; вимкнений ufw лишається вимкненим) і перевірка нижче.
 3. Перевірка `Host` (на кожен запит, включно з `/healthz`): дозволені `localhost`, `127.0.0.1`, `SLATE_LAN_IP`, ім'я сервера
-   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому) і хост `SLATE_CHAT_CALLBACK_URL`. Решта → `403`,
+   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому). Решта → `403`,
    `code=host_not_allowed`. Так сторінка чужого сайту не дістане API через підміну DNS.
 4. Перевірка `Origin`: запит, що щось змінює (не `GET`/`HEAD`/`OPTIONS`), із заголовком `Origin` від чужого імені чи `null` → `403`,
-   `code=origin_not_allowed`. Запит без `Origin` (notificator, плагін Jellyfin) проходить, але `/chat/*` і `/jellyfin/webhook`
-   і далі вимагають свій токен; відкритий лише `/healthz`.
+   `code=origin_not_allowed`. Запит без `Origin` (плагін Jellyfin) проходить, але `/jellyfin/webhook`
+   і далі вимагає свій токен.
 5. Усі помилки API мають одне тіло `{code, message, field_errors, correlation_id}` (і 404/405 від самого фреймворку): без ключів,
    лінків трекерів, шляхів і внутрішніх повідомлень.
 6. IP сервера змінився → `slate-address.timer` оновлює `SLATE_LAN_IP`, додає правило ufw на порт API для нової мережі й
@@ -98,7 +98,7 @@ slate працює без Telegram: борда й API не потребують 
 Спершу `slate install` (сервіси мають стояти), краще й `folders` (типова тека збереження — `SLATE_DOWNLOADS_DIR`), `network` (порт TorrServer).
 
 1. `qbittorrent`: логін (типово `admin`), пароль (окремо запущений крок питає без відлуння, від 6 символів; у загальному проході — випадковий) і тека збереження. Конфіг
-   `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
+   `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Address` (`127.0.0.1`: власний порт qBittorrent слухає лише сервер), `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
    (PBKDF2-SHA512, відкритого пароля в конфігу нема), `Downloads\SavePath`, `Session\DefaultSavePath`. Решта рядків лишається.
    Працюючий qBittorrent спершу зупиняється (він перезаписує конфіг при виході), потім запис і старт. Конфіг не змінився —
    перезапуску нема. Порт веб-інтерфейсу — 8080, той самий, що в юніті (`--webui-port`); `SLATE_QBIT_URL=http://127.0.0.1:8080`.
@@ -110,6 +110,13 @@ slate працює без Telegram: борда й API не потребують 
    помилка, у `slate.env` нічого не пишеться. Неправильний логін чи пароль, відмова запису в TorrServer — так само.
 4. Повторний запуск не чіпає торенти (профіль qBittorrent і торенти TorrServer не змінюються) і чужі налаштування TorrServer.
    Той самий пароль лишає наявний хеш.
+5. qBittorrent з кабінету ([qbittorrent-board.md](qbittorrent-board.md)): коли відома локальна мережа (`SLATE_LAN_CIDR`), крок
+   `qbittorrent` пише `SLATE_QBIT_PROXY_PORT` (типово `8093`; уже задане не міняється) і додає правило ufw на цей порт лише для
+   `SLATE_LAN_CIDR` (повтор правило не дублює). Власний порт qBittorrent (8080) у ufw не відкривається ніколи. Мережу ще не пройдено
+   → порт не відкривається, кнопка qBittorrent у кабінеті показує команду `slate setup qbittorrent`. Порт зайнятий іншою програмою →
+   slate працює далі, у журналі `journalctl -u slate-api` попередження; задай вільний `SLATE_QBIT_PROXY_PORT` у `slate.env`, додай
+   правило ufw (`ufw allow from <SLATE_LAN_CIDR> to any port <порт> proto tcp`) і перезапусти API. Повторний крок на вже налаштованому
+   qBittorrent перезапускає його один раз: у конфіг додається `WebUI\Address`.
 
 Ключ питання повтору — `retry:qbittorrent` / `retry:torrserver` (для `--answers`).
 
@@ -198,7 +205,7 @@ slate працює без Telegram: борда й API не потребують 
 7. Окремий `slate setup telegram` наприкінці радить `slate setup launch`: решта служб читає нові налаштування лише після
    перезапуску.
 8. Три спроби без команди → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
-   майстер просить зняти webhook (`deleteWebhook`). Канал notificator майстер не налаштовує.
+   майстер просить зняти webhook (`deleteWebhook`).
 
 ## Крок `jellyfin`
 
@@ -344,8 +351,8 @@ Jellyfin міняє пароль двома запитами: скидання (
   Перший старт після оновлення так переносить чинні значення, і поведінка не міняється. Ключ, що вже є в базі,
   не перезаписується: далі діє база.
 - Тому правка `SLATE_TIMEZONE`, `SLATE_SERIES_CHECK_TIMES` чи `SLATE_REMUX_DV_CONVERT` у `slate.env` (і повторний
-  `slate setup params`) уже нічого не змінює для розкладів і ремуксу. Змінюй значення в базі: `SettingsDesk.change`
-  (форма на борді — окремою задачею).
+  `slate setup params`) уже нічого не змінює для розкладів і ремуксу. Змінюй значення в базі: формою в кабінеті
+  борди ([web.md](web.md#налаштування-пошуку-й-перегляду)) чи `SettingsDesk.change`.
 - Значення перевіряється до запису: час `ГГ:ХХ`, зона з бази IANA, прапорець — лише `true`/`false`, трекери — список
   назв. Неправильне → `InvalidValue` з поясненням, нічого не змінюється (запит приймається цілком чи не приймається).
 - `SLATE_TIMEZONE` зону дат у `/watched`, `/log` і `/series` досі задає сам: у базі зона лише для розкладів.

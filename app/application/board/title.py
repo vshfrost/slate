@@ -1,0 +1,229 @@
+"""Повна картка тайтла: роздачі з даними файлу й історія додавань.
+
+Тайтл той самий, що на стіні (`application/board/wall.py`), id теж. Невідоме — `None`, порожній перелік — `[]`.
+Роздача — один hash: повторні додавання не множать роздачі, а додають рядки історії.
+"""
+
+from collections.abc import Callable
+from dataclasses import dataclass, replace
+from datetime import datetime
+from typing import Final, Literal
+
+from application.board.note import NotesWorld
+from application.board.wall import BuildWall, Entry, WallItem, title_id, wall_item
+from application.ports.notes import TitleNote
+from application.ports.remux import RemuxUnitOfWork
+from application.ports.torrents import DownloadTorrent
+from application.ports.wall import WallRelease
+from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
+from domain.shared.errors import NotFound
+
+Origin = Literal["slate", "outside", "watched"]
+POSTER: Final = "/works/{}/poster"
+
+
+@dataclass(frozen=True, slots=True)
+class DownloadState:
+    """Скачування slate у qBittorrent: живі дані, не з журналу."""
+
+    percent: int  # 0..100; 99 — ще не скачано
+    speed: int  # байт/с
+    eta: int | None  # секунд; None — невідомо
+    remux: str | None  # стан авторемуксу; None — ще нема
+
+
+@dataclass(frozen=True, slots=True)
+class Release:
+    id: str  # hash
+    name: str
+    quality: str | None
+    audio_languages: list[str] | None
+    video: VideoFacts | None
+    audio: list[AudioFacts] | None
+    subtitles: list[SubtitleFacts] | None
+    duration: float | None
+    size: int | None
+    release_name: str | None
+    tracker: str | None
+    hash: str
+    seeders: int | None
+    leechers: int | None
+    advice: str | None
+    check: str | None
+    peak_mbps: float | None
+    average_mbps: float | None
+    download_seconds: float | None
+    download_complete: bool | None
+    remux: str | None
+    streaming: bool = False  # торент є в TorrServer
+    kept: bool = False  # торент прибрано, файли лишились у Jellyfin
+    download: DownloadState | None = None
+
+
+@dataclass(frozen=True, slots=True)
+class HistoryItem:
+    at: datetime
+    who: str | None
+    channel: str | None
+    method: Literal["stream", "download"]
+
+
+@dataclass(frozen=True, slots=True)
+class TitleCard:
+    item: WallItem
+    poster: str | None
+    origin: Origin
+    unavailable: list[str]
+    releases: list[Release]
+    history: list[HistoryItem]
+    note: TitleNote
+
+
+def _release(latest: WallRelease) -> Release:
+    file = latest.file
+    audio = None if file is None else list(file.audio)
+    languages = (
+        None
+        if audio is None
+        else list(dict.fromkeys(t.language for t in audio if t.language))
+    )
+    return Release(
+        id=latest.info_hash,
+        name=latest.title,
+        quality=latest.quality or None,
+        audio_languages=languages,
+        video=None if file is None else file.video,
+        audio=audio,
+        subtitles=None if file is None else list(file.subtitles),
+        duration=None if file is None else file.duration,
+        size=latest.release_size,
+        release_name=latest.original_title,
+        tracker=latest.tracker or None,
+        hash=latest.info_hash,
+        seeders=latest.seeders,
+        leechers=latest.leechers,
+        advice=latest.advice,
+        check=latest.check_verdict,
+        peak_mbps=latest.peak_mbps,
+        average_mbps=latest.average_mbps,
+        download_seconds=latest.download_seconds,
+        download_complete=latest.download_complete,
+        remux=latest.remux_result,
+    )
+
+
+def _outside(info_hash: str, name: str) -> Release:
+    """Торент, якого нема в журналі: відомі лише hash і назва."""
+    return Release(
+        id=info_hash,
+        name=name or info_hash,
+        quality=None,
+        audio_languages=None,
+        video=None,
+        audio=None,
+        subtitles=None,
+        duration=None,
+        size=None,
+        release_name=None,
+        tracker=None,
+        hash=info_hash,
+        seeders=None,
+        leechers=None,
+        advice=None,
+        check=None,
+        peak_mbps=None,
+        average_mbps=None,
+        download_seconds=None,
+        download_complete=None,
+        remux=None,
+    )
+
+
+@dataclass(frozen=True, kw_only=True)
+class BuildTitle:
+    uow: Callable[[], NotesWorld]
+    wall: BuildWall
+    remuxes: Callable[[], RemuxUnitOfWork] | None = None
+
+    async def execute(self, wanted: str) -> TitleCard:
+        gathered = await self.wall.gather()
+        entry = next((e for e in gathered.entries if title_id(e) == wanted), None)
+        if entry is None:
+            raise NotFound("Тайтла нема")
+        async with self.uow() as tx:
+            additions = await tx.wall.releases(entry.hashes)
+            note = await tx.notes.get(entry.key)
+        by_hash: dict[str, WallRelease] = {}
+        for (
+            addition
+        ) in additions:  # новіші першими: перше додавання роздачі — найновіше
+            by_hash.setdefault(addition.info_hash, addition)
+        releases = [_release(latest) for latest in by_hash.values()]
+        releases += [
+            _outside(info_hash, gathered.outside.get(info_hash, ""))
+            for info_hash in sorted(entry.hashes - by_hash.keys())
+        ]
+        states = await self._remux_states(gathered.torrents)
+        releases = [
+            replace(
+                r,
+                streaming=r.hash in gathered.streams,
+                kept=r.hash in gathered.kept,
+                download=_download(gathered.torrents.get(r.hash), states),
+            )
+            for r in releases
+        ]
+        return TitleCard(
+            item=wall_item(
+                entry, gathered.streams.keys(), gathered.progress, gathered.kept
+            ),
+            poster=_poster(entry),
+            origin=_origin(entry, additions),
+            unavailable=gathered.unavailable,
+            releases=releases,
+            history=[
+                HistoryItem(
+                    at=a.added_at,
+                    who=a.who or None,
+                    channel=a.channel,
+                    method="download" if a.downloaded else "stream",
+                )
+                for a in additions
+            ],
+            note=note,
+        )
+
+    async def _remux_states(
+        self, torrents: dict[str, DownloadTorrent]
+    ) -> dict[str, str]:
+        """hash (нижній регістр) → стан авторемуксу скачаних."""
+        if self.remuxes is None or not torrents:
+            return {}
+        async with self.remuxes() as tx:
+            found = await tx.remuxes.of([t.info_hash for t in torrents.values()])
+        return {h.lower(): remux.state.value for h, remux in found.items()}
+
+
+def _download(
+    torrent: DownloadTorrent | None, remuxes: dict[str, str]
+) -> DownloadState | None:
+    if torrent is None:
+        return None
+    done = torrent.progress >= 1
+    return DownloadState(
+        percent=100 if done else min(int(torrent.progress * 100 + 1e-6), 99),
+        speed=torrent.speed,
+        eta=torrent.eta,
+        remux=remuxes.get(torrent.info_hash.lower()),
+    )
+
+
+def _poster(entry: Entry) -> str | None:
+    work = entry.work
+    return POSTER.format(work.id) if work is not None and work.has_poster else None
+
+
+def _origin(entry: Entry, additions: list[WallRelease]) -> Origin:
+    if additions:
+        return "slate"
+    return "outside" if entry.hashes else "watched"

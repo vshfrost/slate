@@ -8,7 +8,7 @@ from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
@@ -152,10 +152,9 @@ def world(
         environment="test",
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
-        chat_token=SecretStr("c" * 16),
-        notificator_url=AnyHttpUrl("http://notificator.invalid"),
-        notificator_token=SecretStr("n" * 16),
-        chat_callback_url=AnyHttpUrl("http://notificator.invalid/chat/action"),
+        chat_channel="telegram",
+        telegram_bot_token=SecretStr("123456:bot-token-for-bdd"),
+        telegram_chat_id="-1001234567890",
     )
     app = create_app(settings)
     with TestClient(app, base_url="http://192.168.1.20:8000") as client:
@@ -170,7 +169,7 @@ def world(
 @given(parsers.parse('каталог знає "{title}" як "{other}" з постером "{poster}"'))
 def catalog_knows(catalog: FakeCatalog, title: str, other: str, poster: str) -> None:
     catalog.matches[title, "en-US"] = TitleMatch(
-        tmdb_id=1, kind="movie", title=other, poster=poster
+        tmdb_id=1, kind="movie", title=other, poster=poster, imdb_id="tt1"
     )
 
 

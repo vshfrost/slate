@@ -7,7 +7,7 @@ from concurrent.futures import Future
 
 import pytest
 from anyio.from_thread import BlockingPortal
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy.ext.asyncio import AsyncEngine
 
@@ -78,11 +78,6 @@ def start_worker(
         environment="test",
         database_url=SecretStr(engine.url.render_as_string(hide_password=False)),
         worker_poll_seconds=seconds,
-        # Налаштування чату обов'язкові, але воркер їх не використовує.
-        chat_token=SecretStr("chat-token-for-bdd-0001"),
-        notificator_url=AnyHttpUrl("http://notificator:8781"),
-        notificator_token=SecretStr("client-token-for-bdd-0002"),
-        chat_callback_url=AnyHttpUrl("http://app:8000/chat/action"),
     )
     worker = build_worker(settings, {kind: handlers.handle})
     running.stop = portal.call(_new_event)

@@ -4,12 +4,12 @@
 
 ```bash
 sudo slate install                      # без каналу: лише борда, Telegram підключає `slate setup telegram`
-sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env
+sudo slate install --channel telegram   # свій бот; без --channel — з наявного slate.env
 ```
 
 Готове пропускається, тож команду можна запускати щоразу, коли щось пішло не так.
 
-Без `--channel` канал береться з наявного `slate.env`; його нема чи `SLATE_CHAT_CHANNEL` порожній — зовнішнього каналу нема: новий файл має закоментований `# SLATE_CHAT_CHANNEL=` без полів каналу, вмикаються лише `slate-api`, `slate-worker`, `slate-address.timer` і `slate-torrserver-watch.timer`, а `slate-telegram` вимкнено. Наявне встановлення з `SLATE_CHAT_CHANNEL=telegram` після оновлення нічого не міняє.
+Без `--channel` канал береться з наявного `slate.env`; його нема чи `SLATE_CHAT_CHANNEL` порожній — зовнішнього каналу нема: новий файл має закоментований `# SLATE_CHAT_CHANNEL=` без полів каналу, вмикаються лише `slate-api`, `slate-worker`, `slate-address.timer` і `slate-torrserver-watch.timer`, а `slate-telegram` вимкнено. Наявне встановлення з `SLATE_CHAT_CHANNEL=telegram` після оновлення нічого не міняє. З `SLATE_CHAT_CHANNEL=notificator` команда нічого не змінює й радить `slate setup telegram` ([chat.md](chat.md#перехід-з-notificator)).
 
 ## Вивід
 

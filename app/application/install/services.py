@@ -3,8 +3,9 @@
 from typing import Literal
 
 from application.ports.host import Host
+from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
 
-ChatChannel = Literal["notificator", "telegram"]
+ChatChannel = Literal["telegram"]
 
 SERVICE_USER = "slate"
 ENV_FILE = "/etc/slate/slate.env"
@@ -25,12 +26,6 @@ TORRSERVER_WATCH_TIMER = "slate-torrserver-watch.timer"
 
 _CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
 _CHANNEL_KEYS: dict[ChatChannel, tuple[str, ...]] = {
-    "notificator": (
-        "SLATE_CHAT_TOKEN",
-        "SLATE_NOTIFICATOR_URL",
-        "SLATE_NOTIFICATOR_TOKEN",
-        "SLATE_CHAT_CALLBACK_URL",
-    ),
     "telegram": ("SLATE_TELEGRAM_BOT_TOKEN", "SLATE_TELEGRAM_CHAT_ID"),
 }
 
@@ -171,6 +166,10 @@ def render_env(channel: ChatChannel | None) -> str:
 """
 
 
+class ChannelRemoved(Exception):
+    """У файлі налаштувань — прибраний канал; текст — порада людині."""
+
+
 def channel_from_env(text: str | None) -> ChatChannel | None:
     """Канал із файлу налаштувань; нема рядка чи він порожній — `None`, лише борда."""
     for line in (text or "").splitlines():
@@ -181,9 +180,9 @@ def channel_from_env(text: str | None) -> ChatChannel | None:
 
 
 def _channel(name: str) -> ChatChannel | None:
-    if name == "telegram":
-        return "telegram"
-    return "notificator" if name == "notificator" else None
+    if name == REMOVED_CHANNEL:
+        raise ChannelRemoved(REMOVED_CHANNEL_REFUSAL)
+    return "telegram" if name == "telegram" else None
 
 
 class InstallServices:
@@ -197,8 +196,9 @@ class InstallServices:
         Повторний запуск безпечний: юніти замінюються тим самим текстом, файл налаштувань не чіпається.
         """
         host = self._host
-        if channel is None:
-            channel = channel_from_env(host.read_file(ENV_FILE))
+        # Файл читаємо й з явним каналом: прибраний канал у ньому не дав би службам стартувати.
+        configured = channel_from_env(host.read_file(ENV_FILE))
+        channel = channel or configured
         if not host.user_exists(SERVICE_USER):
             host.create_system_user(SERVICE_USER)
         host.create_file_if_missing(ENV_FILE, render_env(channel), mode=ENV_FILE_MODE)

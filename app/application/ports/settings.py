@@ -24,6 +24,10 @@ class SettingsRepository(Protocol):
 
     async def put(self, values: Mapping[str, JsonValue], at: datetime) -> None: ...
 
+    async def lock(self) -> None:
+        """Чекає, поки інша правка налаштувань завершиться; зняття — кінець транзакції."""
+        ...
+
 
 class SettingsUnitOfWork(UnitOfWork, Protocol):
     @property

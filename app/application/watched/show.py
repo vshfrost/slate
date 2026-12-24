@@ -2,18 +2,25 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass
+from typing import Protocol
 from zoneinfo import ZoneInfo
 
+from application.board.note import NotesWorld, PlayedNotes
 from application.ports.messenger import MessageEdit, Messenger, SentMessage
 from application.ports.played import WatchedUnitOfWork
 from application.watched import replies
 
 
+class ListUnitOfWork(WatchedUnitOfWork, NotesWorld, Protocol):
+    """Історія переглянутого з нотатками тайтлів."""
+
+
 @dataclass(frozen=True, kw_only=True)
 class WatchedList:
-    uow: Callable[[], WatchedUnitOfWork]
+    uow: Callable[[], ListUnitOfWork]
     messenger: Messenger
     zone: ZoneInfo
+    titles: PlayedNotes
 
     async def show(self) -> None:
         """Нове повідомлення. Кнопки несуть його id, тож зʼявляються редагуванням."""
@@ -40,4 +47,5 @@ class WatchedList:
         size = replies.PAGE_SIZE
         async with self.uow() as tx:
             found = await tx.played.recent(limit=size + 1, offset=(number - 1) * size)
+            found = await self.titles.overlay(tx, found)
         return replies.Page(number, found[:size], len(found) > size)

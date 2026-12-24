@@ -49,10 +49,6 @@ def _env_settings(values: dict[str, object]) -> Settings:
     return Settings.model_validate(
         {
             "database_url": "postgresql+psycopg://unused",
-            "chat_token": "x" * 16,
-            "notificator_url": "http://notificator.test",
-            "notificator_token": "y" * 16,
-            "chat_callback_url": "http://app.test/chat/action",
             **values,
         }
     )

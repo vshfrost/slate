@@ -5,7 +5,7 @@ from pathlib import Path
 from typing import Any
 
 import pytest
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
@@ -42,10 +42,6 @@ def _client(world: World, *, base_url: str = "http://localhost") -> TestClient:
     settings = Settings(
         environment="test",
         database_url=SecretStr(_DATABASE_URL),
-        chat_token=SecretStr("c" * 16),
-        notificator_url=AnyHttpUrl("http://notificator.invalid"),
-        notificator_token=SecretStr("n" * 16),
-        chat_callback_url=AnyHttpUrl("http://notificator.invalid/chat/action"),
         web_dir=world.web_dir,
     )
     return TestClient(create_app(settings), base_url=base_url)

@@ -1,8 +1,9 @@
 // Відповідь `GET /board/account` (app/infrastructure/http/board_account.py): токенів і ключів у ній нема.
 export type Service = { id: string; name: string; description: string; url: string };
 
-// Кнопка Prowlarr: `available: false` — slate не знає логіна Prowlarr, тоді `command` каже, що виконати на сервері.
+// Кнопка сервісу з борди (Prowlarr, qBittorrent): `available: false` — slate не знає його логіна, тоді `command` каже, що виконати на сервері.
 export type ProwlarrButton = { available: boolean; command: string | null };
+export type QBittorrentButton = ProwlarrButton;
 
 export type Disk = { used_bytes: number; limit_bytes: number; free_bytes: number | null; available_bytes: number };
 
@@ -26,8 +27,12 @@ export type Account = {
   version: string;
   services: Service[];
   prowlarr: ProwlarrButton;
+  qbittorrent: QBittorrentButton;
   disk: Disk | null;
   telegram: Telegram;
   settings: Settings;
   problems: { service: string; text: string }[];
 };
+
+// Відповідь `GET` і `PUT /board/settings` (app/infrastructure/http/board_settings.py): `trackers: null` — Prowlarr не відповів.
+export type SettingsData = { revision: string; settings: Settings; trackers: string[] | null };

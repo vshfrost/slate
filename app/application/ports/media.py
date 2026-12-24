@@ -41,6 +41,12 @@ class ReleaseIndex(Protocol):
     async def search(self, query: str) -> list[FoundRelease]: ...
 
 
+class TrackerDirectory(Protocol):
+    async def names(self) -> list[str]:
+        """Назви трекерів, які зараз шукають у Prowlarr; `IndexUnavailable`, якщо Prowlarr не відповів."""
+        ...
+
+
 class MovieRuntimes(Protocol):
     async def runtime_min(self, imdb_id: str) -> int | None:
         """Тривалість фільму за IMDb-id, хвилини; `None` — невідомо чи джерело не відповіло вчасно."""
@@ -75,7 +81,7 @@ class TitleCatalog(Protocol):
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...
 
     async def facts(self, match: TitleMatch) -> Work:
-        """Назви всіма мовами, рік і сезони твору — для відбору роздач."""
+        """Назви всіма мовами, рік і сезони твору — для відбору роздач; IMDb-id — для листа очікування."""
         ...
 
     async def newest_season(self, tmdb_id: int) -> int:

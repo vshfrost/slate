@@ -1,0 +1,53 @@
+// Відповідь GET /board/titles/<id>: `null` — невідомо, `[]` — перевірено й нічого нема.
+export type Video = { codec: string | null; width: number | null; height: number | null; hdr: string | null; frame_rate: number | null; bitrate: number | null };
+export type Track = { language: string | null; codec: string | null; channels: number | null; bitrate: number | null; title: string | null; spatial: string | null };
+export type Subtitle = { language: string | null; format: string | null; title: string | null };
+
+export type Release = {
+  id: string;
+  name: string;
+  quality: string | null;
+  audio_languages: string[] | null;
+  video: Video | null;
+  audio: Track[] | null;
+  subtitles: Subtitle[] | null;
+  duration: number | null;
+  size: number | null;
+  release_name: string | null;
+  tracker: string | null;
+  hash: string;
+  seeders: number | null;
+  leechers: number | null;
+  advice: string | null;
+  check: string | null;
+  peak_mbps: number | null;
+  average_mbps: number | null;
+  download_seconds: number | null;
+  download_complete: boolean | null;
+  remux: string | null;
+  streaming: boolean;
+  kept: boolean;
+  download: Download | null;
+};
+
+// Скачування slate у qBittorrent: живі дані, не з журналу. `eta`: `null` — невідомо.
+export type Download = { percent: number; speed: number; eta: number | null; remux: string | null };
+
+export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
+
+export type Note = { text: string; revision: number };
+
+export type TitleCard = {
+  id: string;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  available: boolean;
+  downloading: number | null;
+  watched: boolean;
+  origin: "slate" | "outside" | "watched";
+  unavailable: string[];
+  releases: Release[];
+  history: HistoryItem[];
+  note: Note;
+};

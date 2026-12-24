@@ -1,8 +1,13 @@
-import type { ReactNode } from "react";
+import { useState, type ReactNode } from "react";
 
 import { useProwlarr } from "../prowlarr/ProwlarrAccess";
+import { useQBittorrent } from "../qbittorrent/QBittorrentAccess";
+import { Button } from "../ui/Button";
 import { Progress } from "../ui/Progress";
-import type { Account, Disk, ProwlarrButton, Settings, Telegram } from "./types";
+import { Window } from "../ui/Window";
+import { SettingsForm } from "./SettingsForm";
+import { loadSettings } from "./settingsApi";
+import type { Account, Disk, ProwlarrButton, Settings, SettingsData, Telegram } from "./types";
 
 const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
 const gb = (bytes: number) => `${comma(bytes / 1024 ** 3)} ГБ`;
@@ -21,40 +26,48 @@ function Facts({ rows }: { rows: [string, ReactNode][] }) {
   );
 }
 
-const Panel = ({ title, children }: { title: string; children: ReactNode }) => (
+const Panel = ({ title, action, children }: { title: string; action?: ReactNode; children: ReactNode }) => (
   <section className="glass grid gap-4 rounded-panel p-6">
-    <h3 className="text-xl">{title}</h3>
+    <div className="flex items-center justify-between gap-4">
+      <h3 className="text-xl">{title}</h3>
+      {action}
+    </div>
     {children}
   </section>
 );
 
 const PROWLARR_ABOUT = "Додавати, змінювати, перевіряти й видаляти трекери та налаштування пошуку.";
+const QBITTORRENT_ABOUT = "Дивитися чергу скачувань, ставити на паузу й продовжувати, обмежувати швидкість.";
 
-// Prowlarr відкривається не посиланням: доступ дає натискання, а закрити його вміє лише борда.
-function ProwlarrCard({ prowlarr }: { prowlarr: ProwlarrButton }) {
-  const { open, error } = useProwlarr();
-  if (!prowlarr.available) {
+type ServiceAccess = { open: () => void; error: string | null };
+
+// Сервіс відкривається не посиланням: доступ дає натискання, а закрити його вміє лише борда.
+function AccessCard({ name, about, button, access }: { name: string; about: string; button: ProwlarrButton; access: ServiceAccess }) {
+  const { open, error } = access;
+  if (!button.available) {
     return (
       <div className="glass grid gap-2 rounded-panel p-6">
-        <h3 className="text-xl">Prowlarr</h3>
+        <h3 className="text-xl">{name}</h3>
         <p className="text-muted">Відкрити з борди не вийде. На сервері виконайте команду</p>
-        <code className="rounded-card bg-surface px-3 py-2">{prowlarr.command}</code>
+        <code className="rounded-card bg-surface px-3 py-2">{button.command}</code>
       </div>
     );
   }
   return (
     <div className="grid gap-2">
-      <button type="button" onClick={open} aria-label="Prowlarr · відкрити в новій вкладці"
+      <button type="button" onClick={open} aria-label={`${name} · відкрити в новій вкладці`}
         className="glass grid gap-2 rounded-panel p-6 text-left">
-        <h3 className="text-xl">Prowlarr</h3>
-        <p className="text-muted">{PROWLARR_ABOUT}</p>
+        <h3 className="text-xl">{name}</h3>
+        <p className="text-muted">{about}</p>
       </button>
       {error !== null && <p role="alert" className="text-danger">{error}</p>}
     </div>
   );
 }
 
-function Services({ services, prowlarr }: { services: Account["services"]; prowlarr: ProwlarrButton }) {
+function Services({ services, prowlarr, qbittorrent }: { services: Account["services"]; prowlarr: ProwlarrButton; qbittorrent: ProwlarrButton }) {
+  const prowlarrAccess = useProwlarr();
+  const qbittorrentAccess = useQBittorrent();
   return (
     <section className="grid gap-4">
       <h2 className="text-2xl">Сервіси</h2>
@@ -66,16 +79,29 @@ function Services({ services, prowlarr }: { services: Account["services"]; prowl
             <p className="text-muted">{service.description}</p>
           </a>
         ))}
-        <ProwlarrCard prowlarr={prowlarr} />
+        <AccessCard name="Prowlarr" about={PROWLARR_ABOUT} button={prowlarr} access={prowlarrAccess} />
+        <AccessCard name="qBittorrent" about={QBITTORRENT_ABOUT} button={qbittorrent} access={qbittorrentAccess} />
       </div>
     </section>
   );
 }
 
-function SettingsPanel({ settings }: { settings: Settings }) {
+// Форма читає налаштування з сервера щоразу: правка починається з чинних значень, а не з тих, що були при відкритті кабінету.
+type Editing = { kind: "form"; data: SettingsData } | { kind: "failed" } | null;
+
+function SettingsPanel({ settings: first }: { settings: Settings }) {
+  const [settings, setSettings] = useState(first);
+  const [editing, setEditing] = useState<Editing>(null);
   const every = (times: string[]) => `Щодня о ${times.join(" і ")}`;
+  const open = async () => {
+    try {
+      setEditing({ kind: "form", data: await loadSettings() });
+    } catch {
+      setEditing({ kind: "failed" });
+    }
+  };
   return (
-    <Panel title="Пошук і перегляд">
+    <Panel title="Пошук і перегляд" action={<Button onClick={() => { void open(); }}>Редагувати</Button>}>
       <Facts rows={[
         ["Вимкнені трекери", settings.disabled_trackers.length === 0 ? "немає" : settings.disabled_trackers.join(", ")],
         ["Лист очікування", every(settings.wait_times)],
@@ -84,6 +110,16 @@ function SettingsPanel({ settings }: { settings: Settings }) {
         ["Ремукс", settings.remux ? "Автоматично після скачування" : "Вимкнено"],
         ["Dolby Vision", `Перетворення P7 → P8.1 ${settings.remux_dv ? "увімкнено" : "вимкнено"}`],
       ]} />
+      {editing !== null && (
+        <Window title="Пошук і перегляд" onClose={() => { setEditing(null); }}>
+          {editing.kind === "failed" ? (
+            <p role="alert" className="text-danger">Не вдалося завантажити налаштування</p>
+          ) : (
+            <SettingsForm data={editing.data} onClose={() => { setEditing(null); }}
+              onSaved={(saved) => { setSettings(saved.settings); setEditing(null); }} />
+          )}
+        </Window>
+      )}
     </Panel>
   );
 }
@@ -122,7 +158,7 @@ function TelegramPanel({ telegram }: { telegram: Telegram }) {
   );
 }
 
-// Кабінет: лише перегляд. Збій сервісу не закриває кабінет: він названий угорі, а його частина «невідома».
+// Кабінет: налаштування правляться формою. Збій сервісу не закриває кабінет: він названий угорі, а його частина «невідома».
 export function AccountPage({ account }: { account: Account }) {
   return (
     <div className="grid gap-8">
@@ -132,7 +168,7 @@ export function AccountPage({ account }: { account: Account }) {
           {account.problems.map((problem) => <li key={problem.service}>{problem.text}</li>)}
         </ul>
       )}
-      <Services services={account.services} prowlarr={account.prowlarr} />
+      <Services services={account.services} prowlarr={account.prowlarr} qbittorrent={account.qbittorrent} />
       <section className="grid gap-4">
         <h2 className="text-2xl">Налаштування slate</h2>
         <div className="grid grid-cols-2 items-start gap-4">

@@ -27,14 +27,15 @@
 | Розділ | Запит |
 |---|---|
 | стіна | `GET /board/titles` |
-| тайтл | `GET /board/titles/<id>` |
+| тайтл | `GET /board/titles/<id>` (повна картка, нижче) |
 | пошук | `GET /board/searches/<id>` (свій екран, нижче) |
 | лист очікування | `GET /board/waitlist` |
 | кабінет | `GET /board/account` |
+| налаштування (форма) | `GET` і `PUT /board/settings` |
 
 - 404 чи порожня відповідь (`[]`, `{}`, `null`) — «Тут поки нічого немає».
 - Мережа чи відповідь не 2xx — повідомлення «Не вдалося завантажити» з кнопкою «Повторити».
-- `GET /board/titles` — стіна (розділ «Стіна» нижче); `/board/searches` — пошук ([search.md](search.md#пошук-з-борди)). `/board/account` — кабінет (нижче). Решти `/board/*` ще нема: їх додають задачі з вмістом розділів, до того ці розділи порожні.
+- `GET /board/titles` — стіна (розділ «Стіна» нижче); `/board/titles/<id>` — [повна картка](#повна-картка); `/board/searches` — пошук ([search.md](search.md#пошук-з-борди)). `/board/account` — кабінет (нижче). Решти `/board/*` ще нема: їх додають задачі з вмістом розділів, до того ці розділи порожні.
 
 ## Стіна
 
@@ -59,7 +60,49 @@
 
 Вигляд — з [web-board/README.md](web-board/README.md): постери 2:3 без проміжків, 6 колонок від 1024 px, 8 від 1101 px; у спокої холодний дуотон, наведення чи фокус повертають колір, збільшують до 1,075 і показують лише назву; значки внизу ліворуч зникають при наведенні, але лишаються доступним ім'ям картки.
 
-Підвантаження: `IntersectionObserver` стежить за нижнім краєм і просить наступні 48; збій частини лишає наявне й показує «Повторити». Нова картка стіни — це `Link` на `/title/<id>`; повну картку робить SL-116.
+Підвантаження: `IntersectionObserver` стежить за нижнім краєм і просить наступні 48; збій частини лишає наявне й показує «Повторити». Картка стіни — `Link` на `/title/<id>`; клік розгортає постер у [повну картку](#повна-картка). Стіна лишається змонтованою під карткою (`inert`), тож позиція прокрутки й підвантажені постери не губляться.
+
+## Повна картка
+
+Код — `web/src/title/` (`TitlePage`, `FileTab`, `HistoryTab`, `format.ts`) і `web/src/transition.ts`; API — `application/board/title.py`, `infrastructure/http/board_titles.py`.
+
+`GET /board/titles/<id>`: `id` — той самий, що на стіні (id твору чи `t-…` для тайтла без твору); невідомий — 404. Тайтл і стан (`available`, `downloading`, `watched`, `unavailable`) беруться так само, як на стіні.
+
+```json
+{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster", "available": true, "downloading": null,
+ "watched": false, "origin": "slate", "unavailable": [],
+ "releases": [{"id": "<hash>", "name": "…", "quality": "2160p", "audio_languages": ["UA", "EN"],
+               "video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "HDR10", "frame_rate": 23.976, "bitrate": 45000000},
+               "audio": [{"language": "EN", "codec": "truehd", "channels": 8, "bitrate": null, "title": null, "spatial": "Dolby Atmos"}],
+               "subtitles": [], "duration": 9300, "size": 58000000000, "release_name": "…", "tracker": "Toloka", "hash": "…",
+               "seeders": 12, "leechers": 3, "advice": "…", "check": "…", "peak_mbps": 41.5, "average_mbps": 35.2,
+               "download_seconds": 5400, "download_complete": true, "remux": "clean",
+               "streaming": false, "kept": false,
+               "download": {"percent": 40, "speed": 4800000, "eta": 600, "remux": null}}],
+ "history": [{"at": "2026-01-01T12:00:00Z", "who": "Влад", "channel": "board", "method": "stream"}]}
+```
+
+- **Невідоме — `null`, порожній перелік — `[]`**: борда пише «невідомо» і «немає». Нуль лишається нулем лише там, де його справді виміряно (`seeders: 0`).
+- **Роздача — один hash.** Повторні додавання не множать роздачі, а додають рядки `history`; дані файлу беруться з найновішого додавання. Роздачі — найновіші першими; торенти поза журналом мають лише hash і назву з TorrServer чи qBittorrent, решта `null`.
+- `origin`: `slate` — є додавання; `outside` — торент є, додавань нема; `watched` — лише перегляд, роздач нема. В останніх двох історія порожня, і вкладка «Історія» каже, чому.
+- `poster` — повна копія slate (`/works/<id>/poster`), без неї `null`. `history[].who` — ім'я з чату чи `null`; `channel` — `board`, `telegram`, у старих записах `notificator`, чи `null`; `method` — `stream` чи `download`.
+- `remux`: `done`, `clean`, `skipped`, `failed`; борда пише «готово», «не потрібен», «пропущено: кілька відеофайлів», «помилка».
+- `note` — `{text, revision}`: одна спільна нотатка тайтла (`""` і `0`, поки її не писали). `GET` і `PUT /board/titles/<id>/note` — [watched.md](watched.md#нотатка-тайтла).
+- **Живі дані роздачі** (з TorrServer і qBittorrent, не з журналу): `streaming` — торент є в TorrServer; `download` — скачування категорії `slate`: `percent` (0–100, 99 — ще не скачано), `speed` (байт/с), `eta` (секунд, `null` — невідомо), `remux` — стан авторемуксу ([remux.md](remux.md): `waiting`, `analyzing`, `remuxing`, `deferred`, `done`, `clean`, `skipped`, `failed`; `null` — ще нема). Торента нема в qBittorrent — `download: null`. Чужа категорія не показується ніде.
+- `kept` — торент прибрано «Лише торентом» (з борди чи Telegram), а скачані файли лишились у Jellyfin: така роздача тримає тайтл «доступним» (`views.files_kept`). Видалення з файлами скидає позначку.
+
+Вигляд і поведінка — з [web-board/README.md](web-board/README.md): картка на весь екран без смуги меню, вміст до 1150 px, постер 38% і проміжок 6%. Праворуч назва, рік, якість і мови аудіо вибраної роздачі, значки стану, перемикач роздач і вкладки «Нотатка», «Файл» та «Історія».
+
+- **Вкладка «Нотатка»** (`title/NoteTab.tsx`) відкрита першою: поле «Спільна нотатка», «Зберегти» (вимкнена, поки текст не змінено) і «Стерти» (вимкнена, поки нотатки нема). «Стерти» питає підтвердження «Стерти спільну нотатку?». `PUT` несе ревізію з картки; 409 → вікно «Нотатка вже змінилася» з двома текстами («Новий текст», «Ваш текст»): «Зберегти мій» шле ваш текст із щойно перечитаною ревізією, «Лишити новий» лишає чужий. Збій — «Не вдалося зберегти нотатку», текст у полі лишається.
+- **Перемикач роздач** — група кнопок `role="group"` «Роздача» з `aria-pressed`; є лише коли роздач більше однієї. Вибір міняє вкладку «Файл», якість і мови в шапці. Історія спільна для всього тайтла. Вибір тримає id роздачі (hash), а не місце в списку.
+- **Живе оновлення** (`web/src/poll.ts`, 5 с, не в прихованій вкладці): стіна перечитує вже підвантажене, картка — себе; тож відсоток, швидкість, час до кінця, стан ремуксу й прибрання з Telegram видно без перезавантаження. Збій оновлення лишає на екрані наявне.
+- **Скачування** — група «Скачування» вибраної роздачі (`DownloadBlock`): смуга, відсоток, швидкість і «Лишилось» (поки качається), «Ремукс: …».
+- **Прибирання** (`ReleaseActions`): стрім → «Прибрати»; скачане → «Видалити з файлами» і «Лише торент»; кожна дія питає «Так / Ні». Попередження «Лише торент»: файли лишаться в Jellyfin. Запит іде за hash вибраної роздачі: `POST /board/releases/<hash>/remove` з `{"mode": "stream" | "files" | "torrent"}`. `202` — прибирання в черзі воркера (стрім і файли: теки бачить лише він, правила — [now.md](now.md), [download.md](download.md)); `200` — зроблено («лише торент» одразу); `404` — роздачі вже нема чи вона з чужої категорії qBittorrent, нічого не чіпається; `409` — TorrServer чи qBittorrent не відповів. Після прибирання тайтл і історія лишаються на стіні, зникає значок «Доступно» (крім «Лише торент» скачаного: файли лишились).
+- Тести: BDD `board_progress.feature`, `board_remove.feature` (виконує `test_board_title.py`), `web/tests/progress.test.tsx`, `web/tests/remove.test.tsx`.
+- **Відкриття й повернення.** `openCard` і `closeCard` (`transition.ts`) запускають `document.startViewTransition`: постер стіни й постер картки мають спільне ім'я `title-poster` (атрибут `data-vt="poster"`, CSS `[data-vt="poster"]`), 650 мс, `cubic-bezier(.19,.85,.22,1)`. Ім'я мусить мати рівно один елемент у знімку, тож з постера стіни його знімають у `update` до навігації, а на поверненні ставлять після неї й знімають по `finished`. Дані картки вантажаться до старту `update` (`title/preload.ts`, не довше 1,5 с): `TitlePage` бере їх без «Завантаження…», тож у новому знімку постер картки вже є; не встигли — картка відкривається й вантажиться сама. Нема `startViewTransition` чи ввімкнено `prefers-reduced-motion` — картка відкривається й закривається одразу. Escape й «Закрити» закривають картку; фокус повертається на постер, з якого відкрили. Клік із Ctrl, Shift чи середня кнопка лишаються браузеру.
+- **Навігація.** `flushSync` у `navigate` працює лише з `RouterProvider` із `react-router/dom` (`main.tsx`): без нього оновлення не синхронне, і перехід знімає старий екран. Тести теж беруть `RouterProvider` із `react-router/dom`: з `react-router` він лише попереджає, і стан у мить знімка не перевірити.
+- `/title/<id>` напряму відкриває ту саму картку без переходу й без запиту стіни; «Закрити» веде на `/`. Назад кнопкою браузера — без переходу.
+- Тести: BDD `board_title.feature` (API), `web/tests/title-card.test.tsx` (перемикач, вкладки, «невідомо» і «немає»), `web/tests/title-note.test.tsx` (нотатка: збереження, стирання, конфлікт), `web/tests/title-open.test.tsx` (відкриття, повернення, зменшення руху; `document.startViewTransition` підмінено, 650 мс і крива — із `styles.css`).
 
 ## Пошук у мережі
 
@@ -74,20 +117,41 @@
 
 ## Кабінет
 
-Код — `web/src/account/`, API — `GET /board/account` і `/board/prowlarr/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `application/account/desk.py`). Налаштування лише для перегляду: полів нема, єдина кнопка — Prowlarr; зміна налаштувань — окрема задача (SL-119).
+Код — `web/src/account/`, API — `GET /board/account`, `/board/prowlarr/access` і `/board/qbittorrent/access` (`app/infrastructure/http/board_account.py`, `board_prowlarr.py`, `board_qbittorrent.py`, `application/account/desk.py`). Налаштування «Пошук і перегляд» правляться формою ([нижче](#налаштування-пошуку-й-перегляду)); решта кабінету лише для перегляду.
 
 | Що | Звідки |
 |---|---|
 | версія slate | `SLATE_VERSION`/встановлений реліз, `dev` без релізу |
 | «Сервіси» | Jellyfin і TorrServer з описом, `target="_blank"`. Адреса — хост, за яким людину відкрито slate (`Host`), і порт із `SLATE_JELLYFIN_URL` / `SLATE_TORRSERVER_URL`. Адреси самої борди нема |
 | Prowlarr | третя картка «Сервісів», але кнопка, а не посилання: відкриває вкладку, просить доступ і тримає його сигналом, поки вкладка відкрита ([prowlarr-board.md](prowlarr-board.md)). `prowlarr: {available, command}` у відповіді: `available: false` — картка без кнопки з командою `slate prowlarr` |
+| qBittorrent | четверта картка «Сервісів», теж кнопка: той самий доступ із сигналом, але відкрито лише чергу, паузу, продовження й обмеження швидкості, налаштування й плагіни пошуку закриті сервером ([qbittorrent-board.md](qbittorrent-board.md)). `qbittorrent: {available, command}` у відповіді: `available: false` — картка без кнопки з командою `slate setup qbittorrent` |
 | «Місце на диску» | `used_bytes` — скачування категорії `slate` у qBittorrent (магнет без метаданих — розмір з історії, як у [скачуванні](download.md)); `limit_bytes` — `SLATE_DOWNLOAD_LIMIT_GB`; `available_bytes` — менше з «межа мінус зайняте (не менше 0)» і вільного на диску, вільне невідоме → лише залишок межі |
-| Telegram | свій бот (`SLATE_CHAT_CHANNEL=telegram`): `getMe` і `getChat` дають бота й назву групи. Інакше (канал не вибрано чи notificator) — «Не підключено» і команда `slate setup telegram` |
-| «Пошук і перегляд» | чинні [налаштування з бази](setup.md): вимкнені трекери, час листа й серій, часовий пояс, ремукс, перетворення Dolby Vision |
+| Telegram | свій бот (`SLATE_CHAT_CHANNEL=telegram`): `getMe` і `getChat` дають бота й назву групи. Інакше (канал не вибрано) — «Не підключено» і команда `slate setup telegram` |
+| «Пошук і перегляд» | чинні [налаштування з бази](setup.md): вимкнені трекери, час листа й серій, часовий пояс, ремукс, перетворення Dolby Vision; кнопка «Редагувати» відкриває форму |
 
 - Збій сервісу не закриває кабінет: відповідь 200, частина сервісу `null` (`disk`) чи без назв (`telegram.group`/`bot`), у `problems` — `{service, text}` (qBittorrent, Telegram), на борді вони в блоці `role="alert"` угорі, а місце й назви читаються «невідоме»/«невідомо». Не відповів сам slate — звичайна помилка розділу з «Повторити».
 - У відповідях API токенів, ключів і паролів нема: кожне поле названо явно, налаштування середовища цілком не віддаються. Нове поле додавай, лише переконавшись, що воно не секрет; тест «Токенів, ключів і паролів нема у відповіді» (`board_account.feature`) стереже це.
-- Тести — BDD `board_account.feature` (API з фейками qBittorrent і Telegram Bot API) і `web/tests/account.test.tsx`.
+- Тести — BDD `board_account.feature` (API з фейками qBittorrent і Telegram Bot API), `web/tests/account.test.tsx`, `prowlarr.test.tsx` і `qbittorrent.test.tsx`. Доступ до обох сервісів — один код `web/src/access/ServiceAccess.tsx`, у кожного свій стан.
+
+## Налаштування пошуку й перегляду
+
+Код — `web/src/account/SettingsForm.tsx`, `settingsApi.ts`; API — `app/infrastructure/http/board_settings.py`, `application/settings/board.py`. Налаштування спільні для всіх і діють без перезапуску ([setup.md](setup.md#налаштування-в-базі)); решта борд бачить нові значення, коли відкриває кабінет чи форму.
+
+«Редагувати» щоразу читає `GET /board/settings` (а не значення, з якими відкрито кабінет) і відкриває вікно з формою:
+
+```json
+{"revision": "9f2c1a4b7d3e5a60",
+ "settings": {"disabled_trackers": ["Rutracker"], "wait_times": ["09:00", "18:00"], "series_times": ["09:00", "18:00"],
+              "timezone": "Europe/Kyiv", "remux": true, "remux_dv": false},
+ "trackers": ["Rutracker", "Toloka"]}
+```
+
+- `trackers` — назви увімкнених трекерів Prowlarr (`GET /api/v1/indexer`) разом із вимкненими в slate, яких Prowlarr уже не віддає. Форма показує прапорці, у базу йдуть **вимкнені** (`disabled_trackers`). `null` — Prowlarr не відповів: форма каже про це, трекери не показує й не надсилає, решту зберегти можна.
+- «Зберегти» — `PUT /board/settings` з `revision` і всіма шістьма полями (`disabled_trackers` необов'язкове). Відповідь — той самий вигляд, що в `GET`; кабінет показує нові значення, вікно закривається. «Скасувати» чи Escape нічого не надсилають.
+- Перевірка однакова в формі й на сервері; відмова — 422 з `field_errors`, пояснення біля поля, нічого не збережено (усе або нічого): жодного ввімкненого трекера (`disabled_trackers`), час не `ГГ:ХХ`, не два часи чи вони однакові (`wait_times`, `series_times`), невідома зона (`timezone`), ремукс вимкнено, а перетворення Dolby Vision ввімкнено (`remux_dv`). Трекери при мовчазному Prowlarr змінити не можна: 422 `disabled_trackers`.
+- Ремукс вимкнено → прапорець Dolby Vision недоступний і знятий, на сервер іде `remux_dv: false`.
+- `revision` — відбиток шести значень. `PUT` зі застарілим відбитком — 409 `settings_changed`, нічого не записано: форма перечитує значення, показує їх із поясненням і зберігає ще раз з новою ревізією. Перевірка й запис — у одній транзакції під `pg_advisory_xact_lock`, тож двоє одночасних збережень не перетруться. Записуються лише змінені значення, тож час розкладу не зсувається, коли людина не чіпала його.
+- Тести — BDD `board_settings.feature` (API, фейк Prowlarr), `web/tests/settings.test.tsx` (форма, `fetch` підмінено).
 
 ## Файл .torrent
 
