@@ -119,6 +119,8 @@ class NoteIn(BaseModel):
 
     text: str = Field(max_length=MAX_NOTE)  # порожній — стерти
     revision: int = Field(ge=0)  # та, що людина бачила
+
+
 class FoundRowBody(BaseModel):
     n: int  # номер роздачі: за ним її додають
     quality: str

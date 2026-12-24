@@ -10,9 +10,6 @@ from datetime import datetime
 from typing import Literal
 
 from application.board.note import NotesWorld
-from application.ports.notes import TitleNote
-from application.ports.remux import RemuxUnitOfWork
-from application.ports.torrents import DownloadTorrent
 from application.board.wall import (
     BuildWall,
     Entry,
@@ -21,7 +18,10 @@ from application.board.wall import (
     title_id,
     wall_item,
 )
-from application.ports.wall import WallRelease, WallUnitOfWork
+from application.ports.notes import TitleNote
+from application.ports.remux import RemuxUnitOfWork
+from application.ports.torrents import DownloadTorrent
+from application.ports.wall import WallRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 
