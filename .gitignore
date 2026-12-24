@@ -8,6 +8,7 @@ __pycache__/
 *.log
 .DS_Store
 .coverage
+coverage-parts/
 htmlcov/
 .mypy_cache/
 .ruff_cache/
