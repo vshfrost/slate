@@ -187,6 +187,19 @@ def runtime(catalog: FakeCatalog, minutes: int) -> None:
     catalog.runtime = minutes
 
 
+@given(parsers.re(r"в кабінеті мови пошуку (?P<codes>.+)$"))
+def cabinet_languages(world: World, codes: str) -> None:
+    languages = [code.strip().strip('"') for code in codes.split(",")]
+    world.client.portal.call(  # type: ignore[union-attr]
+        world.container.settings_desk.change, {"languages": languages}
+    )
+
+
+@given("у файлі нема тривалості")
+def file_without_duration(probe: FakeProbe) -> None:
+    probe.duration = 0.0
+
+
 @given("тривалість твору за каталогом невідома")
 def runtime_unknown(catalog: FakeCatalog) -> None:
     catalog.runtime = None
@@ -376,6 +389,15 @@ def download_row_confirmed(world: World, quality: str, source: str) -> None:
 @when(parsers.parse("людина тисне «Стрімити» в рядку з номером {number:d}"))
 def stream_number(world: World, number: int) -> None:
     press(world, number, "stream")
+
+
+@when(
+    parsers.parse(
+        "людина тисне «Стрімити» в рядку з номером {number:d} з підтвердженням"
+    )
+)
+def stream_number_confirmed(world: World, number: int) -> None:
+    press(world, number, "stream", confirmed=True)
 
 
 @when("людина тисне «Чекати»")

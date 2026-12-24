@@ -1229,6 +1229,23 @@ def clicks_under_message(
     _click(portal, clicks, found[0])
 
 
+@given(parsers.parse("людина натискає номер {number:d} відсіяної роздачі"))
+@when(parsers.parse("людина натискає номер {number:d} відсіяної роздачі"))
+def clicks_hidden_number(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    number: int,
+) -> None:
+    """Номера в видачі нема, але кнопка зі старого повідомлення ще працює: вона несе місце роздачі."""
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    _click(
+        portal,
+        clicks,
+        Button(str(number), Action.PICK, {"search": wait.args["search"], "n": number}),
+    )
+
+
 @when(parsers.parse('людина двічі натискає кнопку "{label}"'))
 def double_clicks_button(
     portal: BlockingPortal,
@@ -1667,6 +1684,20 @@ def streams_release(
     run_stream: Callable[[], None],
 ) -> None:
     _click(portal, clicks, _first_pick(messenger, Action.STREAM))
+    run_stream()
+
+
+@when(parsers.parse("людина ставить відсіяну роздачу {number:d} на стрім"))
+def streams_hidden_release(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_stream: Callable[[], None],
+    number: int,
+) -> None:
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    args = {"search": wait.args["search"], "n": number}
+    _click(portal, clicks, Button(str(number), Action.STREAM, args))
     run_stream()
 
 
