@@ -914,7 +914,7 @@ def prowlarr_many(index: FakeIndex, query: str, count: int) -> None:
 def prowlarr_long_names(index: FakeIndex, query: str, count: int) -> None:
     index.releases[query] = [
         FoundRelease(
-            title=f"Дуже довга назва {'роздачі ' * 20}v{n}",
+            title=f"Дуже довга назва {'роздачі ' * 20}1080p v{n}",
             indexer="Toloka",
             link=f"long{n}",
             size=10 * GB,

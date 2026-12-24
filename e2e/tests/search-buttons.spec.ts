@@ -56,19 +56,19 @@ test("«Інші варіанти» відкриває решту роздач, 
   const query = uniqueMarker("pages").replaceAll("-", "");
   const hash = newHash();
   await torrserver.files(hash, [{ id: 1, path: `${query}.2021.mkv`, length: 1000 }]);
-  // Одна роздача 1080p йде на першу сторінку. Десять 720p тієї самої мови — в «Інших варіантах»:
+  // Одна роздача 1080p йде на першу сторінку. Десять інших 1080p тієї самої мови — в «Інших варіантах»:
   // неперевірені роздачі з видачі тепер відсіюються, тож кожна має свій hash і файл.
   const hashes = Array.from({ length: 10 }, newHash);
   for (const h of hashes) await torrserver.files(h, [{ id: 1, path: `${query}.2021.mkv`, length: 1000 }]);
   const others = hashes.map((h, i) =>
-    release(`${query} 2021 720p WEB-DL Ukr`, { indexer: `Tracker${i}`, seeders: 90 - i, ...magnet(h) }),
+    release(`${query} 2021 1080p WEB-DL Ukr`, { indexer: `Tracker${i}`, seeders: 90 - i, ...magnet(h) }),
   );
   await find(query, [release(`${query} 2021 1080p WEB-DL Ukr`, magnet(hash)), ...others]);
 
   const rows = (from: number, to: number) =>
     Array.from(
       { length: to - from + 1 },
-      (_, i) => `${from + i}. 720p WEB-DL · 1 ГБ · 👤${92 - from - i} · 🇺🇦 · 🟢 стрім`,
+      (_, i) => `${from + i}. 1080p WEB-DL · 1 ГБ · 👤${92 - from - i} · 🇺🇦 · 🟢 стрім`,
     ).join("\n");
   const first = "Українською\n1. 1080p · ▶️ стрім";
   const second = `${rows(2, 9)}\n\nСторінка 1 з 2 · інших 10`;
@@ -114,8 +114,8 @@ test("номер без поради питає «стрім, скачати ч�
   }
   // ISO/BDMV порадник радить не брати: номер такої роздачі не запускає нічого сам.
   await find(query, [
-    release(`${query} 2021 1080p BDMV Ukr`, magnet(first)),
-    release(`${query} 2021 720p BDMV Ukr`, magnet(second)),
+    release(`${query} 2021 2160p BDMV Ukr`, magnet(first)),
+    release(`${query} 2021 1080p BDMV Ukr`, magnet(second)),
   ]);
   const result = await shown(/^send/, "Нічого придатного", query);
   expect(labels(result)).toEqual(["Інші варіанти", "⏳ Чекати"]);
@@ -126,7 +126,7 @@ test("номер без поради питає «стрім, скачати ч�
   await telegram.press(USER_ID, others, "1");
   const question = await shown(/^send/, "Стрімити, скачати чи ні?", query);
   expect(text(question)).toContain("<b>Роздача 1</b>");
-  expect(content(question)).toBe(`${query} 2021 1080p BDMV Ukr\n\n🔴 не брати (ISO)\nСтрімити, скачати чи ні?`);
+  expect(content(question)).toBe(`${query} 2021 2160p BDMV Ukr\n\n🔴 не брати (ISO)\nСтрімити, скачати чи ні?`);
   expect(labels(question)).toEqual(["▶️ Стрім", "⬇️ Скачати", "Ні"]);
 
   // Видачу прибрано на першу сторінку, щоб було видно: «Ні» повертає туди, звідки питали.
@@ -148,7 +148,7 @@ test("номер без поради питає «стрім, скачати ч�
   expect((await qbittorrent.state()).added).toEqual([]);
 
   await telegram.press(USER_ID, returned, "2");
-  const another = await shown(/^send/, `${query} 2021 720p BDMV Ukr`, query);
+  const another = await shown(/^send/, `${query} 2021 1080p BDMV Ukr`, query);
   expect(text(another)).toContain("<b>Роздача 2</b>");
   await telegram.press(USER_ID, another, "⬇️ Скачати");
   await shown(/^editMessage/, "⬇️ качаю", query);
