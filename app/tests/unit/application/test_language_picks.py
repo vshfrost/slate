@@ -13,6 +13,7 @@ from application.search.language_picks import (
 STREAM = (True, True)  # придатна й для стріму, і для скачування
 DOWNLOAD = (False, True)
 NEITHER = (False, False)
+WANTED = ("uk", "ru", "en")
 
 
 def release(
@@ -23,17 +24,17 @@ def release(
 
 def test_stream_is_the_best_streamable_release_of_the_language() -> None:
     rows = [release("ukr", DOWNLOAD, quality=2), release("ukr"), release("ukr")]
-    assert language_groups(rows) == [Group("ukr", stream=1, download=0)]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=1, download=0)]
 
 
 def test_download_is_hidden_when_the_stream_is_the_best_release() -> None:
     rows = [release("ukr"), release("ukr", DOWNLOAD)]
-    assert language_groups(rows) == [Group("ukr", stream=0, download=None)]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=0, download=None)]
 
 
 def test_download_of_the_same_quality_as_the_stream_is_hidden() -> None:
     rows = [release("ukr", DOWNLOAD, quality=2), release("ukr", quality=2)]
-    assert language_groups(rows) == [Group("ukr", stream=1, download=None)]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=1, download=None)]
 
 
 def test_download_is_the_best_fitting_release_above_the_stream() -> None:
@@ -42,39 +43,70 @@ def test_download_is_the_best_fitting_release_above_the_stream() -> None:
         release("ukr", DOWNLOAD, quality=2),
         release("ukr", quality=1),
     ]
-    assert language_groups(rows) == [Group("ukr", stream=2, download=1)]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=2, download=1)]
 
 
 def test_download_stays_without_a_stream() -> None:
-    assert language_groups([release("eng", DOWNLOAD)]) == [Group("eng", None, 0)]
+    assert language_groups([release("eng", DOWNLOAD)], WANTED) == [
+        Group("eng", None, 0)
+    ]
 
 
 def test_language_without_a_suitable_release_is_not_shown() -> None:
     rows = [release("ukr", NEITHER), release("eng")]
-    assert language_groups(rows) == [Group("eng", stream=1, download=None)]
+    assert language_groups(rows, WANTED) == [Group("eng", stream=1, download=None)]
 
 
 def test_release_with_several_languages_is_in_several_groups() -> None:
     rows = [release("ukr eng")]
-    assert language_groups(rows) == [
+    assert language_groups(rows, WANTED) == [
         Group("ukr", stream=0, download=None),
         Group("eng", stream=0, download=None),
     ]
 
 
 def test_release_without_languages_is_in_no_group() -> None:
-    assert language_groups([release("")]) == []
+    assert language_groups([release("")], WANTED) == []
 
 
-def test_ukrainian_russian_spanish_english_go_first_then_by_appearance() -> None:
-    rows = [release(code) for code in ("jpn", "eng", "fra", "spa", "rus", "ukr")]
-    shown = [group.language for group in language_groups(rows)]
-    assert shown == ["ukr", "rus", "spa", "eng", "jpn", "fra"]
+def test_groups_follow_the_order_of_the_list() -> None:
+    rows = [release("ukr"), release("rus"), release("eng")]
+    assert [g.language for g in language_groups(rows, ("uk", "ru"))] == ["ukr", "rus"]
+    assert [g.language for g in language_groups(rows, ("ru", "uk"))] == ["rus", "ukr"]
+    assert [g.language for g in language_groups(rows, ("en", "ru", "uk"))] == [
+        "eng",
+        "rus",
+        "ukr",
+    ]
+
+
+def test_language_outside_the_list_has_no_group() -> None:
+    rows = [release("jpn"), release("eng"), release("ukr")]
+    assert language_groups(rows, ("uk", "ru")) == [
+        Group("ukr", stream=2, download=None)
+    ]
+
+
+def test_release_only_in_languages_outside_the_list_is_in_no_group() -> None:
+    assert language_groups([release("eng jpn")], ("uk", "ru")) == []
+
+
+def test_release_with_a_listed_and_another_language_is_only_in_the_listed_group() -> (
+    None
+):
+    assert language_groups([release("eng ukr")], ("uk", "ru")) == [
+        Group("ukr", stream=0, download=None)
+    ]
+
+
+def test_list_code_matches_a_three_letter_track_code() -> None:
+    rows = [release("fre"), release("deu")]
+    assert [g.language for g in language_groups(rows, ("de", "fr"))] == ["deu", "fra"]
 
 
 def test_two_letter_and_three_letter_codes_are_one_language() -> None:
     rows = [release("uk"), release("ukr")]
-    assert language_groups(rows) == [Group("ukr", stream=0, download=None)]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=0, download=None)]
 
 
 @pytest.mark.parametrize(

@@ -10,6 +10,7 @@ from application.ports.media import TitleMatch
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 from infrastructure.db.search.tables import SearchResultRow
 
 
@@ -36,7 +37,6 @@ class SqlAlchemySearchRepository:
                     "trailers": record.trailers,
                     "dropped": record.dropped,
                     "notes": list(record.notes),
-                    "page": record.page,
                     "title": record.title,
                     "year": record.year,
                     "original": record.original,
@@ -44,6 +44,11 @@ class SqlAlchemySearchRepository:
                     "match": None if record.match is None else asdict(record.match),
                     "pending": record.pending,
                     "failure": record.failure,
+                    "languages": list(record.languages),
+                    "foreign": record.foreign,
+                    "below": record.below,
+                    "min_quality": record.min_quality,
+                    "screeners": record.screeners,
                 },
             )
         )
@@ -68,12 +73,16 @@ class SqlAlchemySearchRepository:
             trailers=row.data["trailers"],
             dropped=row.data.get("dropped", 0),
             notes=tuple(row.data["notes"]),
-            page=row.data.get("page", 1),
             title=row.data.get("title", ""),
             year=row.data.get("year"),
             original=row.data.get("original", ""),
-            channel=Channel(row.data["channel"]) if row.data.get("channel") else None,
+            channel=Channel.parse(row.data.get("channel")),
             match=TitleMatch(**match) if (match := row.data.get("match")) else None,
             pending=row.data.get("pending", False),
             failure=row.data.get("failure", ""),
+            languages=tuple(row.data.get("languages", DEFAULT_LANGUAGES)),
+            foreign=row.data.get("foreign", 0),
+            below=row.data.get("below", 0),
+            min_quality=row.data.get("min_quality", DEFAULT_MIN_QUALITY),
+            screeners=row.data.get("screeners", False),
         )

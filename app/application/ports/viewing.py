@@ -121,16 +121,6 @@ class ViewingRepository(Protocol):
         """Усе, що додали не пізніше за `until`."""
         ...
 
-    async def await_note(
-        self, user_id: UserId, view_id: UUID, asked_at: datetime
-    ) -> None:
-        """Чекає нотатку від людини; попереднє очікування замінюється."""
-        ...
-
-    async def take_awaited_note(self, user_id: UserId) -> tuple[UUID, datetime] | None:
-        """Знімає очікування й віддає `(запис, коли спитали)`."""
-        ...
-
     async def downloaded_sizes(self, info_hashes: Collection[str]) -> dict[str, int]:
         """hash → розмір скачування з історії: поки qBittorrent його не знає."""
         ...
@@ -160,6 +150,10 @@ class ViewingRepository(Protocol):
         ...
 
     async def set_work(self, view_id: UUID, work_id: UUID) -> None: ...
+
+    async def set_files_kept(self, info_hash: str, kept: bool) -> None:
+        """Усі записи цієї роздачі (hash без урахування регістру): файли лишились чи прибрані."""
+        ...
 
     async def set_remux_result(self, info_hash: str, result: str) -> None:
         """Результат авторемуксу в усіх записах скачування цього торента."""

@@ -13,15 +13,16 @@ from starlette.applications import Starlette
 from starlette.types import ASGIApp
 
 from bootstrap.container import Container, build_container
-from bootstrap.settings import NotificatorChat, Settings
+from bootstrap.settings import Settings
 from infrastructure.http.board import install_board
 from infrastructure.http.board_account import install_board_account
 from infrastructure.http.board_prowlarr import install_board_prowlarr
 from infrastructure.http.board_qbittorrent import install_board_qbittorrent
+from infrastructure.http.board_remove import install_board_remove
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_settings import install_board_settings
-from infrastructure.http.board_titles import install_board_titles
-from infrastructure.http.chat import install_chat
+from infrastructure.http.board_titles import install_board_play, install_board_titles
+from infrastructure.http.board_waitlist import install_board_waitlist
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
 from infrastructure.http.health import health_router
@@ -47,16 +48,13 @@ def board_dir(settings: Settings) -> Path | None:
 
 
 def allowed_hosts(settings: Settings) -> tuple[str, ...]:
-    """Імена, за якими до API звертаються: localhost, LAN-адреса, ім'я сервера, додані вручну й хост виклику notificator."""
+    """Імена, за якими до API звертаються: localhost, LAN-адреса, ім'я сервера й додані вручну."""
     name = socket.gethostname().strip().lower()
     names = [*_LOOPBACK, *settings.allowed_hosts]
     if settings.lan_ip:
         names.append(settings.lan_ip)
     if name:
         names += [name, f"{name}.local"]
-    chat = settings.chat()
-    if isinstance(chat, NotificatorChat) and chat.callback_url.host:
-        names.append(chat.callback_url.host)
     return tuple(dict.fromkeys(names))
 
 
@@ -120,15 +118,6 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     # Борда: сторінка й файли без входу.
     if (directory := board_dir(container.settings)) is not None:
         install_board(app, directory)
-    chat = container.settings.chat()
-    # Вхід від notificator; з каналом telegram його нема.
-    if isinstance(chat, NotificatorChat):
-        install_chat(
-            app,
-            service_token=chat.service_token.get_secret_value(),
-            handle_message=container.handle_chat_message,
-            handle_click=container.handle_chat_click,
-        )
     # Вхід від плагіна Webhook Jellyfin; без секрету його нема.
     if (secret := container.settings.jellyfin_webhook_secret) is not None:
         install_jellyfin_webhook(
@@ -140,9 +129,15 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         app,
         wall=container.board_wall,
         title=container.board_title,
+        notes=container.title_notes,
+        unwatch=container.unwatch_release,
+    )
+    install_board_play(
+        app,
         play=container.board_play,
         jellyfin_port=container.settings.jellyfin_url.port or 8096,
     )
+    install_board_remove(app, remove=container.board_remove)
     install_work_posters(app, poster=container.work_poster)
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author
@@ -163,6 +158,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )
+    install_board_waitlist(app, desk=container.wait_desk, author=container.board_author)
     return app
 
 

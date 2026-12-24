@@ -20,11 +20,13 @@ from application.board.author import BoardAuthor
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.played import Played
 from application.ports.viewing import View
+from application.settings.desk import SettingsDesk
 from application.works.poster import POSTER_JOB, FetchPoster, WorkPoster
 from bootstrap.import_legacy import main
 from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.shared.errors import InvalidValue
 from infrastructure.clock import SystemClock
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -38,6 +40,7 @@ scenarios(
     "features/legacy_import_errors.feature",
     "features/legacy_import_works.feature",
     "features/legacy_import_no_telegram.feature",
+    "features/legacy_import_languages.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
@@ -74,10 +77,9 @@ def folder(tmp_path: Path) -> Path:
 def _environment(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:
     env = {
         "DATABASE_URL": database_url,
-        "CHAT_TOKEN": "t" * 16,
-        "NOTIFICATOR_URL": "http://notificator.invalid",
-        "NOTIFICATOR_TOKEN": "n" * 16,
-        "CHAT_CALLBACK_URL": "http://slate.invalid/chat/action",
+        "CHAT_CHANNEL": "telegram",
+        "TELEGRAM_BOT_TOKEN": "123456:bot-token-for-bdd",
+        "TELEGRAM_CHAT_ID": "-1001234567890",
         "TIMEZONE": "Europe/Kyiv",
     }
     for name, value in env.items():
@@ -163,6 +165,25 @@ def edited(folder: Path, name: str, old: str, new: str) -> None:
 @given(parsers.parse('з теки прибрано файл "{name}"'))
 def removed(folder: Path, name: str) -> None:
     (folder / name).unlink()
+
+
+@given(parsers.parse('у базі мови пошуку "{codes}"'))
+def languages_set(portal: BlockingPortal, uow: UnitOfWorkFactory, codes: str) -> None:
+    desk = SettingsDesk(uow=uow, clock=SystemClock())
+
+    async def run() -> None:
+        try:
+            await desk.change({"languages": codes.split()})
+        except InvalidValue as refusal:
+            raise AssertionError(f"мови не прийнято: {refusal.message}") from None
+
+    portal.call(run)
+
+
+@then(parsers.parse('в базі мови "{codes}"'))
+def languages_are(portal: BlockingPortal, uow: UnitOfWorkFactory, codes: str) -> None:
+    desk = SettingsDesk(uow=uow, clock=SystemClock())
+    assert " ".join(portal.call(desk.current).languages) == codes
 
 
 @given("перенесення вже запускали")
@@ -414,10 +435,6 @@ def imported_for_mapped(
 def no_telegram(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "CHAT_CHANNEL",
-        "CHAT_TOKEN",
-        "NOTIFICATOR_URL",
-        "NOTIFICATOR_TOKEN",
-        "CHAT_CALLBACK_URL",
         "TELEGRAM_BOT_TOKEN",
         "TELEGRAM_CHAT_ID",
     ):

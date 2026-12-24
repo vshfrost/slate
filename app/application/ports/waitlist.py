@@ -16,6 +16,9 @@ class Offer:
 
     id: UUID
     rows: tuple[SearchRow, ...]  # у порядку кнопок
+    kept: bool = (
+        False  # людина відповіла «Ще чекаємо»: кнопки живуть, але тайтл знову чекаємо
+    )
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -31,10 +34,16 @@ class WaitEntry:
     notified: tuple[int, ...] | None = None  # якість із попереднього повідомлення
     offer: Offer | None = None
     user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
+    poster: str | None = None  # https-адреса постера TMDB; None — нема
 
     @property
     def name(self) -> str:
         return self.ua or self.en
+
+    @property
+    def found(self) -> bool:
+        """Знайшлося, і людина ще не вирішила: такий запис лежить на стіні, а не в розділі листа."""
+        return self.offer is not None and not self.offer.kept
 
 
 class WaitlistRepository(Protocol):
@@ -55,6 +64,10 @@ class WaitlistRepository(Protocol):
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...
+
+    async def mark_added(self, entry: WaitEntry) -> None:
+        """Твір записаного вже додано з листа: значок на стіні лишається, коли запис зникне."""
+        ...
 
 
 class WaitlistUnitOfWork(UnitOfWork, Protocol):

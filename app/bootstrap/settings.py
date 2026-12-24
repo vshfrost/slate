@@ -16,43 +16,20 @@ from pydantic import (
     SecretStr,
     ValidationInfo,
     field_validator,
-    model_validator,
 )
 from pydantic_settings import BaseSettings, NoDecode, SettingsConfigDict
 
 from bootstrap.version import installed_version
+from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.shared.errors import InvalidValue
 
 
 @dataclass(frozen=True, slots=True)
-class NotificatorChat:
-    service_token: SecretStr
-    url: AnyHttpUrl
-    token: SecretStr
-    callback_url: AnyHttpUrl
-
-
-@dataclass(frozen=True, slots=True)
 class TelegramChat:
     bot_token: SecretStr
     chat_id: str
-
-
-_NOTIFICATOR_FIELDS = (
-    "chat_token",
-    "notificator_url",
-    "notificator_token",
-    "chat_callback_url",
-)
-
-
-def _required_for(channel: str, value: object, info: ValidationInfo) -> object:
-    # Невідомий канал у data не потрапляє: тоді помилка лише про нього.
-    if value is None and info.data.get("chat_channel") == channel:
-        raise ValueError(f"обов'язкове для каналу {channel}")
-    return value
 
 
 class Settings(BaseSettings):
@@ -104,6 +81,12 @@ class Settings(BaseSettings):
     job_retry_max_seconds: float = Field(default=3600, gt=0)
     # Воркер, що працює над задачею, поновлює захоплення; без поновлення стільки часу вона покинута.
     job_abandoned_after_seconds: float = Field(default=60, gt=0)
+    # Як часто перевіряти, чи скачалося.
+    download_check_seconds: float = Field(default=30, gt=0)
+    # Пауза перед першим повтором доставки в чат; кожна наступна вдвічі довша, до години.
+    delivery_retry_base_seconds: float = Field(default=30, gt=0)
+    # Скільки міряти швидкість роздачі перед порадою.
+    speed_measure_seconds: float = Field(default=8, gt=0)
     # Коли перевіряти неповні серіали, за `timezone`: `09:00,18:00`.
     series_check_times: Annotated[tuple[time, ...], NoDecode] = (time(9), time(18))
     # Слот розкладу, що минув давніше, не наздоганяємо.
@@ -119,92 +102,46 @@ class Settings(BaseSettings):
     tv_dolby_vision: bool = True
     tv_max_mbps: int = Field(default=150, gt=0)
 
-    # Канал чату. Обов'язкові лише поля вибраного, тож оголошений він перед ними.
-    # Не задано (порожньо) — зовнішнього каналу нема, slate працює з бордою; з заповненими полями notificator
-    # (без вибору каналу) це notificator, як було до SL-97.
-    chat_channel: Literal["notificator", "telegram"] | None = None
+    # Канал чату: свій бот Telegram або порожньо (лише борда). Обов'язкові лише поля бота,
+    # тож канал оголошений перед ними.
+    chat_channel: Literal["telegram"] | None = None
     # Свій бот slate (канал telegram).
     telegram_bot_token: SecretStr | None = Field(default=None, validate_default=True)
     telegram_chat_id: str | None = Field(default=None, validate_default=True)
 
-    # Чат через notificator.
-    # Токен, яким notificator викликає /chat/inbound і /chat/action (його NOTIFICATOR_CALLBACK_TOKEN_SLATE).
-    chat_token: SecretStr | None = Field(
-        default=None, min_length=16, validate_default=True
-    )
-    # Адреса notificator і токен slate як його клієнта (NOTIFICATOR_CLIENTS=slate:<токен>).
-    notificator_url: AnyHttpUrl | None = Field(default=None, validate_default=True)
-    notificator_token: SecretStr | None = Field(
-        default=None, min_length=16, validate_default=True
-    )
-    # Куди notificator віддає натискання кнопок (адреса /chat/action, доступна йому з його мережі).
-    chat_callback_url: AnyHttpUrl | None = Field(default=None, validate_default=True)
-
-    @model_validator(mode="before")
+    @field_validator("chat_channel", mode="before")
     @classmethod
-    def _choose_default_channel(cls, data: object) -> object:
-        """Канал не обрано (compose передає незадану змінну порожнім рядком): notificator, якщо задано його поля, інакше нічого."""
-        if not isinstance(data, dict) or data.get("chat_channel") not in (None, ""):
-            return data
-        has_notificator = any(
-            data.get(name) not in (None, "") for name in _NOTIFICATOR_FIELDS
-        )
-        return {**data, "chat_channel": "notificator" if has_notificator else None}
+    def _refuse_removed_channel(cls, raw: object) -> object:
+        if raw == REMOVED_CHANNEL:
+            raise ValueError(REMOVED_CHANNEL_REFUSAL)
+        return raw
 
     @field_validator(
-        "telegram_bot_token",
-        "telegram_chat_id",
-        "chat_token",
-        "notificator_url",
-        "notificator_token",
-        "chat_callback_url",
-        mode="before",
+        "chat_channel", "telegram_bot_token", "telegram_chat_id", mode="before"
     )
     @classmethod
     def _empty_chat_field_is_unset(cls, raw: object) -> object:
+        # compose передає незадану змінну порожнім рядком.
         return None if raw == "" else raw
 
     @field_validator("telegram_bot_token", "telegram_chat_id")
     @classmethod
     def _required_for_telegram(cls, value: object, info: ValidationInfo) -> object:
-        return _required_for("telegram", value, info)
+        # Невідомий канал у data не потрапляє: тоді помилка лише про нього.
+        if value is None and info.data.get("chat_channel") == "telegram":
+            raise ValueError("обов'язкове для каналу telegram")
+        return value
 
-    @field_validator(
-        "chat_token", "notificator_url", "notificator_token", "chat_callback_url"
-    )
-    @classmethod
-    def _required_for_notificator(cls, value: object, info: ValidationInfo) -> object:
-        return _required_for("notificator", value, info)
-
-    def chat(self) -> NotificatorChat | TelegramChat | None:
-        """Налаштування вибраного каналу; `None` — каналу нема, лише борда. Що поля каналу задані, перевірили валідатори."""
+    def chat(self) -> TelegramChat | None:
+        """Свій бот; `None` — каналу нема, лише борда. Що поля бота задані, перевірили валідатори."""
         if self.chat_channel is None:
             return None
-        if (
-            self.chat_channel == "telegram"
-            and self.telegram_bot_token is not None
-            and self.telegram_chat_id is not None
-        ):
+        if self.telegram_bot_token is not None and self.telegram_chat_id is not None:
             return TelegramChat(
                 bot_token=self.telegram_bot_token, chat_id=self.telegram_chat_id
             )
-        if (
-            self.chat_channel == "notificator"
-            and self.chat_token is not None
-            and self.notificator_url is not None
-            and self.notificator_token is not None
-            and self.chat_callback_url is not None
-        ):
-            return NotificatorChat(
-                service_token=self.chat_token,
-                url=self.notificator_url,
-                token=self.notificator_token,
-                callback_url=self.chat_callback_url,
-            )
         raise ValueError(f"канал «{self.chat_channel}» налаштовано не повністю")
 
-    # Ім'я бота notificator; без нього — типовий бот.
-    chat_bot: str | None = Field(default=None, pattern=r"^[a-z0-9_]{1,32}$")
     # Початкові користувачі для `python -m bootstrap.users`: `id:роль,id:роль`, наприклад `1001:admin,1002:user`.
     bootstrap_users: Annotated[tuple[tuple[str, Role], ...], NoDecode] = ()
 
@@ -322,12 +259,6 @@ class Settings(BaseSettings):
         if any(t.second or t.microsecond or t.tzinfo for t in times):
             raise ValueError("час перевірки задається як `09:00,18:00`")
         return tuple(sorted(set(times)))
-
-    @field_validator("chat_bot", mode="before")
-    @classmethod
-    def _empty_bot_is_default(cls, raw: object) -> object:
-        # compose передає незадану змінну порожнім рядком.
-        return None if raw == "" else raw
 
     @field_validator("bootstrap_users", mode="before")
     @classmethod

@@ -12,13 +12,14 @@ from zoneinfo import ZoneInfo
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.media import TitleMatch
+from application.ports.media import CatalogUnavailable, TitleMatch
 from application.ports.messenger import Messenger, MessengerUnavailable
 from application.ports.searches import SearchRow
 from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
 from application.search.check import CheckFile
 from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
+from application.settings.profile import CurrentProfile, ViewProfile
 from application.waitlist import replies
 from domain.jobs.cron import daily
 from domain.releases.chain_profile import ChainConfig
@@ -85,26 +86,30 @@ class CheckWaiting:
     check_file: CheckFile
     messenger: Messenger
     ids: IdGenerator
-    chain: ChainConfig
+    profile: CurrentProfile
+    # Нечитна роздача: сюди йде рядок для логу.
+    warn: Callable[[str], None] = lambda _: None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — до наступного слота."""
+        """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — пробує інші роздачі."""
         entry_id = UUID(hex=str(payload["wait_id"]))
         async with self.uow() as tx:
             entry = await tx.waitlist.get(entry_id)
         if entry is None:
             return
+        profile = await self.profile.current()
+        chain = profile.chain
         rows = await self._search(entry)
-        decision = await self._decide(entry, rows)
+        decision = await self._decide(entry, rows, profile)
         if decision is None or not decision.notify or decision.key is None:
             return
-        await self._notify(entry, rows, decision, decision.key)
+        await self._notify(entry, rows, decision, decision.key, chain)
 
     async def _search(self, entry: WaitEntry) -> list[SearchRow]:
         """Той самий пошук двома мовами, що й із чату; фільм — з роком."""
         query = entry.en or entry.ua
         year = entry.year if entry.kind == "movie" else None
-        match = TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name)
+        match = await self._match(entry)
         found = await self.search.collect(
             query if year is None else f"{query} {year}",
             match,
@@ -113,26 +118,55 @@ class CheckWaiting:
         )
         return list(found.rows)
 
-    async def _decide(self, entry: WaitEntry, rows: list[SearchRow]) -> Decision | None:
-        """Перевіряє файли й вирішує; `None` — файл не вдалося перевірити."""
+    async def _match(self, entry: WaitEntry) -> TitleMatch:
+        """Твір запису. Тривалість фільму, а з нею й порада, є лише за IMDb-id, якого в записі нема.
+
+        Каталог мовчить — шукаємо без id: повідомлення не буде, наступна перевірка спитає знову.
+        """
+        match = TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name)
+        if entry.kind != "movie":
+            return match
+        try:
+            work = await self.search.catalog.facts(match)
+        except CatalogUnavailable:
+            return match
+        return replace(match, imdb_id=work.imdb_id)
+
+    async def _decide(
+        self, entry: WaitEntry, rows: list[SearchRow], profile: ViewProfile
+    ) -> Decision | None:
+        """Перевіряє файли й вирішує; `None` — жоден файл не вдалося перевірити."""
         checked: dict[str, FileVerdict] = {}
+        unread = False
         for _ in range(MAX_CHECKS):
             picks = _picks(entry, rows)
-            todo = next_checks(picks, checked, entry.season)
+            todo = next_checks(
+                picks, checked, entry.season, profile.min_quality, profile.screeners
+            )
             if not todo:
                 break
             index = int(todo[0])
             check = await self.check_file.execute(rows[index])
+            # Нечитна роздача стає непотрібною (`unwanted`): її не перевіряють і не пропонують.
+            rows[index] = await self.check_file.apply(rows[index], check)
             if check.analysis.verdict is Verdict.UNKNOWN:
-                return None
-            rows[index] = self.check_file.apply(rows[index], check)
+                unread = True
+                self.warn(
+                    f"Лист, «{entry.name}»: файл роздачі не перевірено — {check.reason}"
+                )
+                continue
             checked[todo[0]] = _VERDICTS[check.analysis.verdict]
+        # Ліміт вичерпано самими нечитними: роздачу, якої не перевіряли, натомість не шлемо.
+        if unread and not checked:
+            return None
         return decide(
             _picks(entry, rows),
-            self.chain,
+            profile.chain,
             None if entry.notified is None else list(entry.notified),
             entry.season,
             checked,
+            profile.min_quality,
+            profile.screeners,
         )
 
     async def _notify(
@@ -141,6 +175,7 @@ class CheckWaiting:
         rows: list[SearchRow],
         decision: Decision,
         key: list[int],
+        chain: ChainConfig,
     ) -> None:
         offer = Offer(
             id=self.ids.new(),
@@ -156,7 +191,7 @@ class CheckWaiting:
             [icon for icon, _ in decision.offers],
             [
                 # Сумнівну роздачу називаємо як є, а не твором із листа.
-                pick_line(p, icon, None if rows[int(p.id)].doubt else names, self.chain)
+                pick_line(p, icon, None if rows[int(p.id)].doubt else names, chain)
                 for icon, p in decision.offers
             ],
         )
@@ -188,7 +223,7 @@ class CheckWaiting:
 
 
 def _picks(entry: WaitEntry, rows: list[SearchRow]) -> list[WaitPick]:
-    """Рядки видачі для правил листа; id — номер рядка."""
+    """Рядки видачі для правил листа; id — номер рядка. Без мови зі списку — нема."""
     return [
         WaitPick(
             id=str(index),
@@ -201,4 +236,5 @@ def _picks(entry: WaitEntry, rows: list[SearchRow]) -> list[WaitPick]:
             size=row.size,
         )
         for index, row in enumerate(rows)
+        if not row.unwanted
     ]

@@ -19,6 +19,8 @@ def test_slate_units_are_generated() -> None:
         "slate-api.service",
         "slate-migrate.service",
         "slate-telegram.service",
+        "slate-torrserver-watch.service",
+        "slate-torrserver-watch.timer",
         "slate-worker.service",
     ]
 
@@ -118,9 +120,41 @@ def test_telegram_is_enabled_only_for_the_telegram_channel() -> None:
         "slate-worker.service",
         "slate-telegram.service",
         "slate-address.timer",
+        "slate-torrserver-watch.timer",
     )
-    assert units_to_enable("notificator") == (
+    assert units_to_enable(None) == (
         "slate-api.service",
         "slate-worker.service",
         "slate-address.timer",
+        "slate-torrserver-watch.timer",
     )
+
+
+def test_torrserver_check_runs_as_root_and_keeps_its_state_in_its_own_directory() -> (
+    None
+):
+    units = render_units()
+    assert "slate-torrserver-watch.service" in units
+    parsed = parse_unit(units["slate-torrserver-watch.service"])
+    assert values(parsed, "Service", "Type") == ["oneshot"]
+    assert values(parsed, "Service", "User") == []
+    assert values(parsed, "Service", "StateDirectory") == ["slate-torrserver-watch"]
+    assert values(parsed, "Service", "ExecStart") == [
+        "/opt/slate/current/venv/bin/python -m bootstrap.watch_torrserver"
+    ]
+
+
+def test_torrserver_check_repeats_every_minute_from_boot() -> None:
+    units = render_units()
+    assert "slate-torrserver-watch.timer" in units
+    parsed = parse_unit(units["slate-torrserver-watch.timer"])
+    assert values(parsed, "Timer", "OnBootSec") == ["2min"]
+    assert values(parsed, "Timer", "OnUnitActiveSec") == ["1min"]
+    assert values(parsed, "Install", "WantedBy") == ["timers.target"]
+
+
+@pytest.mark.parametrize("name", ["slate-api", "slate-worker", "slate-telegram"])
+def test_slate_services_do_not_get_rights_to_manage_systemd_units(name: str) -> None:
+    text = render_units()[f"{name}.service"]
+    for word in ("sudo", "systemctl", "polkit", "AmbientCapabilities", "User=root"):
+        assert word not in text

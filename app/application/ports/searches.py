@@ -11,6 +11,7 @@ from application.ports.unit_of_work import UnitOfWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 
 SEARCH_TTL = timedelta(hours=24)
 
@@ -43,6 +44,9 @@ class SearchRow:
         None  # виміряна чи оцінена швидкість, Мбіт/с; None — невідома
     )
     bitrate_mbps: float | None = None  # скільки потрібно для перегляду; None — невідомо
+    unwanted: bool = (
+        False  # після перевірки: мови зі списку нема, у видачі її не показуємо
+    )
 
     @classmethod
     def restore(cls, data: Mapping[str, Any]) -> SearchRow:
@@ -63,7 +67,6 @@ class SearchRecord:
     rated: bool = False
     trailers: int = 0
     notes: tuple[str, ...] = ()
-    page: int = 1  # відкрита сторінка: оновлення повідомлення її не перегортає
     match: TitleMatch | None = None  # твір TMDB, за яким шукали
     user_id: UserId | None = None  # хто шукав; None — записаний до появи авторів
     dropped: int = 0  # скільки роздач відсіяно як чужі
@@ -75,6 +78,13 @@ class SearchRecord:
     channel: Channel | None = None  # звідки шукали; None — невідомо (старі пошуки)
     pending: bool = False  # борда запустила пошук, воркер ще не шукав: рядків нема
     failure: str = ""  # чому пошук не вдався (лише пошук з борди); порожньо — вдався
+    languages: tuple[str, ...] = (
+        DEFAULT_LANGUAGES  # мови зі списку на мить пошуку, у порядку груп
+    )
+    foreign: int = 0  # скільки роздач не перевіряли: у назві лише мови не зі списку
+    below: int = 0  # скільки роздач відсіяно: нижчі за найнижчу якість чи екранки, яких не дозволено
+    min_quality: str = DEFAULT_MIN_QUALITY  # найнижча якість на мить пошуку
+    screeners: bool = False  # чи були дозволені екранки на мить пошуку
 
 
 class SearchRepository(Protocol):

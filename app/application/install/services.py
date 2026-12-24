@@ -3,8 +3,9 @@
 from typing import Literal
 
 from application.ports.host import Host
+from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
 
-ChatChannel = Literal["notificator", "telegram"]
+ChatChannel = Literal["telegram"]
 
 SERVICE_USER = "slate"
 ENV_FILE = "/etc/slate/slate.env"
@@ -20,15 +21,11 @@ WORKER = "slate-worker.service"
 TELEGRAM = "slate-telegram.service"
 ADDRESS = "slate-address.service"
 ADDRESS_TIMER = "slate-address.timer"
+TORRSERVER_WATCH = "slate-torrserver-watch.service"
+TORRSERVER_WATCH_TIMER = "slate-torrserver-watch.timer"
 
 _CHANNEL_KEY = "SLATE_CHAT_CHANNEL"
 _CHANNEL_KEYS: dict[ChatChannel, tuple[str, ...]] = {
-    "notificator": (
-        "SLATE_CHAT_TOKEN",
-        "SLATE_NOTIFICATOR_URL",
-        "SLATE_NOTIFICATOR_TOKEN",
-        "SLATE_CHAT_CALLBACK_URL",
-    ),
     "telegram": ("SLATE_TELEGRAM_BOT_TOKEN", "SLATE_TELEGRAM_CHAT_ID"),
 }
 
@@ -78,6 +75,32 @@ WantedBy=timers.target
 """
 
 
+def _torrserver_watch_unit() -> str:
+    # Від root: перезапускає torrserver.service; служби slate (користувач slate) такого права не мають.
+    return f"""[Unit]
+Description=Slate: перезапуск завислого TorrServer
+After=network-online.target
+
+[Service]
+Type=oneshot
+StateDirectory=slate-torrserver-watch
+ExecStart={PYTHON} -m bootstrap.watch_torrserver
+"""
+
+
+def _torrserver_watch_timer() -> str:
+    return """[Unit]
+Description=Slate: чи не завис TorrServer
+
+[Timer]
+OnBootSec=2min
+OnUnitActiveSec=1min
+
+[Install]
+WantedBy=timers.target
+"""
+
+
 def _long_running_unit(
     description: str, command: str, *, environment: str = "", service: str = ""
 ) -> str:
@@ -119,13 +142,15 @@ def render_units() -> dict[str, str]:
         ),
         ADDRESS: _address_unit(),
         ADDRESS_TIMER: _address_timer(),
+        TORRSERVER_WATCH: _torrserver_watch_unit(),
+        TORRSERVER_WATCH_TIMER: _torrserver_watch_timer(),
     }
 
 
 def units_to_enable(channel: ChatChannel | None) -> tuple[str, ...]:
     # Міграції окремо не вмикаємо: їх тягне Requires= від кожного сервісу.
     units = (API, WORKER, TELEGRAM) if channel == "telegram" else (API, WORKER)
-    return (*units, ADDRESS_TIMER)
+    return (*units, ADDRESS_TIMER, TORRSERVER_WATCH_TIMER)
 
 
 def render_env(channel: ChatChannel | None) -> str:
@@ -141,6 +166,10 @@ def render_env(channel: ChatChannel | None) -> str:
 """
 
 
+class ChannelRemoved(Exception):
+    """У файлі налаштувань — прибраний канал; текст — порада людині."""
+
+
 def channel_from_env(text: str | None) -> ChatChannel | None:
     """Канал із файлу налаштувань; нема рядка чи він порожній — `None`, лише борда."""
     for line in (text or "").splitlines():
@@ -151,9 +180,9 @@ def channel_from_env(text: str | None) -> ChatChannel | None:
 
 
 def _channel(name: str) -> ChatChannel | None:
-    if name == "telegram":
-        return "telegram"
-    return "notificator" if name == "notificator" else None
+    if name == REMOVED_CHANNEL:
+        raise ChannelRemoved(REMOVED_CHANNEL_REFUSAL)
+    return "telegram" if name == "telegram" else None
 
 
 class InstallServices:
@@ -167,8 +196,9 @@ class InstallServices:
         Повторний запуск безпечний: юніти замінюються тим самим текстом, файл налаштувань не чіпається.
         """
         host = self._host
-        if channel is None:
-            channel = channel_from_env(host.read_file(ENV_FILE))
+        # Файл читаємо й з явним каналом: прибраний канал у ньому не дав би службам стартувати.
+        configured = channel_from_env(host.read_file(ENV_FILE))
+        channel = channel or configured
         if not host.user_exists(SERVICE_USER):
             host.create_system_user(SERVICE_USER)
         host.create_file_if_missing(ENV_FILE, render_env(channel), mode=ENV_FILE_MODE)
@@ -177,8 +207,8 @@ class InstallServices:
         host.reload_units()
         enable = units_to_enable(channel)
         host.enable_units(enable)
-        # Таймер адреси легкий і нічого не змінює, доки IP той самий: стартує одразу.
-        host.start_units((ADDRESS_TIMER,))
+        # Таймери адреси й TorrServer легкі й нічого не змінюють, доки все гаразд: стартують одразу.
+        host.start_units((ADDRESS_TIMER, TORRSERVER_WATCH_TIMER))
         if TELEGRAM not in enable:
             host.disable_units((TELEGRAM,))
         return channel

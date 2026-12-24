@@ -5,11 +5,19 @@ from collections.abc import Collection
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.wall import WallAddition, WallPlayed, WallRelease, WallWork
+from application.ports.wall import (
+    WallAddition,
+    WallPlayed,
+    WallRelease,
+    WallSeries,
+    WallWork,
+)
 from domain.releases.file_facts import facts_from_json
 from infrastructure.db.identity.tables import TelegramUserRow
 from infrastructure.db.played.tables import PlayedRow
+from infrastructure.db.series.tables import SeriesWatchRow
 from infrastructure.db.viewing.tables import ViewRow
+from infrastructure.db.waitlist.tables import WaitlistAddedRow
 from infrastructure.db.works.tables import WorkRow
 
 
@@ -25,6 +33,7 @@ class SqlAlchemyWallRepository:
                 WorkRow.other_title,
                 WorkRow.year,
                 WorkRow.poster.is_not(None),
+                WorkRow.running,
                 WorkRow.kind,
                 WorkRow.tmdb_id,
             )
@@ -36,8 +45,9 @@ class SqlAlchemyWallRepository:
                 other_title=row[2],
                 year=row[3],
                 has_poster=bool(row[4]),
-                kind="tv" if row[5] == "tv" else "movie",
-                tmdb_id=row[6],
+                running=row[5],
+                kind=row[6],
+                tmdb_id=row[7],
             )
             for row in rows
         ]
@@ -55,16 +65,60 @@ class SqlAlchemyWallRepository:
             for row in rows
         ]
 
+    async def from_waitlist(self) -> set[tuple[str, int]]:
+        rows = await self._session.execute(
+            select(WaitlistAddedRow.kind, WaitlistAddedRow.tmdb_id)
+        )
+        return {(row[0], row[1]) for row in rows}
+
     async def played(self) -> list[WallPlayed]:
         rows = await self._session.execute(
             select(
-                PlayedRow.work_id, PlayedRow.title, PlayedRow.year, PlayedRow.played_at
+                PlayedRow.work_id,
+                PlayedRow.title,
+                PlayedRow.year,
+                PlayedRow.played_at,
+                PlayedRow.season,
+                PlayedRow.last_episode,
             )
         )
         return [
-            WallPlayed(work_id=row[0], title=row[1], year=row[2], played_at=row[3])
+            WallPlayed(
+                work_id=row[0],
+                title=row[1],
+                year=row[2],
+                played_at=row[3],
+                season=row[4],
+                last_episode=row[5],
+            )
             for row in rows
         ]
+
+    async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
+        if not info_hashes:
+            return []
+        rows = await self._session.scalars(
+            select(SeriesWatchRow).where(
+                func.lower(SeriesWatchRow.info_hash).in_(info_hashes)
+            )
+        )
+        return [
+            WallSeries(
+                info_hash=row.info_hash.lower(),
+                season=row.season,
+                have=row.have,
+                total=row.total,
+                new=len(row.fresh),
+                stale=row.dead_at is not None,
+            )
+            for row in rows
+        ]
+
+    async def kept(self) -> set[str]:
+        rows = await self._session.execute(
+            select(func.lower(ViewRow.info_hash)).where(ViewRow.files_kept)
+        )
+        return {row[0] for row in rows}
 
     async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
         if not info_hashes:

@@ -11,7 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from application.ports.searches import SearchRow
 from application.ports.waitlist import Offer, WaitEntry
 from domain.identity.ids import UserId
-from infrastructure.db.waitlist.tables import WaitlistRow
+from infrastructure.db.waitlist.tables import WaitlistAddedRow, WaitlistRow
 
 
 class SqlAlchemyWaitlistRepository:
@@ -33,6 +33,7 @@ class SqlAlchemyWaitlistRepository:
                 notified=_notified(entry),
                 offer=_offer(entry),
                 user_id=None if entry.user_id is None else entry.user_id.value,
+                poster=entry.poster,
             )
             .on_conflict_do_nothing()
             .returning(WaitlistRow.id)
@@ -65,6 +66,13 @@ class SqlAlchemyWaitlistRepository:
             delete(WaitlistRow).where(WaitlistRow.id == entry_id)
         )
 
+    async def mark_added(self, entry: WaitEntry) -> None:
+        await self._session.execute(
+            insert(WaitlistAddedRow)
+            .values(kind=entry.kind, tmdb_id=entry.tmdb_id)
+            .on_conflict_do_nothing()
+        )
+
 
 def _notified(entry: WaitEntry) -> list[int] | None:
     return None if entry.notified is None else list(entry.notified)
@@ -75,6 +83,7 @@ def _offer(entry: WaitEntry) -> dict[str, object] | None:
         return None
     return {
         "id": entry.offer.id.hex,
+        "kept": entry.offer.kept,
         "rows": [asdict(row) for row in entry.offer.rows],
     }
 
@@ -91,11 +100,13 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         year=row.year,
         added_at=row.added_at,
         user_id=None if row.user_id is None else UserId(row.user_id),
+        poster=row.poster,
         notified=None if row.notified is None else tuple(row.notified),
         offer=None
         if offer is None
         else Offer(
             id=UUID(hex=offer["id"]),
+            kept=bool(offer.get("kept", False)),
             rows=tuple(SearchRow.restore(item) for item in offer["rows"]),
         ),
     )

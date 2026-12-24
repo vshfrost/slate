@@ -90,6 +90,12 @@ def _body(
             "timezone": shown.timezone,
             "remux": shown.remux,
             "remux_dv": shown.remux_dv,
+            "download_limit_gb": shown.download_limit_gb,
+            "tv_dolby_vision": shown.tv_dolby_vision,
+            "tv_max_mbps": shown.tv_max_mbps,
+            "languages": list(shown.languages),
+            "min_quality": shown.min_quality,
+            "screeners": shown.screeners,
         },
         "problems": [
             {"service": problem.service, "text": problem.text}

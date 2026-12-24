@@ -3,10 +3,10 @@
 from collections.abc import Collection
 from dataclasses import dataclass
 from datetime import datetime
-from typing import Literal, Protocol
+from typing import Protocol
 from uuid import UUID
 
-from application.ports.unit_of_work import UnitOfWork
+from application.ports.waitlist import WaitlistUnitOfWork
 from domain.releases.file_facts import FileFacts
 
 
@@ -17,8 +17,9 @@ class WallWork:
     other_title: str
     year: int | None
     has_poster: bool
-    kind: Literal["movie", "tv"] = "movie"
-    tmdb_id: int | None = None
+    running: bool | None  # серіал ще виходить; `None` — невідомо
+    kind: str = ""  # movie чи tv
+    tmdb_id: int | None = None  # невідомий — каталог мовчав при додаванні
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,6 +40,20 @@ class WallPlayed:
     title: str
     year: int | None
     played_at: datetime
+    season: int | None = None  # серіал: сезон запису
+    last_episode: int | None = None  # серіал: остання додивлена серія сезону
+
+
+@dataclass(frozen=True, slots=True)
+class WallSeries:
+    """Сезон, за яким slate стежить: яка роздача, скільки серій, нових і чи роздача жива."""
+
+    info_hash: str  # нижній регістр
+    season: int
+    have: int
+    total: int
+    new: int
+    stale: bool  # роздача не оновлюється (мертва)
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -72,13 +87,27 @@ class WallRepository(Protocol):
 
     async def additions(self) -> list[WallAddition]: ...
 
+    async def from_waitlist(self) -> set[tuple[str, int]]:
+        """(тип, id TMDB) творів, які додано з листа очікування."""
+        ...
+
     async def played(self) -> list[WallPlayed]: ...
+
+    async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
+        """Стеження за цими роздачами (hash у нижньому регістрі)."""
+        ...
+
+    async def kept(self) -> set[str]:
+        """Hash (нижній регістр) роздач, чий торент прибрано, а файли лишились у Jellyfin."""
+        ...
 
     async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
         """Усі додавання цих роздач (hash у нижньому регістрі), найновіші першими."""
         ...
 
 
-class WallUnitOfWork(UnitOfWork, Protocol):
+class WallUnitOfWork(WaitlistUnitOfWork, Protocol):
+    """Стіна читає й лист очікування: знайдене лежить на ній."""
+
     @property
     def wall(self) -> WallRepository: ...

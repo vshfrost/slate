@@ -4,12 +4,12 @@
 
 ```bash
 sudo slate install                      # без каналу: лише борда, Telegram підключає `slate setup telegram`
-sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env
+sudo slate install --channel telegram   # свій бот; без --channel — з наявного slate.env
 ```
 
 Готове пропускається, тож команду можна запускати щоразу, коли щось пішло не так.
 
-Без `--channel` канал береться з наявного `slate.env`; його нема чи `SLATE_CHAT_CHANNEL` порожній — зовнішнього каналу нема: новий файл має закоментований `# SLATE_CHAT_CHANNEL=` без полів каналу, вмикаються лише `slate-api`, `slate-worker` і `slate-address.timer`, а `slate-telegram` вимкнено. Наявне встановлення з `SLATE_CHAT_CHANNEL=telegram` після оновлення нічого не міняє.
+Без `--channel` канал береться з наявного `slate.env`; його нема чи `SLATE_CHAT_CHANNEL` порожній — зовнішнього каналу нема: новий файл має закоментований `# SLATE_CHAT_CHANNEL=` без полів каналу, вмикаються лише `slate-api`, `slate-worker`, `slate-address.timer` і `slate-torrserver-watch.timer`, а `slate-telegram` вимкнено. Наявне встановлення з `SLATE_CHAT_CHANNEL=telegram` після оновлення нічого не міняє. З `SLATE_CHAT_CHANNEL=notificator` команда нічого не змінює й радить `slate setup telegram` ([chat.md](chat.md#перехід-з-notificator)).
 
 ## Вивід
 
@@ -23,7 +23,7 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 | № | Крок | Звідки | Порт | Як перевіряється, що готово |
 |---|---|---|---|---|
-| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate й `slate-address.timer` (стежить за IP сервера, [stream.md](stream.md)) | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
+| 1 | Користувач `slate`, `/etc/slate/slate.env`, юніти slate, `slate-address.timer` (стежить за IP сервера, [stream.md](stream.md)) і `slate-torrserver-watch.timer` (перезапускає завислий TorrServer, див. нижче) | код slate (див. release.md) | — | виконується щоразу, безпечний до повтору |
 | 2 | PostgreSQL, роль і база `slate` | пакет `postgresql` | 5432 | пакет є й у `slate.env` є `SLATE_DATABASE_URL` |
 | 3 | FFmpeg | пакет `ffmpeg` | — | пакет є |
 | 4 | MKVToolNix | пакет `mkvtoolnix` | — | пакет є |
@@ -63,7 +63,21 @@ sudo slate install --channel telegram   # або notificator; без --channel �
 
 ## `--slate-only`
 
-`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (їх перезапускає `slate setup` наприкінці, крок `launch`); єдиний виняток — `slate-address.timer`, він стартує одразу (див. release.md).
+`slate install --slate-only` — лише крок 1 (користувач, `slate.env`, юніти slate), без мережі й apt. Його використовує `infra/release/check-units.sh`. Юніти вмикає, але не запускає (їх перезапускає `slate setup` наприкінці, крок `launch`); єдиний виняток — `slate-address.timer` і `slate-torrserver-watch.timer`, вони стартують одразу (див. release.md).
+
+## Завислий TorrServer
+
+Бібліотека TorrServer іноді зациклюється й тримає процесор, хоча нічого не качає й не віддає; `Restart=on-failure` не допомагає, бо процес не падає. `slate-torrserver-watch.timer` (через 2 хв після старту й далі щохвилини) запускає `python -m bootstrap.watch_torrserver` від root і перезапускає `torrserver.service` (`systemctl try-restart`), коли виконано все разом:
+
+- процес TorrServer бере щонайменше половину ядра (`BUSY_CORES = 0.5`) кожну хвилину протягом 5 хв (`BUSY_FOR`); навантаження — приріст процесорного часу з `/proc/<pid>/stat` за хвилину між запусками;
+- у списку роздач TorrServer (`POST /torrents`, `list`) жодної активної: стан 0–3 (додано, метадані, прогрів, віддає). Стрім, прогрів і перевірка пошуку роблять роздачу активною; закрита й лише в базі — ні;
+- перед самим перезапуском список питається ще раз: роздача ожила — перезапуску нема.
+
+Усе інше скидає відлік 5 хв: є активна роздача, навантаження впало нижче половини ядра, TorrServer не віддав список (невідомо, чи хтось дивиться), службу зупинено чи перезапущено. Зупинену вручну службу таймер не запускає. Перезапуск не чіпає базу TorrServer: збережені роздачі лишаються у списку. 5 хв і половина ядра — початкові значення, на інших серверах не міряні (у простої вся тестова VM брала ~0,05 ядра, із завислим TorrServer ~1,5); міняються в `app/application/torrserver_watch.py`.
+
+Кожен перезапуск пишеться в журнал: `journalctl -u slate-torrserver-watch.service`, рядок «TorrServer завис: 1.5 ядра процесора 5 хв 0 с поспіль, активних роздач нема; перезапускаю torrserver.service» (причина, навантаження, тривалість). Відлік лежить у `/var/lib/slate-torrserver-watch/state.json`.
+
+Права: перевірка працює від root окремим юнітом, як `slate-address`. `slate-api` і `slate-worker` лишаються від користувача `slate` без sudo, polkit і додаткових прав — керувати службами вони не можуть. `slate install` ставить таймер і на новий сервер, і поверх наявної версії (юніти замінюються тим самим текстом, повтор нічого не змінює); після `slate update` зі старішої версії запусти `slate install` ще раз.
 
 ## Перевірка
 

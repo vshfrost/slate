@@ -1,0 +1,598 @@
+"""Кроки для features/board_waitlist.feature: лист очікування борди через HTTP, спільний із Telegram."""
+
+import socket
+from collections.abc import Iterator
+from dataclasses import dataclass, field
+from datetime import UTC, datetime
+from typing import Any
+from uuid import UUID
+
+import pytest
+from pydantic import SecretStr
+from pytest_bdd import given, parsers, scenarios, then, when
+from starlette.testclient import TestClient
+
+from application.ports.media import TitleMatch, WorkDetails
+from application.ports.searches import SearchRow
+from application.ports.viewing import View
+from application.ports.waitlist import Offer, WaitEntry
+from application.waitlist.fulfil import FulfilWait
+from bootstrap.api import container_of, create_app
+from bootstrap.container import Container
+from bootstrap.settings import Settings
+from domain.identity.access import Action
+from domain.identity.ids import UserId
+from domain.works.work import Work
+from infrastructure.jobs.queue import PostgresJobQueue
+from tests.support.clock import FakeClock
+from tests.support.messenger import FakeMessenger
+from tests.support.posters import FakePosters
+from tests.support.search import FakeCatalog
+from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
+
+scenarios("features/board_waitlist.feature")
+
+_USER = UserId(UUID(int=1))
+_ADDED = datetime(2025, 12, 1, 10, 0, tzinfo=UTC)
+POSTER = "https://image.tmdb.org/t/p/w500/inception.jpg"
+
+
+@dataclass
+class World:
+    client: TestClient
+    container: Container
+    clock: FakeClock
+    catalog: FakeCatalog
+    channel: FakeMessenger
+    response: Any = None
+    entries: dict[str, UUID] = field(default_factory=dict)  # назва → id запису листа
+    offers: dict[str, UUID] = field(default_factory=dict)  # назва → id пропозиції
+    works: dict[str, UUID] = field(default_factory=dict)
+    counter: int = 0
+
+    def next_id(self) -> UUID:
+        self.counter += 1
+        return UUID(int=0xB000 + self.counter)
+
+    def call(self, function: Any) -> Any:
+        return self.client.portal.call(function)  # type: ignore[union-attr]
+
+
+@pytest.fixture
+def catalog() -> FakeCatalog:
+    return FakeCatalog()
+
+
+@pytest.fixture
+def world(
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+) -> Iterator[World]:
+    # Зовнішні сервіси — фейки: мережі в BDD нема.
+    streamer, downloads, channel = FakeStreamer(clock), FakeDownloads(), FakeMessenger()
+    monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: catalog)
+    monkeypatch.setattr("bootstrap.container.TorrServer", lambda **_: streamer)
+    monkeypatch.setattr(
+        "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
+    )
+    monkeypatch.setattr("bootstrap.container.HttpPosters", lambda **_: FakePosters())
+    monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
+    monkeypatch.setattr("bootstrap.container.build_messenger", lambda *_: channel)
+    monkeypatch.setattr(socket, "gethostname", lambda: "slate-box")
+    settings = Settings(
+        environment="test",
+        database_url=SecretStr(database_url),
+        lan_ip="192.168.1.20",
+        chat_channel="telegram",
+        telegram_bot_token=SecretStr("123456:bot-token-for-bdd"),
+        telegram_chat_id="-1001234567890",
+    )
+    app = create_app(settings)
+    with TestClient(app, base_url="http://192.168.1.20:8000") as client:
+        yield World(client, container_of(app), clock, catalog, channel)
+
+
+def _row(res: str, source: str) -> SearchRow:
+    return SearchRow(
+        title=f"Matrix.1999.{res}.{source}",
+        link=f"http://prowlarr.invalid/{res}.torrent",
+        indexer="Toloka",
+        size=40 * 1024**3,
+        seeders=12,
+        res=res,
+        source=source,
+        hdr="",
+        ua=True,
+        advice="🟢 стрім",
+        info_hash=info_hash_of(f"{res}-{source}"),
+    )
+
+
+def _save(
+    world: World,
+    title: str,
+    *,
+    year: int | None,
+    season: int | None = None,
+    poster: str | None = None,
+    offer: Offer | None = None,
+    tmdb_id: int | None = None,
+    kind: str = "movie",
+) -> None:
+    entry_id = world.next_id()
+
+    async def add() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.waitlist.add(
+                WaitEntry(
+                    id=entry_id,
+                    kind="tv" if kind == "tv" else "movie",
+                    tmdb_id=tmdb_id or 5000 + len(world.entries),
+                    ua=title,
+                    en=title,
+                    year=year,
+                    season=season,
+                    added_at=_ADDED.replace(day=1 + len(world.entries)),
+                    offer=offer,
+                    user_id=_USER,
+                    poster=poster,
+                )
+            )
+            await tx.commit()
+
+    world.call(add)
+    world.entries[title] = entry_id
+    if offer is not None:
+        world.offers[title] = offer.id
+
+
+# --- Дано ---
+
+
+@given(parsers.parse('у листі очікування є "{title}" {year:d} з постером "{poster}"'))
+def waiting_with_poster(world: World, title: str, year: int, poster: str) -> None:
+    _save(world, title, year=year, poster=poster)
+
+
+@given(parsers.parse('у листі очікування є серіал "{title}" сезон {season:d}'))
+def waiting_series(world: World, title: str, season: int) -> None:
+    _save(world, title, year=2024, season=season, kind="tv")
+
+
+@given(
+    parsers.parse(
+        'у листі очікування знайдено "{title}" {year:d}: роздача "{res}" "{source}"'
+    )
+)
+def found(world: World, title: str, year: int, res: str, source: str) -> None:
+    offer = Offer(id=world.next_id(), rows=(_row(res, source),))
+    _save(world, title, year=year, offer=offer, tmdb_id=603)
+
+
+@given(
+    parsers.parse(
+        'у листі очікування знайдено "{title}" {year:d}: роздача "{res}" "{source}" з постером'
+    )
+)
+def found_with_poster(
+    world: World, title: str, year: int, res: str, source: str
+) -> None:
+    offer = Offer(id=world.next_id(), rows=(_row(res, source),))
+    _save(world, title, year=year, offer=offer, tmdb_id=603, poster=POSTER)
+
+
+@given(
+    parsers.parse(
+        'каталог пропонує "{title}" {year:d} з id {tmdb_id:d} і постером "{poster}"'
+    )
+)
+def catalog_offers(
+    world: World, title: str, year: int, tmdb_id: int, poster: str
+) -> None:
+    world.catalog.options[title, "en-US"] = [
+        TitleMatch(tmdb_id=tmdb_id, kind="movie", title=title, poster=poster, year=year)
+    ]
+    world.catalog.works[tmdb_id] = WorkDetails(ua="", en=title, year=year)
+
+
+@given(
+    parsers.parse(
+        'каталог пропонує два схожі твори "{query}": {first_year:d} з id {first_id:d} і {second_year:d} з id {second_id:d}'
+    )
+)
+def catalog_choices(
+    world: World,
+    query: str,
+    first_year: int,
+    first_id: int,
+    second_year: int,
+    second_id: int,
+) -> None:
+    world.catalog.options[query, "en-US"] = [
+        TitleMatch(tmdb_id=first_id, kind="movie", title=query, year=first_year),
+        TitleMatch(tmdb_id=second_id, kind="movie", title=query, year=second_year),
+    ]
+
+
+@given(parsers.parse('каталог не знає "{query}"'))
+def catalog_unknown(world: World, query: str) -> None:
+    world.catalog.options[query, "en-US"] = []
+
+
+@given("каталог недоступний")
+def catalog_down(world: World) -> None:
+    world.catalog.down = True
+
+
+def _add_work(
+    world: World, title: str, year: int, tmdb_id: int, *, with_view: bool = True
+) -> None:
+    work_id = world.next_id()
+
+    async def add() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.works.add(
+                Work(id=work_id, kind="movie", title=title, year=year, tmdb_id=tmdb_id)
+            )
+            if with_view:
+                await tx.viewing.add_view(
+                    View(
+                        id=world.next_id(),
+                        user_id=_USER,
+                        title=title,
+                        quality="1080p",
+                        tracker="Toloka",
+                        info_hash=info_hash_of(title),
+                        watched_at=_ADDED,
+                        series=False,
+                        work_id=work_id,
+                    )
+                )
+            await tx.commit()
+
+    world.call(add)
+    world.works[title] = work_id
+
+
+@given(parsers.parse('твір "{title}" {year:d} з id TMDB {tmdb_id:d} уже на стіні'))
+def work_on_wall(world: World, title: str, year: int, tmdb_id: int) -> None:
+    _add_work(world, title, year, tmdb_id)
+
+
+@given(parsers.parse('у твору "{title}" є копія постера'))
+def work_has_poster(world: World, title: str) -> None:
+    async def save() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.works.save_poster(world.works[title], b"full", b"small")
+            await tx.commit()
+
+    world.call(save)
+
+
+# --- Коли ---
+
+
+@when("відкривають лист очікування")
+def open_list(world: World) -> None:
+    world.response = world.client.get("/board/waitlist")
+
+
+@when(parsers.parse('питають лист про "{query}"'))
+def ask(world: World, query: str) -> None:
+    world.response = world.client.get(
+        "/board/waitlist/proposal", params={"query": query}
+    )
+
+
+@when(parsers.parse('підтверджують у листі "{query}" твір з id {tmdb_id:d}'))
+def confirm(world: World, query: str, tmdb_id: int) -> None:
+    world.response = world.client.post(
+        "/board/waitlist",
+        json={"query": query, "tmdb_id": tmdb_id, "kind": "movie"},
+    )
+
+
+@when(parsers.parse('прибирають "{title}" з листа'))
+def remove(world: World, title: str) -> None:
+    world.response = world.client.delete(f"/board/waitlist/{world.entries[title].hex}")
+
+
+@when("прибирають неіснуючий запис листа")
+def remove_missing(world: World) -> None:
+    world.response = world.client.delete(f"/board/waitlist/{UUID(int=99).hex}")
+
+
+@when("відкривають стіну")
+def open_wall(world: World) -> None:
+    world.response = world.client.get("/board/titles")
+
+
+@when(parsers.parse('відкривають картку "{title}"'))
+def open_card(world: World, title: str) -> None:
+    wall = world.client.get("/board/titles").json()["items"]
+    ids = [i["id"] for i in wall if i["title"] == title]
+    assert ids, f"на стіні нема «{title}»"
+    card_id = ids[0]
+    world.response = world.client.get(f"/board/titles/{card_id}")
+
+
+@when(parsers.parse('людина відповідає «Ще чекаємо» для "{title}"'))
+def keep(world: World, title: str) -> None:
+    world.response = world.client.post(
+        f"/board/waitlist/{world.entries[title].hex}/keep"
+    )
+
+
+def _press(world: World, title: str, action: str, number: int) -> None:
+    world.response = world.client.post(
+        f"/board/waitlist/{world.entries[title].hex}/rows/{number}",
+        json={"action": action},
+    )
+
+
+@when(parsers.parse('людина тисне «Стрімити» для "{title}"'))
+def stream(world: World, title: str) -> None:
+    _press(world, title, "stream", 1)
+
+
+@when(parsers.parse('людина тисне «Скачати» для "{title}"'))
+def download(world: World, title: str) -> None:
+    _press(world, title, "download", 1)
+
+
+@when(parsers.parse('людина тисне «Стрімити» для "{title}" роздачу {number:d}'))
+def stream_number(world: World, title: str, number: int) -> None:
+    _press(world, title, "stream", number)
+
+
+@when(parsers.parse('роздачу з листа для "{title}" додано'))
+def fulfilled(world: World, title: str) -> None:
+    """Задача стріму чи скачування вдалася: те, що вона робить із записом листа."""
+
+    async def run() -> None:
+        await FulfilWait(uow=world.container.unit_of_work)(
+            {"wait_id": world.entries[title].hex}
+        )
+
+    world.call(run)
+
+
+@when(parsers.parse('у Telegram підтверджують «Чекати» на "{title}" з id {tmdb_id:d}'))
+def telegram_confirm(world: World, title: str, tmdb_id: int) -> None:
+    async def run() -> None:
+        await world.container.search_desk.waiting.answer(
+            Action.WAIT_ADD,
+            {"t": tmdb_id, "k": "movie", "n": title, "u": str(_USER)},
+            _USER,
+        )
+
+    world.call(run)
+
+
+@when(parsers.parse('у Telegram тиснуть «Ще чекаємо» для "{title}"'))
+def telegram_keep(world: World, title: str) -> None:
+    async def run() -> None:
+        await world.container.handle_chat_click.wait_clicks.execute(
+            Action.WAIT_KEEP,
+            {"w": world.entries[title].hex, "o": world.offers[title].hex},
+            _USER,
+        )
+
+    world.call(run)
+
+
+@when("у Telegram відкривають /wait")
+def telegram_list(world: World) -> None:
+    world.channel.sent.clear()
+
+    async def run() -> None:
+        await world.container.handle_chat_click.wait_clicks.listing.show()
+
+    world.call(run)
+
+
+# --- Тоді ---
+
+
+@then(parsers.parse("відповідь {status:d}"))
+def status_is(world: World, status: int) -> None:
+    assert world.response.status_code == status, world.response.text
+
+
+@then(parsers.parse('відповідь 200 зі статусом "{status}"'))
+def status_field(world: World, status: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    assert world.response.json().get("status") == status, world.response.text
+
+
+def _list(world: World) -> list[dict[str, Any]]:
+    assert world.response.status_code == 200, world.response.text
+    items: list[dict[str, Any]] = world.response.json().get("items", [])
+    return items
+
+
+def _listed(world: World, title: str) -> dict[str, Any]:
+    found_items = [item for item in _list(world) if item.get("title") == title]
+    assert len(found_items) == 1, [item.get("title") for item in _list(world)]
+    return found_items[0]
+
+
+def _quoted(text: str) -> list[str]:
+    return [part.strip().strip('"') for part in text.split(",")]
+
+
+@then(parsers.parse("у списку по порядку: {titles}"))
+def list_order(world: World, titles: str) -> None:
+    assert [i.get("title") for i in _list(world)] == _quoted(titles)
+
+
+@then(parsers.parse('у "{title}" рік {year:d} і нема сезону, а додано "{at}"'))
+def list_year(world: World, title: str, year: int, at: str) -> None:
+    item = _listed(world, title)
+    assert item.get("year") == year
+    assert item.get("season") is None
+    assert item.get("added_at") == at
+
+
+@then(parsers.parse('у "{title}" сезон {season:d}'))
+def list_season(world: World, title: str, season: int) -> None:
+    assert _listed(world, title).get("season") == season
+
+
+@then(parsers.parse('постер "{title}" віддається з адреси листа'))
+def list_poster(world: World, title: str) -> None:
+    item = _listed(world, title)
+    assert item.get("poster") == f"/board/waitlist/{world.entries[title].hex}/poster"
+    image = world.client.get(item["poster"])
+    assert image.status_code == 200
+    assert image.content == f"image:{POSTER}".encode()
+
+
+def _proposal(world: World) -> dict[str, Any]:
+    assert world.response.status_code == 200, world.response.text
+    body: dict[str, Any] = world.response.json()
+    return body
+
+
+@then(parsers.parse('пропозиція: підтвердити "{title}" з id {tmdb_id:d}'))
+def proposal_confirm(world: World, title: str, tmdb_id: int) -> None:
+    body = _proposal(world)
+    assert body.get("status") == "confirm", body
+    assert (body["work"]["title"], body["work"]["tmdb_id"]) == (title, tmdb_id)
+
+
+@then(
+    parsers.parse('пропозиція: вибрати з варіантів, перший "{title}" з id {tmdb_id:d}')
+)
+def proposal_choose(world: World, title: str, tmdb_id: int) -> None:
+    body = _proposal(world)
+    assert body.get("status") == "choose", body
+    assert (body["options"][0]["title"], body["options"][0]["tmdb_id"]) == (
+        title,
+        tmdb_id,
+    )
+
+
+@then(parsers.parse('пропозиція не вдалась зі словами "{text}"'))
+def proposal_failed(world: World, text: str) -> None:
+    body = _proposal(world)
+    assert body.get("status") in ("unknown", "catalog_down"), body
+    assert text in body["message"]
+
+
+def _count(world: World) -> int:
+    async def read() -> int:
+        async with world.container.unit_of_work() as tx:
+            return len(await tx.waitlist.all())
+
+    return int(world.call(read))
+
+
+@then("у листі очікування нема записів")
+def waitlist_empty(world: World) -> None:
+    assert _count(world) == 0
+
+
+@then("у листі очікування один запис")
+def waitlist_one(world: World) -> None:
+    assert _count(world) == 1
+
+
+def _wall(world: World) -> list[dict[str, Any]]:
+    assert world.response.status_code == 200, world.response.text
+    items: list[dict[str, Any]] = world.response.json()["items"]
+    return items
+
+
+def _on_wall(world: World, title: str) -> dict[str, Any]:
+    matching = [i for i in _wall(world) if i["title"] == title]
+    assert len(matching) == 1, [i["title"] for i in _wall(world)]
+    return matching[0]
+
+
+def _badges(item: dict[str, Any]) -> set[str]:
+    names = {"found": "знайдено", "wishlist": "з листа"}
+    return {name for key, name in names.items() if item.get(key) is True}
+
+
+@then(parsers.parse('на стіні є "{title}" зі значками: {badges}'))
+def wall_badges(world: World, title: str, badges: str) -> None:
+    assert _badges(_on_wall(world, title)) == {b.strip() for b in badges.split(",")}
+
+
+@then(parsers.parse('на стіні є "{title}" без значка «з листа»'))
+def wall_not_from_list(world: World, title: str) -> None:
+    assert "з листа" not in _badges(_on_wall(world, title))
+    assert _on_wall(world, title).get("wishlist") is False
+
+
+@then(parsers.parse('"{title}" має значки: {badges}'))
+def has_badges(world: World, title: str, badges: str) -> None:
+    assert _badges(_on_wall(world, title)) == {b.strip() for b in badges.split(",")}
+
+
+@then(parsers.parse('на стіні нема "{title}"'))
+def not_on_wall(world: World, title: str) -> None:
+    assert title not in [i["title"] for i in _wall(world)]
+
+
+@then(parsers.parse('на стіні один тайтл "{title}"'))
+def one_on_wall(world: World, title: str) -> None:
+    assert [i["title"] for i in _wall(world)] == [title]
+    assert (
+        _on_wall(world, title)["poster"]
+        == f"/works/{world.works[title]}/poster?size=small"
+    )
+
+
+@then(parsers.parse('постер "{title}" на стіні віддається з адреси листа'))
+def wall_poster(world: World, title: str) -> None:
+    expected = f"/board/waitlist/{world.entries[title].hex}/poster"
+    assert _on_wall(world, title)["poster"] == expected
+
+
+@then("у журналі додавань нічого нема")
+def journal_empty(world: World) -> None:
+    async def read() -> int:
+        async with world.container.unit_of_work() as tx:
+            return len(await tx.wall.additions())
+
+    assert world.call(read) == 0
+
+
+@then(parsers.parse('у картці знайдено одну роздачу "{quality}"'))
+def card_found(world: World, quality: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    card = world.response.json().get("found")
+    assert card is not None, world.response.text
+    assert [(row["n"], row["quality"]) for row in card["rows"]] == [(1, quality)]
+    assert card["id"] in {entry.hex for entry in world.entries.values()}
+
+
+def _jobs(world: World, kind: str) -> list[dict[str, Any]]:
+    async def read() -> list[dict[str, Any]]:
+        queue = PostgresJobQueue(world.container.engine, world.clock, only=(kind,))
+        found_jobs: list[dict[str, Any]] = []
+        claimed = []
+        while (job := await queue.claim("peek")) is not None:
+            found_jobs.append(dict(job.payload))
+            claimed.append(job)
+        for job in claimed:
+            await queue.requeue(job.id, attempt=job.attempts)
+        return found_jobs
+
+    return world.call(read)  # type: ignore[no-any-return]
+
+
+@then(parsers.parse('задача "{kind}" знає запис листа "{title}"'))
+def job_knows_entry(world: World, kind: str, title: str) -> None:
+    payloads = _jobs(world, kind)
+    assert [p.get("wait_id") for p in payloads] == [world.entries[title].hex]
+
+
+@then(parsers.parse('у відповіді Telegram немає "{title}"'))
+def telegram_lacks(world: World, title: str) -> None:
+    assert world.channel.sent, "список не надіслано"
+    assert all(title not in message.text for message in world.channel.sent)

@@ -4,12 +4,13 @@ from datetime import timedelta
 
 import pytest
 from anyio.from_thread import BlockingPortal
-from pydantic import AnyHttpUrl, SecretStr
+from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.chat import replies
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.remove import DownloadClicks
 from application.download.watch import READY_JOB, WatchDownload, ready_payload
@@ -90,6 +91,7 @@ def chat(
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
         log_view=watched_parts(uow, messenger, clock, ids).log,
+        find_question=FindQuestion(uow=uow, questioner=messenger, clock=clock),
         series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
@@ -363,10 +365,6 @@ def runs_old_refresh(
         Settings(
             environment="test",
             database_url=SecretStr(engine.url.render_as_string(hide_password=False)),
-            chat_token=SecretStr("chat-token-for-bdd-0001"),
-            notificator_url=AnyHttpUrl("http://notificator:8781"),
-            notificator_token=SecretStr("client-token-for-bdd-0002"),
-            chat_callback_url=AnyHttpUrl("http://app:8000/chat/action"),
         )
     )
     try:

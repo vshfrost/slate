@@ -102,8 +102,8 @@ def version(config: dict[str, Any], version: str) -> None:
 
 
 @given(parsers.parse("межа скачувань {gb:d} ГБ"))
-def limit(config: dict[str, Any], gb: int) -> None:
-    config["download_limit_gb"] = gb
+def limit(world: World, gb: int) -> None:
+    _change_settings(world, {"download_limit_gb": gb})
 
 
 @given(parsers.parse("вільно на диску {gb:d} ГБ"))
@@ -325,7 +325,19 @@ def settings_are(world: World, datatable: list[list[str]]) -> None:
     _, row = datatable
     shown = world.body()["settings"]
     yes = {"так": True, "ні": False}
-    assert shown == {
+    # Ліміт місця й профіль телевізора теж у відповіді (їх перевіряє board_settings.feature).
+    assert {"download_limit_gb", "tv_dolby_vision", "tv_max_mbps"} <= shown.keys()
+    assert {
+        key: shown[key]
+        for key in (
+            "disabled_trackers",
+            "wait_times",
+            "series_times",
+            "timezone",
+            "remux",
+            "remux_dv",
+        )
+    } == {
         "disabled_trackers": [] if row[0] == "немає" else row[0].split(", "),
         "wait_times": row[1].split(),
         "series_times": row[2].split(),

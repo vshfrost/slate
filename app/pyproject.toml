@@ -2,7 +2,7 @@
 [project]
 name = "slate"
 version = "0.0.0"
-description = "Застосунок, яким керують із групи Telegram через двобічний шлюз notificator"
+description = "Застосунок, яким керують із борди та власного бота Telegram"
 license = "GPL-3.0-only"
 requires-python = ">=3.14,<3.15"
 dependencies = [

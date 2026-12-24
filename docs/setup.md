@@ -42,7 +42,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, `SLATE_PROWLARR_PROXY_PORT`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
-| `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс (часова зона й `SLATE_REMUX_DV_CONVERT` після першого оновлення переносяться в базу) | `SLATE_TIMEZONE`, `SLATE_DOWNLOAD_LIMIT_GB`, `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`, `SLATE_REMUX_DV_CONVERT` |
+| `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс; питає те саме, що й раніше, але пише ці п'ять значень **в базу** ([нижче](#налаштування-в-базі)), а не у `slate.env`; типові відповіді бере з бази | у базі: `SLATE_TIMEZONE`→`timezone`, `SLATE_DOWNLOAD_LIMIT_GB`→`download_limit_gb`, `SLATE_TV_DOLBY_VISION`→`tv_dolby_vision`, `SLATE_TV_MAX_MBPS`→`tv_max_mbps`, `SLATE_REMUX_DV_CONVERT`→`remux_dv` |
 | `lid` | лише на ноутбуці: «Не засинати, коли закрита кришка?» | `SLATE_LID_IGNORE` |
 | `import` | лише `slate setup import`: перенесення даних старого агента ([import.md](import.md)) | — |
 | `launch` | останній: перезапускає служби slate з новими налаштуваннями й показує підсумок для ТВ | — |
@@ -68,7 +68,7 @@ slate працює без Telegram: борда й API не потребують 
   як підключити пізніше, нічого не пише в `slate.env` і йде до наступного кроку; `slate-telegram` не запускається.
 - `slate setup telegram` не питає «Підключити?», а відразу просить токен і групу. Після нього Telegram — другий канал поруч із бордою:
   пишеться `SLATE_CHAT_CHANNEL=telegram`, а `slate setup launch` вмикає `slate-telegram` на старт при завантаженні й запускає її.
-  Канал один: якщо був notificator, його замінює Telegram.
+  Старий `slate.env` з `SLATE_CHAT_CHANNEL=notificator` крок переводить на Telegram ([chat.md](chat.md#перехід-з-notificator)).
 - Telegram уже підключений (є токен і група) → загальний прохід крок пропускає без питання, `slate.env` не змінюється.
 - `--answers`: `{"telegram:connect": true, "SLATE_TELEGRAM_BOT_TOKEN": "…"}`; без `telegram:connect` загальний прохід Telegram пропускає.
 
@@ -83,11 +83,11 @@ slate працює без Telegram: борда й API не потребують 
 2. `SLATE_API_HOST=0.0.0.0`: API слухає всі адреси, тому зміна IP сервера не потребує нового прив'язування. Пускає лише ufw
    (правило тільки для `SLATE_LAN_CIDR`; вимкнений ufw лишається вимкненим) і перевірка нижче.
 3. Перевірка `Host` (на кожен запит, включно з `/healthz`): дозволені `localhost`, `127.0.0.1`, `SLATE_LAN_IP`, ім'я сервера
-   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому) і хост `SLATE_CHAT_CALLBACK_URL`. Решта → `403`,
+   (`hostname` і `hostname.local`), імена з `SLATE_ALLOWED_HOSTS` (через кому). Решта → `403`,
    `code=host_not_allowed`. Так сторінка чужого сайту не дістане API через підміну DNS.
 4. Перевірка `Origin`: запит, що щось змінює (не `GET`/`HEAD`/`OPTIONS`), із заголовком `Origin` від чужого імені чи `null` → `403`,
-   `code=origin_not_allowed`. Запит без `Origin` (notificator, плагін Jellyfin) проходить, але `/chat/*` і `/jellyfin/webhook`
-   і далі вимагають свій токен; відкритий лише `/healthz`.
+   `code=origin_not_allowed`. Запит без `Origin` (плагін Jellyfin) проходить, але `/jellyfin/webhook`
+   і далі вимагає свій токен.
 5. Усі помилки API мають одне тіло `{code, message, field_errors, correlation_id}` (і 404/405 від самого фреймворку): без ключів,
    лінків трекерів, шляхів і внутрішніх повідомлень.
 6. IP сервера змінився → `slate-address.timer` оновлює `SLATE_LAN_IP`, додає правило ufw на порт API для нової мережі й
@@ -205,7 +205,7 @@ slate працює без Telegram: борда й API не потребують 
 7. Окремий `slate setup telegram` наприкінці радить `slate setup launch`: решта служб читає нові налаштування лише після
    перезапуску.
 8. Три спроби без команди → помилка з порадою `slate setup telegram`; у бота задано webhook → `getUpdates` відповідає 409,
-   майстер просить зняти webhook (`deleteWebhook`). Канал notificator майстер не налаштовує.
+   майстер просить зняти webhook (`deleteWebhook`).
 
 ## Крок `jellyfin`
 
@@ -335,7 +335,7 @@ Jellyfin міняє пароль двома запитами: скидання (
 
 ## Налаштування в базі
 
-`slate.env` змінює лише root, а API працює від `slate` і писати туди не може. Тому шість налаштувань пошуку й перегляду
+`slate.env` змінює лише root, а API працює від `slate` і писати туди не може. Тому дванадцять налаштувань пошуку й перегляду
 живуть у таблиці `settings` і діють без перезапуску (`application/settings/`):
 
 | Ключ у базі | Було в `slate.env` | Типове |
@@ -346,17 +346,38 @@ Jellyfin міняє пароль двома запитами: скидання (
 | `remux_dv` | `SLATE_REMUX_DV_CONVERT` | `false` |
 | `remux` | немає (авторемукс працював, коли задано теку скачувань) | `true` |
 | `disabled_trackers` | немає | порожньо: усі трекери ввімкнені |
+| `download_limit_gb` | `SLATE_DOWNLOAD_LIMIT_GB` | `70` (ціле > 0) |
+| `tv_dolby_vision` | `SLATE_TV_DOLBY_VISION` | `true` |
+| `tv_max_mbps` | `SLATE_TV_MAX_MBPS` | `150` (ціле > 0) |
+| `languages` | немає (у `slate.env` не задаються) | `uk`, `ru` |
+| `min_quality` | немає (у `slate.env` не задається) | `1080p` |
+| `screeners` | немає (у `slate.env` не задаються) | `false` |
+
+- `languages` — мови пошуку за порядком, коди ISO 639-1 (`uk`, `ru`, `en`…). Довгий код (`ukr`) стає коротким (`uk`), повтор
+  прибирається, порядок зберігається. Порожній список чи невідомий код — відмова з поясненням, у базі лишається старе.
+- `min_quality` — `4K`, `1080p` чи `720p`; інше — відмова з поясненням. `screeners` — `true` чи `false`.
+- Ці три значення лише зберігаються й редагуються (форма в кабінеті, `PUT /board/settings`). Пошук мов не читає ([search.md](search.md)),
+  а якість і екранки — пошук і лист очікування — почнуть читати наступні задачі: до них налаштування нічого в пошуку не змінюють.
+- Старий агент шукав чотирма мовами, тож `slate setup import` ([import.md](import.md#мови-пошуку)) записує `uk`, `ru`, `en`, `es`,
+  коли списку мов у базі ще нема.
 
 - Воркер при кожному старті додає в базу ключі, яких там ще нема, зі значень `slate.env` (`bootstrap/settings_seed.py`).
   Перший старт після оновлення так переносить чинні значення, і поведінка не міняється. Ключ, що вже є в базі,
   не перезаписується: далі діє база.
-- Тому правка `SLATE_TIMEZONE`, `SLATE_SERIES_CHECK_TIMES` чи `SLATE_REMUX_DV_CONVERT` у `slate.env` (і повторний
-  `slate setup params`) уже нічого не змінює для розкладів і ремуксу. Змінюй значення в базі: формою в кабінеті
-  борди ([web.md](web.md#налаштування-пошуку-й-перегляду)) чи `SettingsDesk.change`.
-- Значення перевіряється до запису: час `ГГ:ХХ`, зона з бази IANA, прапорець — лише `true`/`false`, трекери — список
-  назв. Неправильне → `InvalidValue` з поясненням, нічого не змінюється (запит приймається цілком чи не приймається).
+- Тому правка цих ключів (`SLATE_TIMEZONE`, `SLATE_SERIES_CHECK_TIMES`, `SLATE_REMUX_DV_CONVERT`, `SLATE_DOWNLOAD_LIMIT_GB`,
+  `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`) у `slate.env` уже нічого не змінює. Змінюй значення в базі: формою в
+  кабінеті борди ([web.md](web.md#налаштування-пошуку-й-перегляду)) чи `slate setup params`.
+- `slate setup params` пише в базу сам (`bootstrap/setup_settings.py`: адреса бази — `SLATE_DATABASE_URL` зі `slate.env`,
+  перед записом база доводиться до останньої міграції). Питання, їхні типові відповіді й «80% вільного місця» на малому
+  диску ті самі; база не відповіла — помилка кроку без адреси бази. Загальний прохід вважає крок налаштованим, коли
+  всі п'ять значень уже є в базі (чи у файлі).
+- Нові значення діють без перезапуску: пошук, скачування, `.torrent` і лист очікування читають ліміт і профіль ТВ
+  з бази щоразу (`application/settings/profile.py`). Ліміт менший за вже зайняте нічого не видаляє: нові скачування
+  отримують відмову, поки місця не стане. Уже надісланий результат пошуку не перераховується.
+- Значення перевіряється до запису: час `ГГ:ХХ`, зона з бази IANA, прапорець — лише `true`/`false`, ліміт і бітрейт —
+  лише ціле число більше нуля (не `0`, не від'ємне, не `2.5`, не текст), трекери — список назв. Неправильне → `InvalidValue` з поясненням, нічого не змінюється (запит приймається цілком чи не приймається).
 - `SLATE_TIMEZONE` зону дат у `/watched`, `/log` і `/series` досі задає сам: у базі зона лише для розкладів.
-- Ліміт місця, профіль ТВ, адреси й ключі лишаються в `slate.env`.
+- Адреси, ключі, токени й теки лишаються в `slate.env`; `infra/.env.example` не має ключів, що живуть у базі.
 
 ## Без розмови (тести)
 

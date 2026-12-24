@@ -29,7 +29,10 @@ from domain.releases.seasons import season_of
 from domain.releases.stream_title import WorkNames
 from domain.search.releases import other_language
 from domain.series.updates import plain_title
+from domain.settings.values import LANGUAGES
 
+# Мови, якими шукав старий агент; стають мовами пошуку, коли власного списку в базі ще нема.
+LEGACY_LANGUAGES = ["uk", "ru", "en", "es"]
 _NAMESPACE = uuid5(NAMESPACE_URL, "slate:torrserver-agent")
 
 
@@ -94,6 +97,7 @@ class ImportLegacy:
             series = await self._series(tx, data.series, skipped)
             added = _tally([await tx.waitlist.add(e) for e in waiting])
             samples = await self._samples(tx, data)
+            await tx.settings.add_missing({LANGUAGES: LEGACY_LANGUAGES})
             # Після записів історії: перенесені й наявні без твору доповнюються разом.
             linked = await self.old_works.link(tx, found)
             await tx.commit()

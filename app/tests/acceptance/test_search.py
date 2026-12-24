@@ -20,6 +20,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DownloadClicks
@@ -86,8 +87,10 @@ from tests.support.jellyfin_catalog import (
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.posters import FakePosters
+from tests.support.profile import limit_profile, search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
+from tests.support.title_notes import played_notes
 from tests.support.torrents import (
     FakeDownloads,
     FakeProbe,
@@ -103,6 +106,11 @@ from tests.support.wikidata import FakeWikidata
 
 scenarios(
     "features/search_two_languages.feature",
+    "features/search_language_list.feature",
+    "features/search_min_quality.feature",
+    "features/search_screeners.feature",
+    "features/search_title_language.feature",
+    "features/search_file_language.feature",
     "features/search_trackers.feature",
     "features/search_jellyfin_catalog.feature",
     "features/search_wikidata.feature",
@@ -194,20 +202,69 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Container:
     Збирається при першому зверненні, тож крок із налаштуванням має йти раніше.
     """
     # Обовʼязкові налаштування: ці сценарії за ними нікуди не ходять.
-    for name, value in (
-        ("DATABASE_URL", "postgresql+psycopg://app:app@localhost:5432/app"),
-        ("CHAT_TOKEN", "chat-token-for-bdd-0001"),
-        ("NOTIFICATOR_URL", "http://notificator:8781"),
-        ("NOTIFICATOR_TOKEN", "client-token-for-bdd-0002"),
-        ("CHAT_CALLBACK_URL", "http://app:8000/chat/action"),
-    ):
-        monkeypatch.setenv(f"SLATE_{name}", value)
+    monkeypatch.setenv(
+        "SLATE_DATABASE_URL", "postgresql+psycopg://app:app@localhost:5432/app"
+    )
     return build_container(Settings())
 
 
-@given(parsers.parse('в налаштуваннях сервера SLATE_{name}="{value}"'))
-def server_setting(monkeypatch: pytest.MonkeyPatch, name: str, value: str) -> None:
-    monkeypatch.setenv(f"SLATE_{name}", value)
+@pytest.fixture
+def settings_desk(uow: UnitOfWorkFactory, clock: FakeClock) -> SettingsDesk:
+    return SettingsDesk(uow=uow, clock=clock)
+
+
+@given(parsers.parse("в кабінеті ліміт скачувань {gb:d} ГБ"))
+@when(parsers.parse("в кабінеті ліміт скачувань змінено на {gb:d} ГБ"))
+def cabinet_limit(portal: BlockingPortal, settings_desk: SettingsDesk, gb: int) -> None:
+    portal.call(settings_desk.change, {"download_limit_gb": gb})
+
+
+@given("в кабінеті Dolby Vision телевізора вимкнено")
+@when("в кабінеті Dolby Vision телевізора вимкнено")
+def cabinet_dv_off(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"tv_dolby_vision": False})
+
+
+@given(parsers.parse("в кабінеті найбільший бітрейт телевізора {mbps:d} Мбіт/с"))
+@when(
+    parsers.parse("в кабінеті найбільший бітрейт телевізора змінено на {mbps:d} Мбіт/с")
+)
+def cabinet_mbps(
+    portal: BlockingPortal, settings_desk: SettingsDesk, mbps: int
+) -> None:
+    portal.call(settings_desk.change, {"tv_max_mbps": mbps})
+
+
+@given(parsers.re(r"в кабінеті мови пошуку (?P<codes>.+)$"))
+@when(parsers.re(r"в кабінеті мови пошуку змінено на (?P<codes>.+)$"))
+def cabinet_languages(
+    portal: BlockingPortal, settings_desk: SettingsDesk, codes: str
+) -> None:
+    portal.call(settings_desk.change, {"languages": _quoted(codes)})
+
+
+@given(parsers.parse('в кабінеті найнижча якість "{quality}"'))
+@when(parsers.parse('в кабінеті найнижча якість змінено на "{quality}"'))
+def cabinet_min_quality(
+    portal: BlockingPortal, settings_desk: SettingsDesk, quality: str
+) -> None:
+    portal.call(settings_desk.change, {"min_quality": quality})
+
+
+@given("в кабінеті екранки ввімкнено")
+@when("в кабінеті екранки ввімкнено")
+def cabinet_screeners_on(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"screeners": True})
+
+
+@when("в кабінеті екранки вимкнено")
+def cabinet_screeners_off(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"screeners": False})
+
+
+@then("жодну роздачу не перевірено")
+def nothing_checked(streamer: FakeStreamer) -> None:
+    assert streamer.added == []
 
 
 @pytest.fixture
@@ -217,9 +274,11 @@ def check_file(
     probe: FakeProbe,
     owned: OwnedLookup,
     clock: FakeClock,
+    settings_desk: SettingsDesk,
 ) -> CheckFile:
     return replace(
         server.search_check.check_file,
+        **search_profile(settings_desk),
         streamer=streamer,
         probe=probe,
         owned=owned,
@@ -319,6 +378,7 @@ def chat(
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
         log_view=watched_parts(uow, messenger, clock, ids).log,
+        find_question=FindQuestion(uow=uow, questioner=messenger, clock=clock),
         series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
@@ -386,6 +446,7 @@ def clicks(
 @pytest.fixture
 def run_search(
     server: Container,
+    settings_desk: SettingsDesk,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     index: FakeIndex,
@@ -398,6 +459,7 @@ def run_search(
         server.run_search,
         uow=uow,
         index=EnabledTrackers(index=index, settings=SettingsDesk(uow=uow, clock=clock)),
+        **search_profile(settings_desk),
         catalog=catalog,
         messenger=messenger,
         clock=clock,
@@ -468,7 +530,7 @@ def tmdb_knows(
     catalog: FakeCatalog, title: str, language: str, other: str, poster: str
 ) -> None:
     catalog.matches[title, language] = TitleMatch(
-        tmdb_id=1, kind="movie", title=other, poster=poster
+        tmdb_id=1, kind="movie", title=other, poster=poster, imdb_id="tt1"
     )
 
 
@@ -852,7 +914,7 @@ def prowlarr_many(index: FakeIndex, query: str, count: int) -> None:
 def prowlarr_long_names(index: FakeIndex, query: str, count: int) -> None:
     index.releases[query] = [
         FoundRelease(
-            title=f"Дуже довга назва {'роздачі ' * 20}v{n}",
+            title=f"Дуже довга назва {'роздачі ' * 20}1080p v{n}",
             indexer="Toloka",
             link=f"long{n}",
             size=10 * GB,
@@ -879,7 +941,7 @@ def searches(
     jobs: SearchJobs,
     message: str,
 ) -> None:
-    portal.call(chat.execute, ChatPerson("1002"), message)
+    portal.call(chat.execute, ChatPerson("1002"), f"/find {message}")
     job = portal.call(queue.claim, "test")
     assert job is not None, "задачі пошуку нема в черзі"
     assert job.kind == SEARCH_JOB
@@ -897,7 +959,7 @@ def searches_again(
     message: str,
 ) -> None:
     """У черзі лишилися задачі першого пошуку (перевірка роздач): береться саме задача пошуку."""
-    portal.call(chat.execute, ChatPerson("1002"), message)
+    portal.call(chat.execute, ChatPerson("1002"), f"/find {message}")
     job = portal.call(new_queue().claim, "test")
     while job is not None and job.kind != SEARCH_JOB:
         job = portal.call(new_queue().claim, "test")
@@ -935,6 +997,11 @@ def stored(portal: BlockingPortal, engine: AsyncEngine, links: str) -> None:
             return [row["link"] for (data,) in rows for row in data["rows"]]
 
     assert portal.call(read) == _quoted(links)
+
+
+@then(parsers.parse('надісланий результат досі містить "{fragment}"'))
+def sent_result_has(messenger: FakeMessenger, fragment: str) -> None:
+    assert fragment in _result_now(messenger)
 
 
 @then(parsers.parse('результат містить "{fragment}"'))
@@ -1181,6 +1248,40 @@ def clicks_under_message(
     found = [b for b in _last_keyboard(messenger) if b.text == label]
     assert found, f"кнопки «{label}» під повідомленням нема"
     _click(portal, clicks, found[0])
+
+
+@given(parsers.parse("людина натискає номер {number:d} відсіяної роздачі"))
+@when(parsers.parse("людина натискає номер {number:d} відсіяної роздачі"))
+def clicks_hidden_number(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    number: int,
+) -> None:
+    """Номера в видачі нема, але кнопка зі старого повідомлення ще працює: вона несе місце роздачі."""
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    _click(
+        portal,
+        clicks,
+        Button(str(number), Action.PICK, {"search": wait.args["search"], "n": number}),
+    )
+
+
+@when(parsers.parse('людина натискає стару кнопку "{label}"'))
+def clicks_old_page_button(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    label: str,
+) -> None:
+    """«Інші варіанти» лишилися в старих повідомленнях: кнопка несе сторінку 2."""
+    assert label == "Інші варіанти"
+    wait = next(b for b in _last_keyboard(messenger) if b.action is Action.WAIT)
+    _click(
+        portal,
+        clicks,
+        Button(label, Action.PAGE, {"search": wait.args["search"], "page": 2}),
+    )
 
 
 @when(parsers.parse('людина двічі натискає кнопку "{label}"'))
@@ -1624,6 +1725,20 @@ def streams_release(
     run_stream()
 
 
+@when(parsers.parse("людина ставить відсіяну роздачу {number:d} на стрім"))
+def streams_hidden_release(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_stream: Callable[[], None],
+    number: int,
+) -> None:
+    wait = next(b for b in _buttons(messenger) if b.action is Action.WAIT)
+    args = {"search": wait.args["search"], "n": number}
+    _click(portal, clicks, Button(str(number), Action.STREAM, args))
+    run_stream()
+
+
 @when(parsers.parse('людина ставить роздачу на стрім з каналу "{channel}"'))
 def streams_release_from(
     portal: BlockingPortal,
@@ -1654,6 +1769,50 @@ def downloads_release_from(
 def history_channel(portal: BlockingPortal, engine: AsyncEngine, channel: str) -> None:
     rows = _rows(portal, engine, "SELECT to_jsonb(views) ->> 'channel' FROM views")
     assert [tuple(row) for row in rows] == [(channel,)]
+
+
+def _rewrite(
+    portal: BlockingPortal, engine: AsyncEngine, query: str, value: str
+) -> None:
+    async def run() -> None:
+        async with engine.begin() as conn:
+            result = await conn.execute(text(query), {"value": value})
+            assert result.rowcount == 1
+
+    portal.call(run)
+
+
+@given(parsers.parse('збережений пошук зроблено ще з каналу "{channel}"'))
+def search_from_channel(
+    portal: BlockingPortal, engine: AsyncEngine, channel: str
+) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE searches SET data ="
+        " jsonb_set(data, '{channel}', to_jsonb(CAST(:value AS text)))",
+        channel,
+    )
+
+
+@given(parsers.parse('задачу стріму в черзі поставлено ще з каналу "{channel}"'))
+def stream_job_from_channel(
+    portal: BlockingPortal, engine: AsyncEngine, channel: str
+) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE jobs SET payload ="
+        " jsonb_set(payload, '{channel}', to_jsonb(CAST(:value AS text)))"
+        " WHERE kind = 'stream' AND state = 'queued'",
+        channel,
+    )
+
+
+@then("в журналі єдиний запис без каналу")
+def history_without_channel(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    rows = _rows(portal, engine, "SELECT to_jsonb(views) ->> 'channel' FROM views")
+    assert [tuple(row) for row in rows] == [(None,)]
 
 
 @given("людина запускає стрім роздачі")
@@ -1817,6 +1976,7 @@ def journal_rows(portal: BlockingPortal, engine: AsyncEngine, journal: str) -> N
 @pytest.fixture
 def run_download(
     server: Container,
+    settings_desk: SettingsDesk,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     queue: PostgresJobQueue,
@@ -1843,6 +2003,7 @@ def run_download(
             catalog=catalog,
             streamer=streamer,
             downloads=downloads,
+            **limit_profile(settings_desk),
             fulfilled=None,
             works=works,
         )
@@ -1909,6 +2070,11 @@ def qbit_added(downloads: FakeDownloads, link: str, name: str, category: str) ->
 @then(parsers.parse('qBittorrent поклав "{link}" у теку скачувань "{folder}"'))
 def qbit_folder(downloads: FakeDownloads, link: str, folder: str) -> None:
     assert downloads.folders == {info_hash_of(link): folder}
+
+
+@then(parsers.parse('у qBittorrent лишився торент "{name}"'))
+def torrent_stays(downloads: FakeDownloads, name: str) -> None:
+    assert info_hash_of(name) in downloads.items
 
 
 @then("qBittorrent нічого не додавали")
@@ -2254,6 +2420,7 @@ def still_there(streamer: FakeStreamer, link: str) -> None:
 def two_downloads(
     portal: BlockingPortal,
     server: Container,
+    settings_desk: SettingsDesk,
     uow: UnitOfWorkFactory,
     messenger: FakeMessenger,
     clicks: HandleChatClick,
@@ -2276,6 +2443,7 @@ def two_downloads(
         catalog=catalog,
         streamer=streamer,
         downloads=downloads,
+        **limit_profile(settings_desk),
         remux=None,
         fulfilled=None,
         works=works,
@@ -2811,7 +2979,7 @@ def tmdb_knows_with_id(
     poster: str,
 ) -> None:
     catalog.matches[title, language] = TitleMatch(
-        tmdb_id=tmdb, kind="movie", title=other, poster=poster
+        tmdb_id=tmdb, kind="movie", title=other, poster=poster, imdb_id=f"tt{tmdb}"
     )
 
 
@@ -3011,8 +3179,7 @@ def leaves_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def write() -> None:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            assert played.added_by is not None
-            assert await tx.played.set_note(played.id, note, author=played.added_by)
+            await played_notes().write(tx, played, note)
             await tx.commit()
 
     portal.call(write)
@@ -3046,6 +3213,7 @@ def played_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def read() -> str:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            return played.note
+            (shown,) = await played_notes().overlay(tx, [played])
+            return shown.note
 
     assert portal.call(read) == note

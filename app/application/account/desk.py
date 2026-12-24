@@ -7,6 +7,7 @@ from application.ports.account import TelegramDirectory, TelegramUnavailable
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.ports.viewing import ViewingUnitOfWork
 from application.settings.desk import AppSettings, CurrentSettings
+from application.settings.profile import CurrentProfile
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 TELEGRAM_COMMAND = "slate setup telegram"
@@ -49,11 +50,11 @@ class AccountView:
 @dataclass(frozen=True, kw_only=True)
 class AccountDesk:
     version: str
-    limit_bytes: int
+    profile: CurrentProfile
     settings: CurrentSettings
     downloads: Downloads
     viewing: Callable[[], ViewingUnitOfWork]
-    # `None` — свого бота Telegram нема (канал не вибрано чи це notificator).
+    # `None` — свого бота Telegram нема (канал не вибрано).
     telegram: TelegramDirectory | None
 
     async def view(self) -> AccountView:
@@ -89,12 +90,13 @@ class AccountDesk:
                 [t.info_hash for t in torrents if t.size <= 0]
             )
         used = sum(t.size for t in torrents) + sum(stored.values())
-        available = max(self.limit_bytes - used, 0)
+        limit = (await self.profile.current()).limit_bytes
+        available = max(limit - used, 0)
         if free is not None:
             available = min(available, free)
         return Disk(
             used_bytes=used,
-            limit_bytes=self.limit_bytes,
+            limit_bytes=limit,
             free_bytes=free,
             available_bytes=available,
         )

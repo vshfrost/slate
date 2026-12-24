@@ -8,7 +8,7 @@ export type Row = {
   source: string;
   badge: string | null;
   best_download: boolean;
-  action: Action | "ask";
+  action: Action;
   reason: string;
   warning: string | null;
   have_mbps: number | null;
@@ -37,7 +37,6 @@ export type SearchView = {
   on_tv: { hint: string } | null;
   groups: Group[];
   best_download: Row | null;
-  others: Row[];
 };
 
 export type Work = { tmdb_id: number; kind: "movie" | "tv"; title: string; year: number | null };

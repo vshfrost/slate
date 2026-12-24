@@ -1,19 +1,27 @@
-"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`); `GET /board/titles/<id>`: повна картка."""
+"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`); `GET /board/titles/<id>`: повна картка.
+
+Нотатка тайтла — одна, спільна: у картці й у `GET`/`PUT /board/titles/<id>/note`. `revision` — відбиток прочитаного:
+`PUT` зі старою ревізією дістає 409 `note_changed`, людина перечитує нотатку й зберігає ще раз. Порожній текст стирає.
+"""
 
 from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Literal
 
-from fastapi import APIRouter, FastAPI, Query, Request
-from pydantic import BaseModel
+from fastapi import APIRouter, FastAPI, Query, Request, Response
+from pydantic import BaseModel, ConfigDict, Field
 
+from application.board.note import TitleNotes
 from application.board.play import BuildPlay
 from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
 from application.board.wall import BuildWall, WallItem
+from application.ports.notes import TitleNote
+from application.series.unwatch import UnwatchRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
+MAX_NOTE = 4000
 
 
 class PlayBody(BaseModel):
@@ -33,6 +41,8 @@ class WallItemBody(BaseModel):
     available: bool
     downloading: int | None  # відсоток; `None` — не скачується
     watched: bool
+    found: bool  # знайшлося з листа очікування й чекає рішення
+    wishlist: bool  # додано з листа очікування
 
 
 class WallBody(BaseModel):
@@ -65,6 +75,23 @@ class SubtitleBody(BaseModel):
     title: str | None
 
 
+class SeriesBody(BaseModel):
+    season: int
+    have: int
+    total: int
+    new: int  # нових непереглянутих серій
+    stale: bool  # роздача не оновлюється
+
+
+class DownloadBody(BaseModel):
+    percent: int  # 0..100; 99 — ще не скачано
+    speed: int  # байт/с
+    eta: int | None  # секунд; `null` — невідомо
+    remux: (
+        str | None
+    )  # waiting, analyzing, remuxing, deferred, done, clean, skipped, failed
+
+
 class ReleaseBody(BaseModel):
     """Роздача тайтла й дані її файлу; `null` — невідомо, `[]` — перевірено, нічого нема."""
 
@@ -89,13 +116,50 @@ class ReleaseBody(BaseModel):
     download_seconds: float | None
     download_complete: bool | None
     remux: str | None  # done, clean, skipped, failed
+    series: SeriesBody | None  # стеження за роздачею; `null` — не стежимо
+    streaming: bool  # торент є в TorrServer
+    kept: bool  # торент прибрано, файли лишились у Jellyfin
+    download: DownloadBody | None  # скачування slate у qBittorrent; `null` — нема
 
 
 class HistoryBody(BaseModel):
     at: datetime
     who: str | None
-    channel: str | None  # board, telegram, notificator
+    channel: str | None  # board, telegram; у старих записах — notificator
     method: Literal["stream", "download"]
+
+
+class LastPlayedBody(BaseModel):
+    at: datetime
+    season: int | None  # серіал: сезон перегляду
+    episode: int | None  # серіал: остання додивлена серія
+
+
+class NoteBody(BaseModel):
+    text: str
+    revision: int  # 0 — нотатку ще не писали
+
+
+class NoteIn(BaseModel):
+    model_config = ConfigDict(extra="forbid")
+
+    text: str = Field(max_length=MAX_NOTE)  # порожній — стерти
+    revision: int = Field(ge=0)  # та, що людина бачила
+
+
+class FoundRowBody(BaseModel):
+    n: int  # номер роздачі: за ним її додають
+    quality: str
+    ua: bool
+    size: int  # байт
+    seeders: int | None
+
+
+class FoundBody(BaseModel):
+    """Знайдене з листа очікування: `id` запису листа, за ним дії «Стрімити», «Скачати», «Ще чекаємо»."""
+
+    id: str
+    rows: list[FoundRowBody]
 
 
 class TitleBody(BaseModel):
@@ -106,11 +170,16 @@ class TitleBody(BaseModel):
     available: bool
     downloading: int | None
     watched: bool
-    origin: Literal["slate", "outside", "watched"]
+    wishlist: bool
+    origin: Literal["slate", "outside", "watched", "found"]
+    found: FoundBody | None
     unavailable: list[str]
     releases: list[ReleaseBody]
     history: list[HistoryBody]
     info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
+    running: bool  # серіал ще виходить; завершений чи невідомо — `false`
+    last_played: LastPlayedBody | None  # найновіший перегляд; `null` — не переглядали
+    note: NoteBody
 
 
 def _video(video: VideoFacts) -> VideoBody:
@@ -129,7 +198,7 @@ def _release(release: Release) -> ReleaseBody:
     fields = {
         name: getattr(release, name)
         for name in ReleaseBody.model_fields
-        if name not in {"video", "audio", "subtitles"}
+        if name not in {"video", "audio", "subtitles", "series", "download"}
     }
     return ReleaseBody(
         **fields,
@@ -138,6 +207,10 @@ def _release(release: Release) -> ReleaseBody:
         subtitles=None
         if release.subtitles is None
         else [_subtitle(t) for t in release.subtitles],
+        series=None if release.series is None else SeriesBody(**asdict(release.series)),
+        download=None
+        if release.download is None
+        else DownloadBody(**asdict(release.download)),
     )
 
 
@@ -145,6 +218,10 @@ def _history(item: HistoryItem) -> HistoryBody:
     return HistoryBody(
         at=item.at, who=item.who, channel=item.channel, method=item.method
     )
+
+
+def _note(note: TitleNote) -> NoteBody:
+    return NoteBody(text=note.text, revision=note.revision)
 
 
 def _title(card: TitleCard) -> TitleBody:
@@ -157,11 +234,22 @@ def _title(card: TitleCard) -> TitleBody:
         available=item.available,
         downloading=item.downloading,
         watched=item.watched,
+        wishlist=item.wishlist,
         origin=card.origin,
+        found=None
+        if card.found is None
+        else FoundBody(
+            id=card.found.id, rows=[FoundRowBody(**asdict(r)) for r in card.found.rows]
+        ),
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
         info_url=card.info_url,
+        running=card.running,
+        last_played=None
+        if card.last_played is None
+        else LastPlayedBody(**asdict(card.last_played)),
+        note=_note(card.note),
     )
 
 
@@ -174,6 +262,8 @@ def _body(item: WallItem) -> WallItemBody:
         available=item.available,
         downloading=item.downloading,
         watched=item.watched,
+        found=item.found,
+        wishlist=item.wishlist,
     )
 
 
@@ -189,8 +279,8 @@ def install_board_titles(
     *,
     wall: BuildWall,
     title: BuildTitle,
-    play: BuildPlay,
-    jellyfin_port: int,
+    notes: TitleNotes,
+    unwatch: UnwatchRelease,
 ) -> None:
     router = APIRouter(tags=["board"])
 
@@ -209,6 +299,25 @@ def install_board_titles(
     @router.get("/board/titles/{title_id}", response_model=TitleBody)
     async def card(title_id: str) -> TitleBody:
         return _title(await title.execute(title_id))
+
+    @router.post("/board/releases/{info_hash}/unwatch", status_code=204)
+    async def stop_watching(info_hash: str) -> Response:
+        await unwatch.execute(info_hash)
+        return Response(status_code=204)
+
+    @router.get("/board/titles/{title_id}/note", response_model=NoteBody)
+    async def read_note(title_id: str) -> NoteBody:
+        return _note(await notes.read(title_id))
+
+    @router.put("/board/titles/{title_id}/note", response_model=NoteBody)
+    async def save_note(title_id: str, body: NoteIn) -> NoteBody:
+        return _note(await notes.save(title_id, body.text, body.revision))
+
+    app.include_router(router)
+
+
+def install_board_play(app: FastAPI, *, play: BuildPlay, jellyfin_port: int) -> None:
+    router = APIRouter(tags=["board"])
 
     @router.get("/board/titles/{title_id}/play", response_model=PlayBody)
     async def play_card(

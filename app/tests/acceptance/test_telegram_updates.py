@@ -11,12 +11,10 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
-from bootstrap.telegram import main
 from domain.identity.access import Action
 from tests.support.bot_api import FakeBotApi, refusal
 from tests.support.telegram import register_person, telegram_people
 from tests.support.updates import (
-    CHAT,
     OTHER_CHAT,
     OTHER_TOKEN,
     TOKEN,
@@ -203,9 +201,9 @@ def sent_button(bot: Bot, action: str) -> str:
     return bot.push_button(Action(action))
 
 
-@given("бот надіслав кнопку гортання пошуку, якого вже нема", target_fixture="button")
-def sent_page_button(bot: Bot) -> str:
-    return bot.push_button(Action.PAGE, search="0" * 32, page=2)
+@given("бот надіслав кнопку стріму з пошуку, якого вже нема", target_fixture="button")
+def sent_stream_button(bot: Bot) -> str:
+    return bot.push_button(Action.STREAM, search="0" * 32, n=1)
 
 
 @given("у черзі натискання цієї кнопки")
@@ -355,27 +353,3 @@ def sends(bot: Bot, count: int) -> None:
 def logged(caplog: pytest.LogCaptureFixture, fragment: str) -> None:
     assert fragment in caplog.text
     assert TOKEN not in caplog.text
-
-
-@when("запускаємо процес з каналом notificator", target_fixture="exit_error")
-def start_with_notificator(
-    monkeypatch: pytest.MonkeyPatch, database_url: str
-) -> SystemExit:
-    for name, value in {
-        "DATABASE_URL": database_url,
-        "CHAT_CHANNEL": "notificator",
-        "CHAT_TOKEN": "chat-token-for-bdd-0001",
-        "NOTIFICATOR_URL": "http://notificator:8781",
-        "NOTIFICATOR_TOKEN": "client-token-for-bdd-0002",
-        "CHAT_CALLBACK_URL": "http://app:8000/chat/action",
-    }.items():
-        monkeypatch.setenv(f"SLATE_{name}", value)
-    with pytest.raises(SystemExit) as error:
-        main()
-    return error.value
-
-
-@then(parsers.parse('процес виходить з помилкою про "{name}"'))
-def exit_names(exit_error: SystemExit, name: str) -> None:
-    assert name in str(exit_error.code)
-    assert str(CHAT) not in str(exit_error.code)

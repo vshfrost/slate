@@ -8,14 +8,17 @@ import asyncio
 import logging
 import secrets
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
+from datetime import timedelta
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
+from application.board.note import PlayedNotes, TitleNotes
 from application.board.play import BuildPlay
+from application.board.remove import RemoveRelease
 from application.board.title import BuildTitle
 from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
@@ -30,7 +33,12 @@ from application.now.show import NowList
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.messenger import Messenger, Questioner
+from application.ports.messenger import (
+    Messenger,
+    MessengerUnavailable,
+    OutgoingMessage,
+    Questioner,
+)
 from application.prowlarr_board.access import BoardAccess
 from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
 from application.qbittorrent_board.board import QBittorrentBoard, QBittorrentLogin
@@ -45,8 +53,10 @@ from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.series.unwatch import UnwatchRelease
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
+from application.settings.profile import LiveProfile
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
 from application.temporary_torrents import TemporaryTorrents
@@ -57,6 +67,7 @@ from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.check import CheckWaiting, ScanWaitlist
 from application.waitlist.clicks import WaitClicks
+from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
@@ -66,10 +77,8 @@ from application.watched.show import WatchedList
 from application.works.link import LinkWork
 from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
-from bootstrap.settings import Settings, TelegramChat
+from bootstrap.settings import Settings
 from domain.identity.channel import Channel
-from domain.releases.chain_profile import load_chain_config
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.clock import SystemClock
 from infrastructure.db.engine import create_engine
@@ -84,7 +93,6 @@ from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
 from infrastructure.media.qbittorrent_web import QBittorrentWebSession
-from infrastructure.notificator.messenger import NotificatorMessenger
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
 from infrastructure.telegram.identity import TelegramBotIdentity
@@ -104,7 +112,7 @@ class Container:
     clock: Clock
     job_queue: JobQueue
     settings_desk: SettingsDesk
-    # Канал чату, який вибрано в налаштуваннях (Telegram чи notificator), сам по собі. Use case-и шлють
+    # Канал чату (свій бот Telegram) сам по собі. Use case-и шлють
     # через `Broadcast`, що розсилає в нього й на борду.
     # `None` — зовнішнього каналу нема, slate працює лише з бордою.
     messenger: Messenger | None
@@ -134,12 +142,16 @@ class Container:
     check_waiting: CheckWaiting
     scan_series: ScanSeries
     check_series: CheckSeries
+    unwatch_release: UnwatchRelease
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
     board_wall: BuildWall
     board_title: BuildTitle
     board_play: BuildPlay
+    title_notes: TitleNotes
+    board_remove: RemoveRelease
+    wait_desk: WaitDesk
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -153,16 +165,12 @@ def build_container(settings: Settings) -> Container:
     channel_messenger = build_messenger(settings, unit_of_work, clock)
     chat_channel = _channel_of(settings)
     access_log = LoggingAccessLog()
-    # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
-    download_limit_bytes = settings.download_limit_gb * 1024**3
-    chain = replace(
-        load_chain_config({}),
-        dv=settings.tv_dolby_vision,
-        link_mbps=settings.tv_max_mbps,
-    )
-    advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
+    check_every = timedelta(seconds=settings.download_check_seconds)
     settings_desk = SettingsDesk(uow=unit_of_work, clock=clock)
+    # Ліміт місця й профіль ТВ читаються з бази щоразу: зміна діє без перезапуску (docs/setup.md).
+    # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
+    profile = LiveProfile(settings_desk)
     delivery = (
         None
         if channel_messenger is None or chat_channel is None
@@ -172,6 +180,7 @@ def build_container(settings: Settings) -> Container:
             channel=chat_channel,
             queue=queue,
             clock=clock,
+            retry_base=timedelta(seconds=settings.delivery_retry_base_seconds),
         )
     )
     messenger = Broadcast(
@@ -218,10 +227,9 @@ def build_container(settings: Settings) -> Container:
         probe=Ffprobe(),
         owned=owned,
         clock=clock,
-        chain=chain,
-        advisor=advisor,
-        space_bytes=download_limit_bytes,
+        profile=profile,
         temporary=temporary_torrents,
+        speed_seconds=settings.speed_measure_seconds,
     )
     now_list = NowList(
         streamer=torrserver,
@@ -244,21 +252,24 @@ def build_container(settings: Settings) -> Container:
         catalog=catalog,
         messenger=messenger,
         clock=clock,
-        chain=chain,
-        advisor=advisor,
-        space_bytes=download_limit_bytes,
+        profile=profile,
         queue=queue,
         owned=owned,
     )
     link_work = LinkWork(uow=unit_of_work, ids=UuidGenerator(), queue=queue)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
+    played_notes = PlayedNotes()
     watched_list = WatchedList(
-        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+        uow=unit_of_work,
+        messenger=messenger,
+        zone=ZoneInfo(settings.timezone),
+        titles=played_notes,
     )
     watched_notes = WatchedNotes(
         uow=unit_of_work,
         messenger=messenger,
         clock=clock,
+        titles=played_notes,
         questioner=_questioner(channel_messenger),
     )
     log_list = LogList(
@@ -273,7 +284,7 @@ def build_container(settings: Settings) -> Container:
         queue=queue,
         clock=clock,
         ids=UuidGenerator(),
-        chain=chain,
+        profile=profile,
     )
 
     add_to_waitlist = AddToWaitlist(
@@ -300,7 +311,21 @@ def build_container(settings: Settings) -> Container:
         await stored_files.forget(payload)
 
     board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
-    board_title = BuildTitle(uow=unit_of_work, wall=board_wall)
+    board_title = BuildTitle(
+        uow=unit_of_work,
+        wall=board_wall,
+        remuxes=unit_of_work,
+    )
+    wait_clicks = WaitClicks(
+        uow=unit_of_work,
+        searches=unit_of_work,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        ids=UuidGenerator(),
+        listing=waitlist,
+    )
+    posters = HttpPosters(timeout=settings.catalog_timeout_seconds)
     return Container(
         settings=settings,
         engine=engine,
@@ -338,7 +363,7 @@ def build_container(settings: Settings) -> Container:
         settings_board=SettingsBoard(desk=settings_desk, directory=prowlarr_index),
         account_desk=AccountDesk(
             version=settings.version,
-            limit_bytes=download_limit_bytes,
+            profile=profile,
             settings=settings_desk,
             downloads=qbittorrent,
             viewing=unit_of_work,
@@ -367,20 +392,13 @@ def build_container(settings: Settings) -> Container:
         ),
         handle_chat_click=HandleChatClick(
             search_clicks=search_clicks,
-            wait_clicks=WaitClicks(
-                uow=unit_of_work,
-                searches=unit_of_work,
-                messenger=messenger,
-                queue=queue,
-                clock=clock,
-                ids=UuidGenerator(),
-                listing=waitlist,
-            ),
+            wait_clicks=wait_clicks,
             download_clicks=DownloadClicks(
                 queue=queue,
                 downloads=qbittorrent,
                 messenger=messenger,
                 clock=clock,
+                viewing=unit_of_work,
             ),
             now_clicks=NowClicks(
                 streamer=torrserver,
@@ -451,12 +469,13 @@ def build_container(settings: Settings) -> Container:
             catalog=catalog,
             streamer=torrserver,
             downloads=qbittorrent,
-            limit_bytes=download_limit_bytes,
+            profile=profile,
             temporary=temporary_torrents,
             remux=auto_remux,
             fulfilled=added,
             works=link_work,
             turn=asyncio.Lock(),
+            check_every=check_every,
         ),
         watch_download=WatchDownload(
             downloads=qbittorrent,
@@ -466,6 +485,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             viewing=unit_of_work,
             remux=auto_remux,
+            check_every=check_every,
         ),
         now_list=now_list,
         remove_stream=RemoveStream(
@@ -485,6 +505,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             queue=queue,
             clock=clock,
+            viewing=unit_of_work,
         ),
         refresh_libraries=RefreshLibraries(media_server=jellyfin),
         auto_remux=auto_remux,
@@ -497,12 +518,13 @@ def build_container(settings: Settings) -> Container:
             check_file=check_file,
             messenger=messenger,
             ids=UuidGenerator(),
-            chain=chain,
+            profile=profile,
+            warn=logger.warning,
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
             uow=unit_of_work,
-            posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
+            posters=posters,
         ),
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
@@ -514,6 +536,21 @@ def build_container(settings: Settings) -> Container:
                 api_key=settings.jellyfin_api_key.get_secret_value(),
             ),
         ),
+        title_notes=TitleNotes(uow=unit_of_work, wall=board_wall),
+        board_remove=RemoveRelease(
+            streamer=torrserver,
+            downloads=qbittorrent,
+            queue=queue,
+            viewing=unit_of_work,
+        ),
+        unwatch_release=UnwatchRelease(uow=unit_of_work),
+        wait_desk=WaitDesk(
+            uow=unit_of_work,
+            waiting=add_to_waitlist,
+            clicks=wait_clicks,
+            listing=waitlist,
+            posters=posters,
+        ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
             catalog=catalog,
@@ -523,18 +560,18 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             ids=UuidGenerator(),
             starter=start_torrent_file,
-            limit_bytes=download_limit_bytes,
+            profile=profile,
         ),
         measure_torrent_file=MeasureTorrentFile(
             uow=unit_of_work,
             streamer=torrserver,
             probe=Ffprobe(),
             clock=clock,
-            advisor=advisor,
-            space_bytes=download_limit_bytes,
+            profile=profile,
             starter=start_torrent_file,
             temporary=temporary_torrents,
             warn=logger.warning,
+            speed_seconds=settings.speed_measure_seconds,
         ),
         clean_torrent_file=CleanTorrentFile(
             uow=unit_of_work,
@@ -555,21 +592,19 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             messenger=messenger,
             settings=settings_desk,
+            catalog=catalog,
         ),
     )
 
 
 def _channel_of(settings: Settings) -> Channel | None:
-    chat = settings.chat()
-    if chat is None:
-        return None
-    return Channel.TELEGRAM if isinstance(chat, TelegramChat) else Channel.NOTIFICATOR
+    return None if settings.chat() is None else Channel.TELEGRAM
 
 
 def _telegram_directory(settings: Settings) -> TelegramBotIdentity | None:
-    """Назви групи й бота знає лише свій бот Telegram; notificator їх не віддає."""
+    """Назви групи й бота для кабінету; без каналу їх нема."""
     chat = settings.chat()
-    if not isinstance(chat, TelegramChat):
+    if chat is None:
         return None
     return TelegramBotIdentity(
         token=chat.bot_token.get_secret_value(), chat_id=chat.chat_id
@@ -579,36 +614,34 @@ def _telegram_directory(settings: Settings) -> TelegramBotIdentity | None:
 def build_messenger(
     settings: Settings, unit_of_work: UnitOfWorkFactory, clock: Clock
 ) -> Messenger | None:
-    """Адаптер вибраного каналу чату; `None` — каналу нема."""
+    """Адаптер свого бота; `None` — каналу нема."""
     chat = settings.chat()
     if chat is None:
         return None
-    if isinstance(chat, TelegramChat):
-        return TelegramMessenger(
-            token=chat.bot_token.get_secret_value(),
-            chat_id=chat.chat_id,
-            unit_of_work=unit_of_work,
-            clock=clock,
-            sleep=asyncio.sleep,
-        )
-    return NotificatorMessenger(
-        base_url=str(chat.url),
-        token=chat.token.get_secret_value(),
-        callback_url=str(chat.callback_url),
-        users=unit_of_work,
-        bot=settings.chat_bot,
+    return TelegramMessenger(
+        token=chat.bot_token.get_secret_value(),
+        chat_id=chat.chat_id,
+        unit_of_work=unit_of_work,
+        clock=clock,
+        sleep=asyncio.sleep,
     )
 
 
 def build_find_question(
     messenger: Messenger | None, unit_of_work: UnitOfWorkFactory, clock: Clock
-) -> FindQuestion | None:
-    questioner = _questioner(messenger)
-    if questioner is None:
-        return None
-    return FindQuestion(uow=unit_of_work, questioner=questioner, clock=clock)
+) -> FindQuestion:
+    return FindQuestion(
+        uow=unit_of_work, questioner=_questioner(messenger), clock=clock
+    )
 
 
-def _questioner(messenger: Messenger | None) -> Questioner | None:
+class _NoChat:
+    """Без каналу чату питати нема в кого: обробники повідомлень тоді ніхто й не викликає."""
+
+    async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
+        raise MessengerUnavailable("каналу чату нема")
+
+
+def _questioner(messenger: Messenger | None) -> Questioner:
     """Питати вміє лише свій бот Telegram."""
-    return messenger if isinstance(messenger, TelegramMessenger) else None
+    return messenger if isinstance(messenger, TelegramMessenger) else _NoChat()

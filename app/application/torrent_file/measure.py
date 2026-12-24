@@ -20,12 +20,13 @@ from application.ports.torrents import (
     TorrentsUnavailable,
 )
 from application.search import replies
+from application.settings.profile import CurrentProfile
 from application.temporary_torrents import TemporaryTorrents
 from application.torrent_file.start import StartTorrentFile
 from domain.releases.file_check import analyze
 from domain.releases.library import TorrentFile, feature_files
 from domain.releases.ownership import CHECK_TITLE
-from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
+from domain.viewing.advisor import AdviceRequest, advise
 
 CHECK_LIMIT = timedelta(seconds=60)  # від підключення до висновку
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість
@@ -49,12 +50,12 @@ class MeasureTorrentFile:
     streamer: TorrentStreamer
     probe: FileProbe
     clock: Clock
-    advisor: AdvisorConfig
-    space_bytes: int
+    profile: CurrentProfile
     starter: StartTorrentFile
     temporary: TemporaryTorrents
     # Збій, якого не чекали: сюди йде лише тип помилки (у тексті може бути вміст файлу).
     warn: Callable[[str], None] = lambda _: None
+    speed_seconds: float = SPEED_SECONDS
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повтор після збою міряє заново; готовий чи вибраний файл не чіпає."""
@@ -118,6 +119,7 @@ class MeasureTorrentFile:
                 await self._release(record.info_hash)
         advice = None
         if measured is not None and analysis.duration:
+            profile = await self.profile.current()
             advice = advise(
                 AdviceRequest(
                     title=record.name,
@@ -126,11 +128,11 @@ class MeasureTorrentFile:
                     leechers=0,
                     runtime_min=analysis.duration / 60,
                     episodes=1,
-                    space_bytes=self.space_bytes,
+                    space_bytes=profile.limit_bytes,
                     file_bytes=biggest.length,
                     measured_mbps=measured,
                 ),
-                self.advisor,
+                profile.advisor,
             )
         async with self.uow() as tx:
             fresh = await tx.torrent_files.get(record.id, for_update=True)
@@ -166,7 +168,7 @@ class MeasureTorrentFile:
         try:
             # Прогрів змушує TorrServer качати на повну; ffprobe потім читає вже з буфера.
             await self.streamer.preload(record.info_hash, biggest.id)
-            total = min(SPEED_SECONDS, left() / 2)
+            total = min(self.speed_seconds, left() / 2)
             peak, spent = 0.0, 0.0
             while spent < total:
                 if await self._chosen(record.id):

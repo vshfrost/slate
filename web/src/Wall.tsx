@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { loadWall, type WallItem, type WallPage } from "./api";
+import { loadWall, reloadWall, type WallItem, type WallPage } from "./api";
 import { OUTAGES } from "./outages";
+import { POLL_MS } from "./poll";
 import { preloadCard, withinWait } from "./title/preload";
 import { canAnimate, openCard } from "./transition";
 import { Badge } from "./ui/Badge";
@@ -35,6 +36,8 @@ function WallData({ retry }: { retry: () => void }) {
   const busy = useRef(false);
   const signal = useRef<AbortSignal | null>(null);
   const loaded = useRef(0);
+  const shown = useRef(false); // перше завантаження вдалося: стіну (і порожню) далі оновлюємо
+  const queued = useRef(false); // низ досягнуто, доки йшов інший запит
 
   // Запит частини: стан міняється лише у відповіді, тож його можна викликати з ефекту.
   const request = useCallback((initial: boolean) => {
@@ -44,6 +47,7 @@ function WallData({ retry }: { retry: () => void }) {
     loadWall(loaded.current, current).then(
       (page) => {
         busy.current = false;
+        shown.current = true;
         if (page === null || (initial && page.items.length === 0)) {
           setState({ kind: "empty" });
           return;
@@ -62,10 +66,44 @@ function WallData({ retry }: { retry: () => void }) {
     );
   }, []);
 
+  // Стіна жива: відсотки скачування, значок «доступно» й прибрані (також з Telegram) тайтли оновлюються самі.
+  // Оновлюється вже підвантажене, без зайвого: прокрутка й підвантаження не збиваються.
+  useEffect(() => {
+    const timer = setInterval(() => {
+      const current = signal.current;
+      if (current === null || busy.current || !shown.current || document.hidden) return;
+      busy.current = true;
+      // Відкладене підвантаження йде після оновлення, вже з новим зсувом.
+      const resume = () => {
+        busy.current = false;
+        if (!queued.current) return;
+        queued.current = false;
+        if (loaded.current > 0) request(false);
+      };
+      // Порожню стіну читаємо з першої частини: перечитувати в ній нема чого.
+      (loaded.current === 0 ? loadWall(0, current) : reloadWall(loaded.current, current)).then(
+        (page) => {
+          if (page !== null) {
+            loaded.current = page.items.length;
+            setState((s) => {
+              if (page.items.length === 0) return { kind: "empty" };
+              return { kind: "ready", page, more: s.kind === "ready" ? s.more : "idle" };
+            });
+          }
+          resume();
+        },
+        () => {
+          if (!current.aborted) resume(); // збій оновлення лишає на екрані те, що вже є
+        },
+      );
+    }, POLL_MS);
+    return () => { clearInterval(timer); };
+  }, [request]);
+
   const loadMore = useCallback(() => {
-    if (busy.current) return;
     setState((s) => (s.kind === "ready" ? { ...s, more: "loading" } : s));
-    request(false);
+    if (busy.current) queued.current = true;
+    else request(false);
   }, [request]);
 
   useEffect(() => {
@@ -75,6 +113,7 @@ function WallData({ retry }: { retry: () => void }) {
     return () => {
       controller.abort();
       busy.current = false;
+      queued.current = false;
     };
   }, [request]);
 
@@ -157,6 +196,8 @@ function Card({ item }: { item: WallItem }) {
         {item.available && <Badge state="available" />}
         {item.downloading !== null && <Badge state="downloading" percent={item.downloading} />}
         {item.watched && <Badge state="watched" />}
+        {item.found && <Badge state="found" />}
+        {item.wishlist && <Badge state="wishlist" />}
       </span>
     </Link>
   );

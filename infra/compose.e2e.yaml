@@ -1,20 +1,66 @@
-# Спільна частина стека E2E (фейки й порти). Канал чату додає друга накладка — compose.e2e.notificator.yaml
-# або compose.e2e.telegram.yaml (docs/testing.md):
-#   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml -f infra/compose.e2e.<канал>.yaml \
-#     --env-file infra/e2e.env up -d --build --wait
+# Накладка стека E2E поверх compose.yaml: свій бот slate проти фейкового Telegram і решта фейків (docs/testing.md):
+#   docker compose -p slate-e2e -f infra/compose.yaml -f infra/compose.e2e.yaml --env-file infra/e2e.env up -d --build --wait
 # API — на 127.0.0.1:18000 (діапазон портів для тестових стеків 18000-18999); Postgres назовні
 # не публікується; порти мають лише app і фейки: Telegram на 127.0.0.1:18081 (тест «пише людина» й читає відповіді), Prowlarr на 18082,
 # TorrServer на 18084, qBittorrent на 18085, Jellyfin на 18086, TVmaze на 18087, Wikidata на 18088 (тест задає, що вони віддають, і читає запити).
 # Усі токени тут — тестові (infra/e2e.env), не секрети.
+# Образи — з дзеркала Docker Hub від Google (mirror.gcr.io), а не напряму з Docker Hub: його збій не валить E2E.
+x-node-image: &node-image mirror.gcr.io/library/node:24.21.0-alpine
+x-slate-env: &slate-env
+  SLATE_ENVIRONMENT: test
+  SLATE_CHAT_CHANNEL: telegram
+  SLATE_TELEGRAM_BOT_TOKEN: ${FAKE_TELEGRAM_TOKEN:?задай FAKE_TELEGRAM_TOKEN}
+  SLATE_TELEGRAM_CHAT_ID: ${FAKE_TELEGRAM_CHAT_ID:?задай FAKE_TELEGRAM_CHAT_ID}
+  # Адресу Bot API (вона зашита в адаптері) на фейк підміняють e2e/telegram/run.py і runInApp.
+  E2E_TELEGRAM_API: http://fake-telegram:8081
+  # Паузи застосунку коротші, ніж типові (app/bootstrap/settings.py): тести на них не чекають.
+  # Задачі на майбутній час, зокрема повтори, воркер бачить лише за таймером опитування.
+  SLATE_WORKER_POLL_SECONDS: "1"
+  SLATE_DOWNLOAD_CHECK_SECONDS: "2"
+  # Довше, ніж триває пошук: перш ніж піде перший повтор, Telegram у тесті встигає відмовити обом подіям.
+  SLATE_DELIVERY_RETRY_BASE_SECONDS: "5"
+  SLATE_SPEED_MEASURE_SECONDS: "1"
+# Страховка: до справжнього Telegram жоден процес стека не дійде, навіть без підміни.
+x-no-real-telegram: &no-real-telegram
+  - "api.telegram.org:127.0.0.1"
+
 services:
   postgres:
+    image: mirror.gcr.io/library/postgres:18.6-trixie # той самий тег, що в compose.yaml
     ports: !reset []
+    # Часті перевірки здоров'я тут і нижче — щоб тести не чекали на старт стека.
+    healthcheck:
+      # По TCP: тимчасовий сервер initdb слухає лише сокет, тож його не прийнято за готову базу.
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U slate -d slate"]
+      interval: 1s
+      retries: 100
+  # Результати пошуку й решту повідомлень з черги шле worker.
   worker:
-    environment:
-      SLATE_ENVIRONMENT: test
+    # slate-app:dev збирається тут, у реєстрі його нема: без цього compose шукає його на Docker Hub.
+    pull_policy: never
+    command: ["python", "/run_telegram.py", "bootstrap.worker"]
+    environment: *slate-env
+    extra_hosts: *no-real-telegram
+    volumes:
+      - ../e2e/telegram/run.py:/run_telegram.py:ro
+    depends_on:
+      fake-telegram: { condition: service_healthy }
+  # Читач чату (docs/chat.md): ті самі образ і налаштування, що й у worker.
+  telegram:
+    extends: { file: compose.yaml, service: worker }
+    pull_policy: never
+    command: ["python", "/run_telegram.py", "bootstrap.telegram"]
+    environment: *slate-env
+    extra_hosts: *no-real-telegram
+    volumes:
+      - ../e2e/telegram/run.py:/run_telegram.py:ro
   app:
-    environment:
-      SLATE_ENVIRONMENT: test
+    build:
+      args:
+        NODE_IMAGE: *node-image
+        PYTHON_IMAGE: mirror.gcr.io/library/python:3.14.8-slim-trixie
+    environment: *slate-env
+    extra_hosts: *no-real-telegram
     ports: !override
       - "127.0.0.1:18000:8000"
       - "127.0.0.1:18089:18089"
@@ -28,8 +74,11 @@ services:
       fake-torrserver: { condition: service_healthy }
       fake-qbittorrent: { condition: service_healthy }
       fake-jellyfin: { condition: service_healthy }
+    healthcheck:
+      interval: 1s
+      retries: 100
   fake-telegram:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-telegram.mjs"]
     environment:
@@ -40,11 +89,11 @@ services:
     ports: ["127.0.0.1:18081:8081"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8081/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60
   fake-prowlarr:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-prowlarr.mjs"]
     environment:
@@ -57,11 +106,11 @@ services:
     ports: ["127.0.0.1:18082:9696"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:9696/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60
   fake-wikidata:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-wikidata.mjs"]
     environment:
@@ -71,11 +120,11 @@ services:
     ports: ["127.0.0.1:18088:8088"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8088/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60
   fake-tvmaze:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-tvmaze.mjs"]
     environment:
@@ -85,11 +134,11 @@ services:
     ports: ["127.0.0.1:18087:8087"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8087/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60
   fake-torrserver:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-torrserver.mjs"]
     environment:
@@ -100,11 +149,11 @@ services:
     ports: ["127.0.0.1:18084:8090"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8090/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60
   fake-qbittorrent:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-qbittorrent.mjs"]
     environment:
@@ -115,11 +164,11 @@ services:
     ports: ["127.0.0.1:18085:8091"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8091/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60
   fake-jellyfin:
-    image: node:24.21.0-alpine
+    image: *node-image
     user: node
     command: ["node", "/fake-jellyfin.mjs"]
     environment:
@@ -130,6 +179,6 @@ services:
     ports: ["127.0.0.1:18086:8096"]
     healthcheck:
       test: ["CMD", "wget", "-q", "--spider", "http://127.0.0.1:8096/__requests"]
-      interval: 3s
+      interval: 1s
       timeout: 3s
-      retries: 20
+      retries: 60

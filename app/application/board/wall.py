@@ -12,7 +12,13 @@ from datetime import datetime
 from typing import Final
 from uuid import UUID
 
-from application.ports.torrents import Downloads, TorrentStreamer, TorrentsUnavailable
+from application.ports.torrents import (
+    Downloads,
+    DownloadTorrent,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
+from application.ports.waitlist import WaitEntry
 from application.ports.wall import WallUnitOfWork, WallWork
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.viewing.authorship import plain_name
@@ -31,6 +37,8 @@ class WallItem:
     available: bool
     downloading: int | None  # відсоток 0..99 найповільнішої роздачі, що качається
     watched: bool
+    found: bool  # знайшлося з листа очікування, чекає рішення людини
+    wishlist: bool  # додано з листа очікування
 
 
 @dataclass(frozen=True, slots=True)
@@ -48,12 +56,17 @@ class Entry:
     work: WallWork | None = None
     added_at: datetime | None = None
     played_at: datetime | None = None
+    played_season: int | None = None  # сезон і серія найновішого перегляду серіалу
+    played_episode: int | None = None
     hashes: set[str] = field(default_factory=set)
     watched: bool = False
+    found: WaitEntry | None = None  # запис листа з роздачами, що чекає рішення
+    wishlist: bool = False
 
     @property
     def moment(self) -> datetime | None:
-        return self.added_at or self.played_at
+        found_at = None if self.found is None else self.found.added_at
+        return self.added_at or self.played_at or found_at
 
 
 @dataclass(frozen=True, slots=True)
@@ -63,6 +76,8 @@ class Gathered:
     entries: list[Entry]
     streams: dict[str, str]  # hash (нижній регістр) → назва в TorrServer
     progress: dict[str, float]  # hash → частка скачаного в категорії slate
+    torrents: dict[str, DownloadTorrent]  # hash → торент категорії slate
+    kept: set[str]  # hash: торент прибрано, файли лишились у Jellyfin
     outside: dict[str, str]  # hash → назва торента, якого нема в журналі
     unavailable: list[str]
 
@@ -78,7 +93,8 @@ class BuildWall:
         page = gathered.entries[offset : offset + limit]
         return WallPage(
             items=[
-                wall_item(e, gathered.streams.keys(), gathered.progress) for e in page
+                wall_item(e, gathered.streams.keys(), gathered.progress, gathered.kept)
+                for e in page
             ],
             total=len(gathered.entries),
             unavailable=gathered.unavailable,
@@ -89,6 +105,9 @@ class BuildWall:
             works = await tx.wall.works()
             additions = await tx.wall.additions()
             played = await tx.wall.played()
+            kept = await tx.wall.kept()
+            from_waitlist = await tx.wall.from_waitlist()
+            waiting = [e for e in await tx.waitlist.all() if e.found]
         unavailable: list[str] = []
         try:
             streaming = await self.streamer.listed()
@@ -96,11 +115,13 @@ class BuildWall:
             streaming = {}
             unavailable.append(TORRSERVER)
         progress: dict[str, float] = {}
+        owned: dict[str, DownloadTorrent] = {}
         names: dict[str, str] = {}
         try:
             for torrent in await self.downloads.torrents():
                 if torrent.category == DOWNLOAD_CATEGORY:
                     progress[torrent.info_hash.lower()] = torrent.progress
+                    owned[torrent.info_hash.lower()] = torrent
                     names[torrent.info_hash.lower()] = torrent.name
         except TorrentsUnavailable:
             unavailable.append(QBITTORRENT)
@@ -113,7 +134,16 @@ class BuildWall:
         for record in played:
             entry = entries.of(record.work_id, record.title, record.year, release=False)
             entry.watched = True
-            entry.played_at = max(entry.played_at or record.played_at, record.played_at)
+            if entry.played_at is None or record.played_at >= entry.played_at:
+                entry.played_at = record.played_at
+                entry.played_season = record.season
+                entry.played_episode = record.last_episode
+        for wait in waiting:
+            entries.of_wait(wait).found = wait
+        for entry in entries.all():
+            work = entry.work
+            if work is not None and (work.kind, work.tmdb_id) in from_waitlist:
+                entry.wishlist = True
         known = {h for entry in entries.all() for h in entry.hashes}
         streams = {h.lower(): title for h, title in streaming.items()}
         outside = {
@@ -139,6 +169,8 @@ class BuildWall:
             entries=ordered,
             streams=streams,
             progress=progress,
+            torrents=owned,
+            kept=kept,
             outside=outside,
             unavailable=unavailable,
         )
@@ -151,6 +183,9 @@ class Entries:
         self._by_key: dict[str, Entry] = {}
         self._works = {work.id: work for work in works}
         self._by_name: dict[str, WallWork] = {}
+        self._by_tmdb = {
+            (work.kind, work.tmdb_id): work for work in works if work.tmdb_id
+        }
         for work in works:
             for name in (work.title, work.other_title):
                 if plain := plain_name(name):
@@ -158,6 +193,16 @@ class Entries:
 
     def all(self) -> list[Entry]:
         return list(self._by_key.values())
+
+    def of_wait(self, wait: WaitEntry) -> Entry:
+        """Знайдене з листа: до твору з тим самим id TMDB чи назвою, інакше — окремий тайтл."""
+        work = self._by_tmdb.get((wait.kind, wait.tmdb_id))
+        for name in (wait.ua, wait.en):
+            if work is None and (plain := plain_name(name)):
+                work = self._by_name.get(plain)
+        if work is not None:
+            return self._entry(f"work:{work.id}", work.title, work.year, work)
+        return self._entry(f"name:{plain_name(wait.name)}", wait.name, wait.year, None)
 
     def of(
         self, work_id: UUID | None, title: str, year: int | None, *, release: bool
@@ -187,21 +232,35 @@ def title_id(entry: Entry) -> str:
 
 
 def wall_item(
-    entry: Entry, streams: Collection[str], progress: dict[str, float]
+    entry: Entry,
+    streams: Collection[str],
+    progress: dict[str, float],
+    kept: Collection[str] = (),
 ) -> WallItem:
     owned = entry.hashes
     loading = [progress[h] for h in owned if h in progress and progress[h] < 1]
-    available = any(h in streams for h in owned) or any(
-        progress.get(h, 0) >= 1 for h in owned
+    available = (
+        any(h in streams for h in owned)
+        or any(progress.get(h, 0) >= 1 for h in owned)
+        or any(h in kept for h in owned)
     )
     return WallItem(
         id=title_id(entry),
         title=entry.title,
         year=entry.year,
-        poster=f"/works/{entry.work.id}/poster?size=small"
-        if entry.work and entry.work.has_poster
-        else None,
+        poster=poster_of(entry, "?size=small"),
         available=available,
         downloading=min(int(min(loading) * 100 + 1e-6), 99) if loading else None,
         watched=entry.watched,
+        found=entry.found is not None,
+        wishlist=entry.wishlist,
     )
+
+
+def poster_of(entry: Entry, suffix: str) -> str | None:
+    """Копія постера твору; нема її — постер із листа очікування; нема й його — `None`."""
+    if entry.work is not None and entry.work.has_poster:
+        return f"/works/{entry.work.id}/poster{suffix}"
+    if entry.found is not None and entry.found.poster:
+        return f"/board/waitlist/{entry.found.id.hex}/poster"
+    return None

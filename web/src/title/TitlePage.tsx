@@ -1,19 +1,25 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { loadSection, type Loaded } from "../api";
 import { cardPath, takePreloaded } from "./preload";
 import { OUTAGES } from "../outages";
+import { POLL_MS } from "../poll";
 import { closeCard } from "../transition";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { NoPoster } from "../ui/NoPoster";
 import { Tabs } from "../ui/Tabs";
+import { DownloadBlock } from "./DownloadBlock";
 import { FileTab } from "./FileTab";
+import { FoundActions } from "./FoundActions";
 import * as fmt from "./format";
 import { HistoryTab } from "./HistoryTab";
+import { NoteTab } from "./NoteTab";
 import { PlayActions } from "./PlayActions";
+import { ReleaseActions } from "./ReleaseActions";
+import { SeriesStatus } from "./SeriesStatus";
 import type { TitleCard } from "./types";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
@@ -68,7 +74,26 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
     return () => { controller.abort(); };
   }, [id, preset]);
 
-  if (state.kind === "ready") return <Content card={state.data as TitleCard} />;
+  // Картка живе: скачування, ремукс і прибирання (також з Telegram) видно без перезавантаження.
+  const alive = useRef(true);
+  useEffect(() => {
+    alive.current = true;
+    return () => { alive.current = false; };
+  }, []);
+  const reload = useCallback(() => {
+    loadSection(cardPath(id), new AbortController().signal).then(
+      (loaded) => { if (alive.current) setState(loaded); },
+      () => undefined, // збій оновлення лишає на екрані те, що вже є
+    );
+  }, [id]);
+  const ready = state.kind === "ready";
+  useEffect(() => {
+    if (!ready) return;
+    const timer = setInterval(() => { if (!document.hidden) reload(); }, POLL_MS);
+    return () => { clearInterval(timer); };
+  }, [ready, reload]);
+
+  if (state.kind === "ready") return <Content card={state.data as TitleCard} reload={reload} />;
   // Поки картки нема, розділ усе одно має заголовок: назва тайтла невідома.
   return (
     <>
@@ -87,11 +112,12 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
 
 const plain = (known: string | null, label: string): ReactNode => known ?? `${label}: ${fmt.UNKNOWN}`;
 
-function Content({ card }: { card: TitleCard }) {
-  const [selected, setSelected] = useState(0);
-  const release = card.releases[selected] ?? card.releases[0];
+function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
+  // Вибір тримає id роздачі, а не місце: список може змінитися, поки людина дивиться.
+  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const release = card.releases.find((r) => r.id === selectedId) ?? card.releases[0];
   const languages = release?.audio_languages;
-  const hasState = card.available || card.downloading !== null || card.watched;
+  const hasState = card.available || card.downloading !== null || card.watched || card.found !== null || card.wishlist;
 
   return (
     <article aria-labelledby="title-name" className="title-grid">
@@ -120,22 +146,32 @@ function Content({ card }: { card: TitleCard }) {
           {card.available && <Badge state="available" />}
           {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
           {card.watched && <Badge state="watched" />}
+          {card.found !== null && <Badge state="found" />}
+          {card.wishlist && <Badge state="wishlist" />}
+          {card.running && <span className="rounded-full bg-secondary px-2 text-sm">Ще виходить</span>}
           {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
         </div>
+        {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
+        {card.found !== null && <FoundActions found={card.found} />}
         {card.releases.length > 1 && (
           <div role="group" aria-label="Роздача" className="mt-6 flex flex-wrap gap-2">
-            {card.releases.map((r, index) => (
-              <Button key={r.id} variant={index === selected ? "primary" : "secondary"} aria-pressed={index === selected} onClick={() => { setSelected(index); }}>
+            {card.releases.map((r) => (
+              <Button key={r.id} variant={r === release ? "primary" : "secondary"} aria-pressed={r === release} onClick={() => { setSelectedId(r.id); }}>
                 {r.name}
               </Button>
             ))}
           </div>
         )}
         <PlayActions card={card} release={release} />
+        {/* key: відкрите питання «Перестати стежити» не переходить на іншу роздачу. */}
+        {release !== undefined && <SeriesStatus key={release.id} release={release} onChanged={reload} />}
+        {release?.download != null && <DownloadBlock download={release.download} />}
+        {release !== undefined && <ReleaseActions release={release} reload={reload} />}
         <div className="mt-6">
           <Tabs
             label="Дані тайтла"
             tabs={[
+              { id: "note", label: "Нотатка", content: <NoteTab id={card.id} note={card.note} /> },
               { id: "file", label: "Файл", content: release === undefined ? <p>Роздач немає</p> : <FileTab release={release} /> },
               { id: "history", label: "Історія", content: <HistoryTab card={card} /> },
             ]}

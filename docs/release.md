@@ -55,17 +55,17 @@ sudo slate update --version 0.2.0    # конкретна версія, зокр
 Повний список кроків, портів і закріплених версій — [install.md](install.md). Нижче — частина про процеси slate (`slate install --slate-only` ставить лише її). Після `install.sh`, від root:
 
 ```bash
-sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env, інакше notificator
+sudo slate install --channel telegram   # свій бот; без --channel — з наявного slate.env, інакше лише борда
 sudoedit /etc/slate/slate.env
 sudo systemctl start slate-api slate-worker slate-telegram
 ```
 
 - Створює системного користувача `slate` (без входу й домашньої теки) і `/etc/slate/slate.env` із правами 0600. Наявний
   `slate.env` не змінюється, зокрема коли `--channel` інший.
-- Пише `/etc/systemd/system/slate-{api,worker,telegram,migrate,address}.service` і `slate-address.timer`, перечитує юніти й
-  вмикає `slate-api`, `slate-worker`, `slate-address.timer` та, лише для каналу `telegram`, `slate-telegram`. Служби не
+- Пише `/etc/systemd/system/slate-{api,worker,telegram,migrate,address,torrserver-watch}.service`, `slate-address.timer` і `slate-torrserver-watch.timer`, перечитує юніти й
+  вмикає `slate-api`, `slate-worker`, `slate-address.timer`, `slate-torrserver-watch.timer` та, лише для каналу `telegram`, `slate-telegram`. Служби не
   запускає: спершу заповни `slate.env` (`SLATE_DATABASE_URL` і поля каналу, див. `infra/.env.example`). Запускає лише
-  таймер адреси (див. [stream.md](stream.md)).
+  таймери адреси (див. [stream.md](stream.md)) і перевірки TorrServer (див. [install.md](install.md#завислий-torrserver)).
 - `slate-migrate` — разовий (`oneshot`): міграції, потім початкові користувачі з `SLATE_BOOTSTRAP_USERS`. Кожен сервіс
   вимагає його (`Requires=`/`After=`), тож він іде першим. Після нової версії: `systemctl restart slate-migrate slate-api slate-worker`.
 - Сервіси працюють від `slate`, читають `/etc/slate/slate.env` і перезапускаються при падінні (`Restart=on-failure`).

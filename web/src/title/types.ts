@@ -25,9 +25,28 @@ export type Release = {
   download_seconds: number | null;
   download_complete: boolean | null;
   remux: string | null;
+  series: SeriesState | null;
+  streaming: boolean;
+  kept: boolean;
+  download: Download | null;
 };
 
+// Стеження slate за сезоном: `new` — нових непереглянутих серій, `stale` — роздача не оновлюється.
+export type SeriesState = { season: number; have: number; total: number; new: number; stale: boolean };
+
+// Найновіший перегляд; для серіалу ще сезон і остання додивлена серія.
+export type LastPlayed = { at: string; season: number | null; episode: number | null };
+
+// Скачування slate у qBittorrent: живі дані, не з журналу. `eta`: `null` — невідомо.
+export type Download = { percent: number; speed: number; eta: number | null; remux: string | null };
+
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
+
+export type Note = { text: string; revision: number };
+
+export type FoundRow = { n: number; quality: string; ua: boolean; size: number; seeders: number | null };
+// Знайдене з листа очікування: `id` — запис листа, за ним дії.
+export type Found = { id: string; rows: FoundRow[] };
 
 export type TitleCard = {
   id: string;
@@ -37,10 +56,15 @@ export type TitleCard = {
   available: boolean;
   downloading: number | null;
   watched: boolean;
-  origin: "slate" | "outside" | "watched";
+  wishlist: boolean;
+  origin: "slate" | "outside" | "watched" | "found";
+  found: Found | null;
   unavailable: string[];
   releases: Release[];
   history: HistoryItem[];
+  running: boolean;
+  last_played: LastPlayed | null;
+  note: Note;
   info_url: string;
 };
 

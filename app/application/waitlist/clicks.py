@@ -7,10 +7,10 @@ from uuid import UUID
 from application.download.add import DOWNLOAD_JOB
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
-from application.ports.job_queue import JobQueue
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import TitleMatch
 from application.ports.messenger import Messenger
-from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
+from application.ports.searches import SearchRecord, SearchUnitOfWork
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
 from application.search import replies as search_replies
 from application.stream import replies as stream_replies
@@ -18,7 +18,9 @@ from application.stream.run import STREAM_JOB
 from application.waitlist import replies
 from application.waitlist.show import WaitList
 from domain.identity.access import Action
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
+from domain.shared.errors import NotFound
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -49,23 +51,27 @@ class WaitClicks:
         if entry is None or entry.offer is None or entry.offer.id != offer_id:
             await self.messenger.send(replies.message(replies.STALE))
         elif action is Action.WAIT_KEEP:
+            await self.listing.keep(entry.id)
             await self.messenger.send(replies.keeping(entry))
         elif number <= len(entry.offer.rows):
-            row = entry.offer.rows[number - 1]
-            await self._order(action, entry, row, number, user_id)
+            await self.order(action, entry, number, user_id)
         else:
             return False
         return True
 
-    async def _order(
+    async def order(
         self,
         action: Action,
         entry: WaitEntry,
-        row: SearchRow,
         number: int,
         user_id: UserId,
+        *,
+        channel: Channel | None = None,
     ) -> None:
         """Ті самі задачі, що й з номера пошуку; запис прибере задача, коли вдасться."""
+        if entry.offer is None:
+            raise NotFound(replies.STALE)
+        row = entry.offer.rows[number - 1]
         stream = action is Action.WAIT_STREAM
         adding = stream_replies.adding if stream else search_replies.downloading
         sent = await self.messenger.send(adding(number))
@@ -79,21 +85,22 @@ class WaitClicks:
             rows=(row,),
             match=TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name),
             user_id=user_id,
+            channel=channel,
         )
         async with self.searches() as tx:
             await tx.searches.save(record)
             await tx.commit()
-        await self.queue.enqueue(
-            STREAM_JOB if stream else DOWNLOAD_JOB,
-            {
-                "search_id": record.id.hex,
-                "number": 1,
-                "message_id": sent.id,
-                "view_id": self.ids.new().hex,
-                "user_id": str(user_id),
-                "wait_id": entry.id.hex,
-            },
-        )
+        payload: dict[str, JsonValue] = {
+            "search_id": record.id.hex,
+            "number": 1,
+            "message_id": sent.id,
+            "view_id": self.ids.new().hex,
+            "user_id": str(user_id),
+            "wait_id": entry.id.hex,
+        }
+        if channel is not None:
+            payload["channel"] = channel.value
+        await self.queue.enqueue(STREAM_JOB if stream else DOWNLOAD_JOB, payload)
 
 
 def _uuid_of(value: object) -> UUID | None:

@@ -31,6 +31,11 @@ from application.search.replies import size_text
 from application.setup import webhook
 from application.setup.steps import LIBRARY_NAMES
 from application.setup.wizard import SetupError
+from domain.identity.channel import (
+    REMOVED_CHANNEL,
+    REMOVED_CHANNEL_ADVICE,
+    REMOVED_CHANNEL_NOTE,
+)
 
 NOT_ROOT = (
     "slate doctor читає службові файли й служби: запусти від root (sudo slate doctor)"
@@ -471,13 +476,14 @@ class _Checks:
     # --- Telegram ----------------------------------------------------------------
 
     def _telegram(self) -> list[Finding]:
-        if self._get("SLATE_CHAT_CHANNEL") != "telegram":
-            note = (
-                "канал notificator"
-                if self._get("SLATE_CHAT_CHANNEL") == "notificator"
-                else "Telegram не підключено"
+        channel = self._get("SLATE_CHAT_CHANNEL")
+        if channel != "telegram":
+            finding = (
+                _problem("Telegram", REMOVED_CHANNEL_NOTE, REMOVED_CHANNEL_ADVICE)
+                if channel == REMOVED_CHANNEL
+                else _ok("Telegram", "пропущено: Telegram не підключено")
             )
-            return [_ok("Telegram", f"пропущено: {note}")]
+            return [finding]
         token = self._get("SLATE_TELEGRAM_BOT_TOKEN")
         chat = self._get("SLATE_TELEGRAM_CHAT_ID")
         findings = []
@@ -602,12 +608,22 @@ class _Checks:
             "виправ SLATE_STREAM_BASE_URL і створи ці .strm наново: прибери стрім у чаті slate (/now) і додай його знову",
         )
 
+    def _limit_gb(self) -> int:
+        """Ліміт з налаштувань у базі; бази чи значення нема — типові 70 ГБ (збій бази окремо видно в рядку «Postgres»)."""
+        url = self._get(_DATABASE_URL)
+        if not url:
+            return _DOWNLOAD_LIMIT_GB
+        try:
+            stored = self._p.database.download_limit_gb(url)
+        except ProbeFailed:
+            return _DOWNLOAD_LIMIT_GB
+        return stored if stored is not None and stored > 0 else _DOWNLOAD_LIMIT_GB
+
     def _space(self) -> list[Finding]:
         usage = self._usage
         if usage is None or usage.free_bytes is None:
             return []
-        raw = self._get("SLATE_DOWNLOAD_LIMIT_GB")
-        limit = int(raw) if raw.isdecimal() and int(raw) > 0 else _DOWNLOAD_LIMIT_GB
+        limit = self._limit_gb()
         left = limit * _GIB - usage.used_bytes
         free = usage.free_bytes
         if left > 0 and free < left:
@@ -616,7 +632,7 @@ class _Checks:
                     "Вільне місце",
                     f"вільно {size_text(free)}, а до ліміту скачувань лишилося {size_text(left)} "
                     f"(ліміт {limit} ГБ, скачано {size_text(usage.used_bytes)})",
-                    f"звільни місце на диску або зменш SLATE_DOWNLOAD_LIMIT_GB у {ENV_FILE}",
+                    "звільни місце на диску або зменш ліміт скачувань у кабінеті (Налаштування → Місце й телевізор)",
                 )
             ]
         return [

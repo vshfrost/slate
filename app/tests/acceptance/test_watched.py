@@ -3,6 +3,7 @@
 import json
 import re
 from datetime import UTC, datetime, timedelta
+from functools import partial
 from uuid import UUID
 
 import pytest
@@ -11,6 +12,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.remove import DownloadClicks
 from application.identity.provision import ProvisionEntry, ProvisionUsers
@@ -34,6 +36,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.series import series_list
+from tests.support.title_notes import id_of, notes_of, played_notes, read_text
 from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import Watched, watched
@@ -46,6 +49,7 @@ scenarios(
     "features/log_journal.feature",
     "features/log_card_buttons.feature",
     "features/log_card.feature",
+    "features/watched_button_ids.feature",
 )
 
 
@@ -96,6 +100,7 @@ def chat(
         watched_notes=parts.notes,
         log_view=parts.log,
         waitlist=wait_list(uow, messenger),
+        find_question=FindQuestion(uow=uow, questioner=messenger, clock=clock),
         series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
@@ -162,7 +167,7 @@ def current(messenger: FakeMessenger) -> tuple[str, tuple[tuple[Button, ...], ..
     message = messenger.sent[-1]
     body, buttons = message.text, message.buttons
     for sent, change in messenger.edits:
-        if sent.id == f"m{len(messenger.sent)}":
+        if sent.id == f"{messenger.id_prefix}{len(messenger.sent)}":
             body = body if change.text is None else change.text
             buttons = buttons if change.buttons is None else change.buttons
     return body, buttons
@@ -241,6 +246,11 @@ def person(
 ) -> None:
     entry = ProvisionEntry(ChatUserId(chat_user_id), Role(role))
     portal.call(ProvisionUsers(uow=uow, ids=ids).execute, [entry])
+
+
+@given(parsers.parse('бот дає повідомленням id, що починаються з "{prefix}"'))
+def message_ids(messenger: FakeMessenger, prefix: str) -> None:
+    messenger.id_prefix = prefix
 
 
 @given(parsers.parse('людина "{who}" поставила на стрім "{title}"'))
@@ -495,6 +505,25 @@ def added_and_watched(
         _movie(portal, record, title, None, clock.now())
 
 
+@given(parsers.parse('запис "{title}" зроблено ще з каналу "{channel}"'))
+def view_from_channel(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, title: str, channel: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            saved = await tx.session.scalar(
+                text(
+                    "UPDATE views SET channel = :channel WHERE title = :title"
+                    " RETURNING id"
+                ),
+                {"channel": channel, "title": title},
+            )
+            assert saved is not None
+            await tx.commit()
+
+    portal.call(save)
+
+
 @given(parsers.parse('в історії є запис "{title}" без автора'))
 def old_movie_entry(portal: BlockingPortal, uow: UnitOfWorkFactory, title: str) -> None:
     _old_entry(portal, uow, f"movie|old|{title}", title, season=None)
@@ -642,19 +671,19 @@ def long_views(
         async with uow() as tx:
             for number in range(count):
                 clock.advance(timedelta(minutes=1))
-                await tx.played.add(
-                    Played(
-                        id=UUID(int=20_000 + number),
-                        key=f"movie|long|{number}",
-                        kind="movie",
-                        title="Н" * size,
-                        year=2021,
-                        season=None,
-                        last_episode=None,
-                        played_at=clock.now(),
-                        note="т" * size,
-                    )
+                played = Played(
+                    id=UUID(int=20_000 + number),
+                    key=f"movie|long|{number}",
+                    kind="movie",
+                    title="Н" * size,
+                    year=2021,
+                    season=None,
+                    last_episode=None,
+                    played_at=clock.now(),
                 )
+                await tx.played.add(played)
+                # Нотатка спільна для тайтла, тож усі записи ділять одну.
+                await played_notes().write(tx, played, "т" * size)
             await tx.commit()
 
     portal.call(add)
@@ -672,6 +701,20 @@ def writes(
     portal: BlockingPortal, chat: HandleChatMessage, who: str, message: str
 ) -> None:
     _write(portal, chat, ChatPerson(who), message)
+
+
+@given(parsers.parse('людина "{who}" відповідає "{message}"'))
+@when(parsers.parse('людина "{who}" відповідає "{message}"'))
+def replies_to_question(
+    portal: BlockingPortal,
+    chat: HandleChatMessage,
+    messenger: FakeMessenger,
+    who: str,
+    message: str,
+) -> None:
+    """Відповідь на останнє запитання бота."""
+    question = messenger.questions[-1]
+    portal.call(partial(chat.execute, ChatPerson(who), message, reply_to=question))
 
 
 @given(parsers.parse('людина "{who}" на імʼя "{name}" пише "{message}"'))
@@ -758,7 +801,7 @@ def no_buttons(messenger: FakeMessenger) -> None:
 def buttons_are(messenger: FakeMessenger, labels: str) -> None:
     found = [b.text for row in current(messenger)[1] for b in row]
     assert found == [label.strip('"') for label in labels.split('", "')]
-    # Обмеження notificator: до 5 рядків по 3 кнопки.
+    # Межа клавіатури: до 5 рядків по 3 кнопки.
     keyboard = current(messenger)[1]
     assert len(keyboard) <= 5
     assert all(len(row) <= 3 for row in keyboard)
@@ -809,55 +852,48 @@ def history_size(portal: BlockingPortal, engine: AsyncEngine, count: int) -> Non
 
 @then(parsers.re(r'нотатка "(?P<title>[^"]+)" — "(?P<note>[^"]*)"$'))
 def note_is(portal: BlockingPortal, engine: AsyncEngine, title: str, note: str) -> None:
-    query = "SELECT coalesce(to_jsonb(p)->>'note', '—') FROM played p WHERE title = :t"
-    assert _scalar(portal, engine, query, t=title) == note
+    assert read_text(portal, engine, title) == note
 
 
-_REFUSAL = "Нотатку може залишити лише той, хто додав"
-_PEOPLE = ("1001", "1002", "1003")
-
-
-def _replies_to_note(
-    portal: BlockingPortal,
-    clicks: HandleChatClick,
-    engine: AsyncEngine,
-    messenger: FakeMessenger,
-    title: str,
-) -> dict[str, str]:
-    """Що відповідає бот кожному на «📝» біля запису."""
-    view_id = _scalar(portal, engine, "SELECT id FROM played WHERE title = :t", t=title)
-    assert isinstance(view_id, UUID)
-    replies: dict[str, str] = {}
-    for who in _PEOPLE:
-        _click(portal, clicks, who, {"action": "note", "v": view_id.hex})
-        body = messenger.sent[-1].text
-        replies[who] = "просить" if body.startswith("Напиши нотатку") else body
-    return replies
-
-
-@then(parsers.parse('нотатку до "{title}" може написати лише "{author}"'))
-def only_author(
-    portal: BlockingPortal,
-    clicks: HandleChatClick,
-    engine: AsyncEngine,
-    messenger: FakeMessenger,
-    title: str,
-    author: str,
+@when(parsers.parse('на борді тайтлу "{title}" записали нотатку "{note}"'))
+def board_writes(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, note: str
 ) -> None:
-    found = _replies_to_note(portal, clicks, engine, messenger, title)
-    assert found == {w: "просить" if w == author else _REFUSAL for w in _PEOPLE}
+    async def save() -> None:
+        notes = notes_of(engine)
+        await notes.save(await id_of(notes, title), note, 0)
+
+    portal.call(save)
 
 
-@then(parsers.parse('нотатку до "{title}" не може написати ніхто'))
-def nobody_writes(
-    portal: BlockingPortal,
-    clicks: HandleChatClick,
-    engine: AsyncEngine,
-    messenger: FakeMessenger,
-    title: str,
+@then(parsers.parse('на борді в тайтла "{title}" нотатка "{note}"'))
+def board_reads(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, note: str
 ) -> None:
-    found = _replies_to_note(portal, clicks, engine, messenger, title)
-    assert found == dict.fromkeys(_PEOPLE, _REFUSAL)
+    assert read_text(portal, engine, title) == note
+
+
+@then(parsers.parse('в останньому повідомленні {count:d} рази "{text}"'))
+def repeated(messenger: FakeMessenger, count: int, text: str) -> None:
+    body, _ = current(messenger)
+    assert body.count(text) == count
+
+
+@then(parsers.parse('автор запису "{title}" — "{author}"'))
+def author_is(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, author: str
+) -> None:
+    query = (
+        "SELECT t.chat_user_id FROM played p "
+        "JOIN telegram_users t ON t.user_id = p.added_by WHERE p.title = :t"
+    )
+    assert _scalar(portal, engine, query, t=title) == author
+
+
+@then(parsers.parse('запис "{title}" без автора'))
+def no_author(portal: BlockingPortal, engine: AsyncEngine, title: str) -> None:
+    query = "SELECT count(added_by) FROM played WHERE title = :t"
+    assert _scalar(portal, engine, query, t=title) == 0
 
 
 @then(parsers.parse('шукали "{query}"'))

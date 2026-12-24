@@ -19,7 +19,7 @@ class SystemdServices:
             raise MigrationFailed from error
 
     def restart(self) -> None:
-        # try-restart не вмикає й не запускає те, що не працювало (наприклад, telegram за каналу notificator).
+        # try-restart не вмикає й не запускає те, що не працювало (наприклад, telegram без підключеного бота).
         try:
             _systemctl("try-restart", API, WORKER, TELEGRAM)
         except subprocess.CalledProcessError as error:

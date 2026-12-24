@@ -4,7 +4,7 @@ import type { Row } from "./types";
 
 export type Local = { kind: "adding" } | { kind: "already"; text: string } | { kind: "error"; text: string };
 
-const ACTION = { stream: "Стрімити", download: "Скачати", ask: "Додати" } as const;
+const ACTION = { stream: "Стрімити", download: "Скачати" } as const;
 
 // Один рядок роздачі: якість, відзнака, причина, «Є … · потрібно … · розмір» і одна дія.
 export function RowItem({ row, local, onAct }: { row: Row; local: Local | undefined; onAct: (row: Row) => void }) {

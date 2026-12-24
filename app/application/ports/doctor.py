@@ -42,6 +42,10 @@ class Database(Protocol):
         """Ревізія бази; порожньо — міграцій ще не було. База не відповіла → `ProbeFailed`."""
         ...
 
+    def download_limit_gb(self, url: str) -> int | None:
+        """Ліміт скачувань з налаштувань у базі, ГБ; ще не збережено → `None`. База не відповіла → `ProbeFailed`."""
+        ...
+
 
 @dataclass(frozen=True, slots=True)
 class DownloadUsage:

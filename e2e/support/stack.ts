@@ -25,8 +25,7 @@ export const JELLYFIN_API_KEY = "e2e-fake-jellyfin-key";
 export const CORRELATION_HEADER = "x-correlation-id";
 
 // Тестові значення з infra/e2e.env (не секрети).
-export const CHAT_TOKEN = process.env["SLATE_CHAT_TOKEN"] ?? "e2e-chat-token-notificator-to-slate";
-export const NOTIFICATOR_CLIENT_TOKEN = process.env["NOTIFICATOR_CLIENT_TOKEN"] ?? "e2e-client-token-slate-to-notificator";
+export const TELEGRAM_BOT_TOKEN = process.env["FAKE_TELEGRAM_TOKEN"] ?? "e2e-fake-bot-token";
 // Секрет вебхука Jellyfin з infra/e2e.env (SLATE_JELLYFIN_WEBHOOK_SECRET).
 export const JELLYFIN_WEBHOOK_SECRET = process.env["SLATE_JELLYFIN_WEBHOOK_SECRET"] ?? "e2e-jellyfin-webhook-secret";
 export const BUILD_VERSION = process.env["SLATE_VERSION"] ?? "e2e-build-7";
@@ -55,7 +54,7 @@ export type TelegramCall = { method: string; body: Record<string, any>; message_
 export const hasButton = (call: TelegramCall, label: string): boolean =>
   (call.body["reply_markup"]?.inline_keyboard ?? []).flat().some((button: { text: string }) => button.text === label);
 
-/** Фейковий Telegram (e2e/fakes/fake-telegram.mjs): людина пише в чат, тест читає відповіді notificator. */
+/** Фейковий Telegram (e2e/fakes/fake-telegram.mjs): людина пише в чат, тест читає відповіді бота. */
 export const telegram = {
   async reset(): Promise<void> {
     await fetch(`${FAKE_TELEGRAM_URL}/__requests`, { method: "DELETE" });
@@ -68,11 +67,11 @@ export const telegram = {
     if (!response.ok) throw new Error(`fake telegram: ${response.status}`);
   },
   /** Натискає кнопку `label` під повідомленням, яким був виклик `call`. */
-  async press(userId: number, call: TelegramCall, label: string): Promise<void> {
+  async press(userId: number, call: TelegramCall, label: string, name?: string): Promise<void> {
     const buttons: { text: string; callback_data: string }[] = call.body["reply_markup"].inline_keyboard.flat();
     const button = buttons.find((b) => b.text === label);
     if (!button) throw new Error(`нема кнопки ${label}`);
-    await control(`${FAKE_TELEGRAM_URL}/__press`, { user_id: userId, message_id: call.message_id, data: button.callback_data });
+    await control(`${FAKE_TELEGRAM_URL}/__press`, { user_id: userId, name, message_id: call.message_id, data: button.callback_data });
   },
   async calls(): Promise<TelegramCall[]> {
     const response = await fetch(`${FAKE_TELEGRAM_URL}/__requests`);
@@ -153,17 +152,14 @@ export const qbittorrent = {
     control(`${FAKE_QBIT_URL}/__requests`),
 };
 
-/** Канал чату стека, проти якого йдуть тести: `notificator` (типово) або `telegram`. */
-export const CHANNEL = process.env["SLATE_E2E_CHANNEL"] ?? "notificator";
-
-const composeArgs = [
+export const composeArgs = [
   "compose", "-p", "slate-e2e",
-  "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml", "-f", `../infra/compose.e2e.${CHANNEL}.yaml`,
+  "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml",
   "--env-file", "../infra/e2e.env",
 ];
 
 /** Лог сервісу стека (запускається з каталогу e2e/). */
-export function serviceLog(service: "app" | "worker" | "notificator" | "telegram"): string {
+export function serviceLog(service: "app" | "worker" | "telegram"): string {
   // Лог росте весь прогін: типовий буфер execFileSync — 1 МіБ, понад нього виклик падає.
   return execFileSync("docker", [...composeArgs, "logs", "--no-color", service], { encoding: "utf8", maxBuffer: 64 * 1024 * 1024 });
 }
@@ -173,11 +169,18 @@ export function runningServices(): string[] {
   return execFileSync("docker", [...composeArgs, "ps", "--services"], { encoding: "utf8" }).split("\n").filter(Boolean);
 }
 
+// Процес app, на відміну від worker і telegram, запущений без e2e/telegram/run.py, тож адресу Bot API
+// кожен скрипт підміняє сам: жоден тест не має дійти до справжнього api.telegram.org.
+const FAKE_BOT_API = `import os
+from infrastructure.telegram import api
+api.API_URL = os.environ["E2E_TELEGRAM_API"]
+`;
+
 /** Виконує Python у контейнері app з його оточенням і налаштуваннями; код іде в stdin. */
 export function runInApp(script: string): { ok: boolean; output: string } {
   try {
     const output = execFileSync("docker", [...composeArgs, "exec", "-T", "app", "python", "-"], {
-      input: script,
+      input: FAKE_BOT_API + script,
       encoding: "utf8",
     });
     return { ok: true, output };

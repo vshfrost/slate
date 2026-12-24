@@ -3,7 +3,7 @@ import { expect, test } from "@playwright/test";
 import { newUserId, runInApp, telegram, uniqueMarker } from "../support/stack";
 
 // Адаптер Messenger перевіряється без команд чату: Python у контейнері app збирає Container з його ж оточення
-// (справжній адаптер, справжній notificator, фейковий Telegram) і викликає порт.
+// (справжній адаптер свого бота, фейковий Telegram) і викликає порт.
 const POSTER = "https://img.example/poster.jpg";
 
 const script = (body: string) => `
@@ -132,60 +132,69 @@ await messenger.edit(sent, MessageEdit(text="${marker}"))
     .toBeTruthy();
 });
 
-test("send: notificator недоступний → MessengerUnavailable, а не мовчазна втрата", async () => {
+test("send: Telegram недоступний → MessengerUnavailable, а не мовчазна втрата", async () => {
   const run = runInApp(
     `
 import asyncio
 from application.ports.messenger import MessengerUnavailable, OutgoingMessage
-from infrastructure.notificator.messenger import NotificatorMessenger
-
-async def main():
-    messenger = NotificatorMessenger(base_url="http://127.0.0.1:9", token="x" * 16, callback_url="http://app:8000/chat/action")
-    try:
-        await messenger.send(OutgoingMessage(title="t", text="x"))
-    except MessengerUnavailable:
-        print("unavailable")
-
-asyncio.run(main())
-`,
-  );
-  expect(run.ok, run.output).toBe(true);
-  expect(run.output.trim()).toBe("unavailable");
-});
-
-test("send: notificator відмовив (хибний токен) → MessengerUnavailable", async () => {
-  const run = runInApp(
-    `
-import asyncio
-from application.ports.messenger import MessengerUnavailable, OutgoingMessage
+from bootstrap.container import build_container
 from bootstrap.settings import Settings
-from infrastructure.notificator.messenger import NotificatorMessenger
+from infrastructure.telegram import api
+
+api.API_URL = "http://127.0.0.1:9"
 
 async def main():
-    s = Settings()
-    messenger = NotificatorMessenger(base_url=str(s.notificator_url), token="wrong-client-token-0000", callback_url=str(s.chat_callback_url))
+    messenger = build_container(Settings()).messenger
     try:
         await messenger.send(OutgoingMessage(title="t", text="x"))
     except MessengerUnavailable as error:
-        print("unavailable")
-        assert "wrong-client-token-0000" not in str(error)
+        print(f"unavailable: {error}")
 
 asyncio.run(main())
 `,
   );
   expect(run.ok, run.output).toBe(true);
-  expect(run.output.trim()).toBe("unavailable");
+  expect(run.output.trim()).toBe("unavailable: Telegram недоступний");
+});
+
+test("send: Telegram відмовив (хибний токен) → MessengerUnavailable", async () => {
+  const run = runInApp(
+    `
+import asyncio
+from application.ports.messenger import MessengerUnavailable, OutgoingMessage
+from bootstrap.container import build_container
+from bootstrap.settings import Settings
+from infrastructure.telegram.messenger import TelegramMessenger
+
+async def main():
+    container = build_container(Settings())
+    messenger = TelegramMessenger(
+        token="wrong-bot-token-0000", chat_id=container.settings.chat().chat_id,
+        unit_of_work=container.unit_of_work, clock=container.clock, sleep=asyncio.sleep,
+    )
+    try:
+        await messenger.send(OutgoingMessage(title="t", text="x"))
+    except MessengerUnavailable as error:
+        print(f"unavailable: {error}")
+        assert "wrong-bot-token-0000" not in str(error)
+
+asyncio.run(main())
+`,
+  );
+  expect(run.ok, run.output).toBe(true);
+  expect(run.output.trim()).toBe("unavailable: Telegram відповів HTTP 401");
 });
 
 test("send: повна сторінка кирилицею (4000 знаків) доходить цілою", async () => {
   const marker = uniqueMarker("long");
+  const page = `${marker} `.padEnd(4000, "ї");
   const run = runInApp(
     script(`
-await messenger.send(OutgoingMessage(title="Переглянуте", text="${marker} " + "ї" * 3900))
+await messenger.send(OutgoingMessage(title="Переглянуте", text="${page}"))
 `),
   );
   expect(run.ok, run.output).toBe(true);
   await expect
-    .poll(async () => (await telegram.texts()).find((t) => t.includes(marker))?.includes("ї".repeat(3900)), { timeout: 15_000 })
+    .poll(async () => (await telegram.texts()).find((t) => t.includes(marker))?.endsWith(`\n\n${page}`), { timeout: 15_000 })
     .toBe(true);
 });
