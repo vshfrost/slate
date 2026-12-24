@@ -107,6 +107,8 @@ from tests.support.wikidata import FakeWikidata
 scenarios(
     "features/search_two_languages.feature",
     "features/search_language_list.feature",
+    "features/search_min_quality.feature",
+    "features/search_screeners.feature",
     "features/search_title_language.feature",
     "features/search_file_language.feature",
     "features/search_trackers.feature",
@@ -239,6 +241,25 @@ def cabinet_languages(
     portal: BlockingPortal, settings_desk: SettingsDesk, codes: str
 ) -> None:
     portal.call(settings_desk.change, {"languages": _quoted(codes)})
+
+
+@given(parsers.parse('в кабінеті найнижча якість "{quality}"'))
+@when(parsers.parse('в кабінеті найнижча якість змінено на "{quality}"'))
+def cabinet_min_quality(
+    portal: BlockingPortal, settings_desk: SettingsDesk, quality: str
+) -> None:
+    portal.call(settings_desk.change, {"min_quality": quality})
+
+
+@given("в кабінеті екранки ввімкнено")
+@when("в кабінеті екранки ввімкнено")
+def cabinet_screeners_on(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"screeners": True})
+
+
+@when("в кабінеті екранки вимкнено")
+def cabinet_screeners_off(portal: BlockingPortal, settings_desk: SettingsDesk) -> None:
+    portal.call(settings_desk.change, {"screeners": False})
 
 
 @then("жодну роздачу не перевірено")
