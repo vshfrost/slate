@@ -42,7 +42,7 @@ from application.ports.messenger import (
     OutgoingMessage,
     Questioner,
 )
-from application.ports.metrics import MetricsSources
+from application.ports.metrics import DependencyProbe, MetricsSources, ServiceSources
 from application.prowlarr_board.access import BoardAccess
 from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
 from application.qbittorrent_board.board import QBittorrentBoard, QBittorrentLogin
@@ -97,11 +97,15 @@ from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
 from infrastructure.media.qbittorrent_web import QBittorrentWebSession
+from infrastructure.metrics.database import PostgresMetricsDatabase
+from infrastructure.metrics.dependencies import HttpDependency
 from infrastructure.metrics.server import ProcServer
+from infrastructure.metrics.storage import DownloadsDisk
 from infrastructure.metrics.systemd import SystemdApps
 from infrastructure.metrics.watch_record import JsonWatchRecord
 from infrastructure.probe.ffprobe import Ffprobe
 from infrastructure.remux.ffmpeg import FfmpegFiles
+from infrastructure.setup.torrserver_watch import HttpActiveTorrents
 from infrastructure.telegram.identity import TelegramBotIdentity
 from infrastructure.telegram.messenger import TelegramMessenger
 from infrastructure.torrents.qbittorrent import QBittorrentDownloads
@@ -616,7 +620,56 @@ def build_container(settings: Settings) -> Container:
             settings=settings_desk,
             catalog=catalog,
         ),
-        collect_metrics=CollectMetrics(system_metrics(), settings.version),
+        collect_metrics=CollectMetrics(
+            system_metrics(),
+            settings.version,
+            ServiceSources(
+                database=PostgresMetricsDatabase(engine, profile),
+                dependencies=_dependencies(settings),
+                torrents=HttpActiveTorrents(
+                    base_url=str(settings.torrserver_url).rstrip("/")
+                ),
+                downloads=qbittorrent
+                if settings.qbit_password.get_secret_value()
+                else None,
+                storage=(
+                    DownloadsDisk(path=settings.downloads_dir)
+                    if settings.downloads_dir
+                    else None
+                ),
+            ),
+            clock,
+        ),
+    )
+
+
+def _dependencies(settings: Settings) -> tuple[DependencyProbe, ...]:
+    """Апки, про які `/metrics` каже «відповідає»: без ключа чи пароля апку не налаштовано — рядка про неї нема."""
+    wanted = (
+        ("torrserver", str(settings.torrserver_url), "echo", True),
+        (
+            "jellyfin",
+            str(settings.jellyfin_url),
+            "health",
+            bool(settings.jellyfin_api_key.get_secret_value()),
+        ),
+        (
+            "qbittorrent",
+            str(settings.qbit_url),
+            "",
+            bool(settings.qbit_password.get_secret_value()),
+        ),
+        (
+            "prowlarr",
+            str(settings.prowlarr_url),
+            "ping",
+            bool(settings.prowlarr_api_key.get_secret_value()),
+        ),
+    )
+    return tuple(
+        HttpDependency(app=app, url=url.rstrip("/") + "/" + path)
+        for app, url, path, configured in wanted
+        if configured
     )
 
 

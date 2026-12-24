@@ -1,8 +1,12 @@
-"""Порти `/metrics`: служби systemd, ресурси сервера й записи перевірки TorrServer."""
+"""Порти `/metrics`: служби systemd, ресурси сервера, записи перевірки TorrServer, база, зв'язки й диск."""
 
+from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
+
+from application.ports.torrents import Downloads
+from application.ports.torrserver_watch import ActiveTorrents
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -81,3 +85,56 @@ class MetricsSources:
 class DiskUsage:
     size_bytes: int
     free_bytes: int
+
+
+class DiskStorage(Protocol):
+    def usage(self) -> DiskUsage | None:
+        """Місце на диску теки; теку не прочитано — `None`."""
+        ...
+
+
+class SourceUnavailable(Exception):
+    """Джерело (база) не відповіло; текст без адрес і паролів."""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class DatabaseReading:
+    """Черга задач і ліміт скачувань, як їх бачить база.
+
+    `finished` — скільки задач завершилось: (вид, `succeeded` чи `failed`) → кількість. Невдала спроба, після якої
+    буде повтор, тут не `failed`: задача лишається в черзі. `oldest_due_seconds` — скільки чекає найстаріша задача,
+    час якої вже настав; таких нема — 0.
+    """
+
+    queued: int
+    running: int
+    finished: Mapping[tuple[str, str], int]
+    oldest_due_seconds: float
+    download_limit_bytes: int
+
+
+class DatabaseStats(Protocol):
+    async def read(self, now: datetime) -> DatabaseReading:
+        """Лише читання. База не відповіла → `SourceUnavailable`."""
+        ...
+
+
+class DependencyProbe(Protocol):
+    """Апка, з якою працює slate. Її створюють лише для налаштованої."""
+
+    app: str
+
+    def up(self) -> bool:
+        """Апка відповіла (будь-яким HTTP-кодом, окрім 5xx) — так, мовчить чи помилка сервера — ні."""
+        ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ServiceSources:
+    """Що `/metrics` питає в робочих сервісів; `None` — апку не налаштовано."""
+
+    database: DatabaseStats
+    dependencies: tuple[DependencyProbe, ...]
+    torrents: ActiveTorrents
+    downloads: Downloads | None
+    storage: DiskStorage | None
