@@ -64,7 +64,12 @@ test("видача лише з груп: решта роздач без кноп
   );
   await find(query, [release(`${query} 2021 1080p WEB-DL Ukr`, magnet(hash)), ...others]);
 
-  const result = await shown(/^send/, "Українською", query);
+  const first = await shown(/^send/, "Українською", query);
+  // Перше повідомлення може прийти, поки перевірка триває; кінцевий вигляд — після правок того самого повідомлення.
+  const latest = async () =>
+    (await telegram.calls()).filter((c) => c.message_id === first.message_id && /^(send|editMessage)/.test(c.method)).at(-1)!;
+  await expect.poll(async () => text(await latest()), wait).not.toContain("⏳ Перевірка триває");
+  const result = await latest();
   expect(content(result)).toBe("Українською\n1. 1080p · ▶️ стрім");
   expect(labels(result)).toEqual(["1", "⏳ Чекати"]);
 
