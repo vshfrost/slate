@@ -11,6 +11,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.remove import (
     DOWNLOAD_REMOVE_JOB,
@@ -117,6 +118,7 @@ def chat(
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
         log_view=watched_parts(uow, messenger, clock, ids).log,
+        find_question=FindQuestion(uow=uow, questioner=messenger, clock=clock),
         series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,

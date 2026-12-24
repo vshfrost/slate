@@ -24,8 +24,7 @@ TEST_DATABASE_URL = "postgresql+psycopg://app:secret-in-test@localhost:5432/app"
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL", "VERSION",
-        "CHAT_TOKEN", "NOTIFICATOR_URL", "NOTIFICATOR_TOKEN", "CHAT_CALLBACK_URL",
-        "CHAT_BOT", "BOOTSTRAP_USERS", "TORRSERVER_URL", "STREAM_BASE_URL", "STRM_DIR",
+        "CHAT_CHANNEL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "BOOTSTRAP_USERS", "TORRSERVER_URL", "STREAM_BASE_URL", "STRM_DIR",
         "DOWNLOAD_LIMIT_GB", "TV_DOLBY_VISION", "TV_MAX_MBPS",
     ):  # fmt: skip
         monkeypatch.delenv(f"{PREFIX}{name}", raising=False)
@@ -41,10 +40,9 @@ def database_url_set(monkeypatch: pytest.MonkeyPatch) -> None:
     # Engine лінивий: адреса потрібна налаштуванням, сама база в цих сценаріях — ні.
     monkeypatch.setenv(f"{PREFIX}DATABASE_URL", TEST_DATABASE_URL)
     # Налаштування чату обов'язкові, але самі ці сценарії їх не перевіряють.
-    monkeypatch.setenv(f"{PREFIX}CHAT_TOKEN", "chat-token-for-bdd-0001")
-    monkeypatch.setenv(f"{PREFIX}NOTIFICATOR_URL", "http://notificator:8781")
-    monkeypatch.setenv(f"{PREFIX}NOTIFICATOR_TOKEN", "client-token-for-bdd-0002")
-    monkeypatch.setenv(f"{PREFIX}CHAT_CALLBACK_URL", "http://app:8000/chat/action")
+    monkeypatch.setenv(f"{PREFIX}CHAT_CHANNEL", "telegram")
+    monkeypatch.setenv(f"{PREFIX}TELEGRAM_BOT_TOKEN", "123456:bot-token-for-bdd")
+    monkeypatch.setenv(f"{PREFIX}TELEGRAM_CHAT_ID", "-1001234567890")
 
 
 @given("в оточенні нема адреси бази")

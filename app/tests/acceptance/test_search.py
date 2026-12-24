@@ -20,6 +20,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DownloadClicks
@@ -89,6 +90,7 @@ from tests.support.posters import FakePosters
 from tests.support.profile import limit_profile, search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
+from tests.support.title_notes import played_notes
 from tests.support.torrents import (
     FakeDownloads,
     FakeProbe,
@@ -195,14 +197,9 @@ def server(monkeypatch: pytest.MonkeyPatch) -> Container:
     Збирається при першому зверненні, тож крок із налаштуванням має йти раніше.
     """
     # Обовʼязкові налаштування: ці сценарії за ними нікуди не ходять.
-    for name, value in (
-        ("DATABASE_URL", "postgresql+psycopg://app:app@localhost:5432/app"),
-        ("CHAT_TOKEN", "chat-token-for-bdd-0001"),
-        ("NOTIFICATOR_URL", "http://notificator:8781"),
-        ("NOTIFICATOR_TOKEN", "client-token-for-bdd-0002"),
-        ("CHAT_CALLBACK_URL", "http://app:8000/chat/action"),
-    ):
-        monkeypatch.setenv(f"SLATE_{name}", value)
+    monkeypatch.setenv(
+        "SLATE_DATABASE_URL", "postgresql+psycopg://app:app@localhost:5432/app"
+    )
     return build_container(Settings())
 
 
@@ -344,6 +341,7 @@ def chat(
         watched_list=watched_parts(uow, messenger, clock, ids).listing,
         watched_notes=watched_parts(uow, messenger, clock, ids).notes,
         log_view=watched_parts(uow, messenger, clock, ids).log,
+        find_question=FindQuestion(uow=uow, questioner=messenger, clock=clock),
         series_list=series_list(uow, messenger),
         uow=uow,
         messenger=messenger,
@@ -495,7 +493,7 @@ def tmdb_knows(
     catalog: FakeCatalog, title: str, language: str, other: str, poster: str
 ) -> None:
     catalog.matches[title, language] = TitleMatch(
-        tmdb_id=1, kind="movie", title=other, poster=poster
+        tmdb_id=1, kind="movie", title=other, poster=poster, imdb_id="tt1"
     )
 
 
@@ -906,7 +904,7 @@ def searches(
     jobs: SearchJobs,
     message: str,
 ) -> None:
-    portal.call(chat.execute, ChatPerson("1002"), message)
+    portal.call(chat.execute, ChatPerson("1002"), f"/find {message}")
     job = portal.call(queue.claim, "test")
     assert job is not None, "задачі пошуку нема в черзі"
     assert job.kind == SEARCH_JOB
@@ -924,7 +922,7 @@ def searches_again(
     message: str,
 ) -> None:
     """У черзі лишилися задачі першого пошуку (перевірка роздач): береться саме задача пошуку."""
-    portal.call(chat.execute, ChatPerson("1002"), message)
+    portal.call(chat.execute, ChatPerson("1002"), f"/find {message}")
     job = portal.call(new_queue().claim, "test")
     while job is not None and job.kind != SEARCH_JOB:
         job = portal.call(new_queue().claim, "test")
@@ -1686,6 +1684,50 @@ def downloads_release_from(
 def history_channel(portal: BlockingPortal, engine: AsyncEngine, channel: str) -> None:
     rows = _rows(portal, engine, "SELECT to_jsonb(views) ->> 'channel' FROM views")
     assert [tuple(row) for row in rows] == [(channel,)]
+
+
+def _rewrite(
+    portal: BlockingPortal, engine: AsyncEngine, query: str, value: str
+) -> None:
+    async def run() -> None:
+        async with engine.begin() as conn:
+            result = await conn.execute(text(query), {"value": value})
+            assert result.rowcount == 1
+
+    portal.call(run)
+
+
+@given(parsers.parse('збережений пошук зроблено ще з каналу "{channel}"'))
+def search_from_channel(
+    portal: BlockingPortal, engine: AsyncEngine, channel: str
+) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE searches SET data ="
+        " jsonb_set(data, '{channel}', to_jsonb(CAST(:value AS text)))",
+        channel,
+    )
+
+
+@given(parsers.parse('задачу стріму в черзі поставлено ще з каналу "{channel}"'))
+def stream_job_from_channel(
+    portal: BlockingPortal, engine: AsyncEngine, channel: str
+) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE jobs SET payload ="
+        " jsonb_set(payload, '{channel}', to_jsonb(CAST(:value AS text)))"
+        " WHERE kind = 'stream' AND state = 'queued'",
+        channel,
+    )
+
+
+@then("в журналі єдиний запис без каналу")
+def history_without_channel(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    rows = _rows(portal, engine, "SELECT to_jsonb(views) ->> 'channel' FROM views")
+    assert [tuple(row) for row in rows] == [(None,)]
 
 
 @given("людина запускає стрім роздачі")
@@ -2852,7 +2894,7 @@ def tmdb_knows_with_id(
     poster: str,
 ) -> None:
     catalog.matches[title, language] = TitleMatch(
-        tmdb_id=tmdb, kind="movie", title=other, poster=poster
+        tmdb_id=tmdb, kind="movie", title=other, poster=poster, imdb_id=f"tt{tmdb}"
     )
 
 
@@ -3052,8 +3094,7 @@ def leaves_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def write() -> None:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            assert played.added_by is not None
-            assert await tx.played.set_note(played.id, note, author=played.added_by)
+            await played_notes().write(tx, played, note)
             await tx.commit()
 
     portal.call(write)
@@ -3087,6 +3128,7 @@ def played_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
     async def read() -> str:
         async with uow() as tx:
             (played,) = await tx.played.recent(limit=5, offset=0)
-            return played.note
+            (shown,) = await played_notes().overlay(tx, [played])
+            return shown.note
 
     assert portal.call(read) == note

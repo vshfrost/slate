@@ -12,7 +12,7 @@ from zoneinfo import ZoneInfo
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
-from application.ports.media import TitleMatch
+from application.ports.media import CatalogUnavailable, TitleMatch
 from application.ports.messenger import Messenger, MessengerUnavailable
 from application.ports.searches import SearchRow
 from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
@@ -106,7 +106,7 @@ class CheckWaiting:
         """Той самий пошук двома мовами, що й із чату; фільм — з роком."""
         query = entry.en or entry.ua
         year = entry.year if entry.kind == "movie" else None
-        match = TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name)
+        match = await self._match(entry)
         found = await self.search.collect(
             query if year is None else f"{query} {year}",
             match,
@@ -114,6 +114,20 @@ class CheckWaiting:
             year=year,
         )
         return list(found.rows)
+
+    async def _match(self, entry: WaitEntry) -> TitleMatch:
+        """Твір запису. Тривалість фільму, а з нею й порада, є лише за IMDb-id, якого в записі нема.
+
+        Каталог мовчить — шукаємо без id: повідомлення не буде, наступна перевірка спитає знову.
+        """
+        match = TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name)
+        if entry.kind != "movie":
+            return match
+        try:
+            work = await self.search.catalog.facts(match)
+        except CatalogUnavailable:
+            return match
+        return replace(match, imdb_id=work.imdb_id)
 
     async def _decide(
         self, entry: WaitEntry, rows: list[SearchRow], chain: ChainConfig

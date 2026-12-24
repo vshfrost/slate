@@ -20,16 +20,14 @@ from tests.support.telegram import register_person, telegram_people
 scenarios("features/identity.feature", "features/bootstrap_users.feature")
 
 PREFIX = "SLATE_"
-CHAT_TOKEN = "chat-token-for-bdd-0001"  # noqa: S105
-NOTIFICATOR_TOKEN = "client-token-for-bdd-0002"  # noqa: S105
+BOT_TOKEN = "123456:bot-token-for-bdd"  # noqa: S105
 
 
 @pytest.fixture(autouse=True)
 def _clean_env(monkeypatch: pytest.MonkeyPatch) -> None:
     for name in (
         "ENVIRONMENT", "API_HOST", "API_PORT", "BASE_PATH", "DATABASE_URL", "VERSION",
-        "CHAT_TOKEN", "NOTIFICATOR_URL", "NOTIFICATOR_TOKEN", "CHAT_CALLBACK_URL",
-        "CHAT_BOT", "BOOTSTRAP_USERS",
+        "CHAT_CHANNEL", "TELEGRAM_BOT_TOKEN", "TELEGRAM_CHAT_ID", "BOOTSTRAP_USERS",
     ):  # fmt: skip
         monkeypatch.delenv(f"{PREFIX}{name}", raising=False)
 
@@ -95,10 +93,9 @@ def users_count(portal: BlockingPortal, uow: UnitOfWorkFactory, count: str) -> N
 @given("в оточенні задані налаштування чату")
 def chat_settings(monkeypatch: pytest.MonkeyPatch, database_url: str) -> None:
     monkeypatch.setenv(f"{PREFIX}DATABASE_URL", database_url)
-    monkeypatch.setenv(f"{PREFIX}CHAT_TOKEN", CHAT_TOKEN)
-    monkeypatch.setenv(f"{PREFIX}NOTIFICATOR_URL", "http://notificator:8781")
-    monkeypatch.setenv(f"{PREFIX}NOTIFICATOR_TOKEN", NOTIFICATOR_TOKEN)
-    monkeypatch.setenv(f"{PREFIX}CHAT_CALLBACK_URL", "http://app:8000/chat/action")
+    monkeypatch.setenv(f"{PREFIX}CHAT_CHANNEL", "telegram")
+    monkeypatch.setenv(f"{PREFIX}TELEGRAM_BOT_TOKEN", BOT_TOKEN)
+    monkeypatch.setenv(f"{PREFIX}TELEGRAM_CHAT_ID", "-1001234567890")
 
 
 @given(parsers.parse('в оточенні SLATE_BOOTSTRAP_USERS="{value}"'))
@@ -144,13 +141,9 @@ def settings_rejected_about(
 @then("токени чату не видно в repr налаштувань")
 def tokens_hidden(settings_result: Settings | ValidationError) -> None:
     assert isinstance(settings_result, Settings)
-    assert settings_result.chat_token is not None
-    assert settings_result.notificator_token is not None
-    assert settings_result.chat_token.get_secret_value() == CHAT_TOKEN
-    assert settings_result.notificator_token.get_secret_value() == NOTIFICATOR_TOKEN
-    shown = repr(settings_result)
-    assert CHAT_TOKEN not in shown
-    assert NOTIFICATOR_TOKEN not in shown
+    assert settings_result.telegram_bot_token is not None
+    assert settings_result.telegram_bot_token.get_secret_value() == BOT_TOKEN
+    assert BOT_TOKEN not in repr(settings_result)
 
 
 @when("виконується команда bootstrap користувачів")

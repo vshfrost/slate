@@ -26,7 +26,7 @@ from domain.releases.quality_sort import is_quality
 from domain.releases.release_parse import ParsedRelease
 
 PAGE_SIZE = 8
-ROW_BUTTONS = 3  # notificator: не більше 3 кнопок у рядку
+ROW_BUTTONS = 3  # ліміт клавіатури: кнопок у рядку
 MAX_QUERY = 100
 MAX_CAPTION = 950  # підпис фото з заголовком; ліміт Telegram 1024
 MIN_NAME = 20  # коротше назва роздачі вже нічого не каже

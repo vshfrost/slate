@@ -1,9 +1,9 @@
 # slate
 
-Застосунок, яким керують із групи Telegram через двобічний шлюз notificator. Зовнішні сервіси: Prowlarr, TorrServer,
-qBittorrent, Jellyfin.
+Застосунок, яким керують із веб-борди та, за бажанням, із групи Telegram через власний бот. Зовнішні сервіси:
+Prowlarr, TorrServer, qBittorrent, Jellyfin.
 
-Зараз є каркас (шари, Postgres, перевірки якості, CI) чат (користувачі з ролями, вхід від notificator, `/version` — [docs/chat.md](docs/chat.md))
+Зараз є каркас (шари, Postgres, перевірки якості, CI) чат (користувачі з ролями, свій бот Telegram, `/version` — [docs/chat.md](docs/chat.md))
 і пошук роздач із чату ([docs/search.md](docs/search.md)). Решта поведінки — в планах.
 План робіт — [SL-2 «Каркас slate з hexpy-boilerplate»](https://github.com/vshfrost/slate/issues/3) і задачі довкола нього.
 Документація — у [docs/](docs/README.md).

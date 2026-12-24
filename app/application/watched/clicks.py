@@ -1,5 +1,6 @@
 """Кнопки під `/watched`: гортання й «📝»."""
 
+import re
 from collections.abc import Mapping
 from dataclasses import dataclass
 from uuid import UUID
@@ -11,6 +12,8 @@ from domain.identity.access import Action
 from domain.identity.ids import UserId
 
 _LAST_PAGE = 10_000  # більшу сторінку кнопка не несе
+# Id повідомлення дає адаптер Telegram (`token_urlsafe`): у ньому бувають «-» і «_».
+_MESSAGE_ID = re.compile(r"[A-Za-z0-9_-]+")
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -75,7 +78,7 @@ def _position(data: Mapping[str, object]) -> tuple[int, str] | None:
     page, message_id = data.get("p"), data.get("m")
     if type(page) is not int or not 1 <= page <= _LAST_PAGE:
         return None
-    if not isinstance(message_id, str) or not message_id.isalnum():
+    if not isinstance(message_id, str) or not _MESSAGE_ID.fullmatch(message_id):
         return None
     return page, message_id
 

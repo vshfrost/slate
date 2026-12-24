@@ -4,6 +4,7 @@ import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
 from application.install.services import ChatChannel, InstallServices
+from bootstrap.cli import main
 from tests.support.host import FakeHost
 
 scenarios("features/install_units.feature")
@@ -144,3 +145,54 @@ def nothing_duplicated(
 @then(parsers.parse('юніт воркера містить рядок "{line}"'))
 def worker_unit_line(host: FakeHost, line: str) -> None:
     assert line in host.files["/etc/systemd/system/slate-worker.service"].splitlines()
+
+
+_DEBIAN = 'ID=debian\nVERSION_ID="13"\n'
+
+
+@pytest.fixture
+def before() -> list[tuple[object, ...]]:
+    return []
+
+
+@given(parsers.parse('сервер Debian 13 з файлом налаштувань "{content}"'))
+def debian_with_settings(
+    host: FakeHost, before: list[tuple[object, ...]], content: str
+) -> None:
+    host.files["/etc/os-release"] = _DEBIAN
+    settings_file_exists(host, content)
+    before.append(state(host))
+
+
+@given("сервер Debian 13 без файлу налаштувань")
+def debian_without_settings(host: FakeHost, before: list[tuple[object, ...]]) -> None:
+    host.files["/etc/os-release"] = _DEBIAN
+    before.append(state(host))
+
+
+@when(parsers.parse('виконують команду "{line}"'), target_fixture="outcome")
+def run_command(
+    host: FakeHost,
+    monkeypatch: pytest.MonkeyPatch,
+    capsys: pytest.CaptureFixture[str],
+    line: str,
+) -> tuple[object, str]:
+    monkeypatch.setattr("bootstrap.cli.LinuxHost", lambda: host)
+    with pytest.raises(SystemExit) as stopped:
+        main(line.removeprefix("slate ").split())
+    return stopped.value.code, capsys.readouterr().err
+
+
+@then(
+    parsers.parse('команда відмовила: канал notificator прибрано, виконай "{advice}"')
+)
+def refused(outcome: tuple[object, str], advice: str) -> None:
+    code, errors = outcome
+    assert code != 0, errors
+    assert "канал notificator прибрано" in errors.lower(), errors
+    assert advice in errors
+
+
+@then("на сервері нічого не змінено")
+def nothing_changed(host: FakeHost, before: list[tuple[object, ...]]) -> None:
+    assert state(host) == before[0]

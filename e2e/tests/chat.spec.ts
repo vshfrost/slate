@@ -3,8 +3,9 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  newUserId, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
-} from "../../support/stack";
+  API_URL, bearer, newUserId, prowlarr, runningServices, strmFiles, telegram, catalog, torrserver, uniqueMarker,
+  USER_ID, type TelegramCall,
+} from "../support/stack";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -37,6 +38,13 @@ async function work(hash: string) {
 }
 
 const newHash = () => createHash("sha1").update(uniqueMarker("telegram")).digest("hex");
+
+test("чат читає процес telegram, входу /chat/inbound нема", async () => {
+  expect(runningServices()).toContain("telegram");
+
+  const inbound = await fetch(`${API_URL}/chat/inbound`, { method: "POST", headers: bearer("e2e-any-token"), body: "{}" });
+  expect(inbound.status).toBe(404);
+});
 
 test("натискання кнопки доходить до сценарію: номер ▶️ одразу стрімить", async () => {
   const hash = newHash();

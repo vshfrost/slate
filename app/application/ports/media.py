@@ -81,7 +81,7 @@ class TitleCatalog(Protocol):
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...
 
     async def facts(self, match: TitleMatch) -> Work:
-        """Назви всіма мовами, рік і сезони твору — для відбору роздач."""
+        """Назви всіма мовами, рік і сезони твору — для відбору роздач; IMDb-id — для листа очікування."""
         ...
 
     async def newest_season(self, tmdb_id: int) -> int:

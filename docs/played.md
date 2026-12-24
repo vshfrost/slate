@@ -3,7 +3,7 @@
 Плагін Webhook Jellyfin (`jellyfin-plugin-webhook`) шле `POST /jellyfin/webhook`; коли фільм чи серію додивились до
 кінця, slate пише рядок у таблицю `played`. Акаунт Jellyfin один на всіх, тож хто дивився — невідомо. Таблиця `views`
 (журнал «поставили стрім/скачування») окрема й не змінюється: з неї лише визначається, хто додав роздачу (`added_by`,
-[watched.md](watched.md#хто-пише-нотатку)).
+[watched.md](watched.md#хто-додав-роздачу-автор-запису)).
 
 ## Що пишеться
 
@@ -48,5 +48,5 @@
 
 ## Обмеження, які легко порушити
 
-- Таблицю читає `/watched` ([watched.md](watched.md)); нотатки лежать у `played.note`.
+- Таблицю читає `/watched` ([watched.md](watched.md)); нотатки лежать в `title_notes` — одна на тайтл ([watched.md](watched.md#нотатка-тайтла)); колонка `played.note` застаріла.
 - Історію самого Jellyfin до підключення вебхука slate не імпортує.

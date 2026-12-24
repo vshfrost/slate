@@ -23,6 +23,7 @@ class Work:
     names: tuple[str, ...]
     year: int | None = None
     seasons: frozenset[int] = field(default_factory=frozenset)  # порожньо — невідомо
+    imdb_id: str | None = None
 
 
 @dataclass(frozen=True, slots=True)

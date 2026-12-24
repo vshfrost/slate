@@ -44,13 +44,6 @@
     Коли запускають slate doctor
     Тоді рядок "Служба slate-telegram" має рівень "ок"
 
-  Сценарій: Канал notificator — відсутність slate-telegram не проблема
-    Дано канал чату "notificator"
-    І служба "slate-telegram" не працює
-    Коли запускають slate doctor
-    Тоді рядка "Служба slate-telegram" нема
-    І код виходу 0
-
   Сценарій: Postgres не відповідає — проблема
     Дано Postgres не відповідає
     Коли запускають slate doctor

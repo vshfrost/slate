@@ -2,12 +2,29 @@
 # Швидка локальна перевірка (≤ ~2 хв), одна синхронна команда. Повний CI — infra/ci/ci.sh (лише на GitHub).
 #   infra/ci/check.sh                 → тести лише зі змінених файлів відносно origin/main
 #   infra/ci/check.sh <файл>...       → ті самі перевірки, але тести лише з указаних шляхів
+# Без аргументів спершу йде red-check (red_check.py) по комітах гілки від origin/main; незакомічені зміни він не бачить.
+# Його провал не спиняє решту перевірок, але скрипт завершиться з помилкою.
 # Потрібен uv; для змін у web/ ще Node.js і `npm --prefix web ci`.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
 cd "$repo"
 
 step() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
+
+# pytest (зокрема той, що його запускає red-check) окремо називає причину, якщо Postgres для BDD не піднявся.
+export PYTHONPATH="$repo/infra/ci${PYTHONPATH:+:$PYTHONPATH}"
+export PYTEST_ADDOPTS="${PYTEST_ADDOPTS:-} -p postgres_notice"
+
+# red-check іде першим: коли є лише test: коміти, pytest нижче падає, і set -e не дав би дійти до нього.
+red_failed=0
+step "red-check: тести гілки були червоними до коду"
+if [ "$#" -gt 0 ]; then
+  echo "red-check пропущено: перевіряються лише вказані файли"
+elif ! git rev-parse --verify -q origin/main >/dev/null; then
+  echo "red-check пропущено: нема origin/main"
+else
+  GITHUB_BASE_REF=main uv run --no-project python infra/ci/red_check.py || red_failed=1
+fi
 
 if [ "$#" -gt 0 ]; then
   changed=("$@")
@@ -63,6 +80,11 @@ if [ -d web ] && [ -d web/node_modules ]; then
   fi
 elif [ -d web ]; then
   step "web: пропущено (нема web/node_modules; npm --prefix web ci)"
+fi
+
+if [ "$red_failed" = 1 ]; then
+  printf '\n\033[1;31m✖ red-check не пройдено\033[0m (вивід на початку)\n' >&2
+  exit 1
 fi
 
 printf '\n\033[1;32m✔ Локальна перевірка пройдена\033[0m (повний CI — на GitHub)\n'

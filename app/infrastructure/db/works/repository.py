@@ -6,7 +6,9 @@ from uuid import UUID
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from domain.viewing.authorship import plain_name
 from domain.works.work import Work
+from infrastructure.db.notes.repository import SqlAlchemyNotesRepository
 from infrastructure.db.played.tables import PlayedRow
 from infrastructure.db.viewing.tables import ViewRow
 from infrastructure.db.works.tables import WorkRow
@@ -69,17 +71,28 @@ class SqlAlchemyWorksRepository:
     async def add(self, work: Work) -> None:
         self._session.add(WorkRow(**_values(work)))
         await self._session.flush()
+        await self._adopt_notes(work)
 
     async def update(self, work: Work) -> None:
         await self._session.execute(
             update(WorkRow).where(WorkRow.id == work.id).values(**_values(work))
         )
+        await self._adopt_notes(work)
+
+    async def _adopt_notes(self, work: Work) -> None:
+        """Тайтл, що мав лише назву, став твором: його нотатка (`name:<назва>`) переходить до твору."""
+        names = [plain_name(n) for n in (work.title, work.other_title)]
+        keys = [f"name:{name}" for name in names if name]
+        await SqlAlchemyNotesRepository(self._session).fold(keys, f"work:{work.id}")
 
     async def merge(self, *, keep: UUID, drop: UUID) -> None:
         for table in (ViewRow, PlayedRow):
             await self._session.execute(
                 update(table).where(table.work_id == drop).values(work_id=keep)
             )
+        await SqlAlchemyNotesRepository(self._session).fold(
+            [f"work:{drop}"], f"work:{keep}"
+        )
         await self._session.execute(delete(WorkRow).where(WorkRow.id == drop))
 
     async def save_poster(self, work_id: UUID, full: bytes, small: bytes) -> None:

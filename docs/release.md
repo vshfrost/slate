@@ -55,7 +55,7 @@ sudo slate update --version 0.2.0    # конкретна версія, зокр
 Повний список кроків, портів і закріплених версій — [install.md](install.md). Нижче — частина про процеси slate (`slate install --slate-only` ставить лише її). Після `install.sh`, від root:
 
 ```bash
-sudo slate install --channel telegram   # або notificator; без --channel — з наявного slate.env, інакше notificator
+sudo slate install --channel telegram   # свій бот; без --channel — з наявного slate.env, інакше лише борда
 sudoedit /etc/slate/slate.env
 sudo systemctl start slate-api slate-worker slate-telegram
 ```

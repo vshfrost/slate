@@ -54,7 +54,7 @@ class AccountDesk:
     settings: CurrentSettings
     downloads: Downloads
     viewing: Callable[[], ViewingUnitOfWork]
-    # `None` — свого бота Telegram нема (канал не вибрано чи це notificator).
+    # `None` — свого бота Telegram нема (канал не вибрано).
     telegram: TelegramDirectory | None
 
     async def view(self) -> AccountView:

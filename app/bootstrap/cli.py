@@ -14,6 +14,7 @@ from application.doctor.run import Doctor
 from application.install.run import InstallAll, InstallError
 from application.install.services import (
     ENV_FILE,
+    ChannelRemoved,
     ChatChannel,
     InstallServices,
     channel_from_env,
@@ -26,6 +27,7 @@ from application.update.run import UpdateSlate
 from bootstrap.doctor import build_probes
 from bootstrap.setup_import import LegacyImporter
 from bootstrap.setup_settings import DatabaseSettingsStore
+from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
@@ -65,26 +67,32 @@ def _say(text: str) -> None:
 
 def _install(channel: ChatChannel | None, *, slate_only: bool) -> int:
     host = LinuxHost()
-    if slate_only:
-        installed = InstallServices(host).execute(channel)
-    else:
-        try:
+    try:
+        if slate_only:
+            installed = InstallServices(host).execute(channel)
+        else:
             InstallAll(
                 host,
                 _say,
                 lambda: secrets.token_urlsafe(_PASSWORD_BYTES),
                 loader=loader_for(sys.stdout, os.environ.get("TERM")),
             ).execute(channel)
-        except InstallError as error:
-            print(error, file=sys.stderr)  # noqa: T201 — вивід команди
-            return 1
-        installed = channel_from_env(host.read_file(ENV_FILE))
+            installed = channel_from_env(host.read_file(ENV_FILE))
+    except (InstallError, ChannelRemoved) as error:
+        print(error, file=sys.stderr)  # noqa: T201 — вивід команди
+        return 1
     _say(
         f"Сервіси slate поставлено ({_channel_note(installed)}). "
         f"Перевір {ENV_FILE} і запусти: systemctl start slate-api slate-worker"
         + (" slate-telegram" if installed == "telegram" else "")
     )
     return 0
+
+
+def _chat_channel(name: str) -> str:
+    if name == REMOVED_CHANNEL:
+        raise argparse.ArgumentTypeError(REMOVED_CHANNEL_REFUSAL)
+    return name
 
 
 def _channel_note(channel: ChatChannel | None) -> str:
@@ -201,7 +209,8 @@ def main(argv: list[str] | None = None) -> None:
     )
     install.add_argument(
         "--channel",
-        choices=("notificator", "telegram"),
+        type=_chat_channel,
+        choices=("telegram",),
         help="зовнішній канал чату; без нього — з наявного slate.env, інакше каналу нема (лише борда)",
     )
     update = commands.add_parser(

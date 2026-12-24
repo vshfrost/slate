@@ -4,7 +4,7 @@ from collections.abc import Collection
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import delete, func, select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -22,7 +22,7 @@ from domain.viewing.authorship import Addition
 from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
-from infrastructure.db.viewing.tables import NotePromptRow, SpeedSampleRow, ViewRow
+from infrastructure.db.viewing.tables import SpeedSampleRow, ViewRow
 from infrastructure.db.works.tables import WorkRow
 
 
@@ -118,7 +118,7 @@ class SqlAlchemyViewingRepository:
             download_seconds=view.download_seconds,
             download_complete=view.download_complete,
             remux_result=view.remux_result,
-            channel=None if view.channel is None else Channel(view.channel),
+            channel=Channel.parse(view.channel),
         )
 
     async def additions(self, *, until: datetime) -> list[Addition]:
@@ -135,25 +135,6 @@ class SqlAlchemyViewingRepository:
             )
             for row in rows
         ]
-
-    async def await_note(
-        self, user_id: UserId, view_id: UUID, asked_at: datetime
-    ) -> None:
-        values = {"view_id": view_id, "asked_at": asked_at}
-        await self._session.execute(
-            insert(NotePromptRow)
-            .values(user_id=user_id.value, **values)
-            .on_conflict_do_update(index_elements=["user_id"], set_=values)
-        )
-
-    async def take_awaited_note(self, user_id: UserId) -> tuple[UUID, datetime] | None:
-        rows = await self._session.execute(
-            delete(NotePromptRow)
-            .where(NotePromptRow.user_id == user_id.value)
-            .returning(NotePromptRow.view_id, NotePromptRow.asked_at)
-        )
-        row = rows.first()
-        return None if row is None else (row.view_id, row.asked_at)
 
     async def downloaded_sizes(self, info_hashes: Collection[str]) -> dict[str, int]:
         rows = await self._session.execute(
