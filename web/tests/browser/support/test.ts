@@ -1,6 +1,12 @@
 import { expect, test as base, type Page, type Request as SentRequest } from "@playwright/test";
 
+import type { NoticeList } from "../../../src/notices/api";
+
 export { expect };
+
+// Дзвіночок опитує цей шлях на кожній сторінці. Типово сповіщень нема; свій `mockGet` цю відповідь перекриває.
+export const BELL = "/board/notifications";
+const NO_NOTICES: NoticeList = { unread: 0, items: [] };
 
 // Відповідь підміненого API: код (типово 200) і тіло JSON, або "offline" — мережа не відповіла.
 export type Reply = { status?: number; json?: unknown } | "offline";
@@ -25,6 +31,11 @@ export const test = base.extend<{ unmocked: string[] }>({
         unmocked.push(`${request.method()} ${request.url()}`);
         return route.abort();
       });
+      // Зареєстрований пізніше за сторожа, тож спрацьовує раніше. Інший метод чи хост лишається непідміненим.
+      await context.route(
+        (url) => url.origin === board && url.pathname === BELL,
+        (route) => (route.request().method() === "GET" ? route.fulfill({ json: NO_NOTICES }) : route.fallback()),
+      );
       await provide(unmocked);
       expect(unmocked, "запити до непідміненого API").toEqual([]);
     },

@@ -3,7 +3,13 @@
 from collections.abc import Sequence
 
 from application.ports.media import TitleMatch
-from application.ports.messenger import Button, OutgoingMessage
+from application.ports.messenger import (
+    Button,
+    NoticeKind,
+    OutgoingMessage,
+    Subject,
+    SubjectKind,
+)
 from application.ports.waitlist import WaitEntry
 from domain.identity.access import Action
 from domain.identity.ids import UserId
@@ -140,4 +146,6 @@ def offer(
         title=f"🎬 {label(entry)}: зʼявилась роздача",
         text="\n".join(lines),
         buttons=(*rows, keep),
+        subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
+        notice=NoticeKind.FOUND,
     )

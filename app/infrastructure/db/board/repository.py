@@ -1,14 +1,21 @@
 """Сховище подій борди на AsyncSession того ж unit of work."""
 
 from collections.abc import Sequence
+from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import select, update
+from sqlalchemy import func, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.board import BoardEvent, Delivery
-from application.ports.messenger import Button, MessageEdit, Subject, SubjectKind
+from application.ports.messenger import (
+    Button,
+    MessageEdit,
+    NoticeKind,
+    Subject,
+    SubjectKind,
+)
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
@@ -33,6 +40,8 @@ class SqlAlchemyBoardRepository:
                 subject_kind=None if event.subject is None else event.subject.kind,
                 subject_id=None if event.subject is None else event.subject.id,
                 version=event.version,
+                notice=None if event.notice is None else event.notice.value,
+                read_at=event.read_at,
             )
         )
         await self._session.flush()
@@ -58,9 +67,51 @@ class SqlAlchemyBoardRepository:
             row.image = change.image
         if change.buttons is not None:
             row.buttons = _buttons_json(change.buttons)
+        if change.notice is not None:
+            # Правка, що робить подію сповіщенням, робить його й новим.
+            row.notice = change.notice.value
+            row.read_at = None
         row.version += 1
         await self._session.flush()
         return _event(row)
+
+    async def notices(self, *, since: datetime, limit: int) -> list[BoardEvent]:
+        rows = await self._session.scalars(
+            select(BoardEventRow)
+            .where(BoardEventRow.notice.is_not(None), BoardEventRow.created_at >= since)
+            .order_by(BoardEventRow.seq.desc())
+            .limit(limit)
+        )
+        return [_event(row) for row in rows]
+
+    async def unread_notices(self, *, since: datetime) -> int:
+        return int(
+            await self._session.scalar(
+                select(func.count())
+                .select_from(BoardEventRow)
+                .where(
+                    BoardEventRow.notice.is_not(None),
+                    BoardEventRow.read_at.is_(None),
+                    BoardEventRow.created_at >= since,
+                )
+            )
+            or 0
+        )
+
+    async def read_notices(self, *, now: datetime) -> None:
+        await self._session.execute(
+            update(BoardEventRow)
+            .where(BoardEventRow.notice.is_not(None), BoardEventRow.read_at.is_(None))
+            .values(read_at=now)
+        )
+
+    async def drop_notice(self, event_id: UUID) -> bool:
+        row = await self._session.get(BoardEventRow, event_id, with_for_update=True)
+        if row is None or row.notice is None:
+            return False
+        row.notice = None
+        await self._session.flush()
+        return True
 
     async def recent(self, *, limit: int) -> list[BoardEvent]:
         rows = await self._session.scalars(
@@ -123,4 +174,6 @@ def _event(row: BoardEventRow) -> BoardEvent:
         keyboard_button=row.keyboard_button,
         subject=subject,
         version=row.version,
+        notice=None if row.notice is None else NoticeKind(row.notice),
+        read_at=row.read_at,
     )

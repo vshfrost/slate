@@ -1,6 +1,8 @@
 import { useState, type ReactNode } from "react";
 import { NavLink } from "react-router";
 
+import { NoticesWindow } from "./notices/NoticesWindow";
+import type { Notices } from "./notices/useNotices";
 import { SearchPanel } from "./search/SearchPanel";
 import { AddTorrent } from "./torrent/AddTorrent";
 import { Window } from "./ui/Window";
@@ -25,8 +27,8 @@ const CLOCK = <Svg><circle cx="12" cy="12" r="8.5" /><path d="M12 7v5l3 2" /></S
 const USER = <Svg><circle cx="12" cy="8.5" r="3.5" /><path d="M5 20c.8-3.6 3.6-5.5 7-5.5s6.2 1.9 7 5.5" /></Svg>;
 
 // Меню завжди праворуч. Підписів нема на екрані, але назва кожного пункту є в доступному імені.
-// unread — число нових сповіщень для лічильника на дзвіночку.
-export function Menu({ unread = 0 }: { unread?: number }) {
+// notices — живі сповіщення дзвіночка; unread — лише число для лічильника, коли списку нема.
+export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notices }) {
   const [open, setOpen] = useState<string | null>(null);
 
   const panelButton = (name: string, icon: ReactNode, count = 0) => (
@@ -46,12 +48,13 @@ export function Menu({ unread = 0 }: { unread?: number }) {
       <nav aria-label="Меню" className="fixed inset-y-0 right-0 z-10 flex w-menu flex-col items-center gap-2 border-l border-line bg-bg py-4">
         {PANELS.map(({ name, icon }) => panelButton(name, icon))}
         <NavLink to="/wait" aria-label="Лист очікування" className={ITEM}>{CLOCK}</NavLink>
-        {panelButton("Сповіщення", BELL, unread)}
+        {panelButton("Сповіщення", BELL, notices?.unread ?? unread)}
         <NavLink to="/account" aria-label="Кабінет" className={ITEM}>{USER}</NavLink>
       </nav>
       {open === "Пошук" && <SearchPanel onClose={() => { setOpen(null); }} />}
       <AddTorrent requested={open === "Додати роздачу"} onDismiss={() => { setOpen((now) => (now === "Додати роздачу" ? null : now)); }} />
-      {open !== null && open !== "Пошук" && open !== "Додати роздачу" && (
+      {open === "Сповіщення" && notices !== undefined && <NoticesWindow notices={notices} onClose={() => { setOpen(null); }} />}
+      {open !== null && open !== "Пошук" && open !== "Додати роздачу" && !(open === "Сповіщення" && notices !== undefined) && (
         <Window title={open} onClose={() => { setOpen(null); }}>
           <p className="text-muted">Ця частина з’явиться пізніше.</p>
         </Window>

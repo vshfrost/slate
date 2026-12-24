@@ -11,7 +11,12 @@ from application.download.watch import CHECK_EVERY, ready_payload
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import TitleCatalog, TitleMatch
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.messenger import (
+    MessageEdit,
+    Messenger,
+    NoticeKind,
+    SentMessage,
+)
 from application.ports.searches import (
     SEARCH_TTL,
     SearchRecord,
@@ -132,10 +137,10 @@ class DownloadRelease:
                     return source, named if same else row
             files = await self.temporary.files(self.streamer, source, FILES_SECONDS)
         except TorrentsUnavailable as error:
-            await self._say(sent, replies.failed(str(error)))
+            await self._fail(sent, replies.failed(str(error)))
             return None
         if not files:
-            await self._say(sent, replies.failed(stream_replies.NO_FILES))
+            await self._fail(sent, replies.failed(stream_replies.NO_FILES))
             return None
         verdict = await verify_files(
             self.catalog,
@@ -145,7 +150,7 @@ class DownloadRelease:
             self.clock.now().year,
         )
         if refusal := files_refusal(verdict):
-            await self._say(sent, replies.failed(refusal))
+            await self._fail(sent, replies.failed(refusal))
             return None
         return source, named_by_files(row, verdict)
 
@@ -165,14 +170,14 @@ class DownloadRelease:
                 (t for t in torrents if t.info_hash == source.info_hash), None
             )
             if present is not None and present.category != DOWNLOAD_CATEGORY:
-                await self._say(sent, replies.FOREIGN)
+                await self._fail(sent, replies.FOREIGN)
                 return None
             resolved = await release_work(self.catalog, record, row)
             title = release_title(row, resolved.names, resolved.year)
             if present is None:
                 refusal = await self._refusal(row.size, torrents)
                 if refusal:
-                    await self._say(sent, refusal)
+                    await self._fail(sent, refusal)
                     return None
                 # До додавання: після збою повтор побачить торент, а очікування вже є.
                 await self.queue.enqueue(
@@ -192,7 +197,7 @@ class DownloadRelease:
                     source, title, DOWNLOAD_CATEGORY, download_folder(record.match)
                 )
         except TorrentsUnavailable as error:
-            await self._say(sent, replies.failed(str(error)))
+            await self._fail(sent, replies.failed(str(error)))
             return None
 
         work_id = (
@@ -241,3 +246,8 @@ class DownloadRelease:
 
     async def _say(self, sent: SentMessage, text: str) -> None:
         await self.messenger.edit(sent, MessageEdit(text=text))
+
+    async def _fail(self, sent: SentMessage, text: str) -> None:
+        await self.messenger.edit(
+            sent, MessageEdit(text=text, notice=NoticeKind.ADD_FAILED)
+        )

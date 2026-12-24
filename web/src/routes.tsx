@@ -1,9 +1,10 @@
 import { useState } from "react";
-import { Link, Outlet, useLocation, type RouteObject } from "react-router";
+import { Link, Outlet, matchPath, useLocation, type RouteObject } from "react-router";
 
 import { AccountPage } from "./account/AccountPage";
 import type { Account as AccountData } from "./account/types";
 import { Menu } from "./Menu";
+import { useNotices } from "./notices/useNotices";
 import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
 import { SearchPage } from "./search/SearchPage";
@@ -16,6 +17,7 @@ function Layout() {
   const { pathname } = useLocation();
   const onWall = pathname === "/";
   const onTitle = pathname.startsWith("/title/");
+  const notices = useNotices(matchPath("/search/:id", pathname)?.params.id ?? null);
   // Стіна лишається змонтованою під карткою: позиція прокрутки, підвантажене й фокус не губляться.
   // Картку відкрито напряму — стіну не вантажимо, доки людина на неї не повернеться.
   const [wallSeen, setWallSeen] = useState(onWall);
@@ -25,7 +27,7 @@ function Layout() {
     // Доступ до Prowlarr і qBittorrent живе над розділами: сигнал не зупиняється, коли кабінет закрито.
     <ProwlarrAccessProvider>
       <QBittorrentAccessProvider>
-        <Menu />
+        <Menu unread={notices.unread} notices={notices} />
         {/* Ширина стіни — без смуги меню; вікно від 1024 px (docs/web-board). */}
         <main className="mr-menu min-h-screen min-w-[calc(1024px-var(--spacing-menu))]">
           {(onWall || (onTitle && wallSeen)) && (

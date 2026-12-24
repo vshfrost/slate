@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from application.ports.messenger import Button, MessageEdit, Subject
+from application.ports.messenger import Button, MessageEdit, NoticeKind, Subject
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
@@ -24,6 +24,8 @@ class BoardEvent:
     keyboard_button: str | None = None
     subject: Subject | None = None
     version: int = 1  # зростає з кожною правкою
+    notice: NoticeKind | None = None  # `None` — у дзвіночок не потрапляє
+    read_at: datetime | None = None  # коли дзвіночок відкрили; `None` — нове
 
 
 @dataclass(frozen=True, slots=True)
@@ -49,6 +51,20 @@ class BoardRepository(Protocol):
 
     async def recent(self, *, limit: int) -> list[BoardEvent]:
         """Найновіші першими."""
+        ...
+
+    async def notices(self, *, since: datetime, limit: int) -> list[BoardEvent]:
+        """Сповіщення не старші за `since`, найновіші першими."""
+        ...
+
+    async def unread_notices(self, *, since: datetime) -> int: ...
+
+    async def read_notices(self, *, now: datetime) -> None:
+        """Усе непрочитане стає прочитаним: прочитане спільне для всіх."""
+        ...
+
+    async def drop_notice(self, event_id: UUID) -> bool:
+        """Подія лишається в чаті, але з дзвіночка зникає; `False` — такого сповіщення нема."""
         ...
 
     async def delivery(

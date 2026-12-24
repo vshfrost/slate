@@ -1,6 +1,6 @@
 """Тексти авторемуксу."""
 
-from application.ports.messenger import OutgoingMessage
+from application.ports.messenger import NoticeKind, OutgoingMessage
 from application.ports.remux import Remux
 from domain.releases.remux import RemuxState
 
@@ -24,7 +24,7 @@ def no_space(free: int, needed: int) -> str:
 
 
 def message(title: str, text: str) -> OutgoingMessage:
-    return OutgoingMessage(title=title, text=text)
+    return OutgoingMessage(title=title, text=text, notice=NoticeKind.REMUX)
 
 
 def step(remux: Remux, *, downloaded: bool) -> str:
