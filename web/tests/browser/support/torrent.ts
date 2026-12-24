@@ -1,0 +1,87 @@
+import type { Locator, Page } from "@playwright/test";
+
+import type { TorrentView, TorrentWork } from "../../../src/torrent/types";
+import { GB, mockSend } from "./search";
+import { expect, mockGet } from "./test";
+
+export const FILE_PATH = "/torrent-files/f1";
+
+export const work = (patch: Partial<TorrentWork> = {}): TorrentWork => ({
+  tmdb_id: 27205,
+  kind: "movie",
+  title: "Початок",
+  year: 2010,
+  poster: null,
+  ...patch,
+});
+
+// Відповідь API файлу .torrent (docs/torrent-file.md).
+export const torrentView = (patch: Partial<TorrentView> = {}): TorrentView => ({
+  id: "f1",
+  name: "Inception.2010.2160p.UHD.BluRay",
+  size: 26 * GB,
+  files: [
+    { path: "Inception.2010.mkv", size: 25 * GB },
+    { path: "Inception.2010.uk.srt", size: 10 * 1024 ** 2 },
+  ],
+  fits: true,
+  owned: null,
+  work: work(),
+  doubt: false,
+  options: [work()],
+  stage: "connecting",
+  measured_mbps: null,
+  bitrate_mbps: null,
+  advice: null,
+  why: null,
+  reason: null,
+  choice: null,
+  auto: false,
+  note: null,
+  ...patch,
+});
+
+// Сервер файлу: перший стан — відповідь на завантаження, далі — на опитування, по черзі (останній повторюється).
+// Повертає зміну стану з боку сервера (вибір, інший твір): відтоді віддається змінений.
+export async function mockTorrent(page: Page, ...states: Partial<TorrentView>[]): Promise<(patch: Partial<TorrentView>) => TorrentView> {
+  const queue = states.map((state) => torrentView(state));
+  let last = queue[0] ?? torrentView();
+  const next = () => {
+    last = queue.shift() ?? last;
+    return last;
+  };
+  await mockSend(page, "POST", "/torrent-files", () => ({ status: 201, json: next() }));
+  await mockGet(page, FILE_PATH, () => ({ json: next() }));
+  return (patch) => {
+    queue.length = 0;
+    last = { ...last, ...patch };
+    return last;
+  };
+}
+
+export type Dropped = { name: string; size: number };
+export const torrentFile = (name = "Inception.torrent", size = 4096): Dropped => ({ name, size });
+
+// Файли, які тягнуть на сторінку: DataTransfer зі справжніми File, зроблений у самій сторінці.
+export const filesTransfer = (page: Page, files: Dropped[]) =>
+  page.evaluateHandle((list) => {
+    const transfer = new DataTransfer();
+    for (const { name, size } of list) {
+      transfer.items.add(new File([new Uint8Array(size)], name, { type: "application/x-bittorrent" }));
+    }
+    return transfer;
+  }, files);
+
+export async function dropOnPage(page: Page, ...files: Dropped[]): Promise<void> {
+  const dataTransfer = await filesTransfer(page, files);
+  for (const type of ["dragenter", "dragover", "drop"]) {
+    await page.locator("body").dispatchEvent(type, { dataTransfer });
+  }
+}
+
+// Вікно з уже прочитаним файлом: спершу воно показує «Читаємо файл…».
+export async function torrentWindow(page: Page): Promise<Locator> {
+  const dialog = page.getByRole("dialog", { name: "Додати з .torrent" });
+  await expect(dialog.getByText(torrentView().name, { exact: true })).toBeVisible();
+  return dialog;
+}
