@@ -1,5 +1,7 @@
 """Пошук для борди: ті самі групи, відбір і поради, що в чаті, з відзнаками й швидкістю. Чисті функції.
 
+Роздачі, що не потрапили в жодну групу, у відповіді немає; лише «найкраще для скачування» може бути поза групами.
+
 Лінка роздачі, трекера й hash у відповідь не йдуть.
 """
 
@@ -12,14 +14,13 @@ from application.search import replies
 from application.search.owned import Owned
 from domain.identity.access import Action
 from domain.releases.quality_sort import is_quality
+from domain.settings.values import DEFAULT_MIN_QUALITY
 
 type Status = Literal["searching", "checking", "ready", "failed", "expired"]
 
 STABLE_STREAM = "Найстабільніший стрім"
 PAUSES = "Можливі паузи: запас швидкості невеликий"
 EXPIRED = "Пошук застарів, повтори."
-NOTHING_FOUND = "Нічого не знайдено."
-NOTHING_RIGHT = "Не знайшов потрібного."
 ON_TV = "Уже на телевізорі"
 _STREAM_ADVICE = "🟢 стрім"  # швидкість удвічі більша за потрібну: поріг порадника
 _BUFFER_ADVICE = "🟡"  # від 1,3 до 2
@@ -30,12 +31,14 @@ _UNCHECKED = "не вдалося перевірити"
 @dataclass(frozen=True, slots=True)
 class RowView:
     n: int  # місце роздачі в пошуку (з 1): за ним додають
-    mark: Literal["stream", "download"] | None  # ▶️ чи ⬇️ у групі; `None` — інші варіанти
+    mark: (
+        Literal["stream", "download"] | None
+    )  # ▶️ чи ⬇️ у групі; `None` — «найкраще для скачування» поза групами
     quality: str
     source: str
     badge: str | None
     best_download: bool
-    action: Literal["stream", "download", "ask"]
+    action: Literal["stream", "download"]
     reason: str
     warning: str | None
     have_mbps: float | None
@@ -68,7 +71,6 @@ class SearchView:
     on_tv: bool
     groups: tuple[GroupView, ...]
     best_download: RowView | None
-    others: tuple[RowView, ...]
 
 
 def status_of(record: SearchRecord, now: datetime) -> Status:
@@ -83,13 +85,15 @@ def status_of(record: SearchRecord, now: datetime) -> Status:
     return "ready"
 
 
-def best_download_index(rows: tuple[SearchRow, ...]) -> int | None:
+def best_download_index(
+    rows: tuple[SearchRow, ...], min_quality: str = DEFAULT_MIN_QUALITY
+) -> int | None:
     """Найякісніша роздача з порадою «скачати», що влізе на диск, серед усіх мов; найкращі першими."""
     best: int | None = None
     for index, row in enumerate(rows):
-        if not (
+        if row.unwanted or not (
             "скачати" in row.advice
-            and is_quality(row)
+            and is_quality(row, min_quality)
             and replies.is_checked(row)
             and replies.can_download(row)
         ):
@@ -125,25 +129,23 @@ def reason(row: SearchRow) -> str:
 _MARKS = {replies.STREAM_MARK: Action.STREAM, replies.DOWNLOAD_MARK: Action.DOWNLOAD}
 
 
-def _name(action: Action | None) -> Literal["stream", "download"] | None:
-    if action is None:
-        return None
+def _name(action: Action) -> Literal["stream", "download"]:
     return "stream" if action is Action.STREAM else "download"
 
 
 def _row(
     row: SearchRow, n: int, mark: Action | None, *, best: bool, owned: Owned
 ) -> RowView:
-    """`mark` — ▶️ чи ⬇️ групи за мовою; рядок «Інших варіантів» іде за порадою рядка."""
+    """`mark` — ▶️ чи ⬇️ групи за мовою; `None` — «найкраще для скачування» поза групами: дія «Скачати»."""
     label = owned.label(row.info_hash) if row.info_hash else ""
     return RowView(
         n=n,
-        mark=_name(mark),
+        mark=None if mark is None else _name(mark),
         quality=replies.screen_text(row),
         source=replies.SOURCE.get(row.source, ""),
         badge=STABLE_STREAM if _stable(row) else None,
         best_download=best,
-        action=_name(mark or advised(row)) or "ask",
+        action=_name(mark or Action.DOWNLOAD),
         reason=reason(row),
         warning=PAUSES if row.advice.startswith(_BUFFER_ADVICE) else None,
         have_mbps=row.speed_mbps,
@@ -167,14 +169,14 @@ def view_of(
     """Усе, що показує вікно пошуку; після закінчення строку — лише текст."""
     rows = () if status == "expired" else record.rows
     shown = replace(record, rows=rows)
-    best = best_download_index(rows)
+    best = best_download_index(rows, record.min_quality)
     layout = replies.build_layout(shown)
 
     def one(entry: replies.Entry) -> RowView:
         return _row(
             rows[entry.index],
             entry.index + 1,
-            _MARKS.get(entry.mark),
+            _MARKS[entry.mark],
             best=entry.index == best,
             owned=owned,
         )
@@ -188,7 +190,9 @@ def view_of(
         status=status,
         checked=sum(bool(row.check) for row in rows),
         total=len(rows),
-        message=_message(record, status, rows),
+        message=_message(
+            record, status, has_view=bool(layout.groups) or best is not None
+        ),
         notes=() if status == "expired" else record.notes,
         on_tv=on_tv and status != "expired",
         groups=tuple(
@@ -200,17 +204,14 @@ def view_of(
             if best is None
             else _row(rows[best], best + 1, None, best=True, owned=owned)
         ),
-        others=tuple(one(entry) for entry in layout.others),
     )
 
 
-def _message(
-    record: SearchRecord, status: Status, rows: tuple[SearchRow, ...]
-) -> str | None:
+def _message(record: SearchRecord, status: Status, *, has_view: bool) -> str | None:
     if status == "expired":
         return EXPIRED
     if status == "failed":
         return record.failure
-    if status == "ready" and not rows:
-        return NOTHING_RIGHT if record.dropped else NOTHING_FOUND
+    if status == "ready" and not has_view:
+        return replies.nothing_shown(record)
     return None

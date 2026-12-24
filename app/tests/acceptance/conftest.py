@@ -181,6 +181,12 @@ def env_equals(session: Session, key: str, value: str) -> None:
     assert values[key] == value
 
 
+@then(parsers.parse('в базі налаштувань "{key}" дорівнює "{value}"'))
+def database_equals(session: Session, key: str, value: str) -> None:
+    assert session.error is None, session.error
+    assert session.database.values.get(key) == value
+
+
 @then(parsers.parse('у файлі налаштувань немає "{key}"'))
 def env_lacks(session: Session, key: str) -> None:
     assert key not in session.settings.read()

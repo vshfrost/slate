@@ -30,6 +30,8 @@ class WallItemBody(BaseModel):
     available: bool
     downloading: int | None  # відсоток; `None` — не скачується
     watched: bool
+    found: bool  # знайшлося з листа очікування й чекає рішення
+    wishlist: bool  # додано з листа очікування
 
 
 class WallBody(BaseModel):
@@ -119,6 +121,21 @@ class NoteIn(BaseModel):
     revision: int = Field(ge=0)  # та, що людина бачила
 
 
+class FoundRowBody(BaseModel):
+    n: int  # номер роздачі: за ним її додають
+    quality: str
+    ua: bool
+    size: int  # байт
+    seeders: int | None
+
+
+class FoundBody(BaseModel):
+    """Знайдене з листа очікування: `id` запису листа, за ним дії «Стрімити», «Скачати», «Ще чекаємо»."""
+
+    id: str
+    rows: list[FoundRowBody]
+
+
 class TitleBody(BaseModel):
     id: str
     title: str
@@ -127,7 +144,9 @@ class TitleBody(BaseModel):
     available: bool
     downloading: int | None
     watched: bool
-    origin: Literal["slate", "outside", "watched"]
+    wishlist: bool
+    origin: Literal["slate", "outside", "watched", "found"]
+    found: FoundBody | None
     unavailable: list[str]
     releases: list[ReleaseBody]
     history: list[HistoryBody]
@@ -185,7 +204,13 @@ def _title(card: TitleCard) -> TitleBody:
         available=item.available,
         downloading=item.downloading,
         watched=item.watched,
+        wishlist=item.wishlist,
         origin=card.origin,
+        found=None
+        if card.found is None
+        else FoundBody(
+            id=card.found.id, rows=[FoundRowBody(**asdict(r)) for r in card.found.rows]
+        ),
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
@@ -202,6 +227,8 @@ def _body(item: WallItem) -> WallItemBody:
         available=item.available,
         downloading=item.downloading,
         watched=item.watched,
+        found=item.found,
+        wishlist=item.wishlist,
     )
 
 

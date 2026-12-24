@@ -20,11 +20,13 @@ from application.board.author import BoardAuthor
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.played import Played
 from application.ports.viewing import View
+from application.settings.desk import SettingsDesk
 from application.works.poster import POSTER_JOB, FetchPoster, WorkPoster
 from bootstrap.import_legacy import main
 from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.shared.errors import InvalidValue
 from infrastructure.clock import SystemClock
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -38,6 +40,7 @@ scenarios(
     "features/legacy_import_errors.feature",
     "features/legacy_import_works.feature",
     "features/legacy_import_no_telegram.feature",
+    "features/legacy_import_languages.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
@@ -162,6 +165,25 @@ def edited(folder: Path, name: str, old: str, new: str) -> None:
 @given(parsers.parse('з теки прибрано файл "{name}"'))
 def removed(folder: Path, name: str) -> None:
     (folder / name).unlink()
+
+
+@given(parsers.parse('у базі мови пошуку "{codes}"'))
+def languages_set(portal: BlockingPortal, uow: UnitOfWorkFactory, codes: str) -> None:
+    desk = SettingsDesk(uow=uow, clock=SystemClock())
+
+    async def run() -> None:
+        try:
+            await desk.change({"languages": codes.split()})
+        except InvalidValue as refusal:
+            raise AssertionError(f"мови не прийнято: {refusal.message}") from None
+
+    portal.call(run)
+
+
+@then(parsers.parse('в базі мови "{codes}"'))
+def languages_are(portal: BlockingPortal, uow: UnitOfWorkFactory, codes: str) -> None:
+    desk = SettingsDesk(uow=uow, clock=SystemClock())
+    assert " ".join(portal.call(desk.current).languages) == codes
 
 
 @given("перенесення вже запускали")

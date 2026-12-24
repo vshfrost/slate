@@ -10,6 +10,7 @@ from domain.releases.file_facts import facts_from_json
 from infrastructure.db.identity.tables import TelegramUserRow
 from infrastructure.db.played.tables import PlayedRow
 from infrastructure.db.viewing.tables import ViewRow
+from infrastructure.db.waitlist.tables import WaitlistAddedRow
 from infrastructure.db.works.tables import WorkRow
 
 
@@ -25,6 +26,8 @@ class SqlAlchemyWallRepository:
                 WorkRow.other_title,
                 WorkRow.year,
                 WorkRow.poster.is_not(None),
+                WorkRow.kind,
+                WorkRow.tmdb_id,
             )
         )
         return [
@@ -34,6 +37,8 @@ class SqlAlchemyWallRepository:
                 other_title=row[2],
                 year=row[3],
                 has_poster=bool(row[4]),
+                kind=row[5],
+                tmdb_id=row[6],
             )
             for row in rows
         ]
@@ -50,6 +55,12 @@ class SqlAlchemyWallRepository:
             )
             for row in rows
         ]
+
+    async def from_waitlist(self) -> set[tuple[str, int]]:
+        rows = await self._session.execute(
+            select(WaitlistAddedRow.kind, WaitlistAddedRow.tmdb_id)
+        )
+        return {(row[0], row[1]) for row in rows}
 
     async def played(self) -> list[WallPlayed]:
         rows = await self._session.execute(

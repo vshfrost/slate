@@ -8,7 +8,7 @@ import asyncio
 import logging
 import secrets
 from collections.abc import Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass
 from zoneinfo import ZoneInfo
 
 from sqlalchemy.ext.asyncio import AsyncEngine
@@ -53,6 +53,7 @@ from application.series.register import RegisterSeries
 from application.series.show import SeriesList
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
+from application.settings.profile import LiveProfile
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
 from application.temporary_torrents import TemporaryTorrents
@@ -63,6 +64,7 @@ from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.check import CheckWaiting, ScanWaitlist
 from application.waitlist.clicks import WaitClicks
+from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
@@ -74,8 +76,6 @@ from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings
 from domain.identity.channel import Channel
-from domain.releases.chain_profile import load_chain_config
-from domain.viewing.advisor import load_advisor_config
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.clock import SystemClock
 from infrastructure.db.engine import create_engine
@@ -145,6 +145,7 @@ class Container:
     board_title: BuildTitle
     title_notes: TitleNotes
     board_remove: RemoveRelease
+    wait_desk: WaitDesk
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -158,16 +159,11 @@ def build_container(settings: Settings) -> Container:
     channel_messenger = build_messenger(settings, unit_of_work, clock)
     chat_channel = _channel_of(settings)
     access_log = LoggingAccessLog()
-    # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
-    download_limit_bytes = settings.download_limit_gb * 1024**3
-    chain = replace(
-        load_chain_config({}),
-        dv=settings.tv_dolby_vision,
-        link_mbps=settings.tv_max_mbps,
-    )
-    advisor = replace(load_advisor_config({}), client_mbps=chain.link_mbps)
     queue = PostgresJobQueue(engine, clock)
     settings_desk = SettingsDesk(uow=unit_of_work, clock=clock)
+    # Ліміт місця й профіль ТВ читаються з бази щоразу: зміна діє без перезапуску (docs/setup.md).
+    # Вільне місце на диску, крім ліміту, перевіряє саме скачування (application/download/add.py).
+    profile = LiveProfile(settings_desk)
     delivery = (
         None
         if channel_messenger is None or chat_channel is None
@@ -223,9 +219,7 @@ def build_container(settings: Settings) -> Container:
         probe=Ffprobe(),
         owned=owned,
         clock=clock,
-        chain=chain,
-        advisor=advisor,
-        space_bytes=download_limit_bytes,
+        profile=profile,
         temporary=temporary_torrents,
     )
     now_list = NowList(
@@ -249,9 +243,7 @@ def build_container(settings: Settings) -> Container:
         catalog=catalog,
         messenger=messenger,
         clock=clock,
-        chain=chain,
-        advisor=advisor,
-        space_bytes=download_limit_bytes,
+        profile=profile,
         queue=queue,
         owned=owned,
     )
@@ -283,7 +275,7 @@ def build_container(settings: Settings) -> Container:
         queue=queue,
         clock=clock,
         ids=UuidGenerator(),
-        chain=chain,
+        profile=profile,
     )
 
     add_to_waitlist = AddToWaitlist(
@@ -310,6 +302,16 @@ def build_container(settings: Settings) -> Container:
         await stored_files.forget(payload)
 
     board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
+    wait_clicks = WaitClicks(
+        uow=unit_of_work,
+        searches=unit_of_work,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        ids=UuidGenerator(),
+        listing=waitlist,
+    )
+    posters = HttpPosters(timeout=settings.catalog_timeout_seconds)
     return Container(
         settings=settings,
         engine=engine,
@@ -347,7 +349,7 @@ def build_container(settings: Settings) -> Container:
         settings_board=SettingsBoard(desk=settings_desk, directory=prowlarr_index),
         account_desk=AccountDesk(
             version=settings.version,
-            limit_bytes=download_limit_bytes,
+            profile=profile,
             settings=settings_desk,
             downloads=qbittorrent,
             viewing=unit_of_work,
@@ -376,15 +378,7 @@ def build_container(settings: Settings) -> Container:
         ),
         handle_chat_click=HandleChatClick(
             search_clicks=search_clicks,
-            wait_clicks=WaitClicks(
-                uow=unit_of_work,
-                searches=unit_of_work,
-                messenger=messenger,
-                queue=queue,
-                clock=clock,
-                ids=UuidGenerator(),
-                listing=waitlist,
-            ),
+            wait_clicks=wait_clicks,
             download_clicks=DownloadClicks(
                 queue=queue,
                 downloads=qbittorrent,
@@ -461,7 +455,7 @@ def build_container(settings: Settings) -> Container:
             catalog=catalog,
             streamer=torrserver,
             downloads=qbittorrent,
-            limit_bytes=download_limit_bytes,
+            profile=profile,
             temporary=temporary_torrents,
             remux=auto_remux,
             fulfilled=added,
@@ -508,12 +502,12 @@ def build_container(settings: Settings) -> Container:
             check_file=check_file,
             messenger=messenger,
             ids=UuidGenerator(),
-            chain=chain,
+            profile=profile,
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
             uow=unit_of_work,
-            posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
+            posters=posters,
         ),
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
@@ -529,6 +523,13 @@ def build_container(settings: Settings) -> Container:
             queue=queue,
             viewing=unit_of_work,
         ),
+        wait_desk=WaitDesk(
+            uow=unit_of_work,
+            waiting=add_to_waitlist,
+            clicks=wait_clicks,
+            listing=waitlist,
+            posters=posters,
+        ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
             catalog=catalog,
@@ -538,15 +539,14 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             ids=UuidGenerator(),
             starter=start_torrent_file,
-            limit_bytes=download_limit_bytes,
+            profile=profile,
         ),
         measure_torrent_file=MeasureTorrentFile(
             uow=unit_of_work,
             streamer=torrserver,
             probe=Ffprobe(),
             clock=clock,
-            advisor=advisor,
-            space_bytes=download_limit_bytes,
+            profile=profile,
             starter=start_torrent_file,
             temporary=temporary_torrents,
             warn=logger.warning,

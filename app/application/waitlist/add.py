@@ -5,7 +5,12 @@ from dataclasses import dataclass
 
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
-from application.ports.media import CatalogUnavailable, TitleCatalog, TitleMatch
+from application.ports.media import (
+    CatalogUnavailable,
+    TitleCatalog,
+    TitleMatch,
+    WorkDetails,
+)
 from application.ports.messenger import Messenger
 from application.ports.searches import SearchRecord
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
@@ -35,8 +40,12 @@ class AddToWaitlist:
     ids: IdGenerator
 
     async def propose(self, record: SearchRecord) -> Proposal:
-        """Нічого не додає: який твір запропонувати людині."""
-        title, year = split_year(record.query, self.clock.now().year)
+        """Нічого не додає: який твір запропонувати людині за запитом пошуку."""
+        return await self.propose_query(record.query)
+
+    async def propose_query(self, query: str) -> Proposal:
+        """Нічого не додає: який твір запропонувати людині за назвою (з роком чи без)."""
+        title, year = split_year(query, self.clock.now().year)
         try:
             found = await self.catalog.candidates(title, year, other_language(title))
             sure = sure_match(title, year, found)
@@ -112,6 +121,7 @@ class AddToWaitlist:
         )
         return WaitEntry(
             id=self.ids.new(),
+            poster=match.poster or await self._poster(match, work),
             kind=match.kind,
             tmdb_id=match.tmdb_id,
             ua=work.ua,
@@ -121,3 +131,13 @@ class AddToWaitlist:
             added_at=self.clock.now(),
             user_id=user_id,
         )
+
+    async def _poster(self, match: TitleMatch, work: WorkDetails) -> str | None:
+        """Кнопка Telegram постера не несе: беремо його з каталогу за назвою твору."""
+        name = work.en or work.ua or match.title
+        found = await self.catalog.candidates(name, work.year, other_language(name))
+        same = next(
+            (m for m in found if (m.tmdb_id, m.kind) == (match.tmdb_id, match.kind)),
+            None,
+        )
+        return None if same is None else same.poster

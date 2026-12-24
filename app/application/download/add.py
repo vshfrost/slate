@@ -27,6 +27,7 @@ from application.ports.torrents import (
 from application.ports.viewing import View, ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from application.search import replies as search_replies
+from application.settings.profile import CurrentProfile
 from application.stream import replies as stream_replies
 from application.stream.naming import (
     files_refusal,
@@ -73,7 +74,7 @@ class DownloadRelease:
     catalog: TitleCatalog
     streamer: TorrentStreamer
     downloads: Downloads
-    limit_bytes: int
+    profile: CurrentProfile
     temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
     remux: AutoRemux | None = None  # без теки скачувань авторемуксу нема
     # Прибирає запис листа очікування, коли роздачу додано.
@@ -227,8 +228,9 @@ class DownloadRelease:
                 [t.info_hash for t in ours if t.size <= 0]
             )
         used = sum(t.size for t in ours) + sum(stored.values())
-        if used + size > self.limit_bytes:
-            return replies.over_limit(self.limit_bytes, used, size)
+        limit = (await self.profile.current()).limit_bytes
+        if used + size > limit:
+            return replies.over_limit(limit, used, size)
         free = await self.downloads.free_space()
         needed = size + sum(t.amount_left for t in torrents) + sum(stored.values())
         if free is not None and needed > free:

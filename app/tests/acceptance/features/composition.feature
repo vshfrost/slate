@@ -121,3 +121,7 @@
   Сценарій: Воркер уміє видаляти скачане й повторювати оновлення Jellyfin
     Коли збираємо обробники задач воркера
     Тоді серед них є "download_remove" і "library_refresh"
+
+  Сценарій: Приклад змінних оточення не має ключів, що живуть у базі
+    Коли читаємо infra/.env.example
+    Тоді в ньому нема SLATE_TIMEZONE, SLATE_SERIES_CHECK_TIMES, SLATE_REMUX_DV_CONVERT, SLATE_DOWNLOAD_LIMIT_GB, SLATE_TV_DOLBY_VISION і SLATE_TV_MAX_MBPS

@@ -21,6 +21,12 @@ export type Settings = {
   timezone: string;
   remux: boolean;
   remux_dv: boolean;
+  download_limit_gb: number;
+  tv_dolby_vision: boolean;
+  tv_max_mbps: number;
+  languages: string[];
+  min_quality: string;
+  screeners: boolean;
 };
 
 export type Account = {

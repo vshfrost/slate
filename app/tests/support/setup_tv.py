@@ -83,7 +83,7 @@ class TvPass:
             launcher=self.launcher,
             power=self.power,
         )
-        return Setup(steps, session.prompter(), session.settings)
+        return Setup(steps, session.prompter(), session.settings, session.database)
 
     def run(self, session: Session, only: str | None = None) -> None:
         try:

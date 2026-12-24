@@ -56,8 +56,8 @@
     Тоді у файлі налаштувань "SLATE_TORRSERVER_PORT" дорівнює "9090"
     І у файлі налаштувань "SLATE_STREAM_BASE_URL" дорівнює "http://192.168.1.20:9090"
     І у файлі налаштувань "SLATE_MEDIA_DIR" дорівнює "/data/media"
-    І у файлі налаштувань "SLATE_TIMEZONE" дорівнює "Europe/Warsaw"
-    І у файлі налаштувань "SLATE_DOWNLOAD_LIMIT_GB" дорівнює "10"
+    І в базі налаштувань "SLATE_TIMEZONE" дорівнює "Europe/Warsaw"
+    І в базі налаштувань "SLATE_DOWNLOAD_LIMIT_GB" дорівнює "10"
     І у файлі налаштувань "SLATE_QBIT_USER" дорівнює "bob"
     І у файлі налаштувань "SLATE_QBIT_PASSWORD" дорівнює "chosen-pass"
 

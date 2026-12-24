@@ -28,11 +28,12 @@ from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.owned import Owned, OwnedLookup
+from application.settings.profile import CurrentProfile, ViewProfile
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.releases.chain_profile import ChainConfig, effective_hdr
+from domain.releases.chain_profile import effective_hdr
 from domain.releases.ownership import magnet_hash
-from domain.releases.quality_sort import RankedRow, sort_by_quality
+from domain.releases.quality_sort import RankedRow, is_wanted, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
 from domain.search.releases import (
@@ -42,8 +43,10 @@ from domain.search.releases import (
     split_year,
 )
 from domain.search.relevance import Fit, judge
+from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
-from domain.viewing.advisor import AdviceRequest, AdvisorConfig, advise
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
+from domain.viewing.advisor import AdviceRequest, advise
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
 MAX_SEASONS = 5  # скільки різних сезонів питаємо в каталозі за один пошук
@@ -63,6 +66,14 @@ class _Ranked(RankedRow):
     doubt: bool
 
 
+@dataclass(frozen=True, slots=True)
+class _Basis:
+    """Що відомо на мить пошуку й однаково для всіх рядків: чим володіємо і чинний ліміт з профілем ТВ."""
+
+    owned: Owned
+    profile: ViewProfile
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Found:
     """Що дав пошук: рядки видачі з порадою й те, чого не вдалося дізнатись."""
@@ -73,6 +84,13 @@ class Found:
     notes: tuple[str, ...]
     dropped: int = 0  # роздачі інших творів і сезонів
     original: str = ""  # мова оригіналу; порожньо — невідома
+    languages: tuple[str, ...] = DEFAULT_LANGUAGES
+    foreign: int = 0  # роздачі, назва яких називає лише мови не зі списку
+    below: int = (
+        0  # роздачі нижчі за найнижчу якість, а також екранки, коли їх не дозволено
+    )
+    min_quality: str = DEFAULT_MIN_QUALITY
+    screeners: bool = False
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -89,7 +107,7 @@ class DeliverSearch:
             record = await tx.searches.get(search_id)
         if record is None or record.message_id:
             return
-        text, buttons = replies.results(record, 1)
+        text, buttons = replies.results(record)
         sent = await self.messenger.send(
             OutgoingMessage(
                 title=replies.results_title(record),
@@ -113,9 +131,7 @@ class RunSearch:
     catalog: TitleCatalog
     messenger: Messenger
     clock: Clock
-    chain: ChainConfig
-    advisor: AdvisorConfig
-    space_bytes: int
+    profile: CurrentProfile
     queue: JobQueue
     owned: OwnedLookup
 
@@ -194,6 +210,11 @@ class RunSearch:
             notes=found.notes,
             dropped=found.dropped,
             original=found.original,
+            languages=found.languages,
+            foreign=found.foreign,
+            below=found.below,
+            min_quality=found.min_quality,
+            screeners=found.screeners,
             match=match,
             user_id=user_id,
             title=work.ua or work.en,
@@ -252,24 +273,34 @@ class RunSearch:
             except IndexUnavailable:
                 notes.append(NO_SECOND_LANGUAGE)
 
+        profile = await self.profile.current()
         releases, trailers = merge_releases(releases)
         fits, catalog_down = await self._judge(releases, query, match, catalog_down)
         wanted = [
             (r, fit) for r, fit in zip(releases, fits, strict=True) if fit != "other"
         ]
-        ranked = sort_by_quality(
-            [
-                _Ranked(
-                    parse_release(r.title, r.indexer),
-                    r.seeders,
-                    r.size,
-                    r,
-                    fit == "doubt",
-                )
-                for r, fit in wanted
-            ],
-            self.chain,
-        )[:MAX_ROWS]
+        # Назва, що прямо називає лише чужі мови, файл не вартує перевірки.
+        listed = [
+            (r, fit) for r, fit in wanted if worth_checking(r.title, profile.languages)
+        ]
+        foreign = len(wanted) - len(listed)
+        parsed = [
+            _Ranked(
+                parse_release(r.title, r.indexer),
+                r.seeders,
+                r.size,
+                r,
+                fit == "doubt",
+            )
+            for r, fit in listed
+        ]
+        # Нижчу за найнижчу якість роздачу, невідому роздільність і зайву екранку не перевіряємо.
+        suited = [
+            row
+            for row in parsed
+            if is_wanted(row.release, profile.min_quality, profile.screeners)
+        ]
+        ranked = sort_by_quality(suited, profile.chain)[:MAX_ROWS]
 
         runtime: int | None = None
         original: str | None = None
@@ -286,12 +317,20 @@ class RunSearch:
 
         owned = await self.owned.snapshot()
         return Found(
-            rows=tuple(self._row(r, match, runtime, episodes, owned) for r in ranked),
+            rows=tuple(
+                self._row(r, match, runtime, episodes, _Basis(owned, profile))
+                for r in ranked
+            ),
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
             dropped=len(releases) - len(wanted),
             original=original or "",
+            languages=profile.languages,
+            foreign=foreign,
+            below=len(parsed) - len(suited),
+            min_quality=profile.min_quality,
+            screeners=profile.screeners,
         )
 
     async def _judge(
@@ -340,9 +379,10 @@ class RunSearch:
         match: TitleMatch | None,
         runtime: int | None,
         episodes: Mapping[int, int | None],
-        owned: Owned,
+        basis: _Basis,
     ) -> SearchRow:
         found, release = ranked.found, ranked.release
+        owned, profile = basis.owned, basis.profile
         series = analyze_series(
             found.title,
             found.category,
@@ -360,10 +400,10 @@ class RunSearch:
                 leechers=found.leechers,
                 runtime_min=runtime if fits and count else None,
                 episodes=count or 1,
-                space_bytes=self.space_bytes,
+                space_bytes=profile.limit_bytes,
                 release=release,
             ),
-            self.advisor,
+            profile.advisor,
         )
         info_hash = found.info_hash or magnet_hash(found.link)
         return SearchRow(
@@ -374,7 +414,7 @@ class RunSearch:
             seeders=found.seeders,
             res=release.res,
             source=release.source,
-            hdr=effective_hdr(release, self.chain).hdr,
+            hdr=effective_hdr(release, profile.chain).hdr,
             ua=release.ua_audio,
             advice=advice.advice,
             info_hash=info_hash,
@@ -382,7 +422,7 @@ class RunSearch:
             owned=owned.label(info_hash),
             leechers=found.leechers,
             doubt=ranked.doubt,
-            on_disk=not found.size or found.size <= self.space_bytes,
+            on_disk=not found.size or found.size <= profile.limit_bytes,
             speed_mbps=advice.speed_mbps,
             bitrate_mbps=advice.bitrate_mbps,
         )

@@ -3,7 +3,7 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from application.ports.setup import Prompter, SettingsFile
+from application.ports.setup import DatabaseSettings, Prompter, SettingsFile
 
 Validator = Callable[[str], str | None]
 
@@ -29,10 +29,12 @@ class StepContext:
         current: Mapping[str, str],
         *,
         guided: bool = False,
+        database: DatabaseSettings | None = None,
     ) -> None:
         self.guided = guided
         self._prompter = prompter
         self._settings = settings
+        self._database = database
         self._current = dict(current)
 
     @property
@@ -119,7 +121,14 @@ class StepContext:
             self._prompter.say(problem)
 
     def save(self, values: Mapping[str, str]) -> None:
-        self._settings.update(values)
+        """Ключі, що живуть у базі, йдуть у базу, решта — у файл налаштувань."""
+        own = {} if self._database is None else self._database.keys
+        in_database = {key: value for key, value in values.items() if key in own}
+        in_file = {key: value for key, value in values.items() if key not in own}
+        if self._database is not None and in_database:
+            self._database.update(in_database)
+        if in_file:
+            self._settings.update(in_file)
         self._current.update(values)
 
 
@@ -137,11 +146,16 @@ class Step:
 
 class Setup:
     def __init__(
-        self, steps: Sequence[Step], prompter: Prompter, settings: SettingsFile
+        self,
+        steps: Sequence[Step],
+        prompter: Prompter,
+        settings: SettingsFile,
+        database: DatabaseSettings | None = None,
     ) -> None:
         self._steps = list(steps)
         self._prompter = prompter
         self._settings = settings
+        self._database = database
 
     def names(self) -> list[str]:
         return [step.name for step in self._steps]
@@ -159,7 +173,10 @@ class Setup:
                 self._run_step(step, guided=guided)
 
     def _run_step(self, step: Step, *, guided: bool) -> None:
-        current = self._settings.read()
+        current = {
+            **self._settings.read(),
+            **({} if self._database is None else self._database.read()),
+        }
         self._prompter.say(f"\n== {step.title} ==")
         if step.keys and all(current.get(key) for key in step.keys):
             for key in step.keys:
@@ -172,4 +189,12 @@ class Setup:
                 f"keep:{step.name}", "Крок уже налаштований. Лишити як є?", default=True
             ):
                 return
-        step.run(StepContext(self._prompter, self._settings, current, guided=guided))
+        step.run(
+            StepContext(
+                self._prompter,
+                self._settings,
+                current,
+                guided=guided,
+                database=self._database,
+            )
+        )

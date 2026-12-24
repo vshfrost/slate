@@ -49,16 +49,14 @@ const view = (extra: Record<string, unknown> = {}) => ({
   can_wait: true,
   groups: [],
   best_download: null,
-  others: [],
   ...extra,
 });
 
 const STABLE = "Найстабільніший стрім";
 const ukrainian = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", badge: STABLE });
 const english = row(3, "4K HDR10", "WEB-DL", { mark: "stream", badge: STABLE });
-const pauses = row(2, "1080p", "WEB-DL", { warning: "Можливі паузи: запас швидкості невеликий", reason: "стрім, дай буфер", have_mbps: 27 });
+const pauses = row(2, "1080p", "WEB-DL", { mark: "stream", warning: "Можливі паузи: запас швидкості невеликий", reason: "стрім, дай буфер", have_mbps: 27 });
 const download = row(4, "1080p", "BDRip", { action: "download", reason: "скачати ~5 год", have_mbps: 9, best_download: true });
-const unchecked = row(5, "720p", "WEB-DL", { action: "ask", reason: "не вдалося перевірити", checked: false, badge: null });
 
 const READY = view({
   groups: [
@@ -66,7 +64,6 @@ const READY = view({
     { language: "eng", heading: "Англійською", rows: [english] },
   ],
   best_download: download,
-  others: [pauses, download, unchecked],
 });
 
 // Мережа — межа: підміняється лише fetch; кожен виклик запам'ятовується.
@@ -267,21 +264,17 @@ describe("пошук у мережі: результати", () => {
     expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
   });
 
-  it("відзнака є в усіх мовах і серед «Інших варіантів»", async () => {
-    const stable = row(6, "720p", "WEB-DL", { badge: STABLE });
-    open("/search/abc", () => json({ ...READY, others: [stable] }));
+  it("відзнака є в усіх мовах", async () => {
+    open("/search/abc", () => json(READY));
     await results();
     expect(screen.getAllByText(STABLE)).toHaveLength(2);
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Інші варіанти" }));
-    expect(within(line("720p · WEB-DL")).getByText(STABLE)).toBeVisible();
-    expect(screen.getAllByText(STABLE)).toHaveLength(3);
+    expect(within(line("4K Dolby Vision · WEB-DL")).getByText(STABLE)).toBeVisible();
+    expect(within(line("4K HDR10 · WEB-DL")).getByText(STABLE)).toBeVisible();
   });
 
   it("запас від 1,3 до 2 — без відзнаки, з попередженням про паузи", async () => {
-    open("/search/abc", () => json(READY));
+    open("/search/abc", () => json(view({ groups: [{ language: "ukr", heading: "Українською", rows: [pauses] }] })));
     await results();
-    await userEvent.setup().click(screen.getByRole("button", { name: "Інші варіанти" }));
     const item = within(line("1080p · WEB-DL"));
     expect(item.queryByText(STABLE)).not.toBeInTheDocument();
     expect(item.getByText("Можливі паузи: запас швидкості невеликий")).toBeVisible();
@@ -300,15 +293,14 @@ describe("пошук у мережі: результати", () => {
     open("/search/abc", () => json(READY));
     await results();
     expect(screen.getAllByText("Найкраще для скачування")).toHaveLength(1);
-    await userEvent.setup().click(screen.getByRole("button", { name: "Інші варіанти" }));
     expect(within(line("1080p · BDRip")).getByRole("button", { name: "Скачати" })).toBeVisible();
   });
 
-  it("«Інші варіанти» спершу згорнуті", async () => {
+  it("кнопки «Інші варіанти» нема: показано лише групи й найкраще для скачування", async () => {
     open("/search/abc", () => json(READY));
     await results();
-    expect(screen.queryByRole("listitem", { name: "720p · WEB-DL" })).not.toBeInTheDocument();
-    expect(screen.getByRole("button", { name: "Інші варіанти" })).toHaveAttribute("aria-expanded", "false");
+    expect(screen.queryByRole("button", { name: "Інші варіанти" })).not.toBeInTheDocument();
+    expect(screen.getAllByRole("listitem")).toHaveLength(3);
   });
 
   it("тайтл уже на телевізорі — підказка й усі роздачі", async () => {
@@ -343,9 +335,7 @@ describe("пошук у мережі: дії", () => {
   it("«Скачати» шле дію download", async () => {
     const { calls } = open("/search/abc", ({ method }) => (method === "POST" ? json({ status: "adding" }, 202) : json(READY)));
     await results();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Інші варіанти" }));
-    await user.click(within(line("1080p · BDRip")).getByRole("button", { name: "Скачати" }));
+    await userEvent.setup().click(within(line("1080p · BDRip")).getByRole("button", { name: "Скачати" }));
     expect(post(calls)[0]?.body).toEqual({ action: "download", confirmed: false });
   });
 
@@ -354,31 +344,6 @@ describe("пошук у мережі: дії", () => {
     await results();
     await userEvent.setup().click(within(line("4K Dolby Vision · WEB-DL")).getByRole("button", { name: "Стрімити" }));
     expect(await within(line("4K Dolby Vision · WEB-DL")).findByText("✅ вже на стрімі")).toBeVisible();
-  });
-
-  it("неперевірена роздача — спершу питання «Стрімити, скачати чи ні?»", async () => {
-    const { calls } = open("/search/abc", ({ method }) => (method === "POST" ? json({ status: "adding" }, 202) : json(READY)));
-    await results();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Інші варіанти" }));
-    await user.click(within(line("720p · WEB-DL")).getByRole("button", { name: "Додати" }));
-    expect(post(calls)).toHaveLength(0);
-    const question = screen.getByRole("dialog", { name: "Роздача" });
-    expect(within(question).getByText("не вдалося перевірити")).toBeVisible();
-    expect(within(question).getByText("Стрімити, скачати чи ні?")).toBeVisible();
-    await user.click(within(question).getByRole("button", { name: "Скачати" }));
-    expect(post(calls)).toEqual([{ method: "POST", path: "/board/searches/abc/rows/5", body: { action: "download", confirmed: true } }]);
-  });
-
-  it("відповідь «Ні» на питання нічого не додає", async () => {
-    const { calls } = open("/search/abc", () => json(READY));
-    await results();
-    const user = userEvent.setup();
-    await user.click(screen.getByRole("button", { name: "Інші варіанти" }));
-    await user.click(within(line("720p · WEB-DL")).getByRole("button", { name: "Додати" }));
-    await user.click(within(screen.getByRole("dialog", { name: "Роздача" })).getByRole("button", { name: "Ні" }));
-    expect(screen.queryByRole("dialog", { name: "Роздача" })).not.toBeInTheDocument();
-    expect(post(calls)).toHaveLength(0);
   });
 
   it("збій додавання — текст помилки біля рядка", async () => {

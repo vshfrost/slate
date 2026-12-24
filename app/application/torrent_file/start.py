@@ -30,6 +30,7 @@ from application.ports.torrent_files import (
     TorrentFileUnitOfWork,
 )
 from application.search import replies as search_replies
+from application.settings.profile import CurrentProfile
 from application.stream import replies as stream_replies
 from application.stream.run import STREAM_JOB
 from application.torrent_file.jobs import TORRENT_FILE_CLEAN_JOB
@@ -65,7 +66,7 @@ class StartTorrentFile:
     queue: JobQueue
     clock: Clock
     ids: IdGenerator
-    chain: ChainConfig
+    profile: CurrentProfile
 
     async def execute(self, record_id: UUID, choice: Choice) -> None:
         """Запис вибору й задача додавання; повтор того самого вибору задачі не дублює."""
@@ -76,7 +77,8 @@ class StartTorrentFile:
             if record.choice is None:
                 if record.content is None:
                     raise Conflict("Файл .torrent уже прибрано: додай його ще раз")
-                await tx.searches.save(self._search(record))
+                chain = (await self.profile.current()).chain
+                await tx.searches.save(self._search(record, chain))
                 record = replace(record, choice=choice, stage=Stage.CHOSEN)
                 await tx.torrent_files.save(record)
                 await tx.commit()
@@ -144,7 +146,7 @@ class StartTorrentFile:
             run_at=self.clock.now() + TORRENT_FILE_TTL,
         )
 
-    def _search(self, record: TorrentFileRecord) -> SearchRecord:
+    def _search(self, record: TorrentFileRecord, chain: ChainConfig) -> SearchRecord:
         """Пошук з одного рядка: далі шлях такий самий, як після номера з видачі."""
         named = parse_release(record.name)
         facts = record.file
@@ -157,7 +159,7 @@ class StartTorrentFile:
             seeders=-1,
             res=named.res,
             source=named.source,
-            hdr=effective_hdr(named, self.chain).hdr,
+            hdr=effective_hdr(named, chain).hdr,
             ua=named.ua_audio or any(a.language in _UKRAINIAN for a in audio),
             advice=record.advice,
             info_hash=record.info_hash,

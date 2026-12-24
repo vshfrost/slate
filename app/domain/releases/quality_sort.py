@@ -6,6 +6,7 @@ from typing import Protocol
 
 from domain.releases.chain_profile import ChainConfig, effective_hdr
 from domain.releases.release_parse import ParsedRelease
+from domain.settings.values import DEFAULT_MIN_QUALITY
 
 _HDR = {"Dolby Vision": 3, "HDR10+": 2, "HDR10": 1}  # решта (SDR) = 0
 _RES = {"2160p": 3, "1080p": 2, "720p": 1}
@@ -49,7 +50,7 @@ def sort_by_quality[T: RankedRow](rows: Sequence[T], cfg: ChainConfig) -> list[T
     return sorted(rows, key=lambda row: quality_key(row, cfg), reverse=True)
 
 
-GOOD_RES = ("1080p", "2160p")
+_MIN_RES = {"4K": 3, "1080p": 2, "720p": 1}
 
 
 class Graded(Protocol):
@@ -60,9 +61,19 @@ class Graded(Protocol):
     def source(self) -> str: ...
 
 
-def is_quality(star: Graded | None) -> bool:
-    """⭐ є, не екранка й не нижча за 1080p — поріг «якісної роздачі», спільний з листом очікування."""
-    return star is not None and star.source != "cam" and star.res in GOOD_RES
+def reaches(res: str, min_quality: str) -> bool:
+    """Роздільність не нижча за найнижчу якість; невідома («other») — ніколи."""
+    return _RES.get(res, 0) >= _MIN_RES[min_quality]
+
+
+def is_wanted(row: Graded, min_quality: str, screeners: bool) -> bool:
+    """Роздача варта перевірки й показу: не нижча за найнижчу якість, а екранка — лише коли їх дозволено."""
+    return reaches(row.res, min_quality) and (screeners or row.source != "cam")
+
+
+def is_quality(star: Graded | None, min_quality: str = DEFAULT_MIN_QUALITY) -> bool:
+    """⭐ є, не екранка й не нижча за найнижчу якість — поріг «якісної роздачі», спільний з листом очікування."""
+    return star is not None and star.source != "cam" and reaches(star.res, min_quality)
 
 
 def best_picks[T: Advised](picks: Sequence[T]) -> tuple[T | None, T | None]:
