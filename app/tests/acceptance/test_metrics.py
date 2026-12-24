@@ -127,10 +127,12 @@ def _app(world: World) -> TestClient:
 
 
 def _scrape(world: World, host: str = "localhost") -> None:
-    client = _app(world)
-    started = time.monotonic()
-    world.response = client.get("/metrics", headers={"Host": host})
-    world.elapsed = time.monotonic() - started
+    with _app(world) as client:
+        started = time.monotonic()
+        world.response = client.get("/metrics", headers={"Host": host})
+        world.elapsed = time.monotonic() - started
+        # Завислі виклики відпускаються до закриття циклу подій: він чекає на їхні потоки.
+        world.services.release.set()
     world.metrics_body = world.response.text
 
 
@@ -354,12 +356,21 @@ def accounting_for_apps(world: World, apps: str) -> None:
 
 @then("рядків про апки нема")
 def no_app_rows(world: World) -> None:
-    assert not [key for key in _samples(world) if "app" in dict(key[1])]
+    # Рядки про служби systemd; зв'язки й роздачі (slate_dependency_up) від systemd не залежать.
+    assert not [
+        key
+        for key in _samples(world)
+        if key[0].startswith("slate_app_") and "app" in dict(key[1])
+    ]
 
 
-@then("метрики slate_collector_success нема")
+@then("метрики slate_collector_success для збирача systemd нема")
 def no_collector_row(world: World) -> None:
-    assert not [key for key in _samples(world) if key[0] == "slate_collector_success"]
+    assert not [
+        key
+        for key in _samples(world)
+        if key[0] == "slate_collector_success" and ("collector", "systemd") in key[1]
+    ]
 
 
 @then("є метрики сервера і версії")
