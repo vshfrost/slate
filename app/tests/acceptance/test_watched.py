@@ -47,6 +47,7 @@ scenarios(
     "features/log_journal.feature",
     "features/log_card_buttons.feature",
     "features/log_card.feature",
+    "features/watched_button_ids.feature",
 )
 
 
@@ -163,7 +164,7 @@ def current(messenger: FakeMessenger) -> tuple[str, tuple[tuple[Button, ...], ..
     message = messenger.sent[-1]
     body, buttons = message.text, message.buttons
     for sent, change in messenger.edits:
-        if sent.id == f"m{len(messenger.sent)}":
+        if sent.id == f"{messenger.id_prefix}{len(messenger.sent)}":
             body = body if change.text is None else change.text
             buttons = buttons if change.buttons is None else change.buttons
     return body, buttons
@@ -242,6 +243,11 @@ def person(
 ) -> None:
     entry = ProvisionEntry(ChatUserId(chat_user_id), Role(role))
     portal.call(ProvisionUsers(uow=uow, ids=ids).execute, [entry])
+
+
+@given(parsers.parse('бот дає повідомленням id, що починаються з "{prefix}"'))
+def message_ids(messenger: FakeMessenger, prefix: str) -> None:
+    messenger.id_prefix = prefix
 
 
 @given(parsers.parse('людина "{who}" поставила на стрім "{title}"'))
