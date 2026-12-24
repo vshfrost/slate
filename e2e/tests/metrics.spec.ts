@@ -11,8 +11,9 @@ test("GET /metrics → 200, текст Prometheus із ресурсами сер
   expect(body).toMatch(/^slate_server_memory_available_bytes \d/m);
 });
 
-test("у контейнері без systemd нема метрик апок і показника збирача", async ({ request }) => {
+test("у контейнері без systemd нема метрик апок і показника збирача systemd, база є", async ({ request }) => {
   const body = await (await request.get("/metrics")).text();
   expect(body).not.toContain("slate_app_");
-  expect(body).not.toContain("slate_collector_success");
+  expect(body).not.toContain('slate_collector_success{collector="systemd"}');
+  expect(body).toMatch(/^slate_collector_success\{collector="database"\} 1(\.0)?$/m);
 });

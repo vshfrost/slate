@@ -1,8 +1,19 @@
 """Фейки для /metrics: systemctl з деревом cgroup у теці тесту й файл /proc/meminfo."""
 
+import asyncio
 import re
+import threading
 from collections.abc import Sequence
 from pathlib import Path
+
+import pytest
+
+from application.ports.metrics import DiskUsage
+from application.ports.torrents import DownloadTorrent, TorrentsUnavailable
+from infrastructure.metrics.dependencies import HttpDependency
+from infrastructure.metrics.storage import DownloadsDisk
+from infrastructure.setup.torrserver_watch import HttpActiveTorrents
+from infrastructure.torrents.qbittorrent import QBittorrentDownloads
 
 _SHOWN = (
     "Id",
@@ -123,3 +134,47 @@ def parse_exposition(body: str) -> dict[tuple[str, frozenset[tuple[str, str]]], 
         labels = frozenset(re.findall(r'(\w+)="([^"]*)"', raw_labels or ""))
         samples[(name, labels)] = float(value)
     return samples
+
+
+_HUNG_FOR = 30  # секунд: довше за будь-яке очікування /metrics
+
+
+class FakeServices:
+    """Апки, яких питає /metrics: відповідь на «чи живий», активні роздачі TorrServer, qBittorrent і диск."""
+
+    def __init__(self) -> None:
+        self.down: set[str] = set()
+        self.hung: set[str] = set()
+        self.active: int | None = 0  # None — TorrServer не віддає список роздач
+        self.torrents: list[DownloadTorrent] = []
+        self.disk: DiskUsage | None = None
+        self.release = threading.Event()  # відпускає завислі виклики в потоках
+
+    def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
+        services = self
+
+        def up(probe: HttpDependency) -> bool:
+            if probe.app in services.hung:
+                services.release.wait(_HUNG_FOR)
+                return False
+            return probe.app not in services.down
+
+        def count(_: HttpActiveTorrents) -> int:
+            if "torrserver" in services.hung:
+                services.release.wait(_HUNG_FOR)
+            if services.active is None:
+                raise TorrentsUnavailable("TorrServer не відповідає")
+            return services.active
+
+        async def torrents(_: QBittorrentDownloads) -> list[DownloadTorrent]:
+            if "qbittorrent" in services.hung:
+                await asyncio.Event().wait()
+            if "qbittorrent" in services.down:
+                raise TorrentsUnavailable("qBittorrent не відповідає")
+            return list(services.torrents)
+
+        monkeypatch.setattr(HttpDependency, "up", up)
+        monkeypatch.setattr(HttpActiveTorrents, "count", count)
+        monkeypatch.setattr(QBittorrentDownloads, "torrents", torrents)
+        if self.disk is not None:
+            monkeypatch.setattr(DownloadsDisk, "usage", lambda _: services.disk)

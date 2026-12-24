@@ -2,30 +2,45 @@
 
 import re
 import shutil
+import time
+from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from pathlib import Path
 from typing import Any
+from urllib.parse import urlsplit
 
 import pytest
+from anyio.from_thread import BlockingPortal
 from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.testclient import TestClient
 
-from application.ports.metrics import MetricsSources
+from application.ports.metrics import DiskUsage, MetricsSources
+from application.ports.torrents import DownloadTorrent
 from bootstrap import container
 from bootstrap.api import create_app
 from bootstrap.settings import Settings
+from infrastructure.clock import SystemClock
+from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.metrics.server import ProcServer
 from infrastructure.metrics.systemd import SystemdApps
 from infrastructure.metrics.watch_record import JsonWatchRecord
-from tests.support.metrics import FakeSystemd, parse_exposition, write_meminfo
+from tests.support.clock import FakeClock
+from tests.support.metrics import (
+    FakeServices,
+    FakeSystemd,
+    parse_exposition,
+    write_meminfo,
+)
 
 scenarios("features/metrics.feature")
 
-# Підключення до бази не відкривається: рушій ледачий, а /metrics її не питає.
-_DATABASE_URL = "postgresql+psycopg://slate:db-password-xyz@127.0.0.1:1/slate"
-_LABELS = {"app", "type", "reason", "collector", "version"}
+_LABELS = {"app", "type", "reason", "collector", "version", "state", "kind", "result"}
+_LABELS |= {"storage"}
+_GB = 1024**3
 _Labels = frozenset[tuple[str, str]]
 _APP_UNITS = {
     "jellyfin": "jellyfin.service",
@@ -45,10 +60,17 @@ class World:
     root: Path
     systemd: FakeSystemd
     monkeypatch: pytest.MonkeyPatch
+    database_url: str
+    portal: BlockingPortal
+    engine: AsyncEngine
+    clock: FakeClock
+    services: FakeServices = field(default_factory=FakeServices)
     settings: dict[str, Any] = field(default_factory=dict)
     cores: int = 2
     response: Any = None
     metrics_body: str = ""
+    elapsed: float = 0.0
+    database_before: dict[str, list[Any]] = field(default_factory=dict)
 
     @property
     def meminfo(self) -> Path:
@@ -60,11 +82,27 @@ class World:
 
 
 @pytest.fixture
-def world(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> World:
-    built = World(root=tmp_path, systemd=FakeSystemd(tmp_path), monkeypatch=monkeypatch)
+def world(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    database_url: str,
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    clock: FakeClock,
+) -> Iterator[World]:
+    built = World(
+        root=tmp_path,
+        systemd=FakeSystemd(tmp_path),
+        monkeypatch=monkeypatch,
+        database_url=database_url,
+        portal=portal,
+        engine=engine,
+        clock=clock,
+    )
     write_meminfo(built.meminfo, total_mb=8192, available_mb=4096)
     built.record_path.parent.mkdir()
-    return built
+    yield built
+    built.services.release.set()
 
 
 def _app(world: World) -> TestClient:
@@ -79,16 +117,22 @@ def _app(world: World) -> TestClient:
     )
     settings = Settings(
         environment="test",
-        database_url=SecretStr(_DATABASE_URL),
+        database_url=SecretStr(world.database_url),
         **world.settings,
     )
     world.monkeypatch.setattr(container, "system_metrics", lambda: sources)
+    world.monkeypatch.setattr(SystemClock, "now", lambda _: world.clock.now())
+    world.services.install(world.monkeypatch)
     return TestClient(create_app(settings), base_url="http://localhost")
 
 
 def _scrape(world: World, host: str = "localhost") -> None:
-    client = _app(world)
-    world.response = client.get("/metrics", headers={"Host": host})
+    with _app(world) as client:
+        started = time.monotonic()
+        world.response = client.get("/metrics", headers={"Host": host})
+        world.elapsed = time.monotonic() - started
+        # Завислі виклики відпускаються до закриття циклу подій: він чекає на їхні потоки.
+        world.services.release.set()
     world.metrics_body = world.response.text
 
 
@@ -312,12 +356,21 @@ def accounting_for_apps(world: World, apps: str) -> None:
 
 @then("рядків про апки нема")
 def no_app_rows(world: World) -> None:
-    assert not [key for key in _samples(world) if "app" in dict(key[1])]
+    # Рядки про служби systemd; зв'язки й роздачі (slate_dependency_up) від systemd не залежать.
+    assert not [
+        key
+        for key in _samples(world)
+        if key[0].startswith("slate_app_") and "app" in dict(key[1])
+    ]
 
 
-@then("метрики slate_collector_success нема")
+@then("метрики slate_collector_success для збирача systemd нема")
 def no_collector_row(world: World) -> None:
-    assert not [key for key in _samples(world) if key[0] == "slate_collector_success"]
+    assert not [
+        key
+        for key in _samples(world)
+        if key[0] == "slate_collector_success" and ("collector", "systemd") in key[1]
+    ]
 
 
 @then("є метрики сервера і версії")
@@ -347,7 +400,8 @@ def nothing_private(world: World) -> None:
         "jf-key-0123abcd",
         "pr-key-4567efgh",
         "qb-pass-89ijkl",
-        "db-password-xyz",
+        world.database_url,
+        f":{urlsplit(world.database_url).password}@",
         "127.0.0.1",
         str(world.root),
         "/system.slice",
@@ -356,8 +410,327 @@ def nothing_private(world: World) -> None:
         assert secret not in body
 
 
-@then("мітки у відповіді лише з переліку: app, type, reason, collector, version")
+@then(
+    "мітки у відповіді лише з переліку: app, type, reason, collector, version, state, kind, result, storage"
+)
 def only_known_labels(world: World) -> None:
     used = {name for key in _samples(world) for name, _ in key[1]}
     assert used
     assert used <= _LABELS
+
+
+# Задачі, зв'язки, скачування й місце
+
+_KEY_OF = {
+    "jellyfin": "jellyfin_api_key",
+    "prowlarr": "prowlarr_api_key",
+    "qbittorrent": "qbit_password",
+}
+
+
+def _insert_job(
+    world: World, kind: str, state: str, run_in: timedelta = timedelta(0)
+) -> None:
+    now = world.clock.now()
+
+    async def insert() -> None:
+        async with world.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO jobs (kind, payload, state, run_at, created_at) "
+                    "VALUES (:kind, CAST(:payload AS jsonb), :state, :run_at, :now)"
+                ),
+                {
+                    "kind": kind,
+                    "payload": '{"title": "Секретний фільм"}',
+                    "state": state,
+                    "run_at": now + run_in,
+                    "now": now,
+                },
+            )
+
+    world.portal.call(insert)
+
+
+def _queue(world: World) -> PostgresJobQueue:
+    return PostgresJobQueue(world.engine, world.clock)
+
+
+def _finish(world: World, kind: str, result: str) -> None:
+    queue = _queue(world)
+
+    async def work() -> None:
+        await queue.enqueue(kind, {})
+        job = await queue.claim("worker")
+        assert job is not None
+        if result == "succeeded":
+            await queue.complete(job.id, attempt=job.attempts)
+        else:
+            await queue.fail(
+                job.id,
+                "зовнішній сервіс недоступний",
+                attempt=job.attempts,
+                retry_at=None,
+            )
+
+    world.portal.call(work)
+
+
+@given(parsers.parse('у черзі {count:d} задачі "{kind}", час яких настав'))
+def due_jobs(world: World, count: int, kind: str) -> None:
+    for _ in range(count):
+        _insert_job(world, kind, "queued")
+
+
+@given(parsers.parse('у роботі {count:d} задачі "{kind}"'))
+def running_jobs(world: World, count: int, kind: str) -> None:
+    for _ in range(count):
+        _insert_job(world, kind, "running")
+
+
+@given(parsers.parse('у черзі задача "{kind}", час якої настав {seconds:d} с тому'))
+def overdue_job(world: World, kind: str, seconds: int) -> None:
+    _insert_job(world, kind, "queued", -timedelta(seconds=seconds))
+
+
+@given(parsers.parse('у черзі задача "{kind}", час якої настане за {minutes:d} хв'))
+def future_job(world: World, kind: str, minutes: int) -> None:
+    _insert_job(world, kind, "queued", timedelta(minutes=minutes))
+
+
+@given(parsers.parse('задача "{kind}" завершилась успішно'))
+def succeeded_job(world: World, kind: str) -> None:
+    _finish(world, kind, "succeeded")
+
+
+@given(parsers.parse('задача "{kind}" провалилась остаточно'))
+def failed_job(world: World, kind: str) -> None:
+    _finish(world, kind, "failed")
+
+
+@given(parsers.parse('задача "{kind}" провалилась і чекає повтору'))
+def retried_job(world: World, kind: str) -> None:
+    queue = _queue(world)
+
+    async def work() -> None:
+        await queue.enqueue(kind, {})
+        job = await queue.claim("worker")
+        assert job is not None
+        retry_at = world.clock.now() + timedelta(minutes=1)
+        await queue.fail(
+            job.id,
+            "зовнішній сервіс недоступний",
+            attempt=job.attempts,
+            retry_at=retry_at,
+        )
+
+    world.portal.call(work)
+
+
+@given("база не відповідає")
+def database_down(world: World) -> None:
+    # Той самий сервер і порт, але бази нема: Postgres відмовляє, а не мережа тесту.
+    world.database_url = world.database_url.rsplit("/", 1)[0] + "/missing"
+
+
+@given(parsers.parse('налаштовано апки "{apps}"'))
+def configured(world: World, apps: str) -> None:
+    for app in apps.split(", "):
+        world.settings[_KEY_OF[app]] = SecretStr("secret-0123456789")
+
+
+@given(parsers.parse('апка "{app}" не відповідає'))
+def app_down(world: World, app: str) -> None:
+    world.services.down.add(app)
+
+
+@given(parsers.parse('апки "{apps}" зависли'))
+def apps_hung(world: World, apps: str) -> None:
+    world.services.hung |= set(apps.split(", "))
+
+
+@given(parsers.parse("у TorrServer {count:d} активних роздач"))
+def torrserver_active(world: World, count: int) -> None:
+    world.services.active = count
+
+
+@given("TorrServer не віддає список роздач")
+def torrserver_list_down(world: World) -> None:
+    world.services.active = None
+
+
+def _torrent(
+    world: World,
+    *,
+    name: str,
+    info_hash: str,
+    category: str,
+    size_gb: int,
+    finished: bool,
+) -> None:
+    world.services.torrents.append(
+        DownloadTorrent(
+            info_hash=info_hash,
+            name=name,
+            category=category,
+            progress=1.0 if finished else 0.3,
+            size=size_gb * _GB,
+            amount_left=0 if finished else size_gb * _GB // 2,
+            speed=0 if finished else 1000,
+            eta=None,
+            finished=finished,
+        )
+    )
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent скачується торент категорії "{category}" на {size:d} ГБ'
+    )
+)
+def downloading(world: World, category: str, size: int) -> None:
+    index = len(world.services.torrents)
+    _torrent(
+        world,
+        name=f"Торент {index}",
+        info_hash=f"{index:040x}",
+        category=category,
+        size_gb=size,
+        finished=False,
+    )
+
+
+@given(
+    parsers.parse('у qBittorrent скачаний торент категорії "{category}" на {size:d} ГБ')
+)
+def downloaded(world: World, category: str, size: int) -> None:
+    index = len(world.services.torrents)
+    _torrent(
+        world,
+        name=f"Торент {index}",
+        info_hash=f"{index:040x}",
+        category=category,
+        size_gb=size,
+        finished=True,
+    )
+
+
+@given(parsers.parse('у qBittorrent скачується "{name}" з хешем "{info_hash}"'))
+def downloading_named(world: World, name: str, info_hash: str) -> None:
+    _torrent(
+        world,
+        name=name,
+        info_hash=info_hash,
+        category="slate",
+        size_gb=5,
+        finished=False,
+    )
+
+
+@given(parsers.parse("ліміт скачувань {limit:d} ГБ"))
+def download_limit(world: World, limit: int) -> None:
+    world.portal.call(_save_limit, world, limit)
+
+
+async def _save_limit(world: World, limit: int) -> None:
+    async with world.engine.begin() as conn:
+        await conn.execute(
+            text(
+                "INSERT INTO settings (key, value, changed_at) "
+                "VALUES ('download_limit_gb', CAST(:value AS jsonb), :now)"
+            ),
+            {"value": str(limit), "now": world.clock.now()},
+        )
+
+
+@given(parsers.parse("тека скачувань {size:d} ГБ, вільно {free:d} ГБ"))
+def downloads_folder(world: World, size: int, free: int) -> None:
+    world.settings["downloads_dir"] = str(world.root / "downloads")
+    world.services.disk = DiskUsage(size_bytes=size * _GB, free_bytes=free * _GB)
+
+
+@given("тека скачувань є на диску")
+def real_downloads_folder(world: World) -> None:
+    folder = world.root / "downloads"
+    folder.mkdir()
+    world.settings["downloads_dir"] = str(folder)
+
+
+@given("запам'ятано, що лежить у базі")
+def remember_database(world: World) -> None:
+    world.database_before = world.portal.call(_database_rows, world)
+
+
+async def _database_rows(world: World) -> dict[str, list[Any]]:
+    async with world.engine.connect() as conn:
+        return {
+            table: [
+                tuple(row)
+                for row in await conn.execute(
+                    text(f"SELECT * FROM {table} ORDER BY 1")  # noqa: S608 — імена таблиць тут же
+                )
+            ]
+            for table in ("jobs", "settings")
+        }
+
+
+@when(parsers.parse('запитують "{path}" {times:d} рази раз на 15 секунд'))
+def request_repeatedly(world: World, path: str, times: int) -> None:
+    assert path == "/metrics"
+    for _ in range(times):
+        _scrape(world)
+        world.clock.advance(timedelta(seconds=15))
+
+
+@then(parsers.parse("метрик {name} немає"))
+def no_metric(world: World, name: str) -> None:
+    assert not [key for key in _samples(world) if key[0] == name]
+
+
+@then(parsers.parse("метрики {name} нема або вона дорівнює 0"))
+def no_metric_or_zero(world: World, name: str) -> None:
+    assert not [
+        value for key, value in _samples(world).items() if key[0] == name and value
+    ]
+
+
+@then(parsers.parse("відповідь прийшла менше ніж за {seconds:d} с"))
+def answered_quickly(world: World, seconds: int) -> None:
+    assert world.elapsed < seconds
+
+
+@then("в базі нічого не змінилось")
+def database_unchanged(world: World) -> None:
+    assert world.database_before
+    assert world.portal.call(_database_rows, world) == world.database_before
+
+
+@then("у відповіді нема назви торента, хеша, назви з задачі й id задачі")
+def no_titles_hashes_ids(world: World) -> None:
+    job_id = world.portal.call(_job_id, world)
+    body = world.metrics_body
+    for private in (
+        "Секретний фільм",
+        "0123456789abcdef",
+        job_id,
+        job_id.replace("-", ""),
+    ):
+        assert private not in body
+
+
+async def _job_id(world: World) -> str:
+    async with world.engine.connect() as conn:
+        return str(
+            (await conn.execute(text("SELECT id FROM jobs LIMIT 1"))).scalar_one()
+        )
+
+
+@then("тека скачувань видно за місцем і вільним місцем")
+def real_folder_measured(world: World) -> None:
+    samples = _samples(world)
+    labels = frozenset({("storage", "downloads")})
+    size = samples.get(("slate_storage_size_bytes", labels))
+    free = samples.get(("slate_storage_free_bytes", labels))
+    assert size is not None
+    assert free is not None
+    assert 0 < free <= size
