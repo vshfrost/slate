@@ -1,4 +1,4 @@
-"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`); `GET /board/titles/<id>`: повна картка.
+"""`GET /board/titles`: стіна тайтлів частинами (`limit`, `offset`), звужена пошуком `q` і фільтром `filter`; `GET /board/titles/<id>`: повна картка.
 
 Нотатка тайтла — одна, спільна: у картці й у `GET`/`PUT /board/titles/<id>/note`. `revision` — відбиток прочитаного:
 `PUT` зі старою ревізією дістає 409 `note_changed`, людина перечитує нотатку й зберігає ще раз. Порожній текст стирає.
@@ -14,13 +14,14 @@ from pydantic import BaseModel, ConfigDict, Field
 from application.board.note import TitleNotes
 from application.board.play import BuildPlay
 from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
-from application.board.wall import BuildWall, WallItem
+from application.board.wall import BuildWall, WallFilter, WallItem
 from application.ports.notes import TitleNote
 from application.series.unwatch import UnwatchRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
+MAX_QUERY = 200
 MAX_NOTE = 4000
 
 
@@ -288,8 +289,10 @@ def install_board_titles(
     async def titles(
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
         offset: Annotated[int, Query(ge=0)] = 0,
+        q: Annotated[str, Query(max_length=MAX_QUERY)] = "",
+        filter: WallFilter = "all",
     ) -> WallBody:
-        page = await wall.execute(offset=offset, limit=limit)
+        page = await wall.execute(offset=offset, limit=limit, query=q, view=filter)
         return WallBody(
             items=[_body(item) for item in page.items],
             total=page.total,

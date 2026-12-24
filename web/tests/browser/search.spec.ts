@@ -53,14 +53,16 @@ test.describe("поле пошуку", () => {
     await expect(panel(page).getByRole("button", { name: "Знайти в мережі" })).toBeVisible();
   });
 
-  test("саме введення тексту нічого не питає в мережі", async ({ page }) => {
+  test("саме введення тексту не запускає пошук у мережі: іде лише читання стіни й листа очікування", async ({ page }) => {
     await stopClock(page);
     const calls = await spyFetch(page);
     await openPanel(page);
     const before = (await calls()).length;
     await field(page).pressSequentially("Дюна");
     await page.clock.runFor(POLL_MS);
-    expect(await calls()).toHaveLength(before);
+    const asked = (await calls()).slice(before);
+    expect(asked.filter((call) => call.method !== "GET")).toEqual([]);
+    expect(asked.filter((call) => call.path.startsWith("/board/searches"))).toEqual([]);
   });
 
   test("кнопка «Знайти в мережі» запускає пошук і веде на його адресу", async ({ page }) => {

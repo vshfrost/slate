@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { Row, SearchView } from "../../../src/search/types";
-import { expect } from "./test";
+import { expect, mockGet } from "./test";
 import { mockWall } from "./wall";
 
 export const GB = 1024 ** 3;
@@ -45,6 +45,8 @@ export const searchView = (patch: Partial<SearchView> = {}): SearchView => ({
 // Порожня стіна. Напис з'являється після відповіді API, тож обробники сторінки вже стоять.
 export async function openBoard(page: Page): Promise<void> {
   await mockWall(page, []);
+  // Введення в полі пошуку читає й лист очікування.
+  await mockGet(page, "/board/waitlist", { json: { items: [] } });
   await page.goto("/");
   await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
 }

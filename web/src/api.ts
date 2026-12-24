@@ -33,9 +33,16 @@ export type WallPage = { items: WallItem[]; total: number; unavailable: string[]
 
 export const WALL_PART = 48;
 
-export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART): Promise<WallPage | null> {
-  const query = `limit=${String(limit)}&offset=${String(offset)}`;
-  const response = await fetch(`/board/titles?${query}`, { signal, headers: { Accept: "application/json" } });
+// Що звужує стіну: слова пошуку й один із п'яти фільтрів (`all` — «Усе додане», окремо не просять).
+export type FilterCode = "tv" | "all" | "series" | "watched" | "downloading";
+export type Narrow = { q: string; filter: FilterCode };
+export const NOT_NARROWED: Narrow = { q: "", filter: "all" };
+
+export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART, narrow: Narrow = NOT_NARROWED): Promise<WallPage | null> {
+  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+  if (narrow.q !== "") params.set("q", narrow.q);
+  if (narrow.filter !== "all") params.set("filter", narrow.filter);
+  const response = await fetch(`/board/titles?${params.toString()}`, { signal, headers: { Accept: "application/json" } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
   const page = (await response.json()) as Partial<WallPage> | null;
@@ -47,11 +54,11 @@ export async function loadWall(offset: number, signal: AbortSignal, limit: numbe
 export const WALL_REFRESH_PART = 200; // не більше за `MAX_LIMIT` сервера
 
 // Перечитує вже підвантажену стіну (від початку, `count` тайтлів) частинами, які сервер приймає.
-export async function reloadWall(count: number, signal: AbortSignal): Promise<WallPage | null> {
+export async function reloadWall(count: number, signal: AbortSignal, narrow: Narrow = NOT_NARROWED): Promise<WallPage | null> {
   let whole: WallPage | null = null;
   while (whole === null || whole.items.length < count) {
     const offset = whole?.items.length ?? 0;
-    const part = await loadWall(offset, signal, Math.min(WALL_REFRESH_PART, count - offset));
+    const part = await loadWall(offset, signal, Math.min(WALL_REFRESH_PART, count - offset), narrow);
     if (part === null) return whole;
     if (part.items.length === 0) return whole ?? part; // тайтлів поменшало: лишаємо те, що є (чи порожню стіну)
     whole = whole === null ? part : { ...part, items: [...whole.items, ...part.items] };
