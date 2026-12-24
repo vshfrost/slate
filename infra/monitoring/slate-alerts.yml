@@ -1,0 +1,66 @@
+# Правила сповіщень slate у форматі правил Prometheus. Канал сповіщень (Telegram, пошта…) у них не вказано:
+# його обирають у Grafana чи Alertmanager. Інструкція — docs/monitoring.md.
+# Метрики апки, якої не встановлено чи служба вимкнена, не існують, тож її правила мовчать.
+groups:
+  - name: slate
+    rules:
+      - alert: SlateUnreachable
+        expr: absent(slate_build_info)
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Slate не відповідає на /metrics уже 2 хв"
+          description: "Prometheus не бачить метрик slate: slate-api не працює, адреса чужа для API (SLATE_ALLOWED_HOSTS) чи порт закрито."
+
+      - alert: AppNotRunning
+        expr: slate_app_up == 0 or slate_dependency_up == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Апка {{ $labels.app }} не працює чи не відповідає 2 хв"
+          description: "Службу {{ $labels.app }} увімкнено, але вона зупинена (slate_app_up 0), або slate не отримує від неї відповіді (slate_dependency_up 0: мовчання довше 2 с чи помилка сервера)."
+
+      - alert: AppRestarted
+        expr: increase(slate_app_restarts_total[5m]) > 0
+        labels:
+          severity: warning
+        annotations:
+          summary: "Апка {{ $labels.app }} перезапустилася: {{ $labels.reason }}"
+          description: "Причина {{ $labels.reason }}: crash — службу підняв systemd після падіння, hang — slate перезапустив завислий TorrServer."
+
+      - alert: TorrServerBusyIdle
+        expr: rate(slate_app_cpu_seconds_total{app="torrserver"}[5m]) > 0.5 and on(app) slate_torrents_active{app="torrserver"} == 0
+        for: 10m
+        labels:
+          severity: warning
+        annotations:
+          summary: "TorrServer 10 хв бере понад пів ядра без активних роздач"
+          description: "Схоже на зависання. Slate сам перезапускає завислий TorrServer за 5 хв; якщо сповіщення не зникає, перевір журнал slate-torrserver-watch."
+
+      - alert: TorrServerCheckSilent
+        expr: time() - slate_watchdog_last_run_timestamp_seconds{app="torrserver"} > 300
+        labels:
+          severity: warning
+        annotations:
+          summary: "Перевірка завислого TorrServer мовчить понад 5 хв"
+          description: "slate-torrserver-watch.timer запускає її щохвилини: таймер зупинено чи перевірка падає з помилкою."
+
+      - alert: SlateCollectorFailed
+        expr: slate_collector_success == 0
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "Збирач метрик {{ $labels.collector }} не працює 5 хв"
+          description: "systemd не віддає дані про служби чи не відповідає база; решта метрик slate на місці."
+
+      - alert: DiskSpaceLow
+        expr: slate_storage_free_bytes{storage="downloads"} / slate_storage_size_bytes{storage="downloads"} < 0.1
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "На диску скачувань лишилося менш як 10% вільного місця"
+          description: "Видали непотрібне скачане (Cleanup у slate) чи збільш диск."

@@ -121,14 +121,164 @@ systemd є, але дані про служби зібрати не вдалос
 База не відповіла: відповідь 200, `slate_collector_success{collector="database"} 0`, без `slate_jobs*` і
 `slate_downloads_limit_bytes`, а метрики апок, зв'язки, роздачі, скачування й місце на місці.
 
-## Prometheus
+## Підключення: Prometheus, Grafana, сповіщення
 
-```yaml
-scrape_configs:
-  - job_name: slate
-    static_configs:
-      - targets: ["<адреса сервера>:8000"]
+Готове лежить у `infra/monitoring/` ([на GitHub](https://github.com/vshfrost/slate/tree/main/infra/monitoring)):
+
+| Файл | Що це |
+|---|---|
+| `slate-dashboard.json` | дашборд Grafana «Slate»: вибір джерела Prometheus і апки (одна, кілька чи всі); процесор, пам'ять, диск, мережа, стан і перезапуски апки, черга задач, скачування й місце |
+| `slate-alerts.yml` | правила сповіщень у форматі Prometheus; каналу сповіщень у них нема |
+
+Адреси нижче умовні: `<адреса сервера>` — IP чи ім'я сервера slate в домашній мережі.
+
+### 1. Prometheus на тому самому сервері
+
+1. Додай у `/etc/prometheus/prometheus.yml` фрагмент (ім'я `job_name` лишай `slate`: за ним дашборд і правила знаходять метрики):
+
+   ```yaml
+   rule_files:
+     - /etc/prometheus/slate-alerts.yml
+
+   scrape_configs:
+     - job_name: slate
+       scrape_interval: 15s
+       static_configs:
+         - targets: ["127.0.0.1:8000"]
+   ```
+
+   `127.0.0.1` API дозволяє завжди, `SLATE_ALLOWED_HOSTS` і ufw не потрібні.
+2. Скопіюй `slate-alerts.yml` у `/etc/prometheus/`.
+3. Перевір конфіг і правила, потім перечитай їх:
+
+   ```bash
+   promtool check config /etc/prometheus/prometheus.yml
+   sudo systemctl reload prometheus
+   ```
+
+   `promtool check config` перевіряє й файл правил. Через хвилину:
+
+   ```bash
+   curl -s 'http://localhost:9090/api/v1/query?query=slate_build_info'
+   ```
+
+   У відповіді має бути `"status":"success"` і непорожній `result`.
+
+### 2. Prometheus у Docker на тому самому сервері
+
+З контейнера `127.0.0.1` — це сам контейнер, тож до slate треба йти адресою хоста, а API мусить її впустити.
+
+1. У `slate.env` (`/etc/slate/slate.env`) додай ім'я, за яким контейнер звертається до хоста, і перезапусти API:
+
+   ```bash
+   SLATE_ALLOWED_HOSTS=host.docker.internal
+   ```
+
+   ```bash
+   sudo systemctl restart slate-api
+   ```
+
+2. ufw пускає на порт API лише `SLATE_LAN_CIDR`, а контейнер приходить із підмережі Docker. Додай для неї правило (підмережу дивись у `docker network inspect <мережа>`; типова `172.16.0.0/12`):
+
+   ```bash
+   sudo ufw allow from 172.16.0.0/12 to any port 8000 proto tcp
+   ```
+
+3. Дай контейнеру ім'я хоста: у `docker run` — `--add-host=host.docker.internal:host-gateway`, у compose:
+
+   ```yaml
+   services:
+     prometheus:
+       extra_hosts:
+         - "host.docker.internal:host-gateway"
+   ```
+
+4. У `prometheus.yml` цільова адреса — `host.docker.internal:8000`, решта фрагмента як у розділі 1; файл правил змонтуй у контейнер на шлях з `rule_files`:
+
+   ```yaml
+   scrape_configs:
+     - job_name: slate
+       static_configs:
+         - targets: ["host.docker.internal:8000"]
+   ```
+
+5. Перевір конфіг тією ж командою всередині контейнера й дивись цілі на сторінці Prometheus `Status → Targets`:
+
+   ```bash
+   docker exec prometheus promtool check config /etc/prometheus/prometheus.yml
+   ```
+
+Ціль `slate` у `DOWN` із відповіддю `403` — `Host` не дозволено: ім'я в `targets` не збігається з `SLATE_ALLOWED_HOSTS`. `connection refused` чи таймаут — правило ufw.
+
+### 3. Grafana Cloud: агент на сервері
+
+Slate лишається закритим від інтернету: агент Grafana (Alloy) стоїть на тому самому сервері, ходить до slate на `127.0.0.1` і сам надсилає метрики в Grafana Cloud. Нічого в slate, `SLATE_ALLOWED_HOSTS` і ufw міняти не треба, вхідних портів не відкривається.
+
+1. У Grafana Cloud: `Connections → Hosted Prometheus metrics` покаже адресу запису (`remote_write`), користувача й спосіб створити токен. Токен створює й вносить лише людина; у файлі нижче він береться зі змінної середовища, не пиши його в конфіг.
+2. Постав Alloy за інструкцією Grafana Cloud (`Connections → Add new connection → Linux server`) і додай у його конфіг:
+
+   ```alloy
+   prometheus.scrape "slate" {
+     targets = [{"__address__" = "127.0.0.1:8000"}]
+     job_name = "slate"
+     scrape_interval = "15s"
+     forward_to = [prometheus.remote_write.cloud.receiver]
+   }
+
+   prometheus.remote_write "cloud" {
+     endpoint {
+       url = "<адреса запису з Grafana Cloud>"
+       basic_auth {
+         username = "<користувач з Grafana Cloud>"
+         password = sys.env("GRAFANA_CLOUD_TOKEN")
+       }
+     }
+   }
+   ```
+
+   `GRAFANA_CLOUD_TOKEN` задай у середовищі служби Alloy (`sudo systemctl edit alloy`, розділ `[Service]`, `Environment=`).
+3. Перевір конфіг і перезапусти Alloy:
+
+   ```bash
+   alloy validate /etc/alloy/config.alloy
+   sudo systemctl restart alloy
+   ```
+
+   Потім у Grafana Cloud, `Explore`, джерело Prometheus, запит `slate_build_info` — має бути один рядок.
+
+### Дашборд
+
+`Dashboards → New → Import → Upload dashboard JSON file`: вибери `slate-dashboard.json`. Угорі дашборда:
+
+- **Prometheus** — джерело даних (його задає Grafana, у Cloud воно одне);
+- **Апка** — одна з апок, кілька чи всі. Панелі «Апка» показують лише вибрані; панелі черги, скачувань і місця від вибору не залежать.
+
+Диск і мережа рахують усю службу разом із дочірніми процесами й обмін між апками на сервері ([див. вище](#диск-і-мережа)).
+
+### Правила сповіщень
+
+| Правило | Спрацьовує, коли |
+|---|---|
+| `SlateUnreachable` | метрик slate нема 2 хв |
+| `AppNotRunning` | апка не працює (`slate_app_up 0`) чи не відповідає (`slate_dependency_up 0`) 2 хв |
+| `AppRestarted` | апка перезапустилася; у тексті її назва й причина (`crash` чи `hang`) |
+| `TorrServerBusyIdle` | TorrServer 10 хв бере понад половину ядра, а активних роздач нема |
+| `TorrServerCheckSilent` | перевірка завислого TorrServer не завершувалася понад 5 хв |
+| `SlateCollectorFailed` | збирач метрик (`systemd` чи `database`) не працює 5 хв |
+| `DiskSpaceLow` | вільного місця на диску скачувань менш як 10% протягом 5 хв |
+
+Апку не встановлено чи службу вимкнено — метрик про неї нема, і її правила мовчать. Каналу у правилах нема: його (Telegram, пошту чи інший) обираєш ти.
+
+- **Prometheus і Alertmanager:** додай `slate-alerts.yml` у `rule_files` (як у розділі 1), канал задай у Alertmanager.
+- **Grafana (зокрема Cloud):** `Alerting → Alert rules → New alert rule → Import to Grafana-managed rules` (чи `Import data source-managed rules`), вибери джерело Prometheus і файл `slate-alerts.yml`; канал — у `Alerting → Notification policies` і `Contact points`.
+
+### Перевірка
+
+```bash
+curl -s http://127.0.0.1:8000/metrics | grep -c '^slate_'
+promtool check rules /etc/prometheus/slate-alerts.yml
 ```
 
-Адреса, за якою Prometheus звертається, має бути в списку дозволених імен API (`SLATE_ALLOWED_HOSTS`,
-[setup.md](setup.md)).
+Перша команда має вивести число більше нуля, друга — `SUCCESS: 7 rules found`. Тестове сповіщення дає зупинка якоїсь неважливої апки: `sudo systemctl stop flaresolverr`, через 2 хв прийде `AppNotRunning`; запусти її назад командою `sudo systemctl start flaresolverr`.
+
+Метрики дашборда й правил перевіряє BDD-сценарій у `app/tests/acceptance/features/metrics.feature`: кожна є у відповіді `/metrics`.
