@@ -40,6 +40,7 @@ from application.ports.messenger import (
     OutgoingMessage,
     Questioner,
 )
+from application.ports.metrics import MetricsSources
 from application.prowlarr_board.access import BoardAccess
 from application.prowlarr_board.board import ProwlarrBoard, ProwlarrLogin
 from application.qbittorrent_board.board import QBittorrentBoard, QBittorrentLogin
@@ -157,6 +158,10 @@ class Container:
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
+
+
+def system_metrics() -> MetricsSources:
+    raise NotImplementedError
 
 
 def build_container(settings: Settings) -> Container:

@@ -1,5 +1,8 @@
 """Фейки для перевірки завислого TorrServer: процес, список роздач і збережений відлік."""
 
+from datetime import datetime
+
+from application.ports.metrics import WatchFacts
 from application.ports.torrents import TorrentsUnavailable
 from application.ports.torrserver_watch import ProcessState, Sample
 
@@ -53,3 +56,24 @@ class FakeWatchState:
 
     def save(self, sample: Sample | None) -> None:
         self.sample = sample
+
+
+class FakeWatchRecord:
+    """Те, що перевірка записує для /metrics."""
+
+    def __init__(self) -> None:
+        self.hangs: list[datetime] = []
+        self.runs: list[datetime] = []
+
+    def read(self) -> WatchFacts:
+        return WatchFacts(
+            hangs=len(self.hangs),
+            last_hang_at=self.hangs[-1] if self.hangs else None,
+            last_run_at=self.runs[-1] if self.runs else None,
+        )
+
+    def hung(self, at: datetime) -> None:
+        self.hangs.append(at)
+
+    def checked(self, at: datetime) -> None:
+        self.runs.append(at)
