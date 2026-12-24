@@ -10,6 +10,8 @@ export default defineConfig(({ mode }) => ({
     proxy: { "/board": "http://127.0.0.1:8000" },
   },
   test: {
+    // Лише *.test.*: файли Playwright (tests/browser/*.spec.ts) Vitest не запускає.
+    include: ["tests/**/*.test.{ts,tsx}"],
     environment: "jsdom",
     globals: true,
     setupFiles: ["./tests/setup.ts"],
