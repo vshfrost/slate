@@ -15,6 +15,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import (
     MessageEdit,
     Messenger,
+    NoticeKind,
     OutgoingMessage,
     Subject,
     SubjectKind,
@@ -107,6 +108,7 @@ class StartTorrentFile:
                 title=record.name,
                 text=note,
                 subject=Subject(SubjectKind.SEARCH, record.id.hex),
+                notice=NoticeKind.DECIDED,
             )
         )
 
@@ -118,6 +120,8 @@ class StartTorrentFile:
                 adding,
                 title=record.name,
                 subject=Subject(SubjectKind.SEARCH, record.id.hex),
+                # Роздачу обрала «Виріши за мене»: людина дізнається, що саме додано.
+                notice=NoticeKind.DECIDED if record.auto else None,
             )
         )
         job = STREAM_JOB if stream else DOWNLOAD_JOB

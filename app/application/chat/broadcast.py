@@ -149,6 +149,7 @@ class Broadcast:
             mention=message.mention,
             keyboard_button=message.keyboard_button,
             subject=message.subject,
+            notice=message.notice,
         )
         async with self.uow() as tx:
             await tx.board.add(event, channels=channels)

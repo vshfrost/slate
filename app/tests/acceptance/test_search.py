@@ -35,6 +35,7 @@ from application.ports.media import MovieRuntimes, TitleMatch, WorkDetails
 from application.ports.messenger import (
     Button,
     MessengerUnavailable,
+    NoticeKind,
     OutgoingMessage,
 )
 from application.ports.probe import ProbeData
@@ -2146,6 +2147,13 @@ def qbit_nothing(downloads: FakeDownloads) -> None:
 @then(parsers.parse('відповідь на скачування містить "{fragment}"'))
 def download_reply(messenger: FakeMessenger, fragment: str) -> None:
     assert fragment in _result_text(messenger)
+
+
+@then("помилку додавання показано в дзвіночку")
+def add_failed_notice(messenger: FakeMessenger) -> None:
+    assert [change.notice for _, change in messenger.edits if change.text] == [
+        NoticeKind.ADD_FAILED
+    ]
 
 
 @then(parsers.parse("у скачуваннях додано {count:d} роздач"))

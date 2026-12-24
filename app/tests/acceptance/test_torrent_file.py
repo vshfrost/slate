@@ -15,6 +15,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.media import TitleMatch, WorkDetails
+from application.ports.messenger import NoticeKind
 from application.ports.torrents import TorrentsUnavailable
 from application.search.owned import OwnedLookup
 from application.series.register import RegisterSeries
@@ -727,6 +728,18 @@ def nothing_queued(
 @then(parsers.parse('людині сказано "{text}"'))
 def told(messenger: FakeMessenger, text: str) -> None:
     assert any(text in m.text for m in messenger.sent)
+
+
+@then("додавання показано в дзвіночку як «Виріши за мене»")
+def decided_adding(messenger: FakeMessenger) -> None:
+    assert [m.notice for m in messenger.sent] == [NoticeKind.DECIDED]
+
+
+@then("це повідомлення показано в дзвіночку як «Виріши за мене»")
+def decided_nothing(messenger: FakeMessenger) -> None:
+    assert [m.notice for m in messenger.sent if "нічого не додано" in m.text] == [
+        NoticeKind.DECIDED
+    ]
 
 
 @then(parsers.parse('стан файлу каже "{note}"'))
