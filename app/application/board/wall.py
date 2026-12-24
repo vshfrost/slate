@@ -9,7 +9,7 @@ import hashlib
 from collections.abc import Callable, Collection
 from dataclasses import dataclass, field
 from datetime import datetime
-from typing import Final
+from typing import Final, Literal
 from uuid import UUID
 
 from application.ports.torrents import (
@@ -26,6 +26,10 @@ from domain.works.release_head import release_head
 
 TORRSERVER: Final = "torrserver"
 QBITTORRENT: Final = "qbittorrent"
+
+# Фільтри стіни: tv — «На телевізорі», all — «Усе додане» (вся стіна), series — «Серіали»,
+# watched — «Переглянуте», downloading — «Скачуються».
+WallFilter = Literal["tv", "all", "series", "watched", "downloading"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,15 +92,31 @@ class BuildWall:
     streamer: TorrentStreamer
     downloads: Downloads
 
-    async def execute(self, *, offset: int, limit: int) -> WallPage:
+    async def execute(
+        self,
+        *,
+        offset: int,
+        limit: int,
+        query: str = "",
+        view: WallFilter = "all",
+    ) -> WallPage:
+        """Стіна частиною. `query` — слова в назвах і році, `view` — фільтр; діють разом, до `offset` і `limit`."""
         gathered = await self.gather()
-        page = gathered.entries[offset : offset + limit]
+        words = query.casefold().split()
+        shown = [
+            (entry, item)
+            for entry in gathered.entries
+            if matches(entry, words)
+            for item in [
+                wall_item(
+                    entry, gathered.streams.keys(), gathered.progress, gathered.kept
+                )
+            ]
+            if passes(view, entry, item)
+        ]
         return WallPage(
-            items=[
-                wall_item(e, gathered.streams.keys(), gathered.progress, gathered.kept)
-                for e in page
-            ],
-            total=len(gathered.entries),
+            items=[item for _, item in shown[offset : offset + limit]],
+            total=len(shown),
             unavailable=gathered.unavailable,
         )
 
@@ -255,6 +275,39 @@ def wall_item(
         found=entry.found is not None,
         wishlist=entry.wishlist,
     )
+
+
+def matches(entry: Entry, words: list[str]) -> bool:
+    """Кожне слово запиту є в назві, оригінальній назві чи році (без урахування регістру)."""
+    names = [entry.title, str(entry.year or "")]
+    if entry.work is not None:
+        names.append(entry.work.other_title)
+    if entry.found is not None:
+        names += [entry.found.ua, entry.found.en, entry.found.name]
+    text = " ".join(names).casefold()
+    return all(word in text for word in words)
+
+
+def is_series(entry: Entry) -> bool:
+    if entry.work is not None:
+        return entry.work.kind == "tv"
+    if entry.found is not None and entry.found.kind == "tv":
+        return True
+    return entry.played_season is not None
+
+
+def passes(view: WallFilter, entry: Entry, item: WallItem) -> bool:
+    match view:
+        case "tv":
+            return item.available
+        case "series":
+            return is_series(entry)
+        case "watched":
+            return item.watched
+        case "downloading":
+            return item.downloading is not None
+        case "all":
+            return True
 
 
 def poster_of(entry: Entry, suffix: str) -> str | None:
