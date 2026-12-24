@@ -1,6 +1,10 @@
 import type { Page } from "@playwright/test";
 
+import { BELL } from "./test";
+
 // Помічники в самій сторінці: годинник тесту, кадр і журнал fetch.
+// Опитування дзвіночка (`GET /board/notifications`) борда шле сама на кожній сторінці, тож у журнали воно не входить;
+// його «прочитано» й «прибрати» — входять.
 
 // Час стоїть, доки тест сам його не посуне. Викликати до відкриття сторінки.
 export async function stopClock(page: Page): Promise<void> {
@@ -34,14 +38,16 @@ export type Fetched = {
 // Журнал fetch у самій сторінці, самих запитів не міняє. Запис з'являється тієї ж миті, що й запит, тож «запиту не
 // було» перевіряється без пауз; тут же видно файл у тілі. Викликати до page.goto.
 export async function spyFetch(page: Page): Promise<() => Promise<Fetched[]>> {
-  await page.addInitScript(() => {
+  await page.addInitScript((bell) => {
     const log: Fetched[] = [];
     const real = window.fetch.bind(window);
     window.fetch = async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = new URL(input instanceof Request ? input.url : input, window.location.href);
       const body = init?.body;
+      const method = init?.method ?? "GET";
+      if (method === "GET" && url.pathname === bell) return real(input, init);
       const entry: Fetched = {
-        method: init?.method ?? "GET",
+        method,
         path: url.pathname,
         search: url.search,
         body: typeof body === "string" ? (JSON.parse(body) as unknown) : null,
@@ -56,7 +62,7 @@ export async function spyFetch(page: Page): Promise<() => Promise<Fetched[]>> {
       }
     };
     Object.assign(window, { fetchLog: log });
-  });
+  }, BELL);
   return () => page.evaluate(() => (window as unknown as { fetchLog: Fetched[] }).fetchLog);
 }
 
@@ -73,4 +79,15 @@ export async function spyWrites(page: Page): Promise<() => Promise<Sent[]>> {
 export async function recordFetches(page: Page): Promise<(method: string, path: string) => Promise<number>> {
   const calls = await spyFetch(page);
   return async (method, path) => (await calls()).filter((call) => call.method === method && call.path === path).length;
+}
+
+// Шляхи, які сторінка просила через fetch, по порядку, як їх бачить браузер. Викликати до `goto`.
+export function fetchedPaths(page: Page): string[] {
+  const asked: string[] = [];
+  page.on("request", (request) => {
+    const { pathname } = new URL(request.url());
+    if (request.resourceType() !== "fetch" || (request.method() === "GET" && pathname === BELL)) return;
+    asked.push(pathname);
+  });
+  return asked;
 }

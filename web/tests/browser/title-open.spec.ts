@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { TitleCard } from "../../src/title/types";
-import { stopClock } from "./support/page";
+import { fetchedPaths, stopClock } from "./support/page";
 import { expect, mockGet, test, type Reply, type Responder } from "./support/test";
 import { cardOf } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
@@ -102,10 +102,7 @@ test.describe("відкриття: без переходу", () => {
   test("/title/<id> напряму → та сама картка, стіна не вантажиться", async ({ page }) => {
     const transitions = await watchTransitions(page);
     await mockBoard(page);
-    const asked: string[] = [];
-    page.on("request", (request) => {
-      if (request.resourceType() === "fetch") asked.push(new URL(request.url()).pathname);
-    });
+    const asked = fetchedPaths(page);
     await page.goto("/title/t1");
     await expect(heading(page)).toBeVisible();
     await expect(page.getByText("UA, EN", { exact: true })).toBeVisible();
