@@ -97,6 +97,7 @@ def language_groups(
     ▶️ — перша придатна для стріму роздача мови. ⬇️ — перша придатна для скачування,
     але лише коли вона якісніша за ▶️ (за `quality`, не за місцем у списку) або ▶️ нема.
     Екранка потрапляє, лише коли звичайної придатної роздачі цією мовою нема.
+    `oversized` — найякісніша придатна роздача, що не влазить, коли її екран кращий за показані.
     Мова без жодної з двох не потрапляє; мов поза списком нема. `languages` — короткі коди ISO 639-1.
     """
     known: dict[str, str] = {}  # мова зі списку → її канонічний код
@@ -124,6 +125,24 @@ def language_groups(
             stream is None or candidates[best].quality > candidates[stream].quality
         )
         download = best if better else None
-        if stream is not None or download is not None:
-            groups.append(Group(known[short], stream, download))
+        oversized = _oversized(candidates, mine, (stream, download))
+        if stream is not None or download is not None or oversized is not None:
+            groups.append(Group(known[short], stream, download, oversized))
     return groups
+
+
+def _oversized(
+    candidates: Sequence[Candidate], mine: Sequence[int], shown: tuple[int | None, ...]
+) -> int | None:
+    """Найякісніша роздача мови, що не влазить, якщо її екран кращий за показані ▶️ і ⬇️.
+
+    Екранку не беремо; порівнюються HDR і роздільність, джерело (WEB-DL, BDRip) не рахується.
+    """
+    big = [i for i in mine if candidates[i].oversized and not candidates[i].screener]
+    if not big:
+        return None
+    best = max(big, key=lambda i: candidates[i].quality)
+    on_screen = [candidates[i].quality[:2] for i in shown if i is not None]
+    if on_screen and candidates[best].quality[:2] <= max(on_screen):
+        return None
+    return best

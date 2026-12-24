@@ -191,13 +191,14 @@ def view_of(
         checked=sum(bool(row.check) for row in rows),
         total=len(rows),
         message=_message(
-            record, status, has_view=bool(layout.groups) or best is not None
+            record, status, has_view=bool(layout.picks) or best is not None
         ),
         notes=() if status == "expired" else record.notes,
         on_tv=on_tv and status != "expired",
         groups=tuple(
             GroupView(heading, tuple(one(entry) for entry in entries))
             for heading, entries in layout.groups
+            if entries
         ),
         best_download=(
             None

@@ -118,10 +118,15 @@ class DeliverSearch:
         Повтор задачі не надсилає результат удруге: запис під замком, `message_id` у ньому.
         """
         search_id = UUID(str(payload["search_id"]))
+        # Залишок — до замка запису: qBittorrent відповідає не миттєво.
+        left, counted = (
+            (None, False) if self.space is None else await self.space.for_search()
+        )
         async with self.uow() as tx:
             record = await tx.searches.get(search_id, for_update=True)
             if record is None:
                 return
+            record = replace(record, space_left=left, space_counted=counted)
             title = replies.results_title(record)
             text, buttons = replies.results(record)
             shown = _fingerprint(title, text, buttons)

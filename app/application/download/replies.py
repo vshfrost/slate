@@ -2,7 +2,7 @@
 
 from application.ports.messenger import Button, NoticeKind, OutgoingMessage
 from application.ports.torrents import DownloadTorrent
-from application.search.replies import size_text
+from application.search.replies import left_text, size_text
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 
@@ -31,19 +31,17 @@ def failed(reason: str) -> str:
     return f"❌ не додано на скачування: {reason}"
 
 
-def over_limit(limit: int, used: int, size: int) -> str:
+def over_limit(limit: int, left: int, size: int) -> str:
     return (
-        f"❌ не додано: вийде за ліміт {size_text(limit)}. Скачування займають "
-        f"{size_text(used) if used else '0 ГБ'}, ця роздача — {size_text(size)}. "
-        "Прибери зайве: /now"
+        f"❌ не додано: вийде за ліміт {size_text(limit)}. "
+        f"Лишилося {left_text(left)}, треба {size_text(size)}. Прибери зайве: /now"
     )
 
 
-def no_space(free: int, needed: int) -> str:
-    free_text = size_text(free) if free else "0 ГБ"
+def no_space(left: int, size: int) -> str:
     return (
-        f"❌ не додано: на диску нема місця. Вільно {free_text}, з тим, що вже "
-        f"качається, треба {size_text(needed)}. Прибери зайве: /now"
+        "❌ не додано: на диску нема місця з тим, що вже качається. "
+        f"Лишилося {left_text(left)}, треба {size_text(size)}. Прибери зайве: /now"
     )
 
 
