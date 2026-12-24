@@ -128,3 +128,35 @@ def test_numbering_of_the_rest_does_not_change() -> None:
         "Англійською\n"
         "2. 1080p · ▶️ стрім"
     )
+
+
+def test_same_screen_quality_with_another_source_is_no_line() -> None:
+    text = shown(big(res="1080p", hdr="SDR", source="bdrip"), row())
+    assert text == "Українською\n1. 1080p · ▶️ стрім"
+
+
+def test_release_that_fits_the_remainder_is_a_download_and_no_line() -> None:
+    text = shown(big(size=12, advice="🔵 скачати ~5 год"), row(), left=18 * GB)
+    assert text == "Українською\n1. 1080p · ▶️ стрім\n2. 4K Dolby Vision · ⬇️ скачати"
+
+
+def test_unchecked_release_is_no_line() -> None:
+    text = shown(big(check=""), row())
+    assert text == "Українською\n1. 1080p · ▶️ стрім\n\n⏳ Перевірка триває"
+
+
+def test_screener_is_no_line() -> None:
+    assert (
+        shown(big(source="cam"), row(), screeners=True)
+        == "Українською\n1. 1080p · ▶️ стрім"
+    )
+
+
+def test_another_release_verdict_is_no_line() -> None:
+    other = big(check="⛔ інша роздача")
+    assert shown(other, row()) == "Українською\n1. 1080p · ▶️ стрім"
+
+
+def test_the_line_has_no_number_and_no_button() -> None:
+    _, keyboard = replies.results(record(big(), row()))
+    assert [b.text for line in keyboard for b in line] == ["1", "⏳ Чекати"]

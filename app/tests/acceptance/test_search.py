@@ -111,6 +111,7 @@ from tests.support.wikidata import FakeWikidata
 scenarios(
     "features/search_two_languages.feature",
     "features/search_space.feature",
+    "features/search_space_fits.feature",
     "features/search_language_list.feature",
     "features/search_min_quality.feature",
     "features/search_screeners.feature",

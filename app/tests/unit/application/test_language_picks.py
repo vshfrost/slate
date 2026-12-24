@@ -177,3 +177,20 @@ def test_oversized_release_of_another_language_is_not_a_line_here() -> None:
         Group("ukr", stream=1, download=None),
         Group("eng", stream=None, download=None, oversized=0),
     ]
+
+
+def test_oversized_release_of_the_same_screen_quality_is_no_line() -> None:
+    rows = [
+        too_big("ukr", (1, 2, 2)),
+        Candidate(("ukr",), True, True, quality=(1, 2, 1)),
+    ]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=1, download=None)]
+
+
+def test_oversized_release_below_the_download_is_no_line() -> None:
+    rows = [
+        release("ukr", DOWNLOAD, quality=3),
+        too_big("ukr", (2, 3, 1)),
+        release("ukr", quality=1),
+    ]
+    assert language_groups(rows, WANTED) == [Group("ukr", stream=2, download=0)]
