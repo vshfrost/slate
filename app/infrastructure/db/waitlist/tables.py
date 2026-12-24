@@ -4,7 +4,7 @@ from datetime import datetime
 from typing import Any
 from uuid import UUID
 
-from sqlalchemy import DateTime, String, Text, UniqueConstraint
+from sqlalchemy import DateTime, String, Text, UniqueConstraint, func
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -36,3 +36,16 @@ class WaitlistRow(Base):
     offer: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     # NULL — записано до появи авторів.
     user_id: Mapped[UUID | None]
+    poster: Mapped[str | None] = mapped_column(Text)
+
+
+class WaitlistAddedRow(Base):
+    """Твір, який додано з листа очікування: на стіні це значок, що лишається, коли запис зник."""
+
+    __tablename__ = "waitlist_added"
+
+    kind: Mapped[str] = mapped_column(String(5), primary_key=True)
+    tmdb_id: Mapped[int] = mapped_column(primary_key=True)
+    added_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), server_default=func.now()
+    )

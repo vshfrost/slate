@@ -64,6 +64,7 @@ from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.check import CheckWaiting, ScanWaitlist
 from application.waitlist.clicks import WaitClicks
+from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
@@ -144,6 +145,7 @@ class Container:
     board_title: BuildTitle
     title_notes: TitleNotes
     board_remove: RemoveRelease
+    wait_desk: WaitDesk
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -300,6 +302,16 @@ def build_container(settings: Settings) -> Container:
         await stored_files.forget(payload)
 
     board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
+    wait_clicks = WaitClicks(
+        uow=unit_of_work,
+        searches=unit_of_work,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        ids=UuidGenerator(),
+        listing=waitlist,
+    )
+    posters = HttpPosters(timeout=settings.catalog_timeout_seconds)
     return Container(
         settings=settings,
         engine=engine,
@@ -366,15 +378,7 @@ def build_container(settings: Settings) -> Container:
         ),
         handle_chat_click=HandleChatClick(
             search_clicks=search_clicks,
-            wait_clicks=WaitClicks(
-                uow=unit_of_work,
-                searches=unit_of_work,
-                messenger=messenger,
-                queue=queue,
-                clock=clock,
-                ids=UuidGenerator(),
-                listing=waitlist,
-            ),
+            wait_clicks=wait_clicks,
             download_clicks=DownloadClicks(
                 queue=queue,
                 downloads=qbittorrent,
@@ -503,7 +507,7 @@ def build_container(settings: Settings) -> Container:
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
             uow=unit_of_work,
-            posters=HttpPosters(timeout=settings.catalog_timeout_seconds),
+            posters=posters,
         ),
         work_poster=WorkPoster(uow=unit_of_work),
         board_wall=board_wall,
@@ -518,6 +522,13 @@ def build_container(settings: Settings) -> Container:
             downloads=qbittorrent,
             queue=queue,
             viewing=unit_of_work,
+        ),
+        wait_desk=WaitDesk(
+            uow=unit_of_work,
+            waiting=add_to_waitlist,
+            clicks=wait_clicks,
+            listing=waitlist,
+            posters=posters,
         ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
