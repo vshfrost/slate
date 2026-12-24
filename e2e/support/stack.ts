@@ -148,7 +148,7 @@ export const qbittorrent = {
     control(`${FAKE_QBIT_URL}/__requests`),
 };
 
-const composeArgs = [
+export const composeArgs = [
   "compose", "-p", "slate-e2e",
   "-f", "../infra/compose.yaml", "-f", "../infra/compose.e2e.yaml",
   "--env-file", "../infra/e2e.env",
