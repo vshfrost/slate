@@ -11,11 +11,14 @@ from pydantic import BaseModel, ConfigDict, StrictBool
 
 from application.settings.board import SettingsBoard, SettingsForm
 from domain.settings.values import (
+    DOWNLOAD_LIMIT_GB,
     REMUX,
     REMUX_DV,
     SERIES_TIMES,
     TIMEZONE,
     TRACKERS_OFF,
+    TV_DOLBY_VISION,
+    TV_MAX_MBPS,
     WAIT_TIMES,
 )
 
@@ -29,6 +32,10 @@ class SettingsBody(BaseModel):
     timezone: str
     remux: StrictBool
     remux_dv: StrictBool
+    tv_dolby_vision: StrictBool
+    # Ціле число більше нуля; тип не звужено, щоб хибне значення дістало пояснення, а не відповідь валідатора запиту.
+    download_limit_gb: object
+    tv_max_mbps: object
     # Не надіслано — трекери не змінюються (їхній перелік борда може не знати, коли Prowlarr мовчить).
     disabled_trackers: list[str] | None = None
 
@@ -44,6 +51,9 @@ def _shown(form: SettingsForm) -> dict[str, Any]:
             "timezone": current.timezone,
             "remux": current.remux,
             "remux_dv": current.remux_dv,
+            "download_limit_gb": current.download_limit_gb,
+            "tv_dolby_vision": current.tv_dolby_vision,
+            "tv_max_mbps": current.tv_max_mbps,
         },
         "trackers": form.trackers,
     }
@@ -64,6 +74,9 @@ def install_board_settings(app: FastAPI, *, board: SettingsBoard) -> None:
             TIMEZONE: body.timezone,
             REMUX: body.remux,
             REMUX_DV: body.remux_dv,
+            TV_DOLBY_VISION: body.tv_dolby_vision,
+            DOWNLOAD_LIMIT_GB: body.download_limit_gb,
+            TV_MAX_MBPS: body.tv_max_mbps,
         }
         if body.disabled_trackers is not None:
             values[TRACKERS_OFF] = body.disabled_trackers

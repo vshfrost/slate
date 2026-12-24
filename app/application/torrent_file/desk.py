@@ -18,6 +18,7 @@ from application.ports.torrent_files import (
 )
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.search.owned import OwnedLookup
+from application.settings.profile import CurrentProfile
 from application.torrent_file.jobs import (
     TORRENT_FILE_CLEAN_JOB,
     TORRENT_FILE_MEASURE_JOB,
@@ -106,7 +107,7 @@ class TorrentFileDesk:
     clock: Clock
     ids: IdGenerator
     starter: StartTorrentFile
-    limit_bytes: int  # скільки місця відведено скачуванням
+    profile: CurrentProfile  # скільки місця відведено скачуванням — з налаштувань
 
     async def receive(self, content: bytes, user_id: UserId) -> TorrentFileView:
         """Розбирає файл і одразу відповідає; замір іде задачею. `RefusedTorrent` — відмова."""
@@ -234,7 +235,7 @@ class TorrentFileDesk:
         return None, bool(found), tuple(found[:OPTIONS])
 
     async def _fits(self, size: int) -> bool:
-        if size > self.limit_bytes:
+        if size > (await self.profile.current()).limit_bytes:
             return False
         try:
             free = await self.downloads.free_space()

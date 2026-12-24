@@ -19,6 +19,7 @@ from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
 from application.search.check import CheckFile
 from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
+from application.settings.profile import CurrentProfile
 from application.waitlist import replies
 from domain.jobs.cron import daily
 from domain.releases.chain_profile import ChainConfig
@@ -85,7 +86,7 @@ class CheckWaiting:
     check_file: CheckFile
     messenger: Messenger
     ids: IdGenerator
-    chain: ChainConfig
+    profile: CurrentProfile
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Збій Prowlarr чи чату — повтор задачі; непрочитаний файл — до наступного слота."""
@@ -94,11 +95,12 @@ class CheckWaiting:
             entry = await tx.waitlist.get(entry_id)
         if entry is None:
             return
+        chain = (await self.profile.current()).chain
         rows = await self._search(entry)
-        decision = await self._decide(entry, rows)
+        decision = await self._decide(entry, rows, chain)
         if decision is None or not decision.notify or decision.key is None:
             return
-        await self._notify(entry, rows, decision, decision.key)
+        await self._notify(entry, rows, decision, decision.key, chain)
 
     async def _search(self, entry: WaitEntry) -> list[SearchRow]:
         """Той самий пошук двома мовами, що й із чату; фільм — з роком."""
@@ -127,7 +129,9 @@ class CheckWaiting:
             return match
         return replace(match, imdb_id=work.imdb_id)
 
-    async def _decide(self, entry: WaitEntry, rows: list[SearchRow]) -> Decision | None:
+    async def _decide(
+        self, entry: WaitEntry, rows: list[SearchRow], chain: ChainConfig
+    ) -> Decision | None:
         """Перевіряє файли й вирішує; `None` — файл не вдалося перевірити."""
         checked: dict[str, FileVerdict] = {}
         for _ in range(MAX_CHECKS):
@@ -139,11 +143,11 @@ class CheckWaiting:
             check = await self.check_file.execute(rows[index])
             if check.analysis.verdict is Verdict.UNKNOWN:
                 return None
-            rows[index] = self.check_file.apply(rows[index], check)
+            rows[index] = await self.check_file.apply(rows[index], check)
             checked[todo[0]] = _VERDICTS[check.analysis.verdict]
         return decide(
             _picks(entry, rows),
-            self.chain,
+            chain,
             None if entry.notified is None else list(entry.notified),
             entry.season,
             checked,
@@ -155,6 +159,7 @@ class CheckWaiting:
         rows: list[SearchRow],
         decision: Decision,
         key: list[int],
+        chain: ChainConfig,
     ) -> None:
         offer = Offer(
             id=self.ids.new(),
@@ -170,7 +175,7 @@ class CheckWaiting:
             [icon for icon, _ in decision.offers],
             [
                 # Сумнівну роздачу називаємо як є, а не твором із листа.
-                pick_line(p, icon, None if rows[int(p.id)].doubt else names, self.chain)
+                pick_line(p, icon, None if rows[int(p.id)].doubt else names, chain)
                 for icon, p in decision.offers
             ],
         )

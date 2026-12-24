@@ -15,6 +15,9 @@ const SAVED = {
   timezone: "Europe/Warsaw",
   remux: true,
   remux_dv: false,
+  download_limit_gb: 70,
+  tv_dolby_vision: true,
+  tv_max_mbps: 150,
 };
 
 const account = () => ({
@@ -64,6 +67,9 @@ const edit = async () => {
 const fact = (label: string) => screen.getByText(label, { selector: "dt" }).nextElementSibling;
 const WAIT = ["Лист очікування · перевірка 1", "Лист очікування · перевірка 2"];
 const SERIES = ["Нові серії · перевірка 1", "Нові серії · перевірка 2"];
+const LIMIT = "Ліміт скачувань, ГБ";
+const TV_DV = "Телевізор показує Dolby Vision";
+const TV_MBPS = "Найбільший бітрейт телевізора, Мбіт/с";
 const type = (label: string, value: string) => {
   fireEvent.change(screen.getByLabelText(label), { target: { value } });
 };
@@ -86,6 +92,14 @@ describe("форма налаштувань", () => {
     expect(dialog.getByRole("combobox", { name: "Часовий пояс" })).toHaveValue("Europe/Warsaw");
     expect(dialog.getByRole("checkbox", { name: "Автоматичний ремукс після скачування" })).toBeChecked();
     expect(dialog.getByRole("checkbox", { name: "Перетворювати Dolby Vision P7 на P8.1" })).toBeChecked();
+  });
+
+  it("ліміт місця й профіль телевізора — з чинними значеннями", async () => {
+    setup({ reads: [form({ settings: { ...SAVED, download_limit_gb: 120, tv_dolby_vision: false, tv_max_mbps: 80 } })] });
+    const dialog = await edit();
+    expect(dialog.getByLabelText(LIMIT)).toHaveValue("120");
+    expect(dialog.getByRole("checkbox", { name: TV_DV })).not.toBeChecked();
+    expect(dialog.getByLabelText(TV_MBPS)).toHaveValue("80");
   });
 
   it("форма читає чинні значення з сервера, а не з уже показаної сторінки", async () => {
@@ -122,6 +136,9 @@ describe("форма налаштувань", () => {
       timezone: "UTC",
       remux: true,
       remux_dv: true,
+      download_limit_gb: 70,
+      tv_dolby_vision: true,
+      tv_max_mbps: 150,
     });
     expect(fact("Вимкнені трекери")).toHaveTextContent("Toloka");
     expect(fact("Лист очікування")).toHaveTextContent("Щодня о 07:30 і 19:00");
@@ -141,6 +158,62 @@ describe("форма налаштувань", () => {
     await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
     await waitFor(() => { expect(puts()).toHaveLength(2); });
     expect(puts().map((call) => (call.body as { revision: string }).revision)).toEqual(["r1", "r2"]);
+  });
+
+  it("«Зберегти» надсилає новий ліміт і профіль телевізора, кабінет показує нове", async () => {
+    const saved = { ...SAVED, download_limit_gb: 120, tv_dolby_vision: false, tv_max_mbps: 80 };
+    const { puts } = setup({ put: [json(form({ revision: "r2", settings: saved }))] });
+    const dialog = await edit();
+    type(LIMIT, "120");
+    await userEvent.click(dialog.getByRole("checkbox", { name: TV_DV }));
+    type(TV_MBPS, "80");
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    await waitFor(() => { expect(screen.queryByRole("dialog")).toBeNull(); });
+    expect(puts()[0]?.body).toMatchObject({ download_limit_gb: 120, tv_dolby_vision: false, tv_max_mbps: 80 });
+    expect(fact("Місце під скачування")).toHaveTextContent("120 ГБ");
+    expect(fact("Телевізор")).toHaveTextContent("Dolby Vision немає · до 80 Мбіт/с");
+  });
+
+  it.each(["0", "-5", "2.5", "багато", ""])("ліміт «%s» → пояснення біля поля, на сервер нічого не йде", async (value) => {
+    const { puts } = setup();
+    const dialog = await edit();
+    type(LIMIT, value);
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    expect(dialog.getByLabelText(LIMIT)).toHaveAccessibleDescription("Вкажіть ціле число гігабайт більше нуля.");
+    expect(puts()).toHaveLength(0);
+    expect(screen.getByRole("dialog")).toBeVisible();
+  });
+
+  it.each(["0", "-1", "0.5", "швидко", ""])("бітрейт «%s» → пояснення біля поля, на сервер нічого не йде", async (value) => {
+    const { puts } = setup();
+    const dialog = await edit();
+    type(TV_MBPS, value);
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    expect(dialog.getByLabelText(TV_MBPS)).toHaveAccessibleDescription("Вкажіть ціле число Мбіт/с більше нуля.");
+    expect(dialog.getByLabelText(LIMIT)).not.toHaveAttribute("aria-invalid");
+    expect(puts()).toHaveLength(0);
+  });
+
+  it("сервер відмовив щодо ліміту (422) → його текст біля поля ліміту", async () => {
+    const message = "Ліміт — ціле число гігабайт більше нуля";
+    const refusal = json({ code: "invalid_value", message, field_errors: [{ field: "download_limit_gb", message }], correlation_id: "x" }, 422);
+    setup({ put: [refusal] });
+    const dialog = await edit();
+    await userEvent.click(dialog.getByRole("button", { name: "Зберегти" }));
+    expect(await dialog.findByLabelText(LIMIT)).toHaveAccessibleDescription(message);
+  });
+
+  it("«Скасувати» повертає ліміт і профіль телевізора, нічого не надсилає", async () => {
+    const { puts } = setup();
+    let dialog = await edit();
+    type(LIMIT, "120");
+    await userEvent.click(dialog.getByRole("checkbox", { name: TV_DV }));
+    await userEvent.click(dialog.getByRole("button", { name: "Скасувати" }));
+    expect(puts()).toHaveLength(0);
+    expect(fact("Місце під скачування")).toHaveTextContent("70 ГБ");
+    dialog = await edit();
+    expect(dialog.getByLabelText(LIMIT)).toHaveValue("70");
+    expect(dialog.getByRole("checkbox", { name: TV_DV })).toBeChecked();
   });
 
   it("«Скасувати» → нічого не надіслано, кабінет без змін", async () => {

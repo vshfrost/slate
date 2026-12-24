@@ -22,6 +22,7 @@ scenarios("features/board_settings.feature")
 
 PATH = "/board/settings"
 ACCOUNT = "/board/account"
+PROFILE_KEYS = ("download_limit_gb", "tv_dolby_vision", "tv_max_mbps")
 SECRETS = {
     "prowlarr_api_key": "PROWLARR-KEY-SECRET",
     "qbit_password": "QBIT-PASSWORD-SECRET",
@@ -140,6 +141,22 @@ def stored_settings(
     )
 
 
+@given(
+    parsers.parse(
+        "у налаштуваннях: ліміт скачувань {gb:d} ГБ, телевізор {dv} Dolby Vision, найбільший бітрейт {mbps:d} Мбіт/с"
+    )
+)
+def stored_profile(world: World, gb: int, dv: str, mbps: int) -> None:
+    _stored(
+        world,
+        {
+            "download_limit_gb": gb,
+            "tv_dolby_vision": dv == "з",
+            "tv_max_mbps": mbps,
+        },
+    )
+
+
 @given("у налаштуваннях задано токени, ключі й паролі")
 def secrets_set(config: dict[str, Any]) -> None:
     config.update({key: SecretStr(value) for key, value in SECRETS.items()})
@@ -155,6 +172,16 @@ def read(world: World, who: str) -> None:
         world.reads[who] = world.body()
 
 
+def _number(text: str) -> int | float | str:
+    """`0`, `-5` → ціле; `2.5` → дробове; решта лишається текстом: так на сервер надходять хибні значення."""
+    for kind in (int, float):
+        try:
+            return kind(text)
+        except ValueError:
+            continue
+    return text
+
+
 def _body(
     world: World, who: str, rows: list[list[str]], *, trackers: bool
 ) -> dict[str, Any]:
@@ -165,8 +192,10 @@ def _body(
     if not trackers:
         del body["disabled_trackers"]
     for key, text in rows[1:]:
-        if key in ("remux", "remux_dv"):
+        if key in ("remux", "remux_dv", "tv_dolby_vision"):
             body[key] = YES[text]
+        elif key in ("download_limit_gb", "tv_max_mbps"):
+            body[key] = _number(text)
         elif key in ("wait_times", "series_times", "disabled_trackers"):
             body[key] = _split(text)
         else:
@@ -202,7 +231,8 @@ def status_is(world: World, status: int) -> None:
 
 
 def _row_matches(shown: dict[str, Any], row: list[str]) -> None:
-    assert shown == {
+    own = {key: shown[key] for key in shown if key not in PROFILE_KEYS}
+    assert own == {
         "disabled_trackers": [] if row[0] == "немає" else row[0].split(", "),
         "wait_times": row[1].split(),
         "series_times": row[2].split(),
@@ -210,6 +240,32 @@ def _row_matches(shown: dict[str, Any], row: list[str]) -> None:
         "remux": YES[row[4]],
         "remux_dv": YES[row[5]],
     }
+
+
+@then("ліміт і профіль телевізора у відповіді:")
+def profile_in_response(world: World, datatable: list[list[str]]) -> None:
+    row = datatable[1]
+    shown = world.body()["settings"]
+    assert {key: shown[key] for key in PROFILE_KEYS} == {
+        "download_limit_gb": int(row[0]),
+        "tv_dolby_vision": YES[row[1]],
+        "tv_max_mbps": int(row[2]),
+    }
+
+
+@then(parsers.parse("в базі ліміт скачувань {gb:d} ГБ"))
+def stored_limit(world: World, gb: int) -> None:
+    assert _current(world).download_limit_gb == gb
+
+
+@then(parsers.parse("в базі Dolby Vision телевізора {state}"))
+def stored_tv_dv(world: World, state: str) -> None:
+    assert _current(world).tv_dolby_vision == (state == "увімкнено")
+
+
+@then(parsers.parse("в базі найбільший бітрейт телевізора {mbps:d} Мбіт/с"))
+def stored_tv_mbps(world: World, mbps: int) -> None:
+    assert _current(world).tv_max_mbps == mbps
 
 
 @then("налаштування у відповіді:")
@@ -240,6 +296,17 @@ def refused_about(world: World, name: str) -> None:
     fields = [error["field"] for error in world.body()["field_errors"]]
     assert name in fields, world.body()
     assert all(error["message"].strip() for error in world.body()["field_errors"])
+
+
+@then(parsers.parse('відмова про поле "{name}" з поясненням "{fragment}"'))
+def refused_with_text(world: World, name: str, fragment: str) -> None:
+    assert world.response.status_code == 422, world.response.text
+    messages = [
+        error["message"]
+        for error in world.body()["field_errors"]
+        if error["field"] == name
+    ]
+    assert any(fragment in message for message in messages), world.body()
 
 
 @then(parsers.parse('відмова з кодом "{code}"'))

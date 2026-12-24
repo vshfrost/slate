@@ -16,11 +16,19 @@ const ZONES: [string, string][] = [
 const NO_TRACKER = "Виберіть хоча б один трекер.";
 const CHANGED = "Налаштування вже змінили. Нижче нові значення: перевірте їх і збережіть ще раз.";
 const NOT_SAVED = "Не вдалося зберегти. Спробуйте ще раз.";
+const NOT_LIMIT = "Вкажіть ціле число гігабайт більше нуля.";
+const NOT_MBPS = "Вкажіть ціле число Мбіт/с більше нуля.";
+// Ціле число більше нуля: без знака, дробу й нулів попереду.
+const WHOLE = /^[1-9]\d*$/;
 
 type Pair = [string, string];
-type Draft = { enabled: string[]; wait: Pair; series: Pair; timezone: string; remux: boolean; dv: boolean };
+type Draft = {
+  enabled: string[]; wait: Pair; series: Pair; timezone: string; remux: boolean; dv: boolean;
+  // Ліміт і бітрейт — текст поля: що вписано, те й перевіряється.
+  limit: string; tvDv: boolean; mbps: string;
+};
 // Ключі — місця біля полів: кожен час окремо, решта за назвою.
-type Errors = Partial<Record<"trackers" | "wait0" | "wait1" | "series0" | "series1" | "timezone" | "dv", string>>;
+type Errors = Partial<Record<"trackers" | "wait0" | "wait1" | "series0" | "series1" | "timezone" | "dv" | "limit" | "mbps", string>>;
 
 function draftOf({ settings, trackers }: SettingsData): Draft {
   return {
@@ -31,6 +39,9 @@ function draftOf({ settings, trackers }: SettingsData): Draft {
     remux: settings.remux,
     // Без ремуксу перетворення Dolby Vision недоступне, тож і не вважається увімкненим.
     dv: settings.remux && settings.remux_dv,
+    limit: String(settings.download_limit_gb),
+    tvDv: settings.tv_dolby_vision,
+    mbps: String(settings.tv_max_mbps),
   };
 }
 
@@ -45,6 +56,8 @@ function mistakes(draft: Draft, known: boolean): Errors {
   };
   pair(draft.wait, "wait", "листа");
   pair(draft.series, "series", "серій");
+  if (!WHOLE.test(draft.limit.trim())) errors.limit = NOT_LIMIT;
+  if (!WHOLE.test(draft.mbps.trim())) errors.mbps = NOT_MBPS;
   return errors;
 }
 
@@ -56,6 +69,8 @@ function fromServer(refusals: FieldError[]): { errors: Errors; notice: string | 
     else if (field === "wait_times") errors.wait1 = message;
     else if (field === "series_times") errors.series1 = message;
     else if (field === "timezone") errors.timezone = message;
+    else if (field === "download_limit_gb") errors.limit = message;
+    else if (field === "tv_max_mbps") errors.mbps = message;
     else if (field === "remux_dv" || field === "remux") errors.dv = message;
     else notice = message;
   }
@@ -98,6 +113,9 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
       timezone: draft.timezone,
       remux: draft.remux,
       remux_dv: draft.remux && draft.dv,
+      download_limit_gb: Number(draft.limit.trim()),
+      tv_dolby_vision: draft.tvDv,
+      tv_max_mbps: Number(draft.mbps.trim()),
     });
     if (result.kind === "saved") {
       onSaved(result.data);
@@ -181,6 +199,19 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
         <small className="text-muted">Перетворення Dolby Vision доступне під час ремуксу.</small>
         {errors.dv !== undefined && <p id={dvErrorId} role="alert" className="text-danger">{errors.dv}</p>}
       </fieldset>
+
+      <section className="grid gap-4">
+        <h3 className="text-lg">Місце й телевізор</h3>
+        <Field type="text" inputMode="numeric" label="Ліміт скачувань, ГБ" value={draft.limit} error={errors.limit}
+          onChange={(event) => { change({ limit: event.target.value }); }} />
+        <label className="flex min-h-11 items-center gap-2">
+          <input type="checkbox" checked={draft.tvDv} onChange={(event) => { change({ tvDv: event.target.checked }); }} className="size-5 accent-accent" />
+          Телевізор показує Dolby Vision
+        </label>
+        <Field type="text" inputMode="numeric" label="Найбільший бітрейт телевізора, Мбіт/с" value={draft.mbps} error={errors.mbps}
+          onChange={(event) => { change({ mbps: event.target.value }); }} />
+        <small className="text-muted">Менший ліміт нічого не видаляє: нові скачування чекають, поки місця стане.</small>
+      </section>
 
       {notice !== null && <p role="alert" className="text-danger">{notice}</p>}
       <footer className="flex flex-wrap items-center justify-between gap-4">

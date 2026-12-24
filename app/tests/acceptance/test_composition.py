@@ -1,6 +1,7 @@
 """Кроки для features/composition.feature."""
 
 from collections.abc import Mapping
+from pathlib import Path
 
 import pytest
 from fastapi import FastAPI
@@ -255,3 +256,36 @@ def worker_handlers() -> Mapping[str, JobHandler]:
 @then(parsers.parse('серед них є "{first}" і "{second}"'))
 def has_handlers(handlers: Mapping[str, JobHandler], first: str, second: str) -> None:
     assert {first, second} <= set(handlers)
+
+
+REPO = Path(__file__).resolve().parents[3]
+
+
+@when("читаємо infra/.env.example")
+def read_env_example(outcome_example: dict[str, str]) -> None:
+    text = (REPO / "infra" / ".env.example").read_text()
+    for line in text.splitlines():
+        key, _, _ = line.partition("=")
+        outcome_example[key.strip().removeprefix("# ")] = line
+
+
+@then(
+    parsers.parse(
+        "в ньому нема SLATE_TIMEZONE, SLATE_SERIES_CHECK_TIMES, SLATE_REMUX_DV_CONVERT, SLATE_DOWNLOAD_LIMIT_GB, SLATE_TV_DOLBY_VISION і SLATE_TV_MAX_MBPS"
+    )
+)
+def no_database_keys(outcome_example: dict[str, str]) -> None:
+    kept = {
+        "SLATE_TIMEZONE",
+        "SLATE_SERIES_CHECK_TIMES",
+        "SLATE_REMUX_DV_CONVERT",
+        "SLATE_DOWNLOAD_LIMIT_GB",
+        "SLATE_TV_DOLBY_VISION",
+        "SLATE_TV_MAX_MBPS",
+    } & set(outcome_example)
+    assert not kept, f"у .env.example лишились ключі, що живуть у базі: {sorted(kept)}"
+
+
+@pytest.fixture
+def outcome_example() -> dict[str, str]:
+    return {}
