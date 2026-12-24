@@ -55,6 +55,7 @@ class Candidate:
     downloadable: bool
     quality: tuple[int, ...] = ()  # що більше, то якісніше: HDR, роздільність, джерело
     screener: bool = False  # екранка: у групі лише коли звичайної придатної мовою нема
+    oversized: bool = False  # перевірена й придатна, але не влазить у залишок
 
 
 @dataclass(frozen=True, slots=True)
@@ -64,6 +65,7 @@ class Group:
     language: str
     stream: int | None
     download: int | None
+    oversized: int | None = None  # краща за показані, але не влазить: рядок без номера
 
 
 def canonical(code: str) -> str | None:

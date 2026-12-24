@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from uuid import UUID
 
+from application.download.space import SpaceLeft
 from application.ports.clock import Clock
 from application.ports.job_queue import JobAbandoned, JobQueue, JsonValue
 from application.ports.media import (
@@ -109,6 +110,7 @@ class DeliverSearch:
 
     uow: Callable[[], SearchUnitOfWork]
     messenger: Messenger
+    space: SpaceLeft | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Перше надсилання — щойно є що радити; далі правиться те саме повідомлення.

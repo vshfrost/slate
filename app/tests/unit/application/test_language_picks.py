@@ -139,3 +139,41 @@ def test_track_code_becomes_a_language(code: str, language: str | None) -> None:
 )
 def test_group_is_named_by_language(language: str, title: str) -> None:
     assert heading(language) == title
+
+
+def too_big(languages: str, quality: tuple[int, ...]) -> Candidate:
+    return Candidate(
+        tuple(languages.split()),
+        streamable=False,
+        downloadable=False,
+        quality=quality,
+        oversized=True,
+    )
+
+
+def test_oversized_release_above_the_stream_is_a_line_without_a_pick() -> None:
+    rows = [too_big("ukr", (3, 3, 1)), release("ukr", quality=1)]
+    assert language_groups(rows, WANTED) == [
+        Group("ukr", stream=1, download=None, oversized=0)
+    ]
+
+
+def test_language_with_only_oversized_releases_still_has_a_group() -> None:
+    assert language_groups([too_big("eng", (3, 3, 1))], WANTED) == [
+        Group("eng", stream=None, download=None, oversized=0)
+    ]
+
+
+def test_several_oversized_releases_give_the_best_one() -> None:
+    rows = [too_big("ukr", (3, 3, 1)), too_big("ukr", (2, 3, 1))]
+    assert language_groups(rows, WANTED) == [
+        Group("ukr", stream=None, download=None, oversized=0)
+    ]
+
+
+def test_oversized_release_of_another_language_is_not_a_line_here() -> None:
+    rows = [too_big("eng", (3, 3, 1)), release("ukr", quality=1)]
+    assert language_groups(rows, WANTED) == [
+        Group("ukr", stream=1, download=None),
+        Group("eng", stream=None, download=None, oversized=0),
+    ]
