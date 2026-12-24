@@ -1,8 +1,9 @@
 """Задача пошуку: Prowlarr двома мовами → порада → по задачі перевірки на роздачу.
 
-Після останньої перевірки `DeliverSearch` надсилає результат новим повідомленням.
+`DeliverSearch` надсилає результат, щойно є що радити, і доповнює те саме повідомлення, поки йдуть перевірки.
 """
 
+import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
@@ -19,9 +20,11 @@ from application.ports.media import (
     WorkDetails,
 )
 from application.ports.messenger import (
+    MessageEdit,
     Messenger,
     NoticeKind,
     OutgoingMessage,
+    SentMessage,
     Subject,
     SubjectKind,
 )
@@ -96,6 +99,10 @@ class Found:
     screeners: bool = False
 
 
+def _fingerprint(title: str, text: str, buttons: replies.Keyboard) -> str:
+    return hashlib.sha256(repr((title, text, buttons)).encode()).hexdigest()
+
+
 @dataclass(frozen=True, kw_only=True)
 class DeliverSearch:
     """Задача після останньої перевірки: надсилає результат пошуку."""
@@ -104,27 +111,42 @@ class DeliverSearch:
     messenger: Messenger
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        """Повторне виконання не надсилає вже доставлений результат удруге."""
+        """Перше надсилання — щойно є що радити; далі правиться те саме повідомлення.
+
+        Повтор задачі не надсилає результат удруге: запис під замком, `message_id` у ньому.
+        """
         search_id = UUID(str(payload["search_id"]))
         async with self.uow() as tx:
-            record = await tx.searches.get(search_id)
-        if record is None or record.message_id:
-            return
-        text, buttons = replies.results(record)
-        sent = await self.messenger.send(
-            OutgoingMessage(
-                title=replies.results_title(record),
-                text=text,
-                buttons=buttons,
-                image=None if record.match is None else record.match.poster,
-                # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
-                mention=None if record.channel is Channel.BOARD else record.user_id,
-                subject=Subject(SubjectKind.SEARCH, record.id.hex),
-                notice=NoticeKind.SEARCH_READY,
+            record = await tx.searches.get(search_id, for_update=True)
+            if record is None:
+                return
+            title = replies.results_title(record)
+            text, buttons = replies.results(record)
+            shown = _fingerprint(title, text, buttons)
+            if record.message_id:
+                if record.shown != shown:
+                    await self.messenger.edit(
+                        SentMessage(record.message_id),
+                        MessageEdit(title=title, text=text, buttons=buttons),
+                    )
+                    await tx.searches.save(replace(record, shown=shown))
+                    await tx.commit()
+                return
+            if replies.is_checking(record) and not replies.build_layout(record).picks:
+                return
+            sent = await self.messenger.send(
+                OutgoingMessage(
+                    title=title,
+                    text=text,
+                    buttons=buttons,
+                    image=None if record.match is None else record.match.poster,
+                    # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
+                    mention=None if record.channel is Channel.BOARD else record.user_id,
+                    subject=Subject(SubjectKind.SEARCH, record.id.hex),
+                    notice=NoticeKind.SEARCH_READY,
+                )
             )
-        )
-        async with self.uow() as tx:
-            await tx.searches.save(replace(record, message_id=sent.id))
+            await tx.searches.save(replace(record, message_id=sent.id, shown=shown))
             await tx.commit()
 
 
@@ -164,8 +186,8 @@ class RunSearch:
                 await self._fail(query, SEARCH_FAILED, search_id, channel)
                 # Людині вже відповіли: повтор надіслав би помилку ще раз.
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
-        if not record.message_id:
-            await self._enqueue_checks(record, author)
+        # Перевірки, що вже стоять у черзі, ключ не задвоїть: і після першого результату пошук іде далі.
+        await self._enqueue_checks(record, author)
 
     async def _enqueue_checks(self, record: SearchRecord, author: JsonValue) -> None:
         """Задача на кожну обрану неперевірену роздачу; нема таких — одразу надсилання.

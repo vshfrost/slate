@@ -271,21 +271,21 @@ class _CheckJob:
 
     async def _record(
         self, search_id: UUID, index: int, row: SearchRow, check: FileCheck
-    ) -> tuple[SearchRecord | None, SearchRow]:
-        """Записує висновок у пошук; (пошук з ним, оновлений рядок)."""
+    ) -> tuple[SearchRecord | None, bool]:
+        """Записує висновок у пошук; (пошук з ним, чи змінилась видача)."""
         async with self.uow() as tx:
             # Перечитуємо під замком: поруч пишуть інші перевірки, людина гортає.
-            record = await tx.searches.get(search_id, for_update=True)
-            if record is None:
-                return None, await self.check_file.apply(row, check)
-            rows = list(record.rows)
-            rows[index] = updated = await self.check_file.apply(rows[index], check)
-            record = replace(record, rows=tuple(rows))
+            before = await tx.searches.get(search_id, for_update=True)
+            if before is None:
+                return None, False
+            rows = list(before.rows)
+            rows[index] = await self.check_file.apply(rows[index], check)
+            record = replace(before, rows=tuple(rows))
             if replies.is_settled(record):
                 record = replace(record, rows=tuple(_without_check(r) for r in rows))
             await tx.searches.save(record)
             await tx.commit()
-        return record, updated
+        return record, replies.results(before) != replies.results(record)
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -297,7 +297,7 @@ class SearchCheck(_CheckJob):
     crashed: Callable[[str], None] = lambda _: None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
-        """Остання перевірка пошуку ставить надсилання результату.
+        """Перевірка, що змінила видачу, ставить надсилання чи доповнення результату; остання — завершальне.
 
         Повтор задачі готового висновку не переперевіряє.
         """
@@ -307,14 +307,24 @@ class SearchCheck(_CheckJob):
         if record is None:
             return
         row = record.rows[index]
+        changed = False
         if not row.check:
             check = await self._checked(row)
-            record, _ = await self._record(search_id, index, row, check)
-        if record is not None and all(r.check for r in record.rows):
+            record, changed = await self._record(search_id, index, row, check)
+        if record is None:
+            return
+        if all(r.check for r in record.rows):
             await self.queue.enqueue(
                 SEARCH_DELIVER_JOB,
                 {"search_id": search_id.hex},
                 unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}",
+            )
+        elif changed:
+            # Видача змінилась, а перевірки ще йдуть: результат доповнюється.
+            await self.queue.enqueue(
+                SEARCH_DELIVER_JOB,
+                {"search_id": search_id.hex},
+                unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}:{index}",
             )
 
     async def _checked(self, row: SearchRow) -> FileCheck:

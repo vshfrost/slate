@@ -85,6 +85,7 @@ class SearchRecord:
     below: int = 0  # скільки роздач відсіяно: нижчі за найнижчу якість чи екранки, яких не дозволено
     min_quality: str = DEFAULT_MIN_QUALITY  # найнижча якість на мить пошуку
     screeners: bool = False  # чи були дозволені екранки на мить пошуку
+    shown: str = ""  # відбиток того, що зараз у повідомленні; збігся — правити не треба
 
 
 class SearchRepository(Protocol):
