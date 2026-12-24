@@ -74,6 +74,14 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: infra/ci/ci.sh web
 
+  # Борда в Chromium з API, підміненим у браузері: стек Docker не потрібен.
+  web-e2e:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: infra/ci/ci.sh web-e2e
+
   # Job іде на кожній події, а поза pull_request red_check.py сам себе пропускає: так `ci` не мусить вгадувати,
   # чи пропущена частина мала право не запускатися.
   red-check:
@@ -122,7 +130,7 @@ jobs:
   # Нову частину додавай і в needs.
   ci:
     if: always()
-    needs: [lint, tests, coverage, web, red-check, release, e2e]
+    needs: [lint, tests, coverage, web, web-e2e, red-check, release, e2e]
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
