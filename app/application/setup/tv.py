@@ -4,6 +4,7 @@ from collections.abc import Callable
 
 from application.ports.setup import JellyfinServers, Network, Prompter, SettingsFile
 from application.setup.steps import (
+    API_PORT,
     DEFAULT_JELLYFIN_PORT,
     JELLYFIN_API_KEY,
     JELLYFIN_PORT,
@@ -57,10 +58,10 @@ class ShowTv:
             raise SetupError(_NO_ADDRESS)
         exists = TV_USER in self._jellyfin.user_names(url, key)
         port = values.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
-        lines = [*address_lines(ip, port), f"Логін: {TV_USER}"]
+        lines = [*address_lines(ip, port, values.get(API_PORT)), f"Логін: {TV_USER}"]
         if exists:
             lines.append(f"Пароль: {HIDDEN_PASSWORD}")
-        for line in (*lines, "", SHOWN_ONCE, ""):
+        for line in (*lines, ""):
             self._prompter.say(line)
         question = (
             "Створити новий пароль для tv? Старий перестане діяти"
@@ -72,3 +73,5 @@ class ShowTv:
             return
         password = renew_tv(self._jellyfin, url, key, self._new_pin)
         self._prompter.say(f"Новий пароль: {password}")
+        self._prompter.say("")
+        self._prompter.say(SHOWN_ONCE)
