@@ -1,6 +1,7 @@
 """Порт листа очікування: тайтли, на які чекаємо кращу роздачу."""
 
-from dataclasses import dataclass
+from collections.abc import Mapping
+from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
@@ -31,7 +32,12 @@ class WaitEntry:
     year: int | None
     season: int | None  # лише серіал
     added_at: datetime
-    notified: tuple[int, ...] | None = None  # якість із попереднього повідомлення
+    # Ключ якості зі старих версій: один на весь тайтл, без мови (читається лише як нижня межа для мов без `qualities`).
+    notified: tuple[int, ...] | None = None
+    # Якість ▶️, про яку вже повідомляли, для кожної мови (короткий код → `Quality`).
+    qualities: Mapping[str, tuple[int, ...]] = field(default_factory=dict)
+    # Пошук, що зараз перевіряє тайтл (`SearchRecord.id`); `None` — перевірки нема.
+    checking: UUID | None = None
     offer: Offer | None = None
     user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
     poster: str | None = None  # https-адреса постера TMDB; None — нема
@@ -60,7 +66,7 @@ class WaitlistRepository(Protocol):
         ...
 
     async def save(self, entry: WaitEntry) -> None:
-        """Міняє `notified` і `offer`; прибраний запис не відновлює."""
+        """Міняє `qualities`, `checking`, `offer`; прибраний запис не відновлює."""
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...

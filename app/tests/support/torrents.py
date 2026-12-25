@@ -247,6 +247,7 @@ class FakeProbe:
         # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
         self.audio_languages: dict[str, tuple[str, ...]] = {}
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
+        self.slow: set[str] = set()  # hash роздач, чий файл гальмуватиме (moov у кінці)
         self.bare = False  # доріжки без роздільності, кадрів, каналів і бітрейту
         # Що робити, коли ffprobe читає файл: тест у цю мить дивиться стан.
         self.on_probe: Callable[[], Awaitable[None]] | None = None
@@ -308,6 +309,6 @@ class FakeProbe:
         ]
         return ProbeData(
             info={"streams": streams, "format": {"duration": str(self.duration)}},
-            moov_at_end=self.moov_at_end,
+            moov_at_end=self.moov_at_end or any(h in url for h in self.slow),
             interleave_gap=self.interleave_gap,
         )

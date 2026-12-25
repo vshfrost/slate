@@ -52,6 +52,7 @@ class SqlAlchemySearchRepository:
                     "space_left": record.space_left,
                     "space_counted": record.space_counted,
                     "shown": record.shown,
+                    "wait_id": None if record.wait_id is None else record.wait_id.hex,
                 },
             )
         )
@@ -91,4 +92,7 @@ class SqlAlchemySearchRepository:
             space_left=row.data.get("space_left"),
             space_counted=row.data.get("space_counted", False),
             shown=row.data.get("shown", ""),
+            wait_id=None
+            if (wait_id := row.data.get("wait_id")) is None
+            else UUID(hex=wait_id),
         )

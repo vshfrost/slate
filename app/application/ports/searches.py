@@ -97,6 +97,9 @@ class SearchRecord:
         False  # `space_left` — справжній залишок, а не лише повний ліміт
     )
     shown: str = ""  # відбиток того, що зараз у повідомленні; збігся — правити не треба
+    wait_id: UUID | None = (
+        None  # пошук листа очікування: запис листа, для якого шукали; у чат не пишеться
+    )
 
 
 class SearchRepository(Protocol):
