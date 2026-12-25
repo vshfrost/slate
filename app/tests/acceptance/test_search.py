@@ -166,6 +166,7 @@ scenarios(
     "features/journal_works.feature",
     "features/journal_works_merge.feature",
     "features/search_second_try.feature",
+    "features/search_second_try_guards.feature",
 )
 
 GB = 1024**3
