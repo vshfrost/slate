@@ -344,6 +344,11 @@ def is_settled(record: SearchRecord) -> bool:
     )
 
 
+def unneeded_rows(record: SearchRecord) -> set[int]:
+    """Місця неперевірених роздач, яких перевіряти вже не треба."""
+    raise NotImplementedError
+
+
 def _joined(blocks: Sequence[Sequence[str]]) -> str:
     return "\n\n".join("\n".join(block) for block in blocks if block)
 

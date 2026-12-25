@@ -27,8 +27,14 @@ class Checkable(Protocol):
     @property
     def seeders(self) -> int: ...
 
+    @property
+    def title(self) -> str: ...
 
-def check_order(rows: Sequence[Checkable]) -> list[int]:
+    @property
+    def advice(self) -> str: ...
+
+
+def check_order(rows: Sequence[Checkable], languages: Sequence[str] = ()) -> list[int]:
     """Номери рядків для перевірки: від найкращого до найгіршого; майже мертві пропущено.
 
     Роздачі з 0–2 сідерами не перевіряються, поки є інші; коли інших нема — перевіряються
