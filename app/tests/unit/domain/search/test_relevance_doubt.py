@@ -25,3 +25,31 @@ def test_guessed_work_keeps_releases_named_like_the_query() -> None:
 
 def test_series_release_with_the_films_name_is_doubtful() -> None:
     assert fit("Дюна S01 2021 1080p", "Дюна") == "doubt"
+
+
+TWELVE = Work(kind="tv", names=("12 12 12",), year=2026)
+
+
+def test_digit_fragment_in_brackets_is_another_work() -> None:
+    assert (
+        fit("Следствие вели... [12] (2026) WEB-DL 1080p", "12 12 12", TWELVE) == "other"
+    )
+
+
+def test_date_in_brackets_is_another_work() -> None:
+    assert (
+        fit("Следствие вели... (12.12.2025) WEB-DL 1080p", "12 12 12", TWELVE)
+        == "other"
+    )
+
+
+def test_number_after_a_foreign_name_is_another_work() -> None:
+    assert fit("Black Clover (12) 1080p", "12 12 12", TWELVE) == "other"
+
+
+def test_release_named_like_the_query_is_kept() -> None:
+    assert (
+        fit("12 12 12 / S1E1-6 of 6 [2026, WEB-DL 1080p]", "12 12 12", TWELVE)
+        == "match"
+    )
+    assert fit("12.12.12.S01.2026.1080p", "12 12 12", TWELVE) == "match"
