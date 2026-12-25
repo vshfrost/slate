@@ -6,7 +6,7 @@
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
-from datetime import UTC, datetime, timedelta
+from datetime import timedelta
 from uuid import UUID
 
 from application.download.space import SpaceLeft
@@ -32,7 +32,11 @@ from application.ports.messenger import (
 )
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
-from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
+from application.search.check import (
+    CHECK_ORDER,
+    SEARCH_CHECK_JOB,
+    SEARCH_DELIVER_JOB,
+)
 from application.search.owned import Owned, OwnedLookup
 from application.settings.profile import CurrentProfile, ViewProfile
 from domain.identity.channel import Channel
@@ -63,9 +67,6 @@ SEARCH_FAILED = "Пошук не вдався. Спробуй пізніше."
 INDEX_DOWN = "Пошук не вдався: Prowlarr не відповідає. Спробуй пізніше."
 NO_SECOND_LANGUAGE = "другою мовою не перевірено"
 CATALOG_DOWN = "Каталог не відповідає: шукав лише твоєю назвою, поради неточні"
-# `run_at` перевірок: давній час плюс місце роздачі. Черга бере їх від найякіснішої, а
-# перевірки одночасних пошуків чергуються, тож новий пошук не чекає всі перевірки старого.
-_CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
 
 
 @dataclass(frozen=True, slots=True)
@@ -217,7 +218,7 @@ class RunSearch:
                 SEARCH_CHECK_JOB,
                 {"search_id": record.id.hex, "index": index, "user_id": author},
                 unique_key=f"{SEARCH_CHECK_JOB}:{record.id.hex}:{index}",
-                run_at=_CHECK_ORDER + timedelta(microseconds=place),
+                run_at=CHECK_ORDER + timedelta(microseconds=place),
             )
         if not pending:
             await self.queue.enqueue(

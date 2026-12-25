@@ -2,7 +2,7 @@
 
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import cast
 from uuid import UUID
 
@@ -20,6 +20,7 @@ from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from application.search import replies
 from application.search.language_picks import canonical
 from application.search.owned import OwnedLookup
+from application.search.second_try import second_try, summary
 from application.settings.profile import CurrentProfile, ViewProfile
 from application.temporary_torrents import TemporaryTorrents
 from domain.releases import ownership
@@ -34,6 +35,10 @@ SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
+RETRY_LIMIT = timedelta(seconds=120)  # те саме для другої спроби
+# `run_at` перевірок: давній час плюс місце роздачі. Черга бере їх від найякіснішої, а
+# перевірки одночасних пошуків чергуються, тож новий пошук не чекає всі перевірки старого.
+CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
 EARLY_REFUSAL = 20.0  # с: нема ні пірів, ні списку файлів — далі не чекаємо
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
 _UKRAINIAN = ("ukr", "uk")
@@ -64,14 +69,17 @@ class CheckFile:
     temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
     speed_seconds: float = SPEED_SECONDS
 
-    async def execute(self, row: SearchRow) -> FileCheck:
+    async def execute(
+        self, row: SearchRow, limit: timedelta = CHECK_LIMIT
+    ) -> FileCheck:
         """Торент, якого в TorrServer не було, прибирається — і після збою."""
-        deadline = self.clock.now() + CHECK_LIMIT
+        deadline = self.clock.now() + limit
+        seconds_total = int(limit.total_seconds())
 
         def left() -> float:
             seconds = (deadline - self.clock.now()).total_seconds()
             if seconds <= 0:
-                raise _Failed("вичерпано 60 с")
+                raise _Failed(f"вичерпано {seconds_total} с")
             return seconds
 
         added = False  # тимчасовий торент, який прибираємо після перевірки
@@ -90,7 +98,7 @@ class CheckFile:
             added = await self.temporary.take(self.streamer, source, left)
             # Чужий торент не міряємо: скачаний чи на паузі, він нічого не качає.
             analysis, file_bytes, measured = await self._analyze(
-                info_hash, left, measure=added
+                info_hash, left, measure=added, limit=seconds_total
             )
             reason = ""
         except (TorrentsUnavailable, ProbeFailed, _Failed) as error:
@@ -112,7 +120,12 @@ class CheckFile:
         )
 
     async def _analyze(
-        self, info_hash: str, left: Callable[[], float], *, measure: bool
+        self,
+        info_hash: str,
+        left: Callable[[], float],
+        *,
+        measure: bool,
+        limit: int,
     ) -> tuple[FileAnalysis, int, float | None]:
         """(висновок, розмір файлу, виміряна швидкість)."""
         files = await self.streamer.files(info_hash, min(EARLY_REFUSAL, left()))
@@ -120,7 +133,7 @@ class CheckFile:
             raise _Failed("за 20 с нема ні пірів, ні списку файлів")
         files = files or await self.streamer.files(info_hash, left())
         if not files:
-            raise _Failed("TorrServer не віддав список файлів за 60 с")
+            raise _Failed(f"TorrServer не віддав список файлів за {limit} с")
         biggest = max(files, key=lambda f: f.length)
         url = self.streamer.stream_url(info_hash, biggest.id)
         measured = await self._speed(info_hash, biggest.id, left) if measure else None
@@ -162,6 +175,7 @@ class CheckFile:
         row = replace(
             row,
             check=replies.short_verdict(check.analysis.verdict),
+            unread=check.analysis.verdict is Verdict.UNKNOWN,
             info_hash=check.info_hash,
             owned=row.owned if check.owned is None else check.owned,
         )
@@ -270,9 +284,18 @@ class _CheckJob:
         return record
 
     async def _record(
-        self, search_id: UUID, index: int, row: SearchRow, check: FileCheck
+        self,
+        search_id: UUID,
+        index: int,
+        row: SearchRow,
+        check: FileCheck,
+        *,
+        retry: bool = False,
     ) -> tuple[SearchRecord | None, bool]:
-        """Записує висновок у пошук; (пошук з ним, чи змінилась видача)."""
+        """Записує висновок у пошук; (пошук з ним, чи змінилась видача).
+
+        Коли перевірено всі роздачі, нечитані 4K для мови без 4K для стріму ставляться на другу спробу.
+        """
         async with self.uow() as tx:
             # Перечитуємо під замком: поруч пишуть інші перевірки, людина гортає.
             before = await tx.searches.get(search_id, for_update=True)
@@ -280,6 +303,8 @@ class _CheckJob:
                 return None, False
             rows = list(before.rows)
             rows[index] = await self.check_file.apply(rows[index], check)
+            if retry:
+                rows[index] = replace(rows[index], retried=True)
             record = replace(before, rows=tuple(rows))
             skipped = replies.unneeded_rows(record)
             if skipped:
@@ -290,9 +315,26 @@ class _CheckJob:
                         for i, r in enumerate(rows)
                     ),
                 )
+            record = _with_second_try(record)
             await tx.searches.save(record)
             await tx.commit()
         return record, replies.results(before) != replies.results(record)
+
+
+def _with_second_try(record: SearchRecord) -> SearchRecord:
+    """Обрані для другої спроби роздачі знову неперевірені: видача каже, що перевірка триває."""
+    chosen = dict(second_try(record))
+    if not chosen:
+        return record
+    return replace(
+        record,
+        rows=tuple(
+            replace(row, check="", unwanted=False, retry_for=" ".join(chosen[i]))
+            if i in chosen
+            else row
+            for i, row in enumerate(record.rows)
+        ),
+    )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -302,24 +344,34 @@ class SearchCheck(_CheckJob):
     queue: JobQueue
     # Несподіваний збій перевірки: сюди йде тип помилки (для логу).
     crashed: Callable[[str], None] = lambda _: None
+    # Друга спроба скінчилась: мова, скільки роздач повторено, скільки з них прочиталось.
+    retried: Callable[[str, int, int], None] = lambda *_: None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Перевірка, що змінила видачу, ставить надсилання чи доповнення результату; остання — завершальне.
 
+        Задача другої спроби (`retry`) читає лише обрану для неї роздачу з довшим лімітом.
         Повтор задачі готового висновку не переперевіряє.
         """
         search_id = UUID(str(payload["search_id"]))
         index = int(str(payload["index"]))
+        retry = bool(payload.get("retry"))
         record = await self._fresh(search_id)
         if record is None:
             return
         row = record.rows[index]
         changed = False
-        if not row.check:
-            check = await self._checked(row)
-            record, changed = await self._record(search_id, index, row, check)
+        if not row.check and bool(row.retry_for) is retry:
+            check = await self._checked(row, RETRY_LIMIT if retry else CHECK_LIMIT)
+            record, changed = await self._record(
+                search_id, index, row, check, retry=retry
+            )
+            if record is not None and retry and not replies.is_checking(record):
+                for language, tried, succeeded in summary(record):
+                    self.retried(language, tried, succeeded)
         if record is None:
             return
+        await self._queue_retries(record, payload.get("user_id"))
         if all(r.check for r in record.rows):
             await self.queue.enqueue(
                 SEARCH_DELIVER_JOB,
@@ -331,13 +383,34 @@ class SearchCheck(_CheckJob):
             await self.queue.enqueue(
                 SEARCH_DELIVER_JOB,
                 {"search_id": search_id.hex},
-                unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}:{index}",
+                unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}:{index}"
+                + (":retry" if retry else ""),
             )
 
-    async def _checked(self, row: SearchRow) -> FileCheck:
+    async def _queue_retries(self, record: SearchRecord, author: JsonValue) -> None:
+        """Задача другої спроби на кожну обрану й ще не перевірену роздачу; ключ не дає задвоїти."""
+        pending = [
+            index
+            for index, row in enumerate(record.rows)
+            if row.retry_for and not row.check
+        ]
+        for place, index in enumerate(pending):
+            await self.queue.enqueue(
+                SEARCH_CHECK_JOB,
+                {
+                    "search_id": record.id.hex,
+                    "index": index,
+                    "user_id": author,
+                    "retry": True,
+                },
+                unique_key=f"{SEARCH_CHECK_JOB}:{record.id.hex}:{index}:retry",
+                run_at=CHECK_ORDER + timedelta(microseconds=place),
+            )
+
+    async def _checked(self, row: SearchRow, limit: timedelta) -> FileCheck:
         """Будь-який збій — «не вдалося перевірити»: пошук іде далі."""
         try:
-            return await self.check_file.execute(row)
+            return await self.check_file.execute(row, limit)
         except Exception as error:
             # Без тексту помилки: у ньому може бути лінк.
             self.crashed(type(error).__name__)
