@@ -143,12 +143,53 @@ class JellyfinApi:
     def group_libraries(
         self, url: str, token: str, name: str, libraries: Collection[str]
     ) -> None:
-        raise NotImplementedError
+        folders = json.loads(
+            self._call("GET", url, "/Library/VirtualFolders", token=token) or b"[]"
+        )
+        try:
+            ids = [
+                str(folder["ItemId"])
+                for folder in folders
+                if folder["Name"] in libraries
+            ]
+            user = next(u for u in self._user_dtos(url, token) if u["Name"] == name)
+            user_id = str(user["Id"])
+            configuration = dict(user["Configuration"])
+            grouped = list(configuration.get("GroupedFolders") or [])
+        except ValueError, KeyError, TypeError, StopIteration:
+            raise SetupError(_unexpected("налаштування користувача")) from None
+        missing = [item for item in ids if item not in grouped]
+        if not missing:
+            return
+        body = {**configuration, "GroupedFolders": [*grouped, *missing]}
+        answer = self._call(
+            "POST",
+            url,
+            "/Users/Configuration",
+            query={"userId": user_id},
+            body=body,
+            token=token,
+            absent_ok=True,
+        )
+        if answer is None:  # старіший Jellyfin: `/Users/<id>/Configuration`
+            self._call(
+                "POST",
+                url,
+                f"/Users/{urllib.parse.quote(user_id)}/Configuration",
+                body=body,
+                token=token,
+            )
+
+    def _user_dtos(self, url: str, token: str) -> list[dict[str, Any]]:
+        users = json.loads(self._call("GET", url, "/Users", token=token) or b"[]")
+        return [dict(user) for user in users]
 
     def _users(self, url: str, token: str) -> list[tuple[str, str]]:
         try:
-            users = json.loads(self._call("GET", url, "/Users", token=token) or b"[]")
-            return [(str(user["Name"]), str(user["Id"])) for user in users]
+            return [
+                (str(user["Name"]), str(user["Id"]))
+                for user in self._user_dtos(url, token)
+            ]
         except ValueError, KeyError, TypeError:
             raise SetupError(_unexpected("список користувачів")) from None
 

@@ -40,7 +40,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
 | `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, `SLATE_PROWLARR_PROXY_PORT`, якщо вхід задав slate) |
-| `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
+| `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора (з групуванням розділів) | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
 | `params` | часова зона, ліміт скачувань, профіль ТВ, ремукс; питає те саме, що й раніше, але пише ці п'ять значень **в базу** ([нижче](#налаштування-в-базі)), а не у `slate.env`; типові відповіді бере з бази | у базі: `SLATE_TIMEZONE`→`timezone`, `SLATE_DOWNLOAD_LIMIT_GB`→`download_limit_gb`, `SLATE_TV_DOLBY_VISION`→`tv_dolby_vision`, `SLATE_TV_MAX_MBPS`→`tv_max_mbps`, `SLATE_REMUX_DV_CONVERT`→`remux_dv` |
 | `lid` | лише на ноутбуці: «Не засинати, коли закрита кришка?» | `SLATE_LID_IGNORE` |
@@ -227,6 +227,14 @@ slate працює без Telegram: борда й API не потребують 
    (їх легко набрати пультом). Користувач `tv` уже є → його пароль не змінюється. Пароль створеного `tv` показується один раз —
    у підсумку наприкінці майстра (окремий крок показує його одразу) — і ніде не зберігається й не потрапляє в журнали: Jellyfin
    зберігає лише хеш. Загублений пароль не дістати, його міняють командою `slate tv`.
+6. Групування для `tv`: у налаштуваннях `tv` вмикається вбудоване групування Jellyfin (`GroupedFolders`) для шести бібліотек slate,
+   тож на телевізорі два розділи — фільми й серіали (стріми й скачане разом) — замість шести; сама бібліотека «Серіали»
+   показується як «ТВ-шоу» (так її називає Jellyfin). Бібліотеки й файли не змінюються. Крок лише додає id бібліотек slate
+   до вже згрупованих і не чіпає решти налаштувань `tv` (мови, субтитри, порядок розділів), власних бібліотек людини й інших
+   користувачів; повтор нічого не пише, коли все вже згруповано. Jellyfin не прийняв налаштування → майстер пише «Не вдалося
+   ввімкнути групування розділів для tv…», решта кроку виконується; групування вмикає повторний `slate setup jellyfin`.
+   Вимкнути: очисти `GroupedFolders` у налаштуваннях `tv` (`POST /Users/Configuration?userId=<id tv>` з поточними налаштуваннями
+   й порожнім списком); повторний крок `jellyfin` увімкне групування знову, тож вимикай після останнього запуску кроку.
 
 Імпорту переглядів зі старого Jellyfin нема: історія починається з нуля.
 
