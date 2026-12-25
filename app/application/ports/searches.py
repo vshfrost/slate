@@ -47,6 +47,11 @@ class SearchRow:
     unwanted: bool = (
         False  # після перевірки: мови зі списку нема, у видачі її не показуємо
     )
+    unread: bool = False  # файл не вдалося прочитати
+    retry_for: str = (
+        ""  # мови (короткі коди через пробіл), для яких обрано другу спробу
+    )
+    retried: bool = False  # друга спроба зроблена
 
     @classmethod
     def restore(cls, data: Mapping[str, Any]) -> SearchRow:

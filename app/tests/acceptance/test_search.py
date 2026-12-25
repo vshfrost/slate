@@ -6,6 +6,7 @@ import json
 import logging
 import time as time_module
 import urllib.request
+from collections import Counter
 from collections.abc import Callable, Iterator
 from concurrent.futures import Future
 from dataclasses import dataclass, replace
@@ -39,7 +40,7 @@ from application.ports.messenger import (
     NoticeKind,
     OutgoingMessage,
 )
-from application.ports.probe import ProbeData
+from application.ports.probe import ProbeData, ProbeFailed
 from application.ports.searches import SearchRow
 from application.ports.torrents import DownloadTorrent, TorrentSource
 from application.search import replies
@@ -164,6 +165,7 @@ scenarios(
     "features/download_files.feature",
     "features/journal_works.feature",
     "features/journal_works_merge.feature",
+    "features/search_second_try.feature",
 )
 
 GB = 1024**3
@@ -353,8 +355,10 @@ def jobs(
     queue: PostgresJobQueue,
     downloads: FakeDownloads,
     settings_desk: SettingsDesk,
+    server: Container,
 ) -> SearchJobs:
-    check = SearchCheck(
+    check = replace(
+        server.search_check,
         uow=uow,
         messenger=messenger,
         check_file=check_file,
@@ -3360,3 +3364,67 @@ def played_note(portal: BlockingPortal, uow: UnitOfWorkFactory, note: str) -> No
             return shown.note
 
     assert portal.call(read) == note
+
+
+# --- Друга спроба для 4K, що не прочиталась (features/search_second_try.feature) ---
+
+
+@given(parsers.parse('файл роздачі "{link}" не читається'))
+def file_unreadable(probe: FakeProbe, link: str) -> None:
+    probe.unreadable.add(info_hash_of(link))
+
+
+@given("файли всіх роздач не читаються")
+def files_unreadable(probe: FakeProbe) -> None:
+    probe.failing = True
+
+
+@given(parsers.parse('файл роздачі "{link}" не читається з першої спроби'))
+def file_unreadable_once(probe: FakeProbe, link: str) -> None:
+    original = probe.probe
+    tried: list[str] = []
+
+    async def first_fails(url: str, within: float) -> ProbeData:
+        if info_hash_of(link) in url and not tried:
+            tried.append(url)
+            raise ProbeFailed("ffprobe не прочитав файл")
+        return await original(url, within)
+
+    probe.probe = first_fails  # type: ignore[method-assign]
+
+
+@then(parsers.parse('роздачу "{link}" перевіряли разів: {count:d}'))
+def checked_times(streamer: FakeStreamer, link: str, count: int) -> None:
+    assert streamer.added.count(info_hash_of(link)) == count
+
+
+@then(parsers.parse("роздач перевіряли двічі: {count:d}"))
+def checked_twice(streamer: FakeStreamer, count: int) -> None:
+    times = Counter(streamer.added)
+    assert sum(n == 2 for n in times.values()) == count
+    assert max(times.values()) == 2
+
+
+@then(parsers.parse("роздач перевіряли один раз: {count:d}"))
+def checked_once(streamer: FakeStreamer, count: int) -> None:
+    assert sum(n == 1 for n in Counter(streamer.added).values()) == count
+
+
+@when("воркер перевіряє всі роздачі, виконуючи кожну двічі")
+def checks_all_twice(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    async def run() -> None:
+        while (job := await jobs.checks.claim("test")) is not None:
+            await jobs.check.execute(job.payload)
+            await jobs.check.execute(job.payload)
+            await jobs.checks.complete(job.id, attempt=job.attempts)
+
+    portal.call(run)
+    jobs.finish()
+
+
+@then(parsers.parse('у лозі є "{fragment}"'))
+def log_has(caplog: pytest.LogCaptureFixture, fragment: str) -> None:
+    own = [
+        r.getMessage() for r in caplog.records if not r.name.startswith("pytest_bdd")
+    ]
+    assert [m for m in own if fragment in m], own
