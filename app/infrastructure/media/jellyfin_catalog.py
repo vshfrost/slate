@@ -136,9 +136,12 @@ class JellyfinCatalog:
             imdb_id = imdb_id or title.imdb_id
         seasons: frozenset[int] = frozenset()
         if match.kind == "tv":
-            # TVmaze мовчить — сезони невідомі, за ними нічого не відсіюємо.
+            # TVmaze мовчить — сезони невідомі, за ними нічого не відсіюємо, ромадзі нема.
             with suppress(CatalogUnavailable):
-                seasons = frozenset(await self._seasons(match.tmdb_id))
+                show = await self._show(match.tmdb_id)
+                if show is not None:
+                    seasons, romaji = await self._season_set_and_romaji(show)
+                    names += romaji
         return Work(
             kind=match.kind,
             names=tuple(dict.fromkeys(names)),
@@ -191,6 +194,18 @@ class JellyfinCatalog:
             self._ids[tmdb_id] = (title.imdb_id, title.tvdb_id)
         imdb, tvdb = self._ids[tmdb_id]
         return await self._tvmaze.find(imdb=imdb, tvdb=tvdb)
+
+    async def _season_set_and_romaji(
+        self, show: TvmazeShow
+    ) -> tuple[frozenset[int], list[str]]:
+        """Сезони й ромадзі серіалу; кожне TVmaze питає окремо, збій одного не забирає друге."""
+        seasons: frozenset[int] = frozenset()
+        romaji: list[str] = []
+        with suppress(CatalogUnavailable):
+            seasons = frozenset(await self._tvmaze.seasons(show.id))
+        with suppress(CatalogUnavailable):
+            romaji = await self._tvmaze.romaji_names(show.id)
+        return seasons, romaji
 
     async def _seasons(self, tmdb_id: int) -> dict[int, int | None]:
         show = await self._show(tmdb_id)
