@@ -24,6 +24,24 @@ class FirewallRule:
     proto: str = "tcp"
 
 
+@dataclass(frozen=True, slots=True)
+class ChecklistRow:
+    """Рядок списку з позначками; `fixed` — позначку не змінити (її знімають деінде)."""
+
+    label: str
+    note: str = ""
+    marked: bool = False
+    fixed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ChecklistResult:
+    """Підсумок списку: позначки рядків у тому ж порядку; `action` — номер вибраного додаткового рядка."""
+
+    marked: tuple[bool, ...]
+    action: int | None = None
+
+
 class Prompter(Protocol):
     """Розмова з людиною. `key` — стабільний ідентифікатор питання (для відповідей з файлу)."""
 
