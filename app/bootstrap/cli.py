@@ -28,6 +28,7 @@ from bootstrap.doctor import build_probes
 from bootstrap.setup_import import LegacyImporter
 from bootstrap.setup_settings import DatabaseSettingsStore
 from domain.identity.channel import REMOVED_CHANNEL, REMOVED_CHANNEL_REFUSAL
+from infrastructure.setup.checklist import read_checklist
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
@@ -126,6 +127,7 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
             read_secret=getpass.getpass,
             write=_print,
             read_yes_no=read_answer,
+            read_checklist=read_checklist,
         )
     settings = EnvFile(Path(env_file))
     wizard = Setup(

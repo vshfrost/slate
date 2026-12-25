@@ -14,12 +14,13 @@ from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.prowlarr import ProwlarrSetup
 from tests.support.prowlarr import FakeProwlarrApi, schema
 from tests.support.prowlarr_host import FakeProwlarrService
-from tests.support.setup import FakeNetwork, FakeUfw, Session
+from tests.support.setup import FakeNetwork, FakeUfw, ListKeys, Session
 
 scenarios(
     "features/setup_trackers_choice.feature",
     "features/setup_trackers_add.feature",
     "features/setup_trackers_accounts.feature",
+    "features/setup_trackers_list.feature",
 )
 
 CONFIG_XML = "<Config><Port>9696</Port><ApiKey>{key}</ApiKey></Config>"
@@ -100,6 +101,26 @@ def answers_in_turn(session: Session, key: str, values: str) -> None:
     session.answers[key] = re.findall(r'"([^"]*)"', values)
 
 
+@given("людина в списку одразу натискає Enter")
+def list_enter(session: Session) -> None:
+    session.lists.append(ListKeys())
+
+
+@given(parsers.parse('людина в списку змінює позначки "{names}" і натискає Enter'))
+def list_toggle(session: Session, names: str) -> None:
+    session.lists.append(ListKeys(toggles=names.split(", ")))
+
+
+@given(parsers.parse('людина в списку вибирає рядок "{label}"'))
+def list_action(session: Session, label: str) -> None:
+    session.lists.append(ListKeys(action=label))
+
+
+@given("людина в списку натискає Ctrl+C")
+def list_interrupt(session: Session) -> None:
+    session.lists.append(ListKeys(interrupt=True))
+
+
 def _run(session: Session, prowlarr: FakeProwlarrApi, config_path: Path) -> None:
     steps = build_steps(
         FakeNetwork([]),
@@ -115,10 +136,13 @@ def _run(session: Session, prowlarr: FakeProwlarrApi, config_path: Path) -> None
         new_password=lambda: "generated-prowlarr-password-0001",
     )
     session.error = None
+    session.interrupted = False
     try:
         Setup(steps, session.prompter(), session.settings).run("prowlarr")
     except SetupError as error:
         session.error = error
+    except KeyboardInterrupt:
+        session.interrupted = True
 
 
 @when('запускають крок "prowlarr"')
@@ -235,3 +259,24 @@ def password_hidden(session: Session) -> None:
 @then(parsers.parse('у файлі налаштувань немає тексту "{text}"'))
 def env_lacks_text(session: Session, text: str) -> None:
     assert text not in session.env_path.read_text()
+
+
+@then("майстер перервано Ctrl+C")
+def interrupted(session: Session) -> None:
+    assert session.interrupted
+
+
+def _shown(session: Session, number: int) -> list[str]:
+    assert session.error is None, session.error
+    assert len(session.shown) >= number, f"показано списків: {len(session.shown)}"
+    return session.shown[number - 1]
+
+
+@then(parsers.parse('перший список показує рядки "{names}"'))
+def first_list(session: Session, names: str) -> None:
+    assert _shown(session, 1) == names.split(", ")
+
+
+@then(parsers.parse('другий список показує рядки "{names}"'))
+def second_list(session: Session, names: str) -> None:
+    assert sorted(_shown(session, 2)) == sorted(names.split(", "))

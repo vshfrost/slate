@@ -24,6 +24,24 @@ class FirewallRule:
     proto: str = "tcp"
 
 
+@dataclass(frozen=True, slots=True)
+class ChecklistRow:
+    """Рядок списку з позначками; `fixed` — позначку не змінити (її знімають деінде)."""
+
+    label: str
+    note: str = ""
+    marked: bool = False
+    fixed: bool = False
+
+
+@dataclass(frozen=True, slots=True)
+class ChecklistResult:
+    """Підсумок списку: позначки рядків у тому ж порядку; `action` — номер вибраного додаткового рядка."""
+
+    marked: tuple[bool, ...]
+    action: int | None = None
+
+
 class Prompter(Protocol):
     """Розмова з людиною. `key` — стабільний ідентифікатор питання (для відповідей з файлу)."""
 
@@ -36,6 +54,16 @@ class Prompter(Protocol):
         ...
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool: ...
+
+    def checklist(
+        self,
+        key: str,
+        heading: str,
+        rows: Sequence[ChecklistRow],
+        actions: Sequence[str] = (),
+    ) -> ChecklistResult | None:
+        """Список з позначками (стрілки, пробіл, Enter); `None` — це не інтерактивний термінал або відповіді з файлу."""
+        ...
 
     def has_answer(self, key: str) -> bool:
         """Відповідь на це питання задана наперед (файл `--answers`); у розмові з людиною — ніколи."""

@@ -1,11 +1,16 @@
 """Спільне для сценаріїв майстра `slate setup`: фейкові мережа, фаєрвол і прості кроки."""
 
 import json
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from application.ports.setup import FirewallRule, LanAddress
+from application.ports.setup import (
+    ChecklistResult,
+    ChecklistRow,
+    FirewallRule,
+    LanAddress,
+)
 from application.setup.wizard import Step, StepContext
 from infrastructure.setup.env_file import EnvFile
 from infrastructure.setup.prompts import ScriptedPrompter
@@ -38,6 +43,15 @@ class FakeDatabaseSettings:
 
 
 @dataclass
+class ListKeys:
+    """Що людина робить у списку з позначками: ставить чи знімає позначки, потім Enter (на рядку дії) чи Ctrl+C."""
+
+    toggles: list[str] = field(default_factory=list)
+    action: str | None = None
+    interrupt: bool = False
+
+
+@dataclass
 class Session:
     """Один запуск майстра: файл налаштувань, відповіді, вивід і журнал виконаних кроків."""
 
@@ -51,6 +65,11 @@ class Session:
     hidden: list[str] = field(default_factory=list)
     visible: list[str] = field(default_factory=list)
     error: Exception | None = None
+    interrupted: bool = False
+    # Дії людини в списках з позначками по черзі; порожньо — термінал не інтерактивний.
+    lists: list[ListKeys] = field(default_factory=list)
+    # Підписи рядків кожного показаного списку (рядки, потім додаткові).
+    shown: list[list[str]] = field(default_factory=list)
     database: FakeDatabaseSettings = field(default_factory=FakeDatabaseSettings)
 
     @property
@@ -59,7 +78,13 @@ class Session:
 
     def prompter(self) -> ScriptedPrompter:
         return RecordingPrompter(
-            self.answers, self.output.append, self.asked, self.hidden, self.visible
+            self.answers,
+            self.output.append,
+            self.asked,
+            self.hidden,
+            self.visible,
+            self.lists,
+            self.shown,
         )
 
 
@@ -73,11 +98,36 @@ class RecordingPrompter(ScriptedPrompter):
         asked: list[str],
         hidden: list[str] | None = None,
         visible: list[str] | None = None,
+        lists: list[ListKeys] | None = None,
+        shown: list[list[str]] | None = None,
     ) -> None:
         super().__init__(answers, write)
+        self._lists = lists if lists is not None else []
+        self._shown = shown if shown is not None else []
         self._log = asked
         self._hidden = hidden if hidden is not None else []
         self._visible = visible if visible is not None else []
+
+    def checklist(
+        self,
+        key: str,
+        heading: str,
+        rows: Sequence[ChecklistRow],
+        actions: Sequence[str] = (),
+    ) -> ChecklistResult | None:
+        if not self._lists:
+            return None
+        self._log.append(key)
+        self._shown.append([row.label for row in rows] + list(actions))
+        keys = self._lists.pop(0)
+        if keys.interrupt:
+            raise KeyboardInterrupt
+        marked = {row.label: row.marked for row in rows}
+        for name in keys.toggles:
+            if not next(row.fixed for row in rows if row.label == name):
+                marked[name] = not marked[name]
+        action = None if keys.action is None else list(actions).index(keys.action)
+        return ChecklistResult(tuple(marked[row.label] for row in rows), action)
 
     def ask(self, key: str, text: str, default: str | None = None) -> str:
         self._log.append(key)
