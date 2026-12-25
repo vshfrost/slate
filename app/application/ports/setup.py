@@ -55,6 +55,16 @@ class Prompter(Protocol):
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool: ...
 
+    def checklist(
+        self,
+        key: str,
+        heading: str,
+        rows: Sequence[ChecklistRow],
+        actions: Sequence[str] = (),
+    ) -> ChecklistResult | None:
+        """Список з позначками (стрілки, пробіл, Enter); `None` — це не інтерактивний термінал або відповіді з файлу."""
+        ...
+
     def has_answer(self, key: str) -> bool:
         """Відповідь на це питання задана наперед (файл `--answers`); у розмові з людиною — ніколи."""
         ...

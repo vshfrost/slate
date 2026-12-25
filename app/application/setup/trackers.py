@@ -4,17 +4,21 @@ import difflib
 from collections.abc import Sequence
 from dataclasses import dataclass
 
-from application.ports.setup import IndexerOffer, ProwlarrServer
+from application.ports.setup import ChecklistRow, IndexerOffer, ProwlarrServer
 from application.setup.wizard import StepContext
 
 INDEXERS = "prowlarr:indexers"
 INDEXERS_MORE = "prowlarr:indexers:more"
+INDEXERS_SEARCH = "prowlarr:indexers:search"
 RETRY = "prowlarr:retry"
 ACCOUNT = "prowlarr:account"
 ACCOUNT_USER = "prowlarr:account:user"
 ACCOUNT_PASSWORD = "prowlarr:account:password"  # noqa: S105 — назва питання, не секрет
 
 _HEADING = "Де шукати? Enter — додати позначені."
+_ALL_ROW = "Усі публічні трекери"
+_SEARCH_ROW = "Пошук за назвою"
+_ADDED_NOTE = "(вже додано, прибрати лише в Prowlarr)"
 _ALL_WORDS = ("всі", "все", "all")
 _SEARCH_WORD = "пошук"
 _NAME_WIDTH = 15
@@ -70,7 +74,56 @@ def _toggle(marked: dict[str, None], name: str) -> None:
         marked[name] = None
 
 
+def _set_marks(
+    marked: dict[str, None], names: Sequence[str], flags: Sequence[bool]
+) -> None:
+    for name, flag in zip(names, flags, strict=True):
+        if flag:
+            marked.setdefault(name)
+        else:
+            marked.pop(name, None)
+
+
+def _is_outside(offer: IndexerOffer) -> bool:
+    """Доданий поза коротким списком: прибрати його можна лише в самому Prowlarr."""
+    return offer.added and offer.name not in _LISTED
+
+
+def _browse_list(
+    ctx: StepContext,
+    title: str,
+    offers: Sequence[IndexerOffer],
+    marked: dict[str, None],
+) -> bool:
+    """Той самий список з позначками для довільних трекерів; `False` — термінал не інтерактивний."""
+    rows = [
+        ChecklistRow(
+            offer.name,
+            _ADDED_NOTE if _is_outside(offer) else "",
+            offer.name in marked,
+            fixed=_is_outside(offer),
+        )
+        for offer in offers
+    ]
+    result = ctx.checklist(INDEXERS_MORE, title, rows)
+    if result is None:
+        return False
+    _set_marks(marked, [offer.name for offer in offers], result.marked)
+    return True
+
+
 def _browse(
+    ctx: StepContext,
+    title: str,
+    offers: Sequence[IndexerOffer],
+    marked: dict[str, None],
+) -> None:
+    if _browse_list(ctx, title, offers, marked):
+        return
+    _browse_numbers(ctx, title, offers, marked)
+
+
+def _browse_numbers(
     ctx: StepContext,
     title: str,
     offers: Sequence[IndexerOffer],
@@ -120,7 +173,41 @@ def _show(ctx: StepContext, marked: dict[str, None]) -> None:
         ctx.say(line.rstrip())
 
 
+def _search(
+    ctx: StepContext,
+    publics: Sequence[IndexerOffer],
+    marked: dict[str, None],
+    query: str,
+) -> None:
+    found = _similar(publics, query)
+    if found:
+        _browse(ctx, f"Трекери за запитом «{query}»:", found, marked)
+    else:
+        ctx.say(f"За запитом «{query}» трекерів не знайдено.")
+
+
 def _select(
+    ctx: StepContext, publics: Sequence[IndexerOffer], marked: dict[str, None]
+) -> None:
+    """Список зі стрілками й пробілом; нема інтерактивного термінала → номери."""
+    while True:
+        names = _rows(marked)
+        about = {t.name: t.about for t in TRACKERS}
+        rows = [ChecklistRow(n, about.get(n, ""), n in marked) for n in names]
+        result = ctx.checklist(INDEXERS, _HEADING, rows, (_ALL_ROW, _SEARCH_ROW))
+        if result is None:
+            _select_numbers(ctx, publics, marked)
+            return
+        _set_marks(marked, names, result.marked)
+        if result.action is None:
+            return
+        if result.action == 0:
+            _browse(ctx, "Усі публічні трекери Prowlarr:", publics, marked)
+        elif query := ctx.ask(INDEXERS_SEARCH, "Назва трекера (Enter — назад)", ""):
+            _search(ctx, publics, marked, query)
+
+
+def _select_numbers(
     ctx: StepContext, publics: Sequence[IndexerOffer], marked: dict[str, None]
 ) -> None:
     show = True
@@ -138,11 +225,7 @@ def _select(
         elif lowered.startswith(f"{_SEARCH_WORD} ") and (
             query := answer[len(_SEARCH_WORD) :].strip()
         ):
-            found = _similar(publics, query)
-            if found:
-                _browse(ctx, f"Трекери за запитом «{query}»:", found, marked)
-            else:
-                ctx.say(f"За запитом «{query}» трекерів не знайдено.")
+            _search(ctx, publics, marked, query)
         elif (picked := _numbers(answer, len(rows))) is not None:
             for index in picked:
                 _toggle(marked, rows[index])

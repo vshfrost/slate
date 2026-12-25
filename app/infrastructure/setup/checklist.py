@@ -29,17 +29,17 @@ def _frame(
     marks: Sequence[bool],
     actions: Sequence[str],
     cursor: int,
-    width: int,
 ) -> list[str]:
     lines = [heading, _HINT]
     for index, row in enumerate(rows):
         pointer = ">" if index == cursor else " "
         mark = "x" if marks[index] else " "
-        lines.append(f"{pointer} [{mark}] {row.label:<{_NAME_WIDTH}}{row.note}".rstrip())
+        lines.append(
+            f"{pointer} [{mark}] {row.label:<{_NAME_WIDTH}}{row.note}".rstrip()
+        )
     for index, label in enumerate(actions, len(rows)):
         lines.append(f"{'>' if index == cursor else ' '} {label}")
-    # Рядок, що переноситься, зламав би підрахунок рядків для перемальовування.
-    return [line[: width - 1] for line in lines]
+    return lines
 
 
 def read_checklist(
@@ -71,7 +71,11 @@ def read_checklist(
         while True:
             if drawn:
                 shown.write(_UP_LINES.format(drawn) + "\r" + _CLEAR_BELOW)
-            lines = _frame(heading, rows, marks, actions, cursor, _width(fd))
+            # Рядок, що переноситься, зламав би підрахунок рядків для перемальовування.
+            width = _width(fd) - 1
+            lines = [
+                line[:width] for line in _frame(heading, rows, marks, actions, cursor)
+            ]
             shown.write("\n".join(lines) + "\n")
             shown.flush()
             drawn = len(lines)

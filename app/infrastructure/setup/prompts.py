@@ -1,7 +1,8 @@
 """Розмова з людиною: консоль і відповіді з файлу (для тестів)."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 
+from application.ports.setup import ChecklistResult, ChecklistRow
 from application.setup.wizard import SetupError
 from infrastructure.setup.keys import ESCAPE
 
@@ -19,7 +20,12 @@ class ConsolePrompter:
         read_secret: Callable[[str], str],
         write: Callable[[str], None],
         read_yes_no: Callable[[str], str] | None = None,
+        read_checklist: Callable[
+            [str, Sequence[ChecklistRow], Sequence[str]], ChecklistResult | None
+        ]
+        | None = None,
     ) -> None:
+        self._read_checklist = read_checklist
         self._read = read
         self._read_yes_no = read_yes_no or read
         self._read_secret = read_secret
@@ -35,6 +41,17 @@ class ConsolePrompter:
     def ask_secret(self, key: str, text: str) -> str:
         # Ввід без відлуння; прочитане значення нікуди не виводиться.
         return self._read_secret(f"{text} (ввід прихований): ")
+
+    def checklist(
+        self,
+        key: str,
+        heading: str,
+        rows: Sequence[ChecklistRow],
+        actions: Sequence[str] = (),
+    ) -> ChecklistResult | None:
+        if self._read_checklist is None:
+            return None
+        return self._read_checklist(heading, rows, actions)
 
     def has_answer(self, key: str) -> bool:
         return False
@@ -90,6 +107,15 @@ class ScriptedPrompter:
             raise SetupError(f"Відповідь на питання {key} не підійшла")
         self._asked.add(key)
         return answer
+
+    def checklist(
+        self,
+        key: str,
+        heading: str,
+        rows: Sequence[ChecklistRow],
+        actions: Sequence[str] = (),
+    ) -> ChecklistResult | None:
+        return None  # відповіді з файлу йдуть рядками, як і раніше
 
     def ask(self, key: str, text: str, default: str | None = None) -> str:
         answer = self._take(key)

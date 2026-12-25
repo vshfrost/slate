@@ -3,7 +3,13 @@
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 
-from application.ports.setup import DatabaseSettings, Prompter, SettingsFile
+from application.ports.setup import (
+    ChecklistResult,
+    ChecklistRow,
+    DatabaseSettings,
+    Prompter,
+    SettingsFile,
+)
 
 Validator = Callable[[str], str | None]
 
@@ -46,6 +52,15 @@ class StepContext:
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
         return self._prompter.confirm(key, text, default=default)
+
+    def checklist(
+        self,
+        key: str,
+        heading: str,
+        rows: Sequence[ChecklistRow],
+        actions: Sequence[str] = (),
+    ) -> ChecklistResult | None:
+        return self._prompter.checklist(key, heading, rows, actions)
 
     def ask(
         self,
