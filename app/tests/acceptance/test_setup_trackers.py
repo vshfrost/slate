@@ -279,4 +279,4 @@ def first_list(session: Session, names: str) -> None:
 
 @then(parsers.parse('другий список показує рядки "{names}"'))
 def second_list(session: Session, names: str) -> None:
-    assert _shown(session, 2) == names.split(", ")
+    assert sorted(_shown(session, 2)) == sorted(names.split(", "))

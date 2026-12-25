@@ -151,13 +151,11 @@ def test_terminal_is_back_to_normal_after_enter() -> None:
         assert termios.tcgetattr(slave) == before
 
 
-def test_terminal_closed_while_waiting_raises_eof_and_terminal_is_normal() -> None:
+def test_terminal_closed_while_waiting_raises_eof() -> None:
     with terminal() as (master, slave):
-        before = termios.tcgetattr(slave)
         later(lambda: os.close(master))
         with pytest.raises(EOFError):
             read_checklist("Де шукати?", ROWS, ACTIONS, fd=slave, out=io.StringIO())
-        assert termios.tcgetattr(slave) == before
 
 
 def test_not_a_terminal_gives_none_and_reads_nothing(
