@@ -24,6 +24,8 @@ from domain.identity.access import Action
 from domain.releases.file_check import Verdict
 from domain.releases.quality_sort import is_wanted
 from domain.releases.release_parse import ParsedRelease
+from domain.search.check_order import stream_estimate
+from domain.search.title_languages import listed_languages
 from domain.settings.values import short_language
 
 ROW_BUTTONS = 3  # ліміт клавіатури: кнопок у рядку
@@ -182,12 +184,14 @@ MAX_PICKS = 12  # кнопок — до 4 рядків по 3; останній 
 _HDR_RANK = {"Dolby Vision": 3, "HDR10+": 2, "HDR10": 1}
 _RES_RANK = {"2160p": 3, "1080p": 2, "720p": 1}
 _SOURCE_RANK = {"remux": 2, "web-dl": 1}
+_4K = "2160p"
 
 
 def quality_rank(row: SearchRow) -> tuple[int, int, int]:
+    """Що більше, то якісніше: роздільність, далі HDR, далі джерело."""
     return (
-        _HDR_RANK.get(row.hdr, 0),
         _RES_RANK.get(row.res, 0),
+        _HDR_RANK.get(row.hdr, 0),
         _SOURCE_RANK.get(row.source, 0),
     )
 
@@ -270,6 +274,8 @@ class Layout:
     groups: tuple[tuple[str, tuple[Entry, ...]], ...]  # (назва групи, рядки)
     # Роздача, що не влазить, для рядка про місце в кожній групі; `None` — рядка нема.
     tight: tuple[int | None, ...] = ()
+    # Для кожної групи: усі 4K мови перевірено, а для стріму жодної нема.
+    no_4k: tuple[bool, ...] = ()
 
     @property
     def picks(self) -> list[Entry]:
@@ -313,16 +319,60 @@ def build_layout(record: SearchRecord) -> Layout:
             number += 1
             entries.append(Entry(number, index, mark))
         shown.append((heading(group.language, record.original), tuple(entries)))
-    return Layout(tuple(shown), tuple(group.oversized for group in groups))
+    return Layout(
+        tuple(shown),
+        tuple(group.oversized for group in groups),
+        tuple(_no_4k_stream(record, group) for group in groups),
+    )
 
 
-def is_settled(record: SearchRecord) -> bool:
-    """Кращого вже не буде: кожна мова зі списку має ▶️, а неперевірені за назвою не якісніші за ці ▶️.
+NO_4K_STREAM = "4K для стріму нема"
 
-    Тоді решту роздач можна не перевіряти. Екранка як ▶️ — ще не остаточно: її може витіснити звичайна.
+
+def _no_4k_stream(record: SearchRecord, group: Group) -> bool:
+    """Усі 4K мови перевірено, є принаймні одна, а ▶️ у 4K нема.
+
+    Коли краща роздача не влазить, про неї вже каже рядок про місце.
     """
-    if not record.languages:
+    language = short_language(group.language)
+    if language is None or group.oversized is not None:
         return False
+    if group.stream is not None and record.rows[group.stream].res == _4K:
+        return False
+    if any(row.res == _4K for row in _pending(record, language)):
+        return False
+    return any(
+        row.res == _4K
+        and row.source != "cam"
+        and is_checked(row)
+        and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE]
+        and is_wanted(row, record.min_quality, record.screeners)
+        and language in {short_language(code) for code in row.langs.split()}
+        for row in record.rows
+    )
+
+
+def _pending(record: SearchRecord, language: str) -> list[SearchRow]:
+    """Неперевірені роздачі, що можуть бути мовою: мову названо чи в назві її нема."""
+    return [
+        row
+        for row in record.rows
+        if not row.check
+        and is_wanted(row, record.min_quality, record.screeners)
+        and (
+            not (named := listed_languages(row.title, record.languages))
+            or language in named
+        )
+    ]
+
+
+def _closed(record: SearchRecord) -> set[str]:
+    """Мови зі списку, для яких кращого ▶️ вже не буде.
+
+    ▶️ — 4K: кращою вважається лише неперевірена 4K з вищим HDR, яка за оцінкою потягне стрім
+    чи оцінки нема. ▶️ нижчої роздільності: будь-яка неперевірена якісніша. Екранка як ▶️ — ще не остаточно.
+    Мова без ▶️ закрита, коли перевіряти для неї вже нічого.
+    """
     groups = language_groups(
         [_candidate(record, row) for row in record.rows], record.languages
     )
@@ -331,17 +381,58 @@ def is_settled(record: SearchRecord) -> bool:
         for group in groups
         if group.stream is not None
     }
-    if not set(record.languages) <= picked.keys():
-        return False
-    if any(row.source == "cam" for row in picked.values()):
-        return False
-    worst = min(quality_rank(row) for row in picked.values())
-    return not any(
-        not row.check
-        and is_wanted(row, record.min_quality, record.screeners)
-        and quality_rank(row) > worst
-        for row in record.rows
-    )
+    closed = set()
+    for language in record.languages:
+        waiting = _pending(record, language)
+        stream = picked.get(language)
+        if stream is None:
+            better = waiting
+        elif stream.source == "cam":
+            continue
+        elif stream.res == _4K:
+            hdr = quality_rank(stream)[1]
+            better = [
+                row
+                for row in waiting
+                if row.res == _4K
+                and quality_rank(row)[1] > hdr
+                and stream_estimate(row.advice) is not False
+            ]
+        else:
+            better = [
+                row for row in waiting if quality_rank(row) > quality_rank(stream)
+            ]
+        if not better:
+            closed.add(language)
+    return closed
+
+
+def is_settled(record: SearchRecord) -> bool:
+    """Кожна мова зі списку закрита: кращого вже не буде, решту роздач можна не перевіряти."""
+    return bool(record.languages) and _closed(record) == set(record.languages)
+
+
+def unneeded_rows(record: SearchRecord) -> set[int]:
+    """Місця неперевірених роздач, яких перевіряти вже не треба.
+
+    Усі, коли закрито всі мови; інакше — де названо лише закриті мови.
+    """
+    if not record.languages:
+        return set()
+    closed = _closed(record)
+    everything = closed == set(record.languages)
+    return {
+        index
+        for index, row in enumerate(record.rows)
+        if not row.check
+        and (
+            everything
+            or (
+                (named := listed_languages(row.title, record.languages))
+                and set(named) <= closed
+            )
+        )
+    }
 
 
 def _joined(blocks: Sequence[Sequence[str]]) -> str:
@@ -369,9 +460,14 @@ def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
     def tight(index: int | None) -> list[str]:
         return [] if index is None else [space_line(record, record.rows[index])]
 
+    def no_4k(missing: bool) -> list[str]:
+        return [NO_4K_STREAM] if missing else []
+
     blocks = [
-        [title, *(line(e) for e in group), *tight(index)]
-        for (title, group), index in zip(layout.groups, layout.tight, strict=True)
+        [title, *(line(e) for e in group), *no_4k(missing), *tight(index)]
+        for (title, group), index, missing in zip(
+            layout.groups, layout.tight, layout.no_4k, strict=True
+        )
     ]
     if not blocks:
         blocks = [[nothing_shown(record)]]

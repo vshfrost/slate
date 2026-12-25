@@ -227,7 +227,7 @@ class CheckFile:
 
 
 def _without_check(row: SearchRow) -> SearchRow:
-    """Дострокове завершення: решта роздач лишається неперевіреною, як і майже мертві, і не потрапляє у видачу."""
+    """Дострокове завершення: роздача лишається неперевіреною, як і майже мертві, і не потрапляє у видачу."""
     if row.check:
         return row
     return replace(row, check=replies.short_verdict(Verdict.UNKNOWN), unwanted=True)
@@ -281,8 +281,15 @@ class _CheckJob:
             rows = list(before.rows)
             rows[index] = await self.check_file.apply(rows[index], check)
             record = replace(before, rows=tuple(rows))
-            if replies.is_settled(record):
-                record = replace(record, rows=tuple(_without_check(r) for r in rows))
+            skipped = replies.unneeded_rows(record)
+            if skipped:
+                record = replace(
+                    record,
+                    rows=tuple(
+                        _without_check(r) if i in skipped else r
+                        for i, r in enumerate(rows)
+                    ),
+                )
             await tx.searches.save(record)
             await tx.commit()
         return record, replies.results(before) != replies.results(record)

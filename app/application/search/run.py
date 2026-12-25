@@ -201,7 +201,7 @@ class RunSearch:
 
         Майже мертві роздачі не перевіряються: вони позначені як неперевірені, у видачі їх нема.
         """
-        order = check_order(record.rows)
+        order = check_order(record.rows, record.languages)
         pending = [index for index in order if not record.rows[index].check]
         skipped = {
             index

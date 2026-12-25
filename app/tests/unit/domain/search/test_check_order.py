@@ -12,6 +12,8 @@ class Row:
     hdr: str = "SDR"
     ua: bool = False
     seeders: int = 50
+    title: str = "Dune 2021"
+    advice: str = ""
 
 
 def test_two_seeders_are_skipped_when_others_exist() -> None:
@@ -90,3 +92,107 @@ def test_more_seeders_go_first_at_equal_quality_and_audio() -> None:
 
 def test_unknown_seeders_go_after_known_at_equal_quality() -> None:
     assert check_order([Row(seeders=-1), Row(seeders=10)]) == [1, 0]
+
+
+STREAMS = "🟢 стрім"
+NO_DATA = "🔵 скачати (мало даних)"
+TOO_SLOW = "🔵 скачати ~5 год"
+TOO_FEW = "🔴 не брати (мало сідерів)"
+
+
+def test_4k_that_should_stream_goes_before_4k_that_should_not() -> None:
+    rows = [
+        Row(res="2160p", hdr="Dolby Vision", advice=TOO_SLOW),
+        Row(res="2160p", hdr="HDR10", advice=STREAMS),
+    ]
+    assert check_order(rows) == [1, 0]
+
+
+def test_4k_without_estimate_is_not_dropped_and_goes_after_the_one_that_should_stream() -> (
+    None
+):
+    rows = [
+        Row(res="2160p", hdr="Dolby Vision", advice=NO_DATA),
+        Row(res="2160p", hdr="SDR", advice=STREAMS),
+        Row(res="2160p", hdr="HDR10", advice=TOO_FEW, seeders=4),
+    ]
+    assert check_order(rows) == [1, 0, 2]
+
+
+def test_estimate_does_not_reorder_1080p() -> None:
+    rows = [
+        Row(res="1080p", hdr="Dolby Vision", advice=TOO_SLOW),
+        Row(res="1080p", hdr="SDR", advice=STREAMS),
+    ]
+    assert check_order(rows) == [0, 1]
+
+
+def test_4k_that_should_not_stream_still_goes_before_1080p_that_should() -> None:
+    rows = [
+        Row(res="1080p", advice=STREAMS),
+        Row(res="2160p", advice=TOO_SLOW),
+    ]
+    assert check_order(rows) == [1, 0]
+
+
+UK_EN = ("uk", "en")
+
+
+def ua(n: int = 1) -> list[Row]:
+    return [
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Ukr", seeders=100 - n * i)
+        for i in range(n)
+    ]
+
+
+def en(n: int = 1) -> list[Row]:
+    return [
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Eng", seeders=90 - n * i)
+        for i in range(n)
+    ]
+
+
+def test_languages_of_the_list_alternate_inside_one_resolution() -> None:
+    rows = [*ua(2), *en(2)]
+    assert check_order(rows, UK_EN) == [0, 2, 1, 3]
+
+
+def test_alternation_starts_with_the_first_language_of_the_list() -> None:
+    rows = [*ua(2), *en(2)]
+    assert check_order(rows, ("en", "uk")) == [2, 0, 3, 1]
+
+
+def test_release_with_two_languages_counts_for_each() -> None:
+    rows = [
+        Row(res="2160p", title="Dune 2021 2160p Ukr Eng", seeders=100),
+        Row(res="2160p", title="Dune 2021 2160p Ukr", seeders=90),
+        Row(res="2160p", title="Dune 2021 2160p Eng", seeders=80),
+    ]
+    assert check_order(rows, UK_EN) == [0, 2, 1]
+
+
+def test_release_without_named_language_stays_after_named_ones_of_the_same_resolution() -> (
+    None
+):
+    rows = [
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL", hdr="Dolby Vision"),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Ukr", hdr="SDR"),
+    ]
+    assert check_order(rows, UK_EN) == [1, 0]
+
+
+def test_release_without_named_language_still_goes_before_lower_resolution() -> None:
+    rows = [
+        Row(res="1080p", title="Dune 2021 1080p WEB-DL Ukr"),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL"),
+    ]
+    assert check_order(rows, UK_EN) == [1, 0]
+
+
+def test_estimate_tiers_stay_before_language_alternation() -> None:
+    rows = [
+        Row(res="2160p", title="Dune 2021 2160p Ukr", advice=TOO_SLOW),
+        Row(res="2160p", title="Dune 2021 2160p Ukr", advice=STREAMS),
+        Row(res="2160p", title="Dune 2021 2160p Eng", advice=STREAMS),
+    ]
+    assert check_order(rows, UK_EN) == [1, 2, 0]

@@ -66,3 +66,11 @@ def worth_checking(title: str, languages: Sequence[str]) -> bool:
     if named.multi or not named.languages:
         return True
     return any(code in languages for code in named.languages)
+
+
+def listed_languages(title: str, languages: Sequence[str]) -> tuple[str, ...]:
+    """Мови зі списку, прямо названі в назві; порожньо — назва не каже, якою мовою роздача (мов не названо, `MULTi`)."""
+    named = named_languages(title)
+    if named.multi:
+        return ()
+    return tuple(code for code in named.languages if code in languages)

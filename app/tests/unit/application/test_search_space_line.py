@@ -135,9 +135,14 @@ def test_same_screen_quality_with_another_source_is_no_line() -> None:
     assert text == "Українською\n1. 1080p · ▶️ стрім"
 
 
-def test_release_that_fits_the_remainder_is_a_download_and_no_line() -> None:
+def test_release_that_fits_the_remainder_is_a_download_and_no_space_line() -> None:
     text = shown(big(size=12, advice="🔵 скачати ~5 год"), row(), left=18 * GB)
-    assert text == "Українською\n1. 1080p · ▶️ стрім\n2. 4K Dolby Vision · ⬇️ скачати"
+    assert text == (
+        "Українською\n"
+        "1. 1080p · ▶️ стрім\n"
+        "2. 4K Dolby Vision · ⬇️ скачати\n"
+        "4K для стріму нема"
+    )
 
 
 def test_unchecked_release_is_no_line() -> None:
