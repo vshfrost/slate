@@ -10,6 +10,7 @@ from infrastructure.media.http import RequestFailed, get_json
 
 NOT_FOUND = 404
 RUNNING = "Running"
+JAPAN = "JP"
 
 
 @dataclass(frozen=True, slots=True)
@@ -52,6 +53,21 @@ class TvmazeShows:
             if isinstance(number, int) and number > 0:
                 found[number] = count if isinstance(count, int) and count > 0 else None
         return found
+
+    async def romaji_names(self, show_id: int) -> list[str]:
+        """Назви серіалу з країною `JP` (`akas`): японська назва латинкою; решту країн не беремо."""
+        answer = await self._get(f"/shows/{show_id}/akas")
+        names: list[str] = []
+        for item in answer if isinstance(answer, list) else []:
+            country, name = item.get("country"), item.get("name")
+            if (
+                isinstance(country, dict)
+                and country.get("code") == JAPAN
+                and isinstance(name, str)
+                and name.strip()
+            ):
+                names.append(name.strip())
+        return names
 
     async def _get(self, path: str) -> Any:
         try:

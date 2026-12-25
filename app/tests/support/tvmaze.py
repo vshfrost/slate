@@ -22,12 +22,14 @@ class Show:
     average_runtime: int | None = None
     status: str | None = None  # «Running», «Ended»…
     seasons: dict[int, int | None] = field(default_factory=dict)
+    # Інші назви: (назва, код країни або None — як `akas` TVmaze).
+    akas: list[tuple[str, str | None]] = field(default_factory=list)
 
 
 @dataclass
 class FakeTvmaze:
     shows: list[Show] = field(default_factory=list)
-    # Один рядок на запит: «lookup imdb tt100088», «lookup thetvdb 121361», «seasons 7».
+    # Один рядок на запит: «lookup imdb tt100088», «lookup thetvdb 121361», «seasons 7», «akas 7».
     asked: list[str] = field(default_factory=list)
     down: bool = False
 
@@ -60,14 +62,27 @@ class FakeTvmaze:
                     "status": show.status,
                 }
             )
-        wanted = path.removeprefix("/shows/").removesuffix("/seasons")
-        assert path.endswith("/seasons"), "не та адреса TVmaze"
+        kind = path.rsplit("/", 1)[-1]
+        assert kind in ("seasons", "akas"), "не та адреса TVmaze"
+        wanted = path.removeprefix("/shows/").removesuffix(f"/{kind}")
         assert wanted.isdigit(), "не та адреса TVmaze"
-        self.asked.append(f"seasons {wanted}")
+        self.asked.append(f"{kind} {wanted}")
         self._check_up(request)
         show = next((s for s in self.shows if s.id == int(wanted)), None)
         if show is None:
             raise self._error(request, 404)
+        if kind == "akas":
+            return self._json(
+                [
+                    {
+                        "name": name,
+                        "country": None
+                        if code is None
+                        else {"name": code, "code": code, "timezone": "UTC"},
+                    }
+                    for name, code in show.akas
+                ]
+            )
         return self._json(
             [
                 {"id": 1000 + n, "number": n, "episodeOrder": count}
