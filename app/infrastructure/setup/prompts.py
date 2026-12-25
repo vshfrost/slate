@@ -3,9 +3,12 @@
 from collections.abc import Callable, Mapping
 
 from application.setup.wizard import SetupError
+from infrastructure.setup.keys import ESCAPE
 
-_YES = {"y", "yes", "т", "так"}
-_NO = {"n", "no", "н", "ні"}
+_YES = {"y", "yes"}
+_NO = {"n", "no"}
+_HINT = "Y/n, Esc — ні"
+_EXPLAIN = "Відповідайте y (чи Enter) — так, n (чи Esc) — ні."
 
 
 class ConsolePrompter:
@@ -18,6 +21,7 @@ class ConsolePrompter:
         read_yes_no: Callable[[str], str] | None = None,
     ) -> None:
         self._read = read
+        self._read_yes_no = read_yes_no or read
         self._read_secret = read_secret
         self._write = write
 
@@ -36,16 +40,17 @@ class ConsolePrompter:
         return False
 
     def confirm(self, key: str, text: str, *, default: bool = True) -> bool:
-        hint = "Y/n" if default else "y/N"
+        # Усі питання «так/ні» однакові: Enter — так, Esc — ні; `default` стосується лише автоматичної установки.
         while True:
-            answer = self._read(f"{text} [{hint}]: ").strip().lower()
-            if not answer:
-                return default
-            if answer in _YES:
+            answer = self._read_yes_no(f"{text} [{_HINT}]: ")
+            if answer == ESCAPE:
+                return False
+            answer = answer.strip().lower()
+            if not answer or answer in _YES:
                 return True
             if answer in _NO:
                 return False
-            self._write("Відповідь «так» або «ні».")
+            self._write(_EXPLAIN)
 
 
 class ScriptedPrompter:

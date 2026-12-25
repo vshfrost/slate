@@ -33,6 +33,7 @@ from infrastructure.setup.firewall import UfwFirewall
 from infrastructure.setup.folders import LocalFolders
 from infrastructure.setup.jellyfin import JellyfinApi
 from infrastructure.setup.jellyfin_plugins import JellyfinPluginsApi
+from infrastructure.setup.keys import read_answer
 from infrastructure.setup.network import IpNetwork
 from infrastructure.setup.pin import random_pin
 from infrastructure.setup.ports import LocalPorts
@@ -121,7 +122,10 @@ def _setup(step: str | None, answers_file: str | None, env_file: str) -> int:
         prompter = ScriptedPrompter(answers, _print)
     else:
         prompter = ConsolePrompter(
-            read=input, read_secret=getpass.getpass, write=_print
+            read=input,
+            read_secret=getpass.getpass,
+            write=_print,
+            read_yes_no=read_answer,
         )
     settings = EnvFile(Path(env_file))
     wizard = Setup(
@@ -178,7 +182,12 @@ def _tv(env_file: str) -> int:
             EnvFile(Path(env_file)),
             IpNetwork(),
             JellyfinApi(),
-            ConsolePrompter(read=input, read_secret=getpass.getpass, write=_print),
+            ConsolePrompter(
+                read=input,
+                read_secret=getpass.getpass,
+                write=_print,
+                read_yes_no=read_answer,
+            ),
             random_pin,
         ).execute()
     except SetupError as error:
