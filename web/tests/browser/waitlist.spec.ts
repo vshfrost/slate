@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import type { FoundRow, TitleCard } from "../../src/title/types";
 import type { Proposal, WaitItem, WaitWork } from "../../src/waitlist/types";
 import { spyWrites } from "./support/page";
+import { row as searchRow, searchView } from "./support/search";
 import { expect, mockGet, mockSend, test, type Reply } from "./support/test";
 import { cardOf, openTitle } from "./support/title";
 import { entry, openWaitlist, WAITLIST } from "./support/waitlist";
@@ -281,5 +282,63 @@ test.describe("картка знайденого", () => {
   test("додане з листа — значок лишається й у картці", async ({ page }) => {
     await openTitle(page, plain({ wishlist: true, available: true }));
     await expect(page.getByRole("img", { name: "Додано з листа очікування" })).toBeVisible();
+  });
+});
+
+test.describe("картка знайденого: видача пошуку", () => {
+  const plain = (patch: Partial<TitleCard> = {}): TitleCard =>
+    cardOf({ title: "Матриця", year: 1999, available: false, releases: [], history: [], origin: "watched", ...patch });
+  const SEARCH = searchView({
+    groups: [
+      { heading: "Українською", rows: [searchRow(1, "4K", "WEB-DL", { mark: "stream", reason: "стрім", badge: "Найстабільніший стрім" })] },
+      { heading: "Російською", rows: [searchRow(3, "1080p", "WEB-DL", { mark: "stream", reason: "стрім", warning: "Можливі паузи: запас швидкості невеликий" })] },
+    ],
+    best_download: searchRow(2, "1080p", "WEB-DL", { action: "download", best_download: true, reason: "скачати ~5 год" }),
+  });
+  const card = (): TitleCard =>
+    plain({ found: { id: "w1", rows: [{ n: 1, quality: "2160p WEB-DL", ua: true, size: 40_000_000_000, seeders: 12 }], search: SEARCH } });
+  const ADDING: Reply = { status: 202, json: { status: "adding" } };
+  const orderPath = (n: number) => `${WAITLIST}/w1/rows/${String(n)}`;
+
+  test("групи за мовами, поради й відзнаки — як у видачі пошуку", async ({ page }) => {
+    await openTitle(page, card());
+    await expect(page.getByRole("heading", { name: "Українською" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: "Російською" })).toBeVisible();
+    await expect(page.getByText("Найстабільніший стрім")).toBeVisible();
+    await expect(page.getByText("Можливі паузи: запас швидкості невеликий")).toBeVisible();
+    await expect(page.getByText("скачати ~5 год")).toBeVisible();
+    await expect(page.getByText("Найкраще для скачування")).toBeVisible();
+  });
+
+  test("кожна роздача видачі має «Стрімити» і «Скачати»", async ({ page }) => {
+    await openTitle(page, card());
+    for (const name of ["4K · WEB-DL", "1080p · WEB-DL"]) {
+      const item = page.getByRole("listitem", { name });
+      for (const action of ["Стрімити", "Скачати"]) await expect(item.getByRole("button", { name: action, exact: true })).not.toHaveCount(0);
+    }
+  });
+
+  test("«Скачати» роздачу іншої мови шле її номер із видачі", async ({ page }) => {
+    await mockSend(page, "POST", orderPath(3), ADDING);
+    const sent = await spyWrites(page);
+    await openTitle(page, card());
+    await page.getByRole("heading", { name: "Російською" }).locator("xpath=..").getByRole("button", { name: "Скачати", exact: true }).click();
+    await expect(page.getByText(/Додаємо/)).toBeVisible();
+    expect(await sent()).toEqual([{ method: "POST", path: orderPath(3), body: { action: "download" } }]);
+  });
+
+  test("нічого не натиснуто — жодного запису на сервер", async ({ page }) => {
+    const sent = await spyWrites(page);
+    await openTitle(page, card());
+    await expect(page.getByRole("heading", { name: "Українською" })).toBeVisible();
+    expect(await sent()).toEqual([]);
+  });
+
+  test("додати не вдалося — причина на картці, кнопки лишаються", async ({ page }) => {
+    await mockSend(page, "POST", orderPath(1), { status: 500, json: { code: "failed", message: "Не вдалося поставити задачу" } });
+    await openTitle(page, card());
+    await page.getByRole("listitem", { name: "4K · WEB-DL" }).getByRole("button", { name: "Стрімити", exact: true }).click();
+    await expect(page.getByRole("alert")).toHaveText("Не вдалося поставити задачу");
+    await expect(page.getByRole("listitem", { name: "4K · WEB-DL" }).getByRole("button", { name: "Стрімити", exact: true })).toBeEnabled();
   });
 });

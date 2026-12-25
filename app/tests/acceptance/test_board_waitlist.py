@@ -2,24 +2,26 @@
 
 import socket
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
+from pathlib import Path
 from typing import Any
 from uuid import UUID
 
 import pytest
-from pydantic import SecretStr
+from pydantic import AnyHttpUrl, SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
 from application.ports.media import TitleMatch, WorkDetails
-from application.ports.searches import SearchRow
+from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
 from application.ports.waitlist import Offer, WaitEntry
 from application.waitlist.fulfil import FulfilWait
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
 from bootstrap.settings import Settings
+from bootstrap.worker import job_handlers
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 from domain.works.work import Work
@@ -28,6 +30,7 @@ from tests.support.clock import FakeClock
 from tests.support.messenger import FakeMessenger
 from tests.support.posters import FakePosters
 from tests.support.search import FakeCatalog
+from tests.support.search_rows import TOO_SLOW, checked, record
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
 scenarios("features/board_waitlist.feature")
@@ -44,10 +47,14 @@ class World:
     clock: FakeClock
     catalog: FakeCatalog
     channel: FakeMessenger
+    streamer: FakeStreamer
     response: Any = None
     entries: dict[str, UUID] = field(default_factory=dict)  # назва → id запису листа
     offers: dict[str, UUID] = field(default_factory=dict)  # назва → id пропозиції
     works: dict[str, UUID] = field(default_factory=dict)
+    searches: dict[str, UUID] = field(
+        default_factory=dict
+    )  # назва → id звичайного пошуку
     counter: int = 0
 
     def next_id(self) -> UUID:
@@ -69,6 +76,7 @@ def world(
     database_url: str,
     clock: FakeClock,
     catalog: FakeCatalog,
+    tmp_path: Path,
 ) -> Iterator[World]:
     # Зовнішні сервіси — фейки: мережі в BDD нема.
     streamer, downloads, channel = FakeStreamer(clock), FakeDownloads(), FakeMessenger()
@@ -85,13 +93,15 @@ def world(
         environment="test",
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
+        stream_base_url=AnyHttpUrl("http://192.168.1.20:8090"),
+        strm_dir=str(tmp_path / "strm"),
         chat_channel="telegram",
         telegram_bot_token=SecretStr("123456:bot-token-for-bdd"),
         telegram_chat_id="-1001234567890",
     )
     app = create_app(settings)
     with TestClient(app, base_url="http://192.168.1.20:8000") as client:
-        yield World(client, container_of(app), clock, catalog, channel)
+        yield World(client, container_of(app), clock, catalog, channel, streamer)
 
 
 def _row(res: str, source: str) -> SearchRow:
@@ -169,6 +179,47 @@ def waiting_series(world: World, title: str, season: int) -> None:
 def found(world: World, title: str, year: int, res: str, source: str) -> None:
     offer = Offer(id=world.next_id(), rows=(_row(res, source),))
     _save(world, title, year=year, offer=offer, tmdb_id=603)
+
+
+def _search_record() -> SearchRecord:
+    """Видача пошуку: «Українською» 4K ▶️, «Російською» 1080p ▶️, 1080p для скачування (рядок 2)."""
+    return record(
+        checked(res="2160p", langs="ukr", title="Matrix.1999.2160p.ukr"),
+        checked(
+            res="1080p", langs="ukr", advice=TOO_SLOW, title="Matrix.1999.1080p.ukr"
+        ),
+        checked(res="1080p", langs="rus", title="Matrix.1999.1080p.rus"),
+        languages=("uk", "ru"),
+    )
+
+
+@given(
+    parsers.parse('у листі очікування знайдено "{title}" {year:d} із видачею пошуку')
+)
+def found_with_search(world: World, title: str, year: int) -> None:
+    full = _search_record()
+    # Кнопки Telegram — лише перша роздача; видача пошуку повніша.
+    offer = Offer(id=world.next_id(), rows=(full.rows[0],), record=full)
+    _save(world, title, year=year, offer=offer, tmdb_id=603)
+
+
+@given(parsers.parse('той самий пошук "{title}" збережено як звичайний'))
+def same_search_saved(world: World, title: str) -> None:
+    search_id = world.next_id()
+    saved = replace(_search_record(), id=search_id, created_at=world.clock.now())
+
+    async def save() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.searches.save(saved)
+            await tx.commit()
+
+    world.call(save)
+    world.searches[title] = search_id
+
+
+@given("TorrServer не відповідає")
+def torrserver_down(world: World) -> None:
+    world.streamer.down = True
 
 
 @given(
@@ -345,6 +396,24 @@ def download(world: World, title: str) -> None:
 @when(parsers.parse('людина тисне «Стрімити» для "{title}" роздачу {number:d}'))
 def stream_number(world: World, title: str, number: int) -> None:
     _press(world, title, "stream", number)
+
+
+@when(parsers.parse('людина тисне «Скачати» для "{title}" роздачу {number:d}'))
+def download_number(world: World, title: str, number: int) -> None:
+    _press(world, title, "download", number)
+
+
+@when(parsers.parse('воркер виконує задачі "{kind}"'))
+def run_jobs(world: World, kind: str) -> None:
+    handlers = job_handlers(world.container)
+
+    async def work() -> None:
+        queue = PostgresJobQueue(world.container.engine, world.clock, only=(kind,))
+        while (job := await queue.claim("test")) is not None:
+            await handlers[job.kind](job.payload)
+            await queue.complete(job.id, attempt=job.attempts)
+
+    world.call(work)
 
 
 @when(parsers.parse('роздачу з листа для "{title}" додано'))
@@ -584,6 +653,70 @@ def _jobs(world: World, kind: str) -> list[dict[str, Any]]:
         return found_jobs
 
     return world.call(read)  # type: ignore[no-any-return]
+
+
+def _found_search(world: World) -> dict[str, Any]:
+    assert world.response.status_code == 200, world.response.text
+    card = world.response.json().get("found")
+    assert card is not None, world.response.text
+    search = card.get("search")
+    assert search is not None, f"картка знайденого без видачі пошуку: {card}"
+    assert isinstance(search, dict)
+    return search
+
+
+@then(parsers.parse('видача картки збігається з видачею звичайного пошуку "{title}"'))
+def card_like_search(world: World, title: str) -> None:
+    search = _found_search(world)
+    plain = world.client.get(f"/board/searches/{world.searches[title].hex}")
+    assert plain.status_code == 200, plain.text
+    body = plain.json()
+    assert search["groups"] == body["groups"]
+    assert search["best_download"] == body["best_download"]
+    assert search["notes"] == body["notes"]
+
+
+@then("у видачі картки дві групи й найкраще для скачування")
+def card_groups(world: World) -> None:
+    search = _found_search(world)
+    assert [g["heading"] for g in search["groups"]] == ["Українською", "Російською"]
+    assert search["best_download"]["n"] == 2
+
+
+@then('у черзі нема задач "stream" і "download"')
+def no_orders(world: World) -> None:
+    assert _jobs(world, "stream") == []
+    assert _jobs(world, "download") == []
+
+
+@then(parsers.parse('задача "{kind}" бере роздачу "{name}"'))
+def job_takes_row(world: World, kind: str, name: str) -> None:
+    (payload,) = _jobs(world, kind)
+
+    async def read() -> SearchRecord | None:
+        async with world.container.unit_of_work() as tx:
+            return await tx.searches.get(UUID(hex=payload["search_id"]))
+
+    saved = world.call(read)
+    assert saved is not None
+    assert [row.title for row in saved.rows] == [name]
+
+
+@then(
+    parsers.parse(
+        'у сповіщеннях є помилка додавання з причиною "{reason}" для картки "{title}"'
+    )
+)
+def failure_notice(world: World, reason: str, title: str) -> None:
+    response = world.client.get("/board/notifications")
+    assert response.status_code == 200, response.text
+    failed = [i for i in response.json()["items"] if i["kind"] == "add_failed"]
+    assert len(failed) == 1, response.text
+    assert reason in failed[0]["text"], failed[0]
+    assert failed[0]["link"] == {
+        "kind": "title",
+        "id": f"w-{world.entries[title].hex}",
+    }, failed[0]
 
 
 @then(parsers.parse('задача "{kind}" знає запис листа "{title}"'))
