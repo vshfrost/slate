@@ -84,6 +84,7 @@ from bootstrap.settings import Settings
 from domain.identity.channel import Channel
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.clock import SystemClock
+from infrastructure.concurrency import AsyncioConcurrently
 from infrastructure.db.engine import create_engine
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.ids import UuidGenerator
@@ -274,6 +275,7 @@ def build_container(settings: Settings) -> Container:
         profile=profile,
         queue=queue,
         owned=owned,
+        concurrently=AsyncioConcurrently(),
     )
     link_work = LinkWork(uow=unit_of_work, ids=UuidGenerator(), queue=queue)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None

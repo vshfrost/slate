@@ -3,7 +3,6 @@
 `DeliverSearch` надсилає результат, щойно є що радити, і доповнює те саме повідомлення, поки йдуть перевірки.
 """
 
-import asyncio
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -12,6 +11,7 @@ from uuid import UUID
 
 from application.download.space import SpaceLeft
 from application.ports.clock import Clock
+from application.ports.concurrency import Concurrently
 from application.ports.job_queue import JobAbandoned, JobQueue, JsonValue
 from application.ports.media import (
     CatalogUnavailable,
@@ -168,6 +168,7 @@ class RunSearch:
     profile: CurrentProfile
     queue: JobQueue
     owned: OwnedLookup
+    concurrently: Concurrently
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не шукає вдруге: готові висновки лишаються."""
@@ -332,17 +333,15 @@ class RunSearch:
             releases = await self.index.search(query)
         else:
             # Обидві назви одразу: другий запит не чекає відповіді першого (до 120 с).
-            first, second = await asyncio.gather(
-                self.index.search(query),
-                self.index.search(other),
-                return_exceptions=True,
+            first, second = await self.concurrently.settle(
+                self.index.search(query), self.index.search(other)
             )
-            if isinstance(first, BaseException):
+            if isinstance(first, Exception):
                 raise first
             releases = first
             if isinstance(second, IndexUnavailable):
                 notes.append(NO_SECOND_LANGUAGE)
-            elif isinstance(second, BaseException):
+            elif isinstance(second, Exception):
                 raise second
             else:
                 releases += second
