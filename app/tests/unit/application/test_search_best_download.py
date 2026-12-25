@@ -22,6 +22,12 @@ def test_best_download_outside_the_groups_is_a_numbered_line_with_a_button() -> 
     assert keyboard[0][1].args == {"search": record().id.hex, "n": 2}
 
 
+def test_best_download_already_in_a_group_is_not_repeated() -> None:
+    text, _ = replies.results(record(slow(res="2160p", hdr="HDR10")))
+    assert BEST not in text
+    assert "⬇️ скачати" in text
+
+
 def test_best_download_counts_the_remainder_not_only_the_limit() -> None:
     fits = slow(size=9)
     too_big = slow(res="2160p", hdr="HDR10", size=25)
