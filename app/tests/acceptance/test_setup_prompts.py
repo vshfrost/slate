@@ -6,7 +6,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from infrastructure.setup.keys import ESCAPE
 from infrastructure.setup.prompts import ConsolePrompter
 
-scenarios("features/setup_prompts.feature")
+scenarios("features/setup_prompts.feature", "features/setup_prompts_letters.feature")
 
 
 class Console:
