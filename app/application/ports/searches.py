@@ -97,6 +97,7 @@ class SearchRecord:
         False  # `space_left` — справжній залишок, а не лише повний ліміт
     )
     shown: str = ""  # відбиток того, що зараз у повідомленні; збігся — правити не треба
+    addressed: bool = False  # автору вже сказано, що пошук завершено: у результаті чи окремим повідомленням
 
 
 class SearchRepository(Protocol):
