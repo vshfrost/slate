@@ -1,6 +1,7 @@
 """Пошук для борди: ті самі групи, відбір і поради, що в чаті, з відзнаками й швидкістю. Чисті функції.
 
 Роздачі, що не потрапили в жодну групу, у відповіді немає; лише «найкраще для скачування» може бути поза групами.
+Рядок про місце в групі — той самий, що в чаті; залишок місця береться з запису пошуку (`space_left`).
 
 Лінка роздачі, трекера й hash у відповідь не йдуть.
 """
@@ -13,8 +14,6 @@ from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from application.search import replies
 from application.search.owned import Owned
 from domain.identity.access import Action
-from domain.releases.quality_sort import is_quality
-from domain.settings.values import DEFAULT_MIN_QUALITY
 
 type Status = Literal["searching", "checking", "ready", "failed", "expired"]
 
@@ -54,6 +53,7 @@ class RowView:
 class GroupView:
     heading: str
     rows: tuple[RowView, ...]
+    space_line: str | None  # краща роздача мови не влазить: «Є 4K …, бракує місця: …»
 
 
 @dataclass(frozen=True, slots=True)
@@ -83,24 +83,6 @@ def status_of(record: SearchRecord, now: datetime) -> Status:
     if any(not row.check for row in record.rows):
         return "checking"
     return "ready"
-
-
-def best_download_index(
-    rows: tuple[SearchRow, ...], min_quality: str = DEFAULT_MIN_QUALITY
-) -> int | None:
-    """Найякісніша роздача з порадою «скачати», що влізе на диск, серед усіх мов; найкращі першими."""
-    best: int | None = None
-    for index, row in enumerate(rows):
-        if row.unwanted or not (
-            "скачати" in row.advice
-            and is_quality(row, min_quality)
-            and replies.is_checked(row)
-            and replies.can_download(row)
-        ):
-            continue
-        if best is None or replies.quality_rank(row) > replies.quality_rank(rows[best]):
-            best = index
-    return best
 
 
 def advised(row: SearchRow) -> Action | None:
@@ -169,8 +151,8 @@ def view_of(
     """Усе, що показує вікно пошуку; після закінчення строку — лише текст."""
     rows = () if status == "expired" else record.rows
     shown = replace(record, rows=rows)
-    best = best_download_index(rows, record.min_quality)
     layout = replies.build_layout(shown)
+    best = replies.best_download_index(shown)
 
     def one(entry: replies.Entry) -> RowView:
         return _row(
@@ -191,14 +173,22 @@ def view_of(
         checked=sum(bool(row.check) for row in rows),
         total=len(rows),
         message=_message(
-            record, status, has_view=bool(layout.picks) or best is not None
+            record,
+            status,
+            has_view=bool(layout.buttons) or any(i is not None for i in layout.tight),
         ),
         notes=() if status == "expired" else record.notes,
         on_tv=on_tv and status != "expired",
         groups=tuple(
-            GroupView(heading, tuple(one(entry) for entry in entries))
-            for heading, entries in layout.groups
-            if entries
+            GroupView(
+                heading,
+                tuple(one(entry) for entry in entries),
+                None if tight is None else replies.space_line(shown, rows[tight]),
+            )
+            for (heading, entries), tight in zip(
+                layout.groups, layout.tight, strict=True
+            )
+            if entries or tight is not None
         ),
         best_download=(
             None

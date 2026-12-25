@@ -140,7 +140,7 @@ class DeliverSearch:
                     await tx.searches.save(replace(record, shown=shown))
                     await tx.commit()
                 return
-            if replies.is_checking(record) and not replies.build_layout(record).picks:
+            if replies.is_checking(record) and not replies.build_layout(record).buttons:
                 return
             sent = await self.messenger.send(
                 OutgoingMessage(

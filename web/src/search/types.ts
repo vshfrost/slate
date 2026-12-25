@@ -20,7 +20,7 @@ export type Row = {
   ua: boolean;
 };
 
-export type Group = { heading: string; rows: Row[] };
+export type Group = { heading: string; rows: Row[]; space_line?: string | null };
 
 export type Status = "searching" | "checking" | "ready" | "failed" | "expired";
 
