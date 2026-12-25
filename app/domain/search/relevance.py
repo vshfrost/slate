@@ -187,6 +187,11 @@ def _overlaps(first: _Name, second: _Name) -> bool:
     return first.words[:length] == second.words[:length]
 
 
+def _digit_fragment(alias: _Name, name: _Name) -> bool:
+    """Назва роздачі — лише цифри й коротша за назву твору («[12]», «(12.12.2025)»): не початок назви."""
+    return len(alias.words) < len(name.words) and all(w.isdigit() for w in alias.words)
+
+
 def _other_part(first: _Name, second: _Name) -> bool:
     return (
         _overlaps(first, second)
@@ -209,7 +214,9 @@ def _by_name(
     strict = sure or (asked is not None and asked.part is not None)
     if strict and any(_other_part(a, n) for a in aliases for n in names):
         return "other"
-    overlaps = any(_overlaps(a, n) for a in aliases for n in names)
+    overlaps = any(
+        _overlaps(a, n) and not _digit_fragment(a, n) for a in aliases for n in names
+    )
     return "doubt" if overlaps else "other"
 
 
