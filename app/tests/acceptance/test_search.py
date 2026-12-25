@@ -123,6 +123,7 @@ scenarios(
     "features/search_original_wikidata.feature",
     "features/search_original_group.feature",
     "features/search_tvmaze.feature",
+    "features/search_romaji.feature",
     "features/search_messages.feature",
     "features/search_failures.feature",
     "features/file_check.feature",
@@ -825,6 +826,15 @@ def tvmaze_announced(tvmaze: FakeTvmaze, show_id: int, season: int) -> None:
 )
 def tvmaze_runtime(tvmaze: FakeTvmaze, show_id: int, minutes: int) -> None:
     _show(tvmaze, show_id).average_runtime = minutes
+
+
+@given(
+    parsers.parse(
+        'у TVmaze серіал {show_id:d} має назву "{name}" з країною "{country}"'
+    )
+)
+def tvmaze_aka(tvmaze: FakeTvmaze, show_id: int, name: str, country: str) -> None:
+    _show(tvmaze, show_id).akas.append((name, country))
 
 
 @given("TVmaze не відповідає")
