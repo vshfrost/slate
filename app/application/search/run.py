@@ -132,16 +132,26 @@ class DeliverSearch:
             title = replies.results_title(record)
             text, buttons = replies.results(record)
             shown = _fingerprint(title, text, buttons)
+            # Звертання лише до автора з чату, і лише коли пошук завершено: правки Telegram не сповіщає.
+            author = None if record.channel is Channel.BOARD else record.user_id
+            done = not replies.is_checking(record)
             if record.message_id:
                 if record.shown != shown:
                     await self.messenger.edit(
                         SentMessage(record.message_id),
                         MessageEdit(title=title, text=text, buttons=buttons),
                     )
-                    await tx.searches.save(replace(record, shown=shown))
+                    record = replace(record, shown=shown)
+                    await tx.searches.save(record)
+                    await tx.commit()
+                if done and author is not None and not record.addressed:
+                    await self.messenger.send(
+                        replies.search_done(record, record.message_id)
+                    )
+                    await tx.searches.save(replace(record, addressed=True))
                     await tx.commit()
                 return
-            if replies.is_checking(record) and not replies.build_layout(record).buttons:
+            if not done and not replies.build_layout(record).buttons:
                 return
             sent = await self.messenger.send(
                 OutgoingMessage(
@@ -149,13 +159,19 @@ class DeliverSearch:
                     text=text,
                     buttons=buttons,
                     image=None if record.match is None else record.match.poster,
-                    # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
-                    mention=None if record.channel is Channel.BOARD else record.user_id,
+                    mention=author if done else None,
                     subject=Subject(SubjectKind.SEARCH, record.id.hex),
                     notice=NoticeKind.SEARCH_READY,
                 )
             )
-            await tx.searches.save(replace(record, message_id=sent.id, shown=shown))
+            await tx.searches.save(
+                replace(
+                    record,
+                    message_id=sent.id,
+                    shown=shown,
+                    addressed=done and author is not None,
+                )
+            )
             await tx.commit()
 
 
@@ -190,10 +206,10 @@ class RunSearch:
                     channel,
                 )
             except IndexUnavailable:
-                await self._fail(query, INDEX_DOWN, search_id, channel)
+                await self._fail(query, INDEX_DOWN, search_id, channel, author)
                 return
             except Exception as error:
-                await self._fail(query, SEARCH_FAILED, search_id, channel)
+                await self._fail(query, SEARCH_FAILED, search_id, channel, author)
                 # Людині вже відповіли: повтор надіслав би помилку ще раз.
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
         # Перевірки, що вже стоять у черзі, ключ не задвоїть: і після першого результату пошук іде далі.
@@ -299,12 +315,18 @@ class RunSearch:
             return WorkDetails()
 
     async def _fail(
-        self, query: str, reason: str, search_id: UUID, channel: Channel | None
+        self,
+        query: str,
+        reason: str,
+        search_id: UUID,
+        channel: Channel | None,
+        author: JsonValue,
     ) -> None:
-        """Людині відповідь: у чат — повідомлення, на борді — текст у самому пошуку."""
+        """Людині відповідь: у чат — повідомлення зі зверненням до автора, на борді — текст у самому пошуку."""
         if channel is not Channel.BOARD:
+            mention = None if author is None else UserId.parse(str(author))
             await self.messenger.send(
-                replies.search_failed(query, reason, search_id.hex)
+                replies.search_failed(query, reason, search_id.hex, mention)
             )
             return
         async with self.uow() as tx:

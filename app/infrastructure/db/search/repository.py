@@ -52,6 +52,7 @@ class SqlAlchemySearchRepository:
                     "space_left": record.space_left,
                     "space_counted": record.space_counted,
                     "shown": record.shown,
+                    "addressed": record.addressed,
                 },
             )
         )
@@ -91,4 +92,5 @@ class SqlAlchemySearchRepository:
             space_left=row.data.get("space_left"),
             space_counted=row.data.get("space_counted", False),
             shown=row.data.get("shown", ""),
+            addressed=row.data.get("addressed", False),
         )
