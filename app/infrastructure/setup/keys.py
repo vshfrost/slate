@@ -1,5 +1,6 @@
 """Відповідь «так/ні» з клавіатури: Esc — окрема клавіша, а не початок послідовності стрілки."""
 
+import contextlib
 import os
 import select
 import sys
@@ -109,4 +110,6 @@ def read_answer(
         shown.flush()
         return _read_keys(fd, shown)
     finally:
-        termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+        # Термінал закрито (обрив зв'язку) — відновлювати вже нічого.
+        with contextlib.suppress(termios.error):
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
