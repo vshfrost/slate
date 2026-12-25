@@ -3,6 +3,7 @@
 import pytest
 from pytest_bdd import given, parsers, scenarios, then, when
 
+from infrastructure.setup.keys import ESCAPE
 from infrastructure.setup.prompts import ConsolePrompter
 
 scenarios("features/setup_prompts.feature")
@@ -35,14 +36,19 @@ def presses_enter(console: Console) -> None:
     console.inputs = [""]
 
 
+@given("людина натискає Esc")
+def presses_escape(console: Console) -> None:
+    console.inputs = [ESCAPE]
+
+
 @given(parsers.parse('людина вводить "{text}"'))
 def types(console: Console, text: str) -> None:
-    console.inputs = [text]
+    console.inputs = [text.replace("\\x1b", ESCAPE)]
 
 
 @given(parsers.parse('людина вводить спершу "{first}", потім "{second}"'))
 def types_twice(console: Console, first: str, second: str) -> None:
-    console.inputs = [first, second]
+    console.inputs = [first.replace("\\x1b", ESCAPE), second]
 
 
 @when(
@@ -50,7 +56,10 @@ def types_twice(console: Console, first: str, second: str) -> None:
 )
 def asks(console: Console, text: str, default: str) -> None:
     prompter = ConsolePrompter(
-        read=console.read, read_secret=console.secret, write=console.said.append
+        read=console.read,
+        read_secret=console.secret,
+        write=console.said.append,
+        read_yes_no=console.read,
     )
     console.answer = prompter.confirm("test:question", text, default=default == "так")
 
@@ -66,6 +75,17 @@ def answer_is(console: Console, answer: str) -> None:
     assert console.answer is (answer == "так")
 
 
-@then("майстер нагадав, що відповідь «так» або «ні»")
-def reminded(console: Console) -> None:
-    assert console.said == ["Відповідь «так» або «ні»."]
+@then("майстер пояснив, що вводити")
+def explained(console: Console) -> None:
+    assert console.said
+    assert set(console.said) == {"Відповідайте y (чи Enter) — так, n (чи Esc) — ні."}
+
+
+@then("питання поставлено один раз")
+def asked_once(console: Console) -> None:
+    assert len(console.questions) == 1
+
+
+@then("питання поставлено двічі")
+def asked_twice(console: Console) -> None:
+    assert len(console.questions) == 2

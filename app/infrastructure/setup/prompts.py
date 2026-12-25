@@ -15,6 +15,7 @@ class ConsolePrompter:
         read: Callable[[str], str],
         read_secret: Callable[[str], str],
         write: Callable[[str], None],
+        read_yes_no: Callable[[str], str] | None = None,
     ) -> None:
         self._read = read
         self._read_secret = read_secret
