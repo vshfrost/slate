@@ -3,6 +3,7 @@
 `DeliverSearch` надсилає результат, щойно є що радити, і доповнює те саме повідомлення, поки йдуть перевірки.
 """
 
+import asyncio
 import hashlib
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, replace
@@ -325,14 +326,26 @@ class RunSearch:
         catalog_down: bool = False,
     ) -> Found:
         """Prowlarr двома мовами → порада; `IndexUnavailable` — головний запит не вдався."""
-        releases = await self.index.search(query)
         notes: list[str] = []
         other = _other_query(match, title, year)
-        if other is not None:
-            try:
-                releases += await self.index.search(other)
-            except IndexUnavailable:
+        if other is None:
+            releases = await self.index.search(query)
+        else:
+            # Обидві назви одразу: другий запит не чекає відповіді першого (до 120 с).
+            first, second = await asyncio.gather(
+                self.index.search(query),
+                self.index.search(other),
+                return_exceptions=True,
+            )
+            if isinstance(first, BaseException):
+                raise first
+            releases = first
+            if isinstance(second, IndexUnavailable):
                 notes.append(NO_SECOND_LANGUAGE)
+            elif isinstance(second, BaseException):
+                raise second
+            else:
+                releases += second
 
         profile = await self.profile.current()
         releases, trailers = merge_releases(releases)
