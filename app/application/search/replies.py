@@ -489,6 +489,20 @@ def _closed(record: SearchRecord) -> set[str]:
     return closed
 
 
+def streams_in_4k(record: SearchRecord) -> set[str]:
+    """Мови зі списку, що мають ▶️ у 4K."""
+    groups = language_groups(
+        [_candidate(record, row) for row in record.rows], record.languages
+    )
+    return {
+        code
+        for group in groups
+        if group.stream is not None
+        and record.rows[group.stream].res == _4K
+        and (code := short_language(group.language)) is not None
+    }
+
+
 def is_settled(record: SearchRecord) -> bool:
     """Кожна мова зі списку закрита: кращого вже не буде, решту роздач можна не перевіряти."""
     return bool(record.languages) and _closed(record) == set(record.languages)

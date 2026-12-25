@@ -460,6 +460,12 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             queue=queue,
             crashed=lambda error: logger.warning("Перевірка роздачі впала: %s", error),
+            retried=lambda language, tried, succeeded: logger.info(
+                "Друга спроба для 4K: мова %s, повторів %d, вдалося %d",
+                language,
+                tried,
+                succeeded,
+            ),
         ),
         deliver_search=DeliverSearch(
             uow=unit_of_work,
