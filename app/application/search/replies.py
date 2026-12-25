@@ -22,7 +22,7 @@ from application.search.language_picks import (
 )
 from domain.identity.access import Action
 from domain.releases.file_check import Verdict
-from domain.releases.quality_sort import is_wanted
+from domain.releases.quality_sort import is_quality, is_wanted
 from domain.releases.release_parse import ParsedRelease
 from domain.search.check_order import stream_estimate
 from domain.search.title_languages import listed_languages
@@ -276,22 +276,46 @@ class Layout:
     tight: tuple[int | None, ...] = ()
     # Для кожної групи: усі 4K мови перевірено, а для стріму жодної нема.
     no_4k: tuple[bool, ...] = ()
+    # «Найкраще для скачування», якого нема в жодній групі: окремий рядок з кнопкою.
+    best: Entry | None = None
 
     @property
     def picks(self) -> list[Entry]:
+        """Рядки груп за мовами."""
         return [entry for _, entries in self.groups for entry in entries]
 
+    @property
+    def buttons(self) -> list[Entry]:
+        """Усе, що має кнопку: рядки груп і «найкраще для скачування»."""
+        return self.picks if self.best is None else [*self.picks, self.best]
 
-def _trimmed(groups: list[Group]) -> list[Group]:
-    """Не влізає в кнопки: спершу ⬇️ з кінця, далі мови з кінця."""
+
+def best_download_index(record: SearchRecord) -> int | None:
+    """Найякісніша роздача з порадою «скачати», що влізе в залишок місця, серед усіх мов."""
+    best: int | None = None
+    for index, row in enumerate(record.rows):
+        if row.unwanted or not (
+            "скачати" in row.advice
+            and is_quality(row, record.min_quality)
+            and is_checked(row)
+            and can_download(row, record.space_left)
+        ):
+            continue
+        if best is None or quality_rank(row) > quality_rank(record.rows[best]):
+            best = index
+    return best
+
+
+def _trimmed(groups: list[Group], room: int = MAX_PICKS) -> list[Group]:
+    """Не влізає в кнопки (`room`): спершу ⬇️ з кінця, далі мови з кінця."""
 
     def lines() -> int:
         return sum((g.stream is not None) + (g.download is not None) for g in groups)
 
     for i in reversed(range(len(groups))):
-        if lines() > MAX_PICKS and groups[i].download is not None:
+        if lines() > room and groups[i].download is not None:
             groups[i] = replace(groups[i], download=None)
-    while lines() > MAX_PICKS:
+    while lines() > room:
         groups.pop()
     return [
         g
@@ -300,12 +324,26 @@ def _trimmed(groups: list[Group]) -> list[Group]:
     ]
 
 
-def build_layout(record: SearchRecord) -> Layout:
-    groups = _trimmed(
+def _shown_groups(record: SearchRecord, room: int) -> list[Group]:
+    return _trimmed(
         language_groups(
             [_candidate(record, row) for row in record.rows], record.languages
-        )
+        ),
+        room,
     )
+
+
+def _picked(groups: Sequence[Group]) -> set[int | None]:
+    return {i for g in groups for i in (g.stream, g.download)}
+
+
+def build_layout(record: SearchRecord) -> Layout:
+    groups = _shown_groups(record, MAX_PICKS)
+    best = best_download_index(record)
+    if best is not None and best not in _picked(groups):
+        # Рядок «найкраще для скачування» теж має кнопку: лишаємо їй місце.
+        groups = _shown_groups(record, MAX_PICKS - 1)
+    outside = best is not None and best not in _picked(groups)
     number = 0
     shown = []
     for group in groups:
@@ -323,10 +361,14 @@ def build_layout(record: SearchRecord) -> Layout:
         tuple(shown),
         tuple(group.oversized for group in groups),
         tuple(_no_4k_stream(record, group) for group in groups),
+        Entry(number + 1, best, DOWNLOAD_MARK)
+        if outside and best is not None
+        else None,
     )
 
 
 NO_4K_STREAM = "4K для стріму нема"
+BEST_DOWNLOAD = "найкраще для скачування"
 
 
 def _no_4k_stream(record: SearchRecord, group: Group) -> bool:
@@ -448,7 +490,12 @@ def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
 
     def line(entry: Entry) -> str:
         row = record.rows[entry.index]
-        tip = row.advice.split(" ", 1)[1] if entry.mark == STREAM_MARK else "скачати"
+        if entry is layout.best:
+            tip = BEST_DOWNLOAD
+        else:
+            tip = (
+                row.advice.split(" ", 1)[1] if entry.mark == STREAM_MARK else "скачати"
+            )
         text = f"{entry.number}. {screen_text(row)} · {entry.mark} {tip}"
         return f"{text}\n{_name(row.title, width)}" if width and row.doubt else text
 
@@ -469,6 +516,8 @@ def _text(record: SearchRecord, layout: Layout, width: int | None) -> str:
             layout.groups, layout.tight, layout.no_4k, strict=True
         )
     ]
+    if layout.best is not None:
+        blocks.append([line(layout.best)])
     if not blocks:
         blocks = [[nothing_shown(record)]]
     return _joined((*blocks, tail))
@@ -506,7 +555,7 @@ def nothing_shown(record: SearchRecord) -> str:
 def results(record: SearchRecord) -> tuple[str, Keyboard]:
     """Текст і кнопки видачі: лише групи за мовами; решту роздач не показуємо."""
     layout = build_layout(record)
-    entries = layout.picks
+    entries = layout.buttons
     text = _text(record, layout, None)
     doubtful = sum(record.rows[e.index].doubt for e in entries)
     if doubtful:

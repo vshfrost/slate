@@ -313,6 +313,9 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         ids=UuidGenerator(),
     )
+    search_space = SpaceLeft(
+        viewing=unit_of_work, downloads=qbittorrent, profile=profile
+    )
     search_clicks = SearchClicks(
         uow=unit_of_work,
         messenger=messenger,
@@ -446,6 +449,7 @@ def build_container(settings: Settings) -> Container:
             owned=owned,
             clicks=search_clicks,
             waiting=add_to_waitlist,
+            space=search_space,
         ),
         search_check=SearchCheck(
             uow=unit_of_work,
@@ -458,9 +462,7 @@ def build_container(settings: Settings) -> Container:
         deliver_search=DeliverSearch(
             uow=unit_of_work,
             messenger=messenger,
-            space=SpaceLeft(
-                viewing=unit_of_work, downloads=qbittorrent, profile=profile
-            ),
+            space=search_space,
         ),
         stream_release=StreamRelease(
             searches=unit_of_work,

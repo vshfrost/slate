@@ -1,10 +1,11 @@
 """Пошук з борди: запуск, стан, дії з рядком і «Чекати». Результат той самий, що й у чаті, лише без кнопок."""
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal, Protocol
 from uuid import UUID
 
+from application.download.space import SpaceLeft
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue
@@ -57,6 +58,7 @@ class SearchDesk:
     owned: OwnedLookup
     clicks: SearchClicks
     waiting: AddToWaitlist
+    space: SpaceLeft | None = None
 
     async def start(self, text: str, user_id: UserId) -> UUID:
         """Записує пошук і ставить задачу: трекерів питає воркер, а не людина, що друкує."""
@@ -97,9 +99,17 @@ class SearchDesk:
         if status in ("ready", "checking"):
             owned = await self.owned.snapshot()
             on_tv = await self._on_tv(record, owned)
+            record = await self._with_space(record)
         else:
             owned, on_tv = Owned(frozenset(), {}), False
         return board_view.view_of(record, status=status, owned=owned, on_tv=on_tv)
+
+    async def _with_space(self, record: SearchRecord) -> SearchRecord:
+        """Залишок місця рахується при читанні, як у чаті при надсиланні результату."""
+        if self.space is None:
+            return record
+        left, counted = await self.space.for_search()
+        return replace(record, space_left=left, space_counted=counted)
 
     async def add(
         self,
