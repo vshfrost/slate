@@ -3,7 +3,7 @@
 Посилань тут нема. Назву роздачі видача показує лише при сумнівному збігу; повна — у питанні про роздачу.
 """
 
-from collections.abc import Sequence
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass, replace
 
 from application.chat.commands import FIND_BUTTON
@@ -362,12 +362,15 @@ def _studios(
     return shown, budget
 
 
-def build_layout(record: SearchRecord) -> Layout:
+def build_layout(record: SearchRecord, only: Collection[str] | None = None) -> Layout:
+    """Групи видачі; `only` — лише ці мови (короткі коди) і без «найкращого для скачування» (лист очікування)."""
     groups = _shown_groups(record, MAX_PICKS)
-    best = best_download_index(record)
+    best = None if only is not None else best_download_index(record)
     if best is not None and best not in _picked(groups):
         # Рядок «найкраще для скачування» теж має кнопку: лишаємо їй місце.
         groups = _shown_groups(record, MAX_PICKS - 1)
+    if only is not None:
+        groups = [g for g in groups if short_language(g.language) in only]
     outside = best is not None and best not in _picked(groups)
     number = 0
     budget = STUDIO_BUDGET
@@ -503,6 +506,19 @@ def streams_in_4k(record: SearchRecord) -> set[str]:
     }
 
 
+def stream_places(record: SearchRecord) -> dict[str, int]:
+    """Мова зі списку (короткий код) → місце її ▶️ в `record.rows`; мови без ▶️ тут нема."""
+    groups = language_groups(
+        [_candidate(record, row) for row in record.rows], record.languages
+    )
+    return {
+        code: group.stream
+        for group in groups
+        if group.stream is not None
+        and (code := short_language(group.language)) is not None
+    }
+
+
 def is_settled(record: SearchRecord) -> bool:
     """Кожна мова зі списку закрита: кращого вже не буде, решту роздач можна не перевіряти."""
     return bool(record.languages) and _closed(record) == set(record.languages)
@@ -609,14 +625,17 @@ def nothing_shown(record: SearchRecord) -> str:
 def results(record: SearchRecord) -> tuple[str, Keyboard]:
     """Текст і кнопки видачі: лише групи за мовами; решту роздач не показуємо."""
     layout = build_layout(record)
-    entries = layout.buttons
+    return layout_text(record, layout), _keyboard(record, layout.buttons)
+
+
+def layout_text(record: SearchRecord, layout: Layout) -> str:
+    """Текст групи за мовами; назви сумнівних роздач ділять місце, що лишилось у підписі."""
     text = _text(record, layout, None)
-    doubtful = sum(record.rows[e.index].doubt for e in entries)
+    doubtful = sum(record.rows[e.index].doubt for e in layout.buttons)
     if doubtful:
-        # Місце, що лишилось у підписі, ділимо між назвами сумнівних роздач.
         room = MAX_CAPTION - len(results_title(record)) - len(text)
         text = _text(record, layout, max(MIN_NAME, room // doubtful - 1))
-    return text, _keyboard(record, entries)
+    return text
 
 
 def _keyboard(record: SearchRecord, entries: Sequence[Entry]) -> Keyboard:
