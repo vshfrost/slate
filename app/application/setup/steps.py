@@ -35,7 +35,7 @@ from application.ports.setup import (
 )
 from application.setup import qbittorrent_conf, webhook
 from application.setup.trackers import add_account_trackers, choose_trackers
-from application.setup.tv_access import ensure_tv, setup_block
+from application.setup.tv_access import TV_USER, ensure_tv, setup_block
 from application.setup.wizard import SetupError, Step, StepContext, Validator
 
 LAN_IP = "SLATE_LAN_IP"
@@ -867,6 +867,13 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
             ctx.say(f"Додано бібліотеку «{name}» на {path}")
         key = jellyfin.api_key(url, token, _JELLYFIN_APP)
         tv_password = ensure_tv(jellyfin, url, token, new_pin)
+        try:
+            jellyfin.group_libraries(url, token, TV_USER, LIBRARY_NAMES)
+        except SetupError:
+            ctx.say(
+                f"Не вдалося ввімкнути групування розділів для {TV_USER}: Jellyfin не прийняв налаштування. "
+                "Решту кроку виконано; повтори: slate setup jellyfin"
+            )
         ctx.save({JELLYFIN_URL: url, JELLYFIN_API_KEY: key, **saved})
         ctx.say(f"Ключ API для slate записано в налаштування ({JELLYFIN_API_KEY}).")
         handoff.admin_saved = bool(saved)

@@ -1,6 +1,6 @@
 """Порти майстра `slate setup`: розмова з людиною, файл налаштувань, мережа, теки, фаєрвол."""
 
-from collections.abc import Callable, Mapping, Sequence
+from collections.abc import Callable, Collection, Mapping, Sequence
 from dataclasses import dataclass
 from typing import Any, Protocol
 
@@ -305,6 +305,16 @@ class JellyfinServers(Protocol):
 
     def set_user_password(self, url: str, token: str, name: str, password: str) -> None:
         """Новий пароль користувача (старий перестає діяти). Користувача нема → `SetupError`."""
+        ...
+
+    def group_libraries(
+        self, url: str, token: str, name: str, libraries: Collection[str]
+    ) -> None:
+        """Вмикає в користувача `name` вбудоване групування Jellyfin для бібліотек із назвами `libraries`.
+
+        Решта його налаштувань і вже згруповані бібліотеки лишаються; усе згруповано → нічого не пишеться.
+        Користувача нема чи Jellyfin не прийняв → `SetupError`.
+        """
         ...
 
 
