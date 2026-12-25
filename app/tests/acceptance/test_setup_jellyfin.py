@@ -191,3 +191,169 @@ def stopped_unavailable(session: Session) -> None:
     assert isinstance(session.error, SetupError)
     assert "Jellyfin" in str(session.error)
     assert "недоступний" in str(session.error)
+
+
+SLATE_LIBRARIES = (
+    "Фільми",
+    "Серіали",
+    "Фільми (.strm)",
+    "Серіали (.strm)",
+    "Фільми (скачані)",
+    "Серіали (скачані)",
+)
+OWN_SETTINGS = {
+    "AudioLanguagePreference": "ukr",
+    "SubtitleLanguagePreference": "eng",
+    "SubtitleMode": "Always",
+    "PlayDefaultAudioTrack": False,
+    "GroupedFolders": [],
+    "OrderedViews": ["view-b", "view-a"],
+}
+
+
+@pytest.fixture
+def library_snapshot() -> dict[str, dict[str, object]]:
+    return {}
+
+
+def _grouped(jellyfin: FakeJellyfinServer, name: str) -> list[str]:
+    return list(jellyfin.users[name]["Configuration"]["GroupedFolders"])
+
+
+@given("у Jellyfin вже є всі шість бібліотек slate")
+def all_libraries_exist(
+    jellyfin: FakeJellyfinServer,
+    tmp_path: Path,
+    library_snapshot: dict[str, dict[str, object]],
+) -> None:
+    for index, name in enumerate(SLATE_LIBRARIES):
+        root = ("media", "strm", "downloads")[index // 2]
+        sub = "movies" if index % 2 == 0 else "shows"
+        (tmp_path / root / sub).mkdir(parents=True, exist_ok=True)
+        jellyfin.libraries[name] = {
+            "kind": "movies" if index % 2 == 0 else "tvshows",
+            "paths": [f"{tmp_path}/{root}/{sub}"],
+        }
+    library_snapshot.update(
+        {name: dict(library) for name, library in jellyfin.libraries.items()}
+    )
+
+
+@given(
+    parsers.parse(
+        'у Jellyfin є користувач "{name}" з паролем "{password}" без групування'
+    )
+)
+def plain_user(jellyfin: FakeJellyfinServer, name: str, password: str) -> None:
+    jellyfin.add_plain_user(name, password)
+
+
+@given(
+    parsers.parse(
+        'у Jellyfin є користувач "{name}" з паролем "{password}" і своїми налаштуваннями'
+    )
+)
+def user_with_settings(jellyfin: FakeJellyfinServer, name: str, password: str) -> None:
+    jellyfin.add_plain_user(name, password, OWN_SETTINGS)
+
+
+@given(parsers.parse('у Jellyfin є власні бібліотеки людини "{first}" і "{second}"'))
+def own_libraries(
+    jellyfin: FakeJellyfinServer, tmp_path: Path, first: str, second: str
+) -> None:
+    for name in (first, second):
+        jellyfin.libraries[name] = {"kind": "movies", "paths": [f"{tmp_path}/{name}"]}
+
+
+@given(parsers.parse('користувач "{name}" уже групує власну бібліотеку "{library}"'))
+def user_groups_own(jellyfin: FakeJellyfinServer, name: str, library: str) -> None:
+    jellyfin.add_plain_user(
+        name,
+        "111111",
+        {**OWN_SETTINGS, "GroupedFolders": [jellyfin.item_id(library)]},
+    )
+
+
+@given("Jellyfin не приймає налаштування користувачів")
+def refuses_configuration(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.fail_user_configuration = True
+
+
+@given("Jellyfin старіший: налаштування й пароль за адресою з id користувача")
+def legacy_routes(jellyfin: FakeJellyfinServer) -> None:
+    jellyfin.legacy_password_route = True
+
+
+@then(parsers.parse('у користувача "{name}" згруповано рівно шість бібліотек slate'))
+def grouped_six(session: Session, jellyfin: FakeJellyfinServer, name: str) -> None:
+    assert session.error is None, session.error
+    assert sorted(_grouped(jellyfin, name)) == sorted(
+        jellyfin.item_id(library) for library in SLATE_LIBRARIES
+    )
+
+
+@then(
+    parsers.parse(
+        'у користувача "{name}" згруповано шість бібліотек slate і власну "{own}"'
+    )
+)
+def grouped_six_and_own(
+    session: Session, jellyfin: FakeJellyfinServer, name: str, own: str
+) -> None:
+    assert session.error is None, session.error
+    assert sorted(_grouped(jellyfin, name)) == sorted(
+        [
+            *(jellyfin.item_id(library) for library in SLATE_LIBRARIES),
+            jellyfin.item_id(own),
+        ]
+    )
+
+
+@then(parsers.parse('власна бібліотека "{own}" у користувача "{name}" не згрупована'))
+def own_not_grouped(jellyfin: FakeJellyfinServer, own: str, name: str) -> None:
+    assert jellyfin.item_id(own) not in _grouped(jellyfin, name)
+
+
+@then("бібліотеки Jellyfin не змінились")
+def libraries_unchanged(
+    jellyfin: FakeJellyfinServer, library_snapshot: dict[str, dict[str, object]]
+) -> None:
+    assert jellyfin.libraries == library_snapshot
+    assert "POST /Library/VirtualFolders" not in jellyfin.calls
+
+
+@then(parsers.parse('пароль користувача "{name}" лишився "{password}"'))
+def password_kept(jellyfin: FakeJellyfinServer, name: str, password: str) -> None:
+    assert jellyfin.can_sign_in(name, password)
+
+
+@then(parsers.parse('налаштування користувача "{name}" записано рівно {count:d} раз'))
+def written_times(jellyfin: FakeJellyfinServer, name: str, count: int) -> None:
+    assert jellyfin.configuration_posts.count(name) == count
+
+
+@then(parsers.parse('решта налаштувань користувача "{name}" не змінилась'))
+def rest_kept(jellyfin: FakeJellyfinServer, name: str) -> None:
+    current = dict(jellyfin.users[name]["Configuration"])
+    current.pop("GroupedFolders")
+    expected = {k: v for k, v in OWN_SETTINGS.items() if k != "GroupedFolders"}
+    assert current == expected
+
+
+@then(parsers.parse('налаштування користувача "{name}" не змінились'))
+def configuration_unchanged(jellyfin: FakeJellyfinServer, name: str) -> None:
+    assert (
+        jellyfin.users[name]["Configuration"] == jellyfin.initial_configurations[name]
+    )
+    assert name not in jellyfin.configuration_posts
+
+
+@then('налаштування записано лише користувачу "tv"')
+def only_tv_written(jellyfin: FakeJellyfinServer) -> None:
+    assert jellyfin.configuration_posts
+    assert set(jellyfin.configuration_posts) == {"tv"}
+
+
+@then(parsers.parse('у Jellyfin є користувач "{name}"'))
+def user_exists(jellyfin: FakeJellyfinServer, name: str) -> None:
+    assert name in jellyfin.users

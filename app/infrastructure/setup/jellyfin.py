@@ -5,7 +5,7 @@ import json
 import urllib.error
 import urllib.parse
 import urllib.request
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Collection, Mapping
 from http import HTTPStatus
 from typing import Any
 
@@ -139,6 +139,11 @@ class JellyfinApi:
                     body=body,
                     token=token,
                 )
+
+    def group_libraries(
+        self, url: str, token: str, name: str, libraries: Collection[str]
+    ) -> None:
+        raise NotImplementedError
 
     def _users(self, url: str, token: str) -> list[tuple[str, str]]:
         try:

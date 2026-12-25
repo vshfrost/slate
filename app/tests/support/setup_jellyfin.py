@@ -1,5 +1,6 @@
 """Фейковий Jellyfin для майстра `slate setup`: стартовий майстер, вхід адміна, бібліотеки, ключі API."""
 
+import copy
 import io
 import json
 import urllib.error
@@ -10,6 +11,18 @@ from email.message import Message
 from typing import Any
 
 from tests.support.webhook_plugin import stored
+
+
+def default_configuration() -> dict[str, Any]:
+    """Налаштування нового користувача Jellyfin (скорочено): групування нема."""
+    return {
+        "AudioLanguagePreference": "",
+        "SubtitleLanguagePreference": "",
+        "SubtitleMode": "Default",
+        "PlayDefaultAudioTrack": True,
+        "GroupedFolders": [],
+        "OrderedViews": [],
+    }
 
 
 @dataclass
@@ -51,6 +64,11 @@ class FakeJellyfinServer:
     restart_script: list[int | None] = field(default_factory=list)
     # Створення бібліотеки падає (Jellyfin відповідає 500) — збій після стартового майстра.
     fail_library_creation: bool = False
+    # Jellyfin не приймає налаштування користувача (500).
+    fail_user_configuration: bool = False
+    # Імена користувачів, чиї налаштування записано, по одному на кожен запис; початкові налаштування — для порівняння.
+    configuration_posts: list[str] = field(default_factory=list)
+    initial_configurations: dict[str, dict[str, Any]] = field(default_factory=dict)
 
     def add_plugin(self, name: str, plugin_id: str) -> None:
         self.plugins[plugin_id] = {"Name": name, "Id": plugin_id, "Version": "18.0.0.0"}
@@ -62,8 +80,18 @@ class FakeJellyfinServer:
         self.password = password
         self._new_user(admin, password, administrator=True)
 
-    def add_plain_user(self, name: str, password: str) -> None:
+    def add_plain_user(
+        self, name: str, password: str, configuration: dict[str, Any] | None = None
+    ) -> None:
         self._new_user(name, password, administrator=False)
+        if configuration is not None:
+            self.users[name]["Configuration"] = copy.deepcopy(configuration)
+            self.initial_configurations[name] = copy.deepcopy(configuration)
+
+    @staticmethod
+    def item_id(library: str) -> str:
+        """Id бібліотеки в Jellyfin (`ItemId` у `/Library/VirtualFolders`)."""
+        return f"item-{library}"
 
     def can_sign_in(self, name: str, password: str) -> bool:
         user = self.users.get(name)
@@ -78,7 +106,11 @@ class FakeJellyfinServer:
                 "IsAdministrator": administrator,
                 "EnableAllFolders": not administrator,
             },
+            "Configuration": default_configuration(),
         }
+        self.initial_configurations[name] = copy.deepcopy(
+            self.users[name]["Configuration"]
+        )
         return user_id
 
     def _by_id(self, request: urllib.request.Request, user_id: str) -> dict[str, Any]:
@@ -138,6 +170,7 @@ class FakeJellyfinServer:
                 [
                     {
                         "Name": name,
+                        "ItemId": self.item_id(name),
                         "CollectionType": library["kind"],
                         "Locations": library["paths"],
                     }
@@ -270,12 +303,39 @@ class FakeJellyfinServer:
             return self._password(
                 request, self._by_id(request, query["userId"][0]), body
             )
+        if route == "POST /Users/Configuration":
+            if self.legacy_password_route:
+                raise self._refused(request, 404, "Not Found")
+            return self._configuration(
+                request, self._by_id(request, query["userId"][0]), body
+            )
         parts = path.split("/")  # ["", "Users", "<id>", "Password"]
-        if len(parts) == 4 and route.endswith("/Password") and method == "POST":
+        if (
+            len(parts) == 4
+            and method == "POST"
+            and parts[3] in {"Password", "Configuration"}
+        ):
             if not self.legacy_password_route:
                 raise self._refused(request, 404, "Not Found")
-            return self._password(request, self._by_id(request, parts[2]), body)
+            user = self._by_id(request, parts[2])
+            if parts[3] == "Configuration":
+                return self._configuration(request, user, body)
+            return self._password(request, user, body)
         raise AssertionError(f"неочікуваний запит до Jellyfin: {route}")
+
+    def _configuration(
+        self,
+        request: urllib.request.Request,
+        user: dict[str, Any],
+        body: dict[str, Any],
+    ) -> io.BytesIO:
+        if self.fail_user_configuration:
+            raise self._refused(request, 500, "Server Error")
+        # Як у Jellyfin: налаштування замінюються цілком, поля, яких нема в запиті, пропадають.
+        user["Configuration"] = body
+        name = next(n for n, u in self.users.items() if u is user)
+        self.configuration_posts.append(name)
+        return io.BytesIO(b"")
 
     def _password(
         self,
@@ -293,7 +353,12 @@ class FakeJellyfinServer:
 
     def _dto(self, name: str) -> dict[str, Any]:
         user = self.users[name]
-        return {"Name": name, "Id": user["Id"], "Policy": user["Policy"]}
+        return {
+            "Name": name,
+            "Id": user["Id"],
+            "Policy": user["Policy"],
+            "Configuration": user["Configuration"],
+        }
 
     @staticmethod
     def _json(value: Any) -> io.BytesIO:
