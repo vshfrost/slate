@@ -68,3 +68,36 @@ def test_long_studio_name_is_cut_with_an_ellipsis() -> None:
     found = record(with_tracks(("ukr", "x" * 100)))
     assert chat_headings(found) == ["Українською · " + "x" * 23 + "…"]
     assert board_headings(found) == chat_headings(found)
+
+
+def test_technical_or_empty_track_names_leave_the_heading_as_before() -> None:
+    found = record(
+        with_tracks(
+            ("ukr", "AC3 5.1"), ("ukr", "Stereo"), ("ukr", "оригінальна доріжка")
+        )
+    )
+    assert chat_headings(found) == ["Українською"]
+    assert board_headings(found) == ["Українською"]
+    assert chat_headings(record(with_tracks(("ukr", None), ("ukr", "")))) == [
+        "Українською"
+    ]
+
+
+def test_row_without_file_facts_has_no_studio() -> None:
+    assert chat_headings(record(checked())) == ["Українською"]
+
+
+def test_track_of_another_language_does_not_give_its_studio() -> None:
+    found = record(with_tracks(("ukr", "AC3 5.1"), ("eng", "Hurtom")))
+    assert chat_headings(found) == ["Українською"]
+
+
+def test_telegram_caption_with_many_long_studios_fits_the_limit() -> None:
+    languages = ("uk", "ru", "en", "es", "fr", "de", "it", "pt", "pl", "cs")
+    codes = ("ukr", "rus", "eng", "spa", "fra", "deu", "ita", "por", "pol", "ces")
+    rows = tuple(
+        with_tracks(*((code, f"{name}{'x' * 100}") for name in "ABC")) for code in codes
+    )
+    found = record(*rows, languages=languages)
+    text, _ = replies.results(found)
+    assert len(replies.results_title(found)) + len(text) <= 1024
