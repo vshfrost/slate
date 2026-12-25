@@ -68,7 +68,7 @@ from application.torrent_file.measure import CleanTorrentFile, MeasureTorrentFil
 from application.torrent_file.start import StartTorrentFile
 from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
-from application.waitlist.check import CheckWaiting, ScanWaitlist
+from application.waitlist.check import DeliverWait, ScanWaitlist, WaitSearch
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
@@ -151,7 +151,8 @@ class Container:
     refresh_libraries: RefreshLibraries
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
     scan_waitlist: ScanWaitlist
-    check_waiting: CheckWaiting
+    check_waiting: WaitSearch
+    deliver_wait: DeliverWait
     scan_series: ScanSeries
     check_series: CheckSeries
     unwatch_release: UnwatchRelease
@@ -547,14 +548,20 @@ def build_container(settings: Settings) -> Container:
         scan_waitlist=ScanWaitlist(
             uow=unit_of_work, queue=queue, clock=clock, settings=settings_desk
         ),
-        check_waiting=CheckWaiting(
+        check_waiting=WaitSearch(
             uow=unit_of_work,
+            searches=unit_of_work,
             search=run_search,
-            check_file=check_file,
+            clock=clock,
+            ids=UuidGenerator(),
+        ),
+        deliver_wait=DeliverWait(
+            uow=unit_of_work,
+            searches=unit_of_work,
             messenger=messenger,
             ids=UuidGenerator(),
             profile=profile,
-            warn=logger.warning,
+            space=search_space,
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(

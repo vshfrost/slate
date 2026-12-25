@@ -28,6 +28,7 @@ from application.remux.run import REMUX_JOB
 from application.search.check import (
     SEARCH_CHECK_JOB,
     SEARCH_DELIVER_JOB,
+    WAIT_DELIVER_JOB,
 )
 from application.search.start import SEARCH_JOB
 from application.series.check import (
@@ -89,6 +90,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         NOW_REFRESH_JOB: container.now_list.refresh,
         WAIT_SCAN_JOB: container.scan_waitlist.execute,
         WAIT_CHECK_JOB: container.check_waiting.execute,
+        WAIT_DELIVER_JOB: container.deliver_wait.execute,
         SERIES_SCAN_JOB: container.scan_series.execute,
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,

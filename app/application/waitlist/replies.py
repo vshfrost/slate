@@ -11,6 +11,7 @@ from application.ports.messenger import (
     SubjectKind,
 )
 from application.ports.waitlist import WaitEntry
+from application.search.replies import STREAM_MARK
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 
@@ -130,22 +131,26 @@ def gone() -> OutgoingMessage:
 
 
 def offer(
-    entry: WaitEntry, offer_id: str, icons: Sequence[str], lines: Sequence[str]
+    entry: WaitEntry, offer_id: str, marks: Sequence[str], lines: Sequence[str]
 ) -> OutgoingMessage:
-    """Повідомлення про роздачу: по рядку кнопок на кожну пропозицію."""
+    """Повідомлення про роздачі: рядки видачі пошуку й по кнопці з номером на кожну ▶️ чи ⬇️ (`marks` за номерами)."""
     args: dict[str, str | int] = {"w": entry.id.hex, "o": offer_id}
-    rows = [
-        (
-            Button(f"{icon} стрімити", Action.WAIT_STREAM, {**args, "n": n}),
-            Button(f"{icon} скачати", Action.WAIT_DOWNLOAD, {**args, "n": n}),
+    picks = [
+        Button(
+            str(n),
+            Action.WAIT_STREAM if mark == STREAM_MARK else Action.WAIT_DOWNLOAD,
+            {**args, "n": n},
         )
-        for n, icon in enumerate(icons, 1)
+        for n, mark in enumerate(marks, 1)
     ]
     keep = (Button("⏳ Ще чекаємо", Action.WAIT_KEEP, args),)
     return OutgoingMessage(
         title=f"🎬 {label(entry)}: зʼявилась роздача",
         text="\n".join(lines),
-        buttons=(*rows, keep),
+        buttons=(
+            *(tuple(picks[i : i + _PER_ROW]) for i in range(0, len(picks), _PER_ROW)),
+            keep,
+        ),
         subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
         notice=NoticeKind.FOUND,
     )

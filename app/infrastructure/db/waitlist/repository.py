@@ -31,6 +31,8 @@ class SqlAlchemyWaitlistRepository:
                 year=entry.year,
                 added_at=entry.added_at,
                 notified=_notified(entry),
+                qualities=_qualities(entry),
+                checking=entry.checking,
                 offer=_offer(entry),
                 user_id=None if entry.user_id is None else entry.user_id.value,
                 poster=entry.poster,
@@ -58,7 +60,11 @@ class SqlAlchemyWaitlistRepository:
         await self._session.execute(
             update(WaitlistRow)
             .where(WaitlistRow.id == entry.id)
-            .values(notified=_notified(entry), offer=_offer(entry))
+            .values(
+                qualities=_qualities(entry),
+                checking=entry.checking,
+                offer=_offer(entry),
+            )
         )
 
     async def remove(self, entry_id: UUID) -> None:
@@ -76,6 +82,10 @@ class SqlAlchemyWaitlistRepository:
 
 def _notified(entry: WaitEntry) -> list[int] | None:
     return None if entry.notified is None else list(entry.notified)
+
+
+def _qualities(entry: WaitEntry) -> dict[str, list[int]]:
+    return {language: list(key) for language, key in entry.qualities.items()}
 
 
 def _offer(entry: WaitEntry) -> dict[str, object] | None:
@@ -102,6 +112,10 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         user_id=None if row.user_id is None else UserId(row.user_id),
         poster=row.poster,
         notified=None if row.notified is None else tuple(row.notified),
+        qualities={
+            language: tuple(key) for language, key in (row.qualities or {}).items()
+        },
+        checking=row.checking,
         offer=None
         if offer is None
         else Offer(
