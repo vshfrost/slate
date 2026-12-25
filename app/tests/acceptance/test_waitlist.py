@@ -28,7 +28,12 @@ from application.ports.messenger import OutgoingMessage
 from application.ports.searches import SearchRecord
 from application.ports.torrents import TorrentFile
 from application.ports.waitlist import WaitEntry
-from application.search.check import CheckFile
+from application.search.check import (
+    SEARCH_CHECK_JOB,
+    WAIT_DELIVER_JOB,
+    CheckFile,
+    SearchCheck,
+)
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
@@ -41,8 +46,9 @@ from application.stream.run import STREAM_JOB, StreamRelease
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
     WAIT_SCAN_JOB,
-    CheckWaiting,
+    DeliverWait,
     ScanWaitlist,
+    WaitSearch,
 )
 from application.waitlist.fulfil import FulfilWait
 from domain.identity.role import Role
@@ -80,6 +86,9 @@ from tests.support.wikidata import FakeWikidata
 scenarios(
     "features/wait_list.feature",
     "features/wait_check.feature",
+    "features/wait_picks.feature",
+    "features/wait_notify.feature",
+    "features/wait_schedule.feature",
     "features/wait_buttons.feature",
     "features/wait_files.feature",
     "features/wait_confirm.feature",
@@ -107,6 +116,7 @@ class World:
     """Усе, що сценарій задає й перевіряє."""
 
     uow: UnitOfWorkFactory
+    engine: AsyncEngine
     queue: PostgresJobQueue
     clock: FakeClock
     ids: SequentialIds
@@ -117,10 +127,15 @@ class World:
     probe: FakeProbe = field(default_factory=FakeProbe)
     downloads: FakeDownloads = field(default_factory=FakeDownloads)
     works: dict[int, Work] = field(default_factory=dict)
-    warnings: list[str] = field(default_factory=list)  # лог перевірки листа
     # Фейки під справжнім каталогом (`catalog.real`).
     jellyfin: FakeJellyfinSearch = field(default_factory=FakeJellyfinSearch)
     wikidata: FakeWikidata = field(default_factory=FakeWikidata)
+    check_jobs: list[Job] = field(
+        default_factory=list
+    )  # останні задачі перевірки тайтлів
+    deliveries: list[Job] = field(
+        default_factory=list
+    )  # виконані задачі надсилання листа
 
     @property
     def desk(self) -> SettingsDesk:
@@ -193,23 +208,36 @@ class World:
             ids=SequentialIds(start=600),
         )
 
-    def check_waiting(self) -> CheckWaiting:
-        return CheckWaiting(
+    def run_search(self) -> RunSearch:
+        return RunSearch(
             uow=self.uow,
-            search=RunSearch(
-                uow=self.uow,
-                index=EnabledTrackers(
-                    index=self.index,
-                    settings=SettingsDesk(uow=self.uow, clock=self.clock),
-                ),
-                catalog=self.catalog,
-                messenger=self.messenger,
-                clock=self.clock,
-                **search_profile(self.desk),
-                queue=self.queue,
-                owned=self.owned,
-                concurrently=TaskGroupConcurrently(),
+            index=EnabledTrackers(
+                index=self.index,
+                settings=SettingsDesk(uow=self.uow, clock=self.clock),
             ),
+            catalog=self.catalog,
+            messenger=self.messenger,
+            clock=self.clock,
+            **search_profile(self.desk),
+            queue=self.queue,
+            owned=self.owned,
+            concurrently=TaskGroupConcurrently(),
+        )
+
+    def check_waiting(self) -> WaitSearch:
+        return WaitSearch(
+            uow=self.uow,
+            searches=self.uow,
+            search=self.run_search(),
+            clock=self.clock,
+            ids=self.ids,
+        )
+
+    def search_check(self) -> SearchCheck:
+        """Перевірка роздачі, як її виконує воркер; лист чекає на ті самі задачі, що й пошук."""
+        return SearchCheck(
+            uow=self.uow,
+            messenger=self.messenger,
             check_file=CheckFile(
                 streamer=self.streamer,
                 probe=self.probe,
@@ -217,9 +245,16 @@ class World:
                 clock=self.clock,
                 **search_profile(self.desk),
             ),
+            clock=self.clock,
+            queue=self.queue,
+        )
+
+    def deliver_wait(self) -> DeliverWait:
+        return DeliverWait(
+            uow=self.uow,
+            searches=self.uow,
             messenger=self.messenger,
             ids=self.ids,
-            warn=self.warnings.append,
             **chain_profile(self.desk),
         )
 
@@ -253,6 +288,7 @@ def world(
 ) -> World:
     return World(
         uow=unit_of_work_factory(engine),
+        engine=engine,
         queue=queue,
         clock=clock,
         ids=ids,
@@ -269,17 +305,42 @@ def _entries(portal: BlockingPortal, world: World) -> list[WaitEntry]:
 
 
 def _jobs(portal: BlockingPortal, world: World, *kinds: str) -> list[Job]:
-    """Забирає з черги готові задачі, повертає потрібні."""
+    """Забирає з черги готові задачі цих видів."""
     found: list[Job] = []
+    only = PostgresJobQueue(world.engine, world.clock, only=kinds)
 
     async def drain() -> None:
-        while (job := await world.queue.claim("test")) is not None:
-            await world.queue.complete(job.id, attempt=job.attempts)
-            if job.kind in kinds:
-                found.append(job)
+        while (job := await only.claim("test")) is not None:
+            await only.complete(job.id, attempt=job.attempts)
+            found.append(job)
 
     portal.call(drain)
     return found
+
+
+def _finish_checks(
+    portal: BlockingPortal, world: World, limit: int | None = None
+) -> None:
+    """Перевірки роздач і надсилання листа: бере з черги й виконує, як воркер; `limit` — скільки задач узяти."""
+    only = PostgresJobQueue(
+        world.engine, world.clock, only=(SEARCH_CHECK_JOB, WAIT_DELIVER_JOB)
+    )
+
+    async def run() -> None:
+        done = 0
+        while limit is None or done < limit:
+            job = await only.claim("test")
+            if job is None:
+                return
+            if job.kind == WAIT_DELIVER_JOB:
+                world.deliveries.append(job)
+                await world.deliver_wait().execute(job.payload)
+            else:
+                await world.search_check().execute(job.payload)
+            await only.complete(job.id, attempt=job.attempts)
+            done += 1
+
+    portal.call(run)
 
 
 def _offers(world: World) -> list[OutgoingMessage]:
@@ -722,20 +783,66 @@ def probe_fails_for(world: World, links: str) -> None:
     world.probe.unreadable = {info_hash_of(link) for link in _quoted(links)}
 
 
+@given(parsers.parse('у файлі роздачі "{link}" мова доріжки "{language}"'))
+def wait_file_language_of(world: World, link: str, language: str) -> None:
+    world.probe.audio_languages[info_hash_of(link)] = (language,)
+
+
+@given(parsers.parse('файл роздачі "{link}" не читається лише першого разу'))
+def probe_fails_once(world: World, link: str) -> None:
+    target = info_hash_of(link)
+    world.probe.unreadable.add(target)
+    seen: list[str] = []
+
+    async def read_again() -> None:
+        if target in world.probe.calls[-1][0]:
+            if seen:
+                world.probe.unreadable.discard(target)
+            seen.append(target)
+
+    world.probe.on_probe = read_again
+
+
+@given(parsers.parse('для "{query}" сідів у роздачах стало {seeders:d}'))
+def more_seeders(world: World, query: str, seeders: int) -> None:
+    world.index.releases[query] = [
+        replace(release, seeders=seeders) for release in world.index.releases[query]
+    ]
+
+
+@given("в листі є тайтл, про 1080p WEB-DL якого вже повідомляли до оновлення")
+def notified_before_update(portal: BlockingPortal, world: World) -> None:
+    async def save() -> None:
+        async with world.uow() as tx:
+            await tx.waitlist.add(
+                WaitEntry(
+                    id=world.ids.new(),
+                    kind="movie",
+                    tmdb_id=11,
+                    ua="Дюна",
+                    en="Dune",
+                    year=2021,
+                    season=None,
+                    added_at=world.clock.now(),
+                    # Ключ старої версії: [звичайна, HDR, роздільність, джерело, укр. озвучка].
+                    notified=(1, 0, 2, 1, 0),
+                )
+            )
+            await tx.commit()
+
+    portal.call(save)
+
+
+@when(parsers.parse('людина шукає "{query}", поки перевірки листа йдуть'))
+def search_meanwhile(portal: BlockingPortal, world: World, query: str) -> None:
+    payload = {"query": query, "search_id": world.ids.new().hex, "user_id": None}
+    portal.call(world.run_search().execute, payload)
+
+
 @given("ffprobe знову читає файли")
 def probe_works(world: World) -> None:
     world.probe.failing = False
     world.probe.unreadable = set()
-
-
-@then(
-    parsers.parse(
-        'у лозі листа рядків про нечитну роздачу з "{title}" і "{reason}": {count:d}'
-    )
-)
-def logged_unreadable(world: World, title: str, reason: str, count: int) -> None:
-    found = [line for line in world.warnings if title in line and reason in line]
-    assert len(found) == count, world.warnings
 
 
 @given("Prowlarr для листа недоступний")
@@ -754,20 +861,63 @@ def chat_up(world: World) -> None:
 
 
 def _scan(portal: BlockingPortal, world: World) -> list[Job]:
-    """Наступного дня: планова задача й усі перевірки, які вона поставила."""
+    """Наступного дня: планова задача й усі перевірки тайтлів, які вона поставила."""
     world.clock.advance(timedelta(days=1))
     portal.call(world.scan().execute, {})
     world.clock.advance(timedelta(hours=2))
-    return _jobs(portal, world, WAIT_CHECK_JOB)
+    world.check_jobs = _jobs(portal, world, WAIT_CHECK_JOB)
+    return world.check_jobs
 
 
 @given("настає час перевірки")
 @when("настає час перевірки")
 def check_time(portal: BlockingPortal, world: World) -> None:
+    """Тайтли шукаються, а їхні перевірки роздач і надсилання виконуються до кінця."""
     jobs = _scan(portal, world)
     assert jobs, "перевірок тайтлів нема в черзі"
     for job in jobs:
         portal.call(world.check_waiting().execute, job.payload)
+    _finish_checks(portal, world)
+
+
+@when("перевірка тайтла починається, але не завершується")
+@given("перевірка тайтла починається, але не завершується")
+def check_starts(portal: BlockingPortal, world: World) -> None:
+    jobs = _scan(portal, world)
+    assert jobs, "перевірок тайтлів нема в черзі"
+    for job in jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+
+
+@when("настає наступний час перевірки, а попередня ще триває")
+def next_time(portal: BlockingPortal, world: World) -> None:
+    """Та сама задача тайтла від наступного слота розкладу."""
+    world.clock.advance(timedelta(hours=9))
+    for job in world.check_jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+
+
+@when("slate перезапускається, а задача перевірки тайтла приходить знову")
+def restart(portal: BlockingPortal, world: World) -> None:
+    """Стан живе лише в базі й черзі: воркер після запуску бере те саме."""
+    for job in world.check_jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+
+
+@when(parsers.parse("виконується {count:d} задач перевірки роздач"))
+def some_checks(portal: BlockingPortal, world: World, count: int) -> None:
+    _finish_checks(portal, world, limit=count)
+
+
+@when("виконуються перевірки роздач і надсилання листа")
+def finish(portal: BlockingPortal, world: World) -> None:
+    _finish_checks(portal, world)
+
+
+@when("задача надсилання листа приходить ще раз")
+def deliver_again(portal: BlockingPortal, world: World) -> None:
+    assert world.deliveries, "надсилання листа ще не було"
+    portal.call(world.deliver_wait().execute, world.deliveries[-1].payload)
 
 
 @then("перевірка тайтла завершується помилкою")
@@ -775,8 +925,13 @@ def check_fails(portal: BlockingPortal, world: World) -> None:
     jobs = _scan(portal, world)
     assert jobs, "перевірок тайтлів нема в черзі"
     failure: Exception | None = None
+
+    async def run() -> None:
+        await world.check_waiting().execute(jobs[0].payload)
+
     try:
-        portal.call(world.check_waiting().execute, jobs[0].payload)
+        portal.call(run)
+        _finish_checks(portal, world)
     except Exception as error:
         failure = error
     assert failure is not None, "перевірка тайтла пройшла без помилки"
@@ -801,6 +956,7 @@ def run_checks(portal: BlockingPortal, world: World) -> None:
     assert jobs, "перевірок тайтлів нема в черзі"
     for job in jobs:
         portal.call(world.check_waiting().execute, job.payload)
+    _finish_checks(portal, world)
 
 
 @then(
@@ -864,6 +1020,28 @@ def probed(world: World, links: str) -> None:
     read = [url for url, _ in world.probe.calls]
     assert len(read) == len(hashes)
     assert all(h in url for h, url in zip(hashes, read, strict=True))
+
+
+def _probed_links(world: World) -> set[str]:
+    urls = [url for url, _ in world.probe.calls]
+    links = {r.link for found in world.index.releases.values() for r in found}
+    return {link for link in links if any(info_hash_of(link) in url for url in urls)}
+
+
+@then(parsers.re(r"перевірено лише ці файли \(в будь-якому порядку\): (?P<links>.+)$"))
+def probed_only(world: World, links: str) -> None:
+    assert _probed_links(world) == set(_quoted(links))
+
+
+@then(parsers.re(r"перевірено щонайменше ці файли: (?P<links>.+)$"))
+def probed_at_least(world: World, links: str) -> None:
+    assert set(_quoted(links)) <= _probed_links(world)
+
+
+@then(parsers.parse('першим перевірено файл "{link}"'))
+def probed_first(world: World, link: str) -> None:
+    assert world.probe.calls, "жодного файлу не перевірено"
+    assert info_hash_of(link) in world.probe.calls[0][0]
 
 
 # --- кнопки ---

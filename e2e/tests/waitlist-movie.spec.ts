@@ -85,5 +85,5 @@ test("фільм у листі: перевірка знаходить розда
 `);
 
   const offer = await message(`Фільм ${id} (2024): зʼявилась роздача`);
-  for (const label of ["⭐ стрімити", "⭐ скачати", "⏳ Ще чекаємо"]) expect(hasButton(offer, label), label).toBe(true);
+  for (const label of ["1", "⏳ Ще чекаємо"]) expect(hasButton(offer, label), label).toBe(true);
 });

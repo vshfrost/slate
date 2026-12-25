@@ -66,7 +66,7 @@ test("«Чекати» → перевірка за розкладом → «ст
   scanNow(`e2e:${id}`);
   const offer = await message(/^send/, `Серіал ${id} (2024), сезон 2: зʼявилась роздача`);
 
-  await telegram.press(USER_ID, offer, "⭐ стрімити");
+  await telegram.press(USER_ID, offer, "1");
   await message(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", id);
   expect(Object.keys(strmFiles())).toContain(`shows/${id} (2024)/Season 02/${id} S02E01.strm`);
 

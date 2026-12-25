@@ -33,6 +33,7 @@ from domain.viewing.advisor import AdviceRequest, advise
 
 SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
+WAIT_DELIVER_JOB = "wait_deliver"  # те саме для перевірки листа очікування
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
 RETRY_LIMIT = timedelta(seconds=120)  # те саме для другої спроби

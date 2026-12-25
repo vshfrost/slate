@@ -9,12 +9,13 @@ from datetime import timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from application.download.space import SpaceLeft
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, TitleMatch
 from application.ports.messenger import Messenger, MessengerUnavailable
-from application.ports.searches import SearchRow
+from application.ports.searches import SearchRow, SearchUnitOfWork
 from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
 from application.search.check import CheckFile
 from application.search.run import RunSearch
@@ -238,3 +239,32 @@ def _picks(entry: WaitEntry, rows: list[SearchRow]) -> list[WaitPick]:
         for index, row in enumerate(rows)
         if not row.unwanted
     ]
+
+
+@dataclass(frozen=True, kw_only=True)
+class WaitSearch:
+    """Задача `wait_check`: пошук для запису листа, перевірки роздач далі йдуть задачами пошуку."""
+
+    uow: Callable[[], WaitlistUnitOfWork]
+    searches: Callable[[], SearchUnitOfWork]
+    search: RunSearch
+    clock: Clock
+    ids: IdGenerator
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError
+
+
+@dataclass(frozen=True, kw_only=True)
+class DeliverWait:
+    """Задача `wait_deliver`: перевірено всі роздачі — повідомлення про знайдене."""
+
+    uow: Callable[[], WaitlistUnitOfWork]
+    searches: Callable[[], SearchUnitOfWork]
+    messenger: Messenger
+    ids: IdGenerator
+    profile: CurrentProfile
+    space: SpaceLeft | None = None
+
+    async def execute(self, payload: Mapping[str, JsonValue]) -> None:
+        raise NotImplementedError

@@ -198,3 +198,34 @@ def pick_line(
     seeders = "?" if pick.seeders is None else pick.seeders
     screener = " · екранка" if pick.source == "cam" else ""
     return f"{icon} {title}{screener} · сіди {seeders} · {pick.lang}"
+
+
+# (1 — звичайна роздача, 0 — екранка; роздільність; HDR; джерело): що більше, то якісніше.
+type Quality = tuple[int, int, int, int]
+
+
+def in_season(title: str, season: int | None) -> bool:
+    """Фільм (`season=None`) — підходить будь-яка роздача; серіал — лише з потрібним сезоном (пакет S01–S03 підходить кожному)."""
+    raise NotImplementedError
+
+
+def quality_of(rank: tuple[int, int, int], *, screener: bool) -> Quality:
+    """Якість ▶️ мови з порядку якості пошуку (`quality_rank`): екранка завжди нижча за звичайну роздачу."""
+    raise NotImplementedError
+
+
+def legacy_quality(notified: Sequence[int], prefer: str) -> Quality | None:
+    """Якість зі старого ключа `notified` (один на весь тайтл, без мови); `None` — ключ не читається."""
+    raise NotImplementedError
+
+
+def improved(
+    found: Mapping[str, Quality],
+    saved: Mapping[str, Quality],
+    legacy: Quality | None = None,
+) -> list[str]:
+    """Мови, чия знайдена якість строго краща за надіслану (у порядку `found`).
+
+    Мова без надісланої якості порівнюється зі старим ключем `legacy`, а без нього — завжди нова.
+    """
+    raise NotImplementedError
