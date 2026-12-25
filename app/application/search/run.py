@@ -33,9 +33,9 @@ from application.ports.messenger import (
 from application.ports.searches import SearchRecord, SearchRow, SearchUnitOfWork
 from application.search import replies
 from application.search.check import (
-    CHECK_ORDER,
     SEARCH_CHECK_JOB,
-    SEARCH_DELIVER_JOB,
+    check_order_of,
+    deliver_job_of,
 )
 from application.search.owned import Owned, OwnedLookup
 from application.settings.profile import CurrentProfile, ViewProfile
@@ -213,12 +213,13 @@ class RunSearch:
                 # Людині вже відповіли: повтор надіслав би помилку ще раз.
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
         # Перевірки, що вже стоять у черзі, ключ не задвоїть: і після першого результату пошук іде далі.
-        await self._enqueue_checks(record, author)
+        await self.enqueue_checks(record, author)
 
-    async def _enqueue_checks(self, record: SearchRecord, author: JsonValue) -> None:
+    async def enqueue_checks(self, record: SearchRecord, author: JsonValue) -> None:
         """Задача на кожну обрану неперевірену роздачу; нема таких — одразу надсилання.
 
         Майже мертві роздачі не перевіряються: вони позначені як неперевірені, у видачі їх нема.
+        Повторний виклик нічого не задвоює: ключі задач ті самі.
         """
         order = check_order(record.rows, record.languages)
         pending = [index for index in order if not record.rows[index].check]
@@ -234,13 +235,14 @@ class RunSearch:
                 SEARCH_CHECK_JOB,
                 {"search_id": record.id.hex, "index": index, "user_id": author},
                 unique_key=f"{SEARCH_CHECK_JOB}:{record.id.hex}:{index}",
-                run_at=CHECK_ORDER + timedelta(microseconds=place),
+                run_at=check_order_of(record) + timedelta(microseconds=place),
             )
         if not pending:
+            deliver = deliver_job_of(record)
             await self.queue.enqueue(
-                SEARCH_DELIVER_JOB,
+                deliver,
                 {"search_id": record.id.hex},
-                unique_key=f"{SEARCH_DELIVER_JOB}:{record.id.hex}",
+                unique_key=f"{deliver}:{record.id.hex}",
             )
 
     async def _skip(self, search_id: UUID, skipped: set[int]) -> None:
@@ -278,6 +280,27 @@ class RunSearch:
         found = await self.collect(
             query, match, title=title, year=year, catalog_down=catalog_down
         )
+        return await self.store(
+            found,
+            search_id=search_id,
+            query=query,
+            match=match,
+            user_id=user_id,
+            channel=channel,
+        )
+
+    async def store(  # noqa: PLR0913 — що пошук знає про себе, окремо від знайденого
+        self,
+        found: Found,
+        *,
+        search_id: UUID,
+        query: str,
+        match: TitleMatch | None,
+        user_id: UserId | None,
+        channel: Channel | None,
+        wait_id: UUID | None = None,
+    ) -> SearchRecord:
+        """Зберігає знайдене як пошук ще без повідомлення; `wait_id` — це пошук листа очікування."""
         work = await self._work(match)
         record = SearchRecord(
             id=search_id,
@@ -300,6 +323,7 @@ class RunSearch:
             title=work.ua or work.en,
             year=work.year,
             channel=channel,
+            wait_id=wait_id,
         )
         # Запис є до перевірок: вони пишуть у нього висновки.
         await self._save(record)

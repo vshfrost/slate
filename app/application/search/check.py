@@ -33,15 +33,28 @@ from domain.viewing.advisor import AdviceRequest, advise
 
 SEARCH_CHECK_JOB = "search_check"
 SEARCH_DELIVER_JOB = "search_deliver"
+WAIT_DELIVER_JOB = "wait_deliver"  # те саме для перевірки листа очікування
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
 RETRY_LIMIT = timedelta(seconds=120)  # те саме для другої спроби
 # `run_at` перевірок: давній час плюс місце роздачі. Черга бере їх від найякіснішої, а
 # перевірки одночасних пошуків чергуються, тож новий пошук не чекає всі перевірки старого.
 CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
+# Перевірки листа очікування йдуть після перевірок людини: її пошук не чекає на лист.
+WAIT_CHECK_ORDER = datetime(2000, 1, 2, tzinfo=UTC)
 EARLY_REFUSAL = 20.0  # с: нема ні пірів, ні списку файлів — далі не чекаємо
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
 _UKRAINIAN = ("ukr", "uk")
+
+
+def check_order_of(record: SearchRecord) -> datetime:
+    """З якого `run_at` ставляться перевірки пошуку: людини першими, листа очікування — після них."""
+    return CHECK_ORDER if record.wait_id is None else WAIT_CHECK_ORDER
+
+
+def deliver_job_of(record: SearchRecord) -> str:
+    """Що робить, коли перевірено все: пошук людини надсилає результат, пошук листа — повідомлення листа."""
+    return SEARCH_DELIVER_JOB if record.wait_id is None else WAIT_DELIVER_JOB
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -372,14 +385,15 @@ class SearchCheck(_CheckJob):
         if record is None:
             return
         await self._queue_retries(record, payload.get("user_id"))
+        deliver = deliver_job_of(record)
         if all(r.check for r in record.rows):
             await self.queue.enqueue(
-                SEARCH_DELIVER_JOB,
+                deliver,
                 {"search_id": search_id.hex},
-                unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}",
+                unique_key=f"{deliver}:{search_id.hex}",
             )
-        elif changed:
-            # Видача змінилась, а перевірки ще йдуть: результат доповнюється.
+        elif changed and record.wait_id is None:
+            # Видача змінилась, а перевірки ще йдуть: результат доповнюється (лист пише лише наприкінці).
             await self.queue.enqueue(
                 SEARCH_DELIVER_JOB,
                 {"search_id": search_id.hex},
@@ -404,7 +418,7 @@ class SearchCheck(_CheckJob):
                     "retry": True,
                 },
                 unique_key=f"{SEARCH_CHECK_JOB}:{record.id.hex}:{index}:retry",
-                run_at=CHECK_ORDER + timedelta(microseconds=place),
+                run_at=check_order_of(record) + timedelta(microseconds=place),
             )
 
     async def _checked(self, row: SearchRow, limit: timedelta) -> FileCheck:

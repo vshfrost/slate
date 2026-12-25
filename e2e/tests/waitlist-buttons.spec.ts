@@ -98,10 +98,12 @@ async function waitList(): Promise<string> {
 }
 
 /**
- * Серіал у листі, про роздачу якого щойно написала перевірка за розкладом.
+ * Серіал у листі, про роздачі якого щойно написала перевірка за розкладом: «1» — ▶️ 1080p (`hash`),
+ * «2» — ⬇️ 4K (`hash4k`): файл завеликий, тож порада «скачати».
  * Ставимо задачу перевірки саме цього тайтла (`wait_check`): планова `wait_scan` відсуває кожен наступний на 5 хв.
  */
 async function offered(name: string, hash: string) {
+  const hash4k = createHash("sha1").update(`${name}4k`).digest("hex");
   const tmdbId = newTmdbId();
   await catalog.title({
     query: name, id: tmdbId, title: name, media_type: "tv", runtime: 50,
@@ -112,9 +114,13 @@ async function offered(name: string, hash: string) {
     { id: 1, path: `Show/${name}.S02E01.mkv`, length: 1000 },
     { id: 2, path: `Show/${name}.S02E02.mkv`, length: 1000 },
   ]);
+  await torrserver.files(hash4k, [{ id: 1, path: `Show/${name}.S02E01.mkv`, length: 10 ** 9 }]);
   await prowlarr.releases(name, [{
     title: `${name} S02 2024 1080p WEB-DL Ukr`, indexer: "Toloka", size: 2 * 1024 ** 3, seeders: 120, leechers: 3,
     categories: [{ id: 5000 }], magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
+  }, {
+    title: `${name} S02 2024 2160p WEB-DL Ukr`, indexer: "Toloka", size: 4 * 1024 ** 3, seeders: 120, leechers: 3,
+    categories: [{ id: 5000 }], magnetUrl: `magnet:?xt=urn:btih:${hash4k}`, infoHash: hash4k,
   }]);
   const entryId = waiting(name, { series: true, tmdbId });
   inWaitlist("        pass", `    await container.job_queue.enqueue("wait_check", {"wait_id": "${entryId}", "user_id": None})`);
@@ -152,15 +158,16 @@ test("«Ні» під «Це той фільм?» нічого не додає �
   expect(await waitList()).not.toContain(marker);
 });
 
-test("«⭐ скачати» з повідомлення листа кладе торент у qBittorrent і прибирає тайтл", async () => {
+test("«2» (⬇️) з повідомлення листа кладе торент у qBittorrent і прибирає тайтл", async () => {
   const hash = createHash("sha1").update(marker).digest("hex");
+  const hash4k = createHash("sha1").update(`${marker}4k`).digest("hex");
   const offer = await offered(marker, hash);
 
-  await telegram.press(USER_ID, offer, "⭐ скачати");
+  await telegram.press(USER_ID, offer, "2");
 
   await shown(/^editMessage/, "⬇️ качаю", (call) => text(call).includes(marker));
   expect((await qbittorrent.state()).added).toEqual([
-    expect.objectContaining({ category: "slate", urls: expect.stringContaining(hash) }),
+    expect.objectContaining({ category: "slate", urls: expect.stringContaining(hash4k) }),
   ]);
   expect(await waitList()).not.toContain(marker);
 });
