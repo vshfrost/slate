@@ -5,9 +5,12 @@ import os
 import select
 import sys
 import termios
+from collections.abc import Iterator
 from typing import IO
 
 ESCAPE = "\x1b"  # що повертає `read_answer`, коли натиснуто саму Esc
+# Що повертає `read_key` замість літери.
+UP, DOWN, ENTER, OTHER = "up", "down", "enter", ""
 
 # Після Esc решта послідовності (стрілки, Delete…) надходить разом із нею; тиша довше — це сама Esc.
 _SEQUENCE_WAIT = 0.05
@@ -113,3 +116,45 @@ def read_answer(
         # Термінал закрито (обрив зв'язку) — відновлювати вже нічого.
         with contextlib.suppress(termios.error):
             termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+@contextlib.contextmanager
+def raw_terminal(fd: int) -> Iterator[None]:
+    """Клавіші приходять по одній, без відлуння й без обробки Ctrl+C; після блоку термінал як був."""
+    saved = termios.tcgetattr(fd)
+    raw = termios.tcgetattr(fd)
+    raw[3] &= ~(termios.ICANON | termios.ECHO | termios.ISIG)
+    raw[6][termios.VMIN] = 1
+    raw[6][termios.VTIME] = 0
+    try:
+        termios.tcsetattr(fd, termios.TCSADRAIN, raw)
+        yield
+    finally:
+        # Термінал закрито (обрив зв'язку) — відновлювати вже нічого.
+        with contextlib.suppress(termios.error):
+            termios.tcsetattr(fd, termios.TCSADRAIN, saved)
+
+
+def read_key(fd: int) -> str:
+    """Одна клавіша: `UP`, `DOWN`, `ENTER`, літера чи пробіл; решта (інші стрілки, Esc, службові) — `OTHER`."""
+    data = _byte(fd)
+    if data == b"\x03":
+        raise KeyboardInterrupt
+    if data == b"\x04":
+        raise EOFError
+    if data in (b"\r", b"\n"):
+        return ENTER
+    if data != b"\x1b":
+        return data.decode(errors="ignore") if data.isascii() else OTHER
+    if not select.select([fd], [], [], _SEQUENCE_WAIT)[0]:
+        return OTHER
+    kind = _byte(fd)
+    if kind not in (b"[", b"O"):
+        return OTHER
+    body = b""
+    while True:
+        part = _byte(fd)
+        body += part
+        if part[0] in _CSI_FINAL:
+            break
+    return {b"A": UP, b"B": DOWN}.get(body, OTHER)
