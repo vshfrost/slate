@@ -119,6 +119,22 @@ def test_4k_without_estimate_is_not_dropped_and_goes_after_the_one_that_should_s
     assert check_order(rows) == [1, 0, 2]
 
 
+def test_estimate_does_not_reorder_1080p() -> None:
+    rows = [
+        Row(res="1080p", hdr="Dolby Vision", advice=TOO_SLOW),
+        Row(res="1080p", hdr="SDR", advice=STREAMS),
+    ]
+    assert check_order(rows) == [0, 1]
+
+
+def test_4k_that_should_not_stream_still_goes_before_1080p_that_should() -> None:
+    rows = [
+        Row(res="1080p", advice=STREAMS),
+        Row(res="2160p", advice=TOO_SLOW),
+    ]
+    assert check_order(rows) == [1, 0]
+
+
 UK_EN = ("uk", "en")
 
 
@@ -161,6 +177,14 @@ def test_release_without_named_language_stays_after_named_ones_of_the_same_resol
     rows = [
         Row(res="2160p", title="Dune 2021 2160p WEB-DL", hdr="Dolby Vision"),
         Row(res="2160p", title="Dune 2021 2160p WEB-DL Ukr", hdr="SDR"),
+    ]
+    assert check_order(rows, UK_EN) == [1, 0]
+
+
+def test_release_without_named_language_still_goes_before_lower_resolution() -> None:
+    rows = [
+        Row(res="1080p", title="Dune 2021 1080p WEB-DL Ukr"),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL"),
     ]
     assert check_order(rows, UK_EN) == [1, 0]
 

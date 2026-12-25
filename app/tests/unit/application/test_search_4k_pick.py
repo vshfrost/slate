@@ -43,6 +43,12 @@ def test_download_4k_is_offered_next_to_1080p_stream_even_with_worse_hdr() -> No
     assert marks(stream, download) == [(0, "▶️"), (1, "⬇️")]
 
 
+def test_download_with_lower_resolution_is_hidden_even_with_better_hdr() -> None:
+    stream = checked(res="2160p", hdr="SDR")
+    download = checked(res="1080p", hdr="Dolby Vision", advice=TOO_SLOW)
+    assert marks(stream, download) == [(0, "▶️")]
+
+
 def test_download_is_the_best_4k_by_hdr_when_nothing_streams() -> None:
     sdr = checked(res="2160p", hdr="SDR", advice=TOO_SLOW)
     dv = checked(res="2160p", hdr="Dolby Vision", advice=TOO_SLOW)

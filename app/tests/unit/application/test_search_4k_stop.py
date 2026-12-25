@@ -74,6 +74,11 @@ def test_better_source_of_the_same_hdr_does_not_keep_searching_4k() -> None:
     assert replies.is_settled(record(*rows))
 
 
+def test_4k_dolby_vision_stream_closes_the_language() -> None:
+    rows = (checked(res="2160p", hdr="Dolby Vision"), pending(hdr="SDR"))
+    assert replies.is_settled(record(*rows))
+
+
 def test_closed_language_skips_releases_naming_only_it() -> None:
     rows = (
         checked(res="2160p", hdr="Dolby Vision", langs="ukr"),
@@ -116,3 +121,9 @@ def test_one_open_language_keeps_unnamed_releases() -> None:
     )
     found = record(*rows, languages=UK_EN)
     assert replies.unneeded_rows(found) == set()
+
+
+def test_screener_stream_does_not_close_the_language() -> None:
+    cam = checked(res="2160p", hdr="Dolby Vision", source="cam")
+    found = record(cam, pending(hdr="SDR"))
+    assert not replies.is_settled(found)
