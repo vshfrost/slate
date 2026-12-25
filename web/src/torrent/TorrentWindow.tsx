@@ -4,6 +4,7 @@ import { ApiError } from "../search/api";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
 import { Progress } from "../ui/Progress";
+import { NoPoster } from "../ui/NoPoster";
 import { Window } from "../ui/Window";
 import { choose, findWorks, loadTorrent, pickWork, uploadTorrent } from "./api";
 import { fileSize, named } from "./format";
@@ -188,6 +189,15 @@ function Advice({ view, stale }: { view: TorrentView; stale: boolean }) {
   );
 }
 
+// Постер твору; нема — «Без постера», як на стіні.
+function Poster({ work, className, testId }: { work: TorrentWork; className: string; testId?: string }) {
+  return work.poster === null ? (
+    <NoPoster className={className} data-testid={testId} />
+  ) : (
+    <img src={work.poster} alt="" className={`aspect-[2/3] object-cover ${className}`} data-testid={testId} loading="lazy" />
+  );
+}
+
 // Знайдений твір і «Інший твір»: пошук за назвою в каталозі й вибір з варіантів.
 function Work({ view, locked, onPicked }: { view: TorrentView; locked: boolean; onPicked: (view: TorrentView) => void }) {
   const [open, setOpen] = useState(false);
@@ -215,9 +225,12 @@ function Work({ view, locked, onPicked }: { view: TorrentView; locked: boolean; 
   return (
     <section className="grid gap-2">
       <div className="flex items-center justify-between gap-4">
-        <div className="grid">
-          <small className="text-muted">Знайдений твір</small>
-          {current !== null ? <strong>{named(current)}</strong> : <strong>{view.doubt ? "Не певні, що це за твір" : "Твір не впізнано"}</strong>}
+        <div className="flex items-center gap-3">
+          {current !== null && <Poster work={current} className="w-16 shrink-0 rounded-card" testId="work-poster" />}
+          <div className="grid">
+            <small className="text-muted">Знайдений твір</small>
+            {current !== null ? <strong>{named(current)}</strong> : <strong>{view.doubt ? "Не певні, що це за твір" : "Твір не впізнано"}</strong>}
+          </div>
         </div>
         {!open && <Button variant="ghost" disabled={locked} onClick={() => { setOpen(true); }}>Інший твір</Button>}
       </div>
@@ -230,7 +243,10 @@ function Work({ view, locked, onPicked }: { view: TorrentView; locked: boolean; 
           {results?.length === 0 && <p role="status" className="text-muted">Нічого не знайдено</p>}
           <div className="flex flex-wrap gap-2">
             {options.map((work) => (
-              <Button key={`${work.kind}${String(work.tmdb_id)}`} onClick={() => { pick(work); }}>{named(work)}</Button>
+              <Button key={`${work.kind}${String(work.tmdb_id)}`} onClick={() => { pick(work); }}>
+                <Poster work={work} className="w-10 shrink-0 rounded" />
+                {named(work)}
+              </Button>
             ))}
           </div>
           {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
