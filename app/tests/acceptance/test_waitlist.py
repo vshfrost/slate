@@ -719,13 +719,13 @@ def wait_file_language(world: World, language: str) -> None:
 @then(parsers.parse('текст повідомлення містить "{fragment}"'))
 def text_has(world: World, fragment: str) -> None:
     assert world.messenger.sent, "повідомлень нема"
-    assert fragment in world.messenger.sent[-1].text
+    assert fragment.replace("\\n", "\n") in world.messenger.sent[-1].text
 
 
 @then(parsers.parse('текст повідомлення не містить "{fragment}"'))
 def text_lacks(world: World, fragment: str) -> None:
     assert world.messenger.sent, "повідомлень нема"
-    assert fragment not in world.messenger.sent[-1].text
+    assert fragment.replace("\\n", "\n") not in world.messenger.sent[-1].text
 
 
 @then(parsers.parse('надіслано повідомлення "{title}" з текстом "{body}"'))
@@ -771,6 +771,11 @@ def releases(world: World, query: str, datatable: list[list[str]]) -> None:
 @given(parsers.re(r"файли роздач (?P<links>.+) перекодовуватиме$"))
 def transcodes(world: World, links: str) -> None:
     world.probe.av1 = {info_hash_of(link) for link in _quoted(links)}
+
+
+@given(parsers.re(r"файли роздач (?P<links>.+) гальмуватимуть$"))
+def slow_files(world: World, links: str) -> None:
+    world.probe.slow = {info_hash_of(link) for link in _quoted(links)}
 
 
 @given("ffprobe не читає файли")
@@ -1185,7 +1190,8 @@ def ordered_search_author(
             ids = await conn.execute(
                 text(
                     "SELECT id FROM searches "
-                    "WHERE jsonb_array_length(data -> 'rows') > 0"
+                    "WHERE jsonb_array_length(data -> 'rows') > 0 "
+                    "AND data ->> 'wait_id' IS NULL"
                 )
             )
             found = [row.id for row in ids]

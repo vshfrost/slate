@@ -22,7 +22,7 @@ def search_profile(
 
 
 def chain_profile(desk: CurrentSettings | None = None, **values: Any) -> dict[str, Any]:
-    """Для `CheckWaiting` і `StartTorrentFile`."""
+    """Для `StartTorrentFile`."""
     return _profile(desk, values)
 
 
