@@ -11,21 +11,24 @@ UNCHANGED_PASSWORD = "той самий, що й раніше; новий дас
 HIDDEN_PASSWORD = "******"  # noqa: S105 — зірочки замість невідомого пароля
 
 
-def address_lines(ip: str, port: str) -> list[str]:
-    """Дві адреси Jellyfin: на самому сервері й на телевізорі."""
-    return [
-        f"На цьому комп'ютері: http://localhost:{port}",
-        f"На телевізорі: http://{ip}:{port}",
-    ]
+NO_BOARD = "Борда ще не налаштована: slate setup api"
 
 
-def setup_block(ip: str, port: str, password: str | None) -> list[str]:
+def address_lines(ip: str, port: str, board_port: str | None) -> list[str]:
+    """Адреса борди для комп'ютера й адреса Jellyfin для телевізора; борди нема — підказка замість адреси."""
+    board = f"На цьому комп'ютері: http://{ip}:{board_port}/" if board_port else NO_BOARD
+    return [board, f"На телевізорі: http://{ip}:{port}"]
+
+
+def setup_block(
+    ip: str, port: str, password: str | None, board_port: str | None
+) -> list[str]:
     """Кінець `slate setup`: два порожні рядки, лінія й дані для входу; `None` — пароль не змінювався."""
     lines = [
         "",
         "",
         SEPARATOR,
-        *address_lines(ip, port),
+        *address_lines(ip, port, board_port),
         f"Ім'я користувача: {TV_USER}",
     ]
     if password is None:
