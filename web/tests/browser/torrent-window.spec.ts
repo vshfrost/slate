@@ -383,10 +383,11 @@ test.describe("постер твору у вікні", () => {
 
   test("постера нема — «Без постера», як на стіні", async ({ page }) => {
     const bare = work({ poster: null });
-    await mockTorrent(page, { work: bare, options: [bare, other] });
+    const bareOther = work({ tmdb_id: 99, title: "Початок світу", year: 1999, poster: null });
+    await mockTorrent(page, { work: bare, options: [bare, bareOther] });
     const dialog = await opened(page);
     await expect(poster(dialog)).toHaveAccessibleName("Без постера");
     await dialog.getByRole("button", { name: "Інший твір" }).click();
-    await expect(dialog.getByRole("button", { name: "Початок (2010)" }).getByRole("img", { name: "Без постера" })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Початок світу (1999)" }).getByRole("img", { name: "Без постера" })).toBeVisible();
   });
 });
