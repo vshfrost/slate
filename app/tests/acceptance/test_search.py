@@ -168,6 +168,7 @@ scenarios(
     "features/search_second_try.feature",
     "features/search_second_try_guards.feature",
     "features/search_done_mention.feature",
+    "features/search_done_mention_kept.feature",
 )
 
 GB = 1024**3
@@ -1137,7 +1138,8 @@ def ack_untouched(messenger: FakeMessenger) -> None:
 
 @then("правили лише повідомлення з результатом")
 def only_result_edited(messenger: FakeMessenger) -> None:
-    assert len(messenger.sent) == 2
+    # Повідомлення «пошук завершено» — окрема відповідь, а не другий результат.
+    assert len([m for m in messenger.sent if not m.title.startswith("✅ ")]) == 2
     assert {sent.id for sent, _ in messenger.edits} == {"m2"}
 
 
