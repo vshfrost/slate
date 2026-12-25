@@ -22,6 +22,7 @@ from application.search.language_picks import (
     language_groups,
 )
 from domain.identity.access import Action
+from domain.identity.ids import UserId
 from domain.releases.file_check import Verdict
 from domain.releases.quality_sort import is_quality, is_wanted
 from domain.releases.release_parse import ParsedRelease
@@ -67,10 +68,27 @@ def accepted(query: str, search_id: str | None = None) -> OutgoingMessage:
 
 
 def search_failed(
-    query: str, reason: str, search_id: str | None = None
+    query: str,
+    reason: str,
+    search_id: str | None = None,
+    mention: UserId | None = None,
 ) -> OutgoingMessage:
     return OutgoingMessage(
-        title=query_title(query), text=reason, subject=_subject(search_id)
+        title=query_title(query),
+        text=reason,
+        subject=_subject(search_id),
+        mention=mention,
+    )
+
+
+def search_done(record: SearchRecord, reply_to: str) -> OutgoingMessage:
+    """Пошук завершено після проміжного результату: Telegram сповіщає про нове повідомлення, а не про правку."""
+    name = short(record.query)
+    return OutgoingMessage(
+        title=f"✅ {name}",
+        text=f"пошук «{name}» завершено",
+        mention=record.user_id,
+        reply_to=reply_to,
     )
 
 
