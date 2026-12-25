@@ -11,6 +11,7 @@ from typing import Literal
 
 from application.board.note import NotesWorld
 from application.board.wall import (
+    WAIT_PREFIX,
     BuildWall,
     Entry,
     WallItem,
@@ -22,6 +23,8 @@ from application.ports.notes import TitleNote
 from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import DownloadTorrent
 from application.ports.wall import WallRelease, WallSeries
+from application.search.board_view import SearchView, view_of
+from application.search.owned import Owned
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 from domain.works.links import tmdb_url
@@ -107,10 +110,15 @@ class FoundRow:
 
 @dataclass(frozen=True, slots=True)
 class Found:
-    """Знайдене з листа очікування: що запропоновано й чий це запис."""
+    """Знайдене з листа очікування: що запропоновано й чий це запис.
+
+    `search` — повна видача перевірки, така сама, як віддав би звичайний пошук цього твору; номери роздач у ній —
+    ті, за якими їх додають. `None` — пропозиція зроблена до того, як видачу стали зберігати: лише `rows`.
+    """
 
     id: str
     rows: list[FoundRow]
+    search: SearchView | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -211,7 +219,7 @@ class BuildTitle:
 
     async def execute(self, wanted: str) -> TitleCard:
         gathered = await self.wall.gather()
-        entry = next((e for e in gathered.entries if title_id(e) == wanted), None)
+        entry = next((e for e in gathered.entries if _is(e, wanted)), None)
         if entry is None:
             raise NotFound("Тайтла нема")
         async with self.uow() as tx:
@@ -313,12 +321,23 @@ def _poster(entry: Entry) -> str | None:
     return poster_of(entry, "")
 
 
+def _is(entry: Entry, wanted: str) -> bool:
+    """Адреса картки — id тайтла, а для знайденого ще й `w-<id запису листа>`: так веде сповіщення."""
+    if title_id(entry) == wanted:
+        return True
+    return entry.found is not None and wanted == WAIT_PREFIX + entry.found.id.hex
+
+
 def _found(entry: Entry) -> Found | None:
     wait = entry.found
     if wait is None or wait.offer is None:
         return None
+    record = wait.offer.record
     return Found(
         id=wait.id.hex,
+        search=None
+        if record is None
+        else view_of(record, status="ready", owned=Owned(frozenset(), {}), on_tv=False),
         rows=[
             FoundRow(
                 n=n,

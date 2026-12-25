@@ -43,7 +43,7 @@ def _work(match: TitleMatch) -> dict[str, Any]:
     }
 
 
-def _body(view: SearchView) -> dict[str, Any]:
+def search_body(view: SearchView) -> dict[str, Any]:
     body = asdict(view)
     body["notes"] = list(view.notes)
     body["on_tv"] = {"hint": ON_TV} if view.on_tv else None
@@ -62,7 +62,7 @@ def install_board_searches(
 
     @router.get("/{search_id}")
     async def show(search_id: UUID) -> dict[str, Any]:
-        return _body(await desk.view(search_id))
+        return search_body(await desk.view(search_id))
 
     @router.post("/{search_id}/rows/{number}", status_code=202)
     async def add(search_id: UUID, number: int, body: RowBody) -> Response:

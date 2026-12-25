@@ -1,16 +1,18 @@
 """Лист очікування на AsyncSession того ж unit of work."""
 
 from dataclasses import asdict
-from typing import Literal, cast
+from datetime import datetime
+from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import delete, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.searches import SearchRow
+from application.ports.searches import SearchRecord, SearchRow
 from application.ports.waitlist import Offer, WaitEntry
 from domain.identity.ids import UserId
+from infrastructure.db.search.codec import RecordHead, record_data, restore_record
 from infrastructure.db.waitlist.tables import WaitlistAddedRow, WaitlistRow
 
 
@@ -91,11 +93,37 @@ def _qualities(entry: WaitEntry) -> dict[str, list[int]]:
 def _offer(entry: WaitEntry) -> dict[str, object] | None:
     if entry.offer is None:
         return None
+    record = entry.offer.record
     return {
         "id": entry.offer.id.hex,
         "kept": entry.offer.kept,
         "rows": [asdict(row) for row in entry.offer.rows],
+        "record": None if record is None else _record(record),
     }
+
+
+def _record(record: SearchRecord) -> dict[str, object]:
+    return {
+        "id": record.id.hex,
+        "query": record.query,
+        "created_at": record.created_at.isoformat(),
+        "message_id": record.message_id,
+        "user_id": None if record.user_id is None else str(record.user_id.value),
+        "data": record_data(record),
+    }
+
+
+def _restored(data: dict[str, Any] | None) -> SearchRecord | None:
+    if data is None:
+        return None
+    head = RecordHead(
+        id=UUID(hex=data["id"]),
+        query=data["query"],
+        created_at=datetime.fromisoformat(data["created_at"]),
+        message_id=data["message_id"],
+        user_id=None if data["user_id"] is None else UUID(data["user_id"]),
+    )
+    return restore_record(head, data["data"])
 
 
 def _entry(row: WaitlistRow) -> WaitEntry:
@@ -122,5 +150,6 @@ def _entry(row: WaitlistRow) -> WaitEntry:
             id=UUID(hex=offer["id"]),
             kept=bool(offer.get("kept", False)),
             rows=tuple(SearchRow.restore(item) for item in offer["rows"]),
+            record=_restored(offer.get("record")),
         ),
     )

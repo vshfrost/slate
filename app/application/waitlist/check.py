@@ -211,6 +211,7 @@ class DeliverWait:
             offer = Offer(
                 id=self.ids.new(),
                 rows=tuple(record.rows[e.index] for e in layout.buttons),
+                record=record,
             )
             offered = replies.offer(
                 entry,

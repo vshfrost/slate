@@ -1,3 +1,5 @@
+import type { SearchView } from "../search/types";
+
 // Відповідь GET /board/titles/<id>: `null` — невідомо, `[]` — перевірено й нічого нема.
 export type Video = { codec: string | null; width: number | null; height: number | null; hdr: string | null; frame_rate: number | null; bitrate: number | null };
 export type Track = { language: string | null; codec: string | null; channels: number | null; bitrate: number | null; title: string | null; spatial: string | null };
@@ -45,8 +47,8 @@ export type HistoryItem = { at: string; who: string | null; channel: string | nu
 export type Note = { text: string; revision: number };
 
 export type FoundRow = { n: number; quality: string; ua: boolean; size: number; seeders: number | null };
-// Знайдене з листа очікування: `id` — запис листа, за ним дії.
-export type Found = { id: string; rows: FoundRow[] };
+// Знайдене з листа очікування: `id` — запис листа, за ним дії; `search` — видача пошуку (старі пропозиції її не мають).
+export type Found = { id: string; rows: FoundRow[]; search?: SearchView | null };
 
 export type TitleCard = {
   id: string;

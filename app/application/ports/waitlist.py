@@ -6,7 +6,7 @@ from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
-from application.ports.searches import SearchRow
+from application.ports.searches import SearchRecord, SearchRow
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
 
@@ -20,6 +20,8 @@ class Offer:
     kept: bool = (
         False  # людина відповіла «Ще чекаємо»: кнопки живуть, але тайтл знову чекаємо
     )
+    # Повна видача перевірки, з якої взято роздачі; за нею борда показує картку знайденого. `None` — пропозиція старша.
+    record: SearchRecord | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
