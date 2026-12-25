@@ -552,3 +552,9 @@ def replied_unlinked(world: World) -> None:
     _, body = world.api.delivered[-1]
     assert body["text"] == page("Заголовок", "Текст")
     assert "reply_parameters" not in body
+
+
+@then("відповідь прийшла без прив'язки й без помилки")
+def replied_unlinked_plainly(world: World) -> None:
+    assert world.error is None, repr(world.error)
+    assert "reply_parameters" not in world.api.bodies("sendMessage")[-1]

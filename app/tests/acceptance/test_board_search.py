@@ -790,3 +790,10 @@ def group_without_rows(world: World, heading: str) -> None:
     body = world.get(last)
     assert [(g["heading"], g["rows"]) for g in body["groups"]] == [(heading, [])]
     assert body["message"] is None
+
+
+@then("у Telegram нікого не тегнули й повідомлення про завершення нема")
+def telegram_no_mention(world: World) -> None:
+    assert world.channel.sent, "у Telegram нічого не прийшло"
+    assert [m.mention for m in world.channel.sent] == [None] * len(world.channel.sent)
+    assert not [m for m in world.channel.sent if "завершено" in m.text]
