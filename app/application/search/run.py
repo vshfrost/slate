@@ -11,6 +11,7 @@ from uuid import UUID
 
 from application.download.space import SpaceLeft
 from application.ports.clock import Clock
+from application.ports.concurrency import Concurrently
 from application.ports.job_queue import JobAbandoned, JobQueue, JsonValue
 from application.ports.media import (
     CatalogUnavailable,
@@ -167,6 +168,7 @@ class RunSearch:
     profile: CurrentProfile
     queue: JobQueue
     owned: OwnedLookup
+    concurrently: Concurrently
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не шукає вдруге: готові висновки лишаються."""
@@ -325,14 +327,24 @@ class RunSearch:
         catalog_down: bool = False,
     ) -> Found:
         """Prowlarr двома мовами → порада; `IndexUnavailable` — головний запит не вдався."""
-        releases = await self.index.search(query)
         notes: list[str] = []
         other = _other_query(match, title, year)
-        if other is not None:
-            try:
-                releases += await self.index.search(other)
-            except IndexUnavailable:
+        if other is None:
+            releases = await self.index.search(query)
+        else:
+            # Обидві назви одразу: другий запит не чекає відповіді першого (до 120 с).
+            first, second = await self.concurrently.settle(
+                self.index.search(query), self.index.search(other)
+            )
+            if isinstance(first, Exception):
+                raise first
+            releases = first
+            if isinstance(second, IndexUnavailable):
                 notes.append(NO_SECOND_LANGUAGE)
+            elif isinstance(second, Exception):
+                raise second
+            else:
+                releases += second
 
         profile = await self.profile.current()
         releases, trailers = merge_releases(releases)

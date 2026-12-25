@@ -56,6 +56,7 @@ from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
 from tests.support.clock import FakeClock
+from tests.support.concurrency import TaskGroupConcurrently
 from tests.support.ids import SequentialIds
 from tests.support.jellyfin_catalog import API_KEY, BASE_URL, FakeJellyfinSearch
 from tests.support.jellyfin_catalog import Work as JellyfinWork
@@ -207,6 +208,7 @@ class World:
                 **search_profile(self.desk),
                 queue=self.queue,
                 owned=self.owned,
+                concurrently=TaskGroupConcurrently(),
             ),
             check_file=CheckFile(
                 streamer=self.streamer,

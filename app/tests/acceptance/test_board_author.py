@@ -26,6 +26,7 @@ from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_facto
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.channels import Channels, board_events, chat_handlers, connect
 from tests.support.clock import FakeClock
+from tests.support.concurrency import TaskGroupConcurrently
 from tests.support.ids import SequentialIds
 from tests.support.messenger import FakeMessenger
 from tests.support.profile import search_profile
@@ -289,6 +290,7 @@ def run_search(
         **search_profile(),
         queue=queue,
         owned=OwnedLookup(streamer=FakeStreamer(clock), downloads=FakeDownloads()),
+        concurrently=TaskGroupConcurrently(),
     )
     portal.call(search.execute, job.payload)
 
