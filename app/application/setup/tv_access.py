@@ -16,7 +16,9 @@ NO_BOARD = "Борда ще не налаштована: slate setup api"
 
 def address_lines(ip: str, port: str, board_port: str | None) -> list[str]:
     """Адреса борди для комп'ютера й адреса Jellyfin для телевізора; борди нема — підказка замість адреси."""
-    board = f"На цьому комп'ютері: http://{ip}:{board_port}/" if board_port else NO_BOARD
+    board = (
+        f"На цьому комп'ютері: http://{ip}:{board_port}/" if board_port else NO_BOARD
+    )
     return [board, f"На телевізорі: http://{ip}:{port}"]
 
 
