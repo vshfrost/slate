@@ -17,6 +17,7 @@ from application.ports.searches import SearchRecord, SearchRow
 from application.search.language_picks import (
     Candidate,
     Group,
+    canonical,
     heading,
     language_groups,
 )
@@ -25,12 +26,16 @@ from domain.releases.file_check import Verdict
 from domain.releases.quality_sort import is_quality, is_wanted
 from domain.releases.release_parse import ParsedRelease
 from domain.search.check_order import stream_estimate
+from domain.search.studio import studio_of
 from domain.search.title_languages import listed_languages
 from domain.settings.values import short_language
 
 ROW_BUTTONS = 3  # ліміт клавіатури: кнопок у рядку
 MAX_QUERY = 100
 MAX_CAPTION = 950  # підпис фото з заголовком; ліміт Telegram 1024
+STUDIO_WIDTH = 24  # довга назва студії обрізається
+# Знаків студій у заголовках усіх груп разом; решта студій у видачу не йде (підпис Telegram ≤ 1024).
+STUDIO_BUDGET = 200
 MIN_NAME = 20  # коротше назва роздачі вже нічого не каже
 ACCEPTED_TITLE = "🔎 Пошук"
 
@@ -337,6 +342,26 @@ def _picked(groups: Sequence[Group]) -> set[int | None]:
     return {i for g in groups for i in (g.stream, g.download)}
 
 
+def _studios(
+    rows: Sequence[SearchRow], language: str, budget: int
+) -> tuple[list[str], int]:
+    """Студії з назв доріжок цієї мови у показаних роздачах групи й залишок бюджету знаків."""
+    found: dict[str, None] = {}
+    for row in rows:
+        for track in () if row.file is None else row.file.audio:
+            if track.language is None or canonical(track.language) != language:
+                continue
+            if (name := studio_of(track.title)) is not None:
+                found[_name(name, STUDIO_WIDTH)] = None
+    shown = []
+    for name in found:
+        if len(name) + 2 > budget:
+            break
+        shown.append(name)
+        budget -= len(name) + 2
+    return shown, budget
+
+
 def build_layout(record: SearchRecord) -> Layout:
     groups = _shown_groups(record, MAX_PICKS)
     best = best_download_index(record)
@@ -345,6 +370,7 @@ def build_layout(record: SearchRecord) -> Layout:
         groups = _shown_groups(record, MAX_PICKS - 1)
     outside = best is not None and best not in _picked(groups)
     number = 0
+    budget = STUDIO_BUDGET
     shown = []
     for group in groups:
         entries = []
@@ -356,7 +382,21 @@ def build_layout(record: SearchRecord) -> Layout:
                 continue
             number += 1
             entries.append(Entry(number, index, mark))
-        shown.append((heading(group.language, record.original), tuple(entries)))
+        studios, budget = _studios(
+            [record.rows[i] for i in (group.stream, group.download) if i is not None],
+            group.language,
+            budget,
+        )
+        shown.append(
+            (
+                " · ".join(
+                    (heading(group.language, record.original), ", ".join(studios))
+                )
+                if studios
+                else heading(group.language, record.original),
+                tuple(entries),
+            )
+        )
     return Layout(
         tuple(shown),
         tuple(group.oversized for group in groups),
