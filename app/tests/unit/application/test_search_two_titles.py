@@ -1,9 +1,10 @@
 """Пошук питає Prowlarr обома назвами одночасно, не чекаючи відповіді першого запиту."""
 
+import pytest
 from anyio import Event, move_on_after
-from anyio.from_thread import BlockingPortal
+from anyio.from_thread import BlockingPortal, start_blocking_portal
 
-from application.ports.media import TitleMatch
+from application.ports.media import IndexUnavailable, TitleMatch
 from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from domain.search.releases import FoundRelease
@@ -59,3 +60,49 @@ def test_both_titles_are_asked_without_waiting_for_each_other(
         "end Dune",
         "end Дюна",
     ]
+
+
+def _release(title: str, link: str) -> FoundRelease:
+    return FoundRelease(title=title, indexer="Toloka", link=link, seeders=50)
+
+
+def test_second_query_failed_keeps_first_result_with_note() -> None:
+    index = FakeIndex()
+    index.releases["Дюна"] = [_release("Дюна 2021 1080p WEB-DL", "http://p/1")]
+    index.failing.add("Dune")
+    with start_blocking_portal() as portal:
+        found = portal.call(
+            lambda: _run(index).collect("Дюна", MATCH, title="Дюна", year=None)
+        )
+    assert [row.title for row in found.rows] == ["Дюна 2021 1080p WEB-DL"]
+    assert found.notes == ("другою мовою не перевірено",)
+
+
+def test_main_query_failed_means_index_unavailable() -> None:
+    index = FakeIndex()
+    index.releases["Dune"] = [_release("Dune 2021 1080p WEB-DL", "http://p/2")]
+    index.failing.add("Дюна")
+    with start_blocking_portal() as portal, pytest.raises(IndexUnavailable):
+        portal.call(lambda: _run(index).collect("Дюна", MATCH, title="Дюна", year=None))
+
+
+def test_same_release_in_both_answers_is_listed_once() -> None:
+    same = _release("Дюна 2021 1080p WEB-DL", "http://p/1")
+    index = FakeIndex()
+    index.releases["Дюна"] = [same]
+    index.releases["Dune"] = [same]
+    with start_blocking_portal() as portal:
+        found = portal.call(
+            lambda: _run(index).collect("Дюна", MATCH, title="Дюна", year=None)
+        )
+    assert len(found.rows) == 1
+
+
+def test_without_second_title_only_one_query_is_sent() -> None:
+    index = FakeIndex()
+    same_title = TitleMatch(tmdb_id=1, kind="movie", title="Дюна")
+    with start_blocking_portal() as portal:
+        portal.call(
+            lambda: _run(index).collect("Дюна", same_title, title="Дюна", year=None)
+        )
+    assert index.queries == ["Дюна"]
