@@ -510,3 +510,45 @@ def no_token(world: World, caplog: pytest.LogCaptureFixture) -> None:
     assert error.__cause__ is None
     assert "Telegram" in caplog.text
     assert TOKEN not in caplog.text
+
+
+# --- відповідь на повідомлення
+
+
+@when("надсилаємо відповідь на надіслане повідомлення")
+def send_reply(world: World, portal: BlockingPortal) -> None:
+    assert world.sent is not None
+    send(world, portal, reply_to=world.sent.id)
+
+
+@when("надсилаємо відповідь на повідомлення, якого slate не надсилав")
+def send_reply_unknown(world: World, portal: BlockingPortal) -> None:
+    send(world, portal, reply_to="невідоме")
+
+
+@given("це повідомлення видалено з чату")
+def deleted_from_chat(world: World) -> None:
+    world.api.deleted.add(1)
+
+
+@then(parsers.parse("друге sendMessage відповідає на повідомлення {message_id:d}"))
+def replies_to(world: World, message_id: int) -> None:
+    assert world.error is None, repr(world.error)
+    _, second = world.api.bodies("sendMessage")
+    assert second.get("reply_parameters") == {
+        "message_id": message_id,
+        "allow_sending_without_reply": True,
+    }
+
+
+@then("відповідь просила Telegram не падати без оригіналу й прийшла без прив'язки")
+def replied_unlinked(world: World) -> None:
+    assert world.error is None, repr(world.error)
+    asked = world.api.bodies("sendMessage")[-1]
+    assert asked.get("reply_parameters") == {
+        "message_id": 1,
+        "allow_sending_without_reply": True,
+    }
+    _, body = world.api.delivered[-1]
+    assert body["text"] == page("Заголовок", "Текст")
+    assert "reply_parameters" not in body
