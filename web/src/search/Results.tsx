@@ -45,6 +45,7 @@ export function Results({ view }: { view: SearchView }) {
         <section key={group.heading} className="grid gap-2">
           <h3 className="text-lg">{group.heading}</h3>
           <ul className="grid gap-2">{group.rows.map(item)}</ul>
+          {group.space_line != null && <p className="text-muted">{group.space_line}</p>}
         </section>
       ))}
       {best !== null && !bestInGroups && <ul className="grid gap-2">{item(best)}</ul>}

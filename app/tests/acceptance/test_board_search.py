@@ -37,6 +37,7 @@ scenarios(
     "features/board_search.feature",
     "features/board_search_actions.feature",
     "features/board_search_early.feature",
+    "features/board_search_space.feature",
 )
 
 GB = 1024**3
@@ -127,6 +128,11 @@ def probe() -> FakeProbe:
 
 
 @pytest.fixture
+def downloads() -> FakeDownloads:
+    return FakeDownloads()
+
+
+@pytest.fixture
 def world(
     monkeypatch: pytest.MonkeyPatch,
     database_url: str,
@@ -134,9 +140,10 @@ def world(
     index: FakeIndex,
     catalog: FakeCatalog,
     probe: FakeProbe,
+    downloads: FakeDownloads,
 ) -> Iterator[World]:
     # Зовнішні сервіси — фейки: мережі в BDD нема. Зовнішній канал чату — теж фейк.
-    streamer, downloads, channel = FakeStreamer(clock), FakeDownloads(), FakeMessenger()
+    streamer, channel = FakeStreamer(clock), FakeMessenger()
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: catalog)
     monkeypatch.setattr("bootstrap.container.TorrServer", lambda **_: streamer)
     monkeypatch.setattr(
@@ -198,6 +205,30 @@ def cabinet_languages(world: World, codes: str) -> None:
 def cabinet_min_quality(world: World, quality: str) -> None:
     world.client.portal.call(  # type: ignore[union-attr]
         world.container.settings_desk.change, {"min_quality": quality}
+    )
+
+
+@given(parsers.parse("в кабінеті ліміт скачувань {gb:d} ГБ"))
+def cabinet_limit(world: World, gb: int) -> None:
+    world.client.portal.call(  # type: ignore[union-attr]
+        world.container.settings_desk.change, {"download_limit_gb": gb}
+    )
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent є торент "{name}" категорії "{category}" на {size:d} ГБ, скачано {percent:d}%'
+    )
+)
+def other_torrent(
+    downloads: FakeDownloads, name: str, category: str, size: int, percent: int
+) -> None:
+    downloads.put(
+        info_hash_of(name),
+        name=name,
+        category=category,
+        size=size * GB,
+        progress=percent / 100,
     )
 
 
@@ -744,3 +775,18 @@ def waitlist_has_one(world: World) -> None:
             return len(await tx.waitlist.all())
 
     assert world.client.portal.call(read) == 1  # type: ignore[union-attr]
+
+
+@then(parsers.parse('група "{heading}" має рядок про місце "{text}"'))
+def group_space_line(world: World, heading: str, text: str) -> None:
+    last = _last(world)
+    groups = {g["heading"]: g for g in world.get(last)["groups"]}
+    assert groups[heading].get("space_line") == text
+
+
+@then(parsers.parse('борда показує групу "{heading}" без роздач'))
+def group_without_rows(world: World, heading: str) -> None:
+    last = _last(world)
+    body = world.get(last)
+    assert [(g["heading"], g["rows"]) for g in body["groups"]] == [(heading, [])]
+    assert body["message"] is None
