@@ -6,7 +6,7 @@
 
 from dataclasses import asdict
 from datetime import datetime
-from typing import Annotated, Literal
+from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, Query, Request, Response
 from pydantic import BaseModel, ConfigDict, Field
@@ -18,6 +18,7 @@ from application.board.wall import BuildWall, WallFilter, WallItem
 from application.ports.notes import TitleNote
 from application.series.unwatch import UnwatchRelease
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
+from infrastructure.http.board_searches import search_body
 
 DEFAULT_LIMIT = 48
 MAX_LIMIT = 200
@@ -161,6 +162,8 @@ class FoundBody(BaseModel):
 
     id: str
     rows: list[FoundRowBody]
+    # Видача пошуку, як у `GET /board/searches/<id>`: групи за мовами, поради, найкраще для скачування. `null` — старша пропозиція.
+    search: dict[str, Any] | None
 
 
 class TitleBody(BaseModel):
@@ -240,7 +243,11 @@ def _title(card: TitleCard) -> TitleBody:
         found=None
         if card.found is None
         else FoundBody(
-            id=card.found.id, rows=[FoundRowBody(**asdict(r)) for r in card.found.rows]
+            id=card.found.id,
+            rows=[FoundRowBody(**asdict(r)) for r in card.found.rows],
+            search=None
+            if card.found.search is None
+            else search_body(card.found.search),
         ),
         unavailable=card.unavailable,
         releases=[_release(r) for r in card.releases],

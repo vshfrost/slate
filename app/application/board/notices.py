@@ -11,9 +11,11 @@ from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
+from application.board.wall import WAIT_PREFIX
 from application.ports.board import BoardEvent, BoardUnitOfWork
 from application.ports.clock import Clock
 from application.ports.messenger import NoticeKind, SubjectKind
+from application.ports.waitlist import WaitlistUnitOfWork
 from application.ports.works import WorksUnitOfWork
 from domain.shared.errors import NotFound
 
@@ -22,8 +24,8 @@ SHOWN = 100  # скільки найновіших віддає список
 SNIPPET = 200  # довший текст події в дзвіночку обрізається
 
 
-class NoticesUnitOfWork(BoardUnitOfWork, WorksUnitOfWork, Protocol):
-    """Події борди й твори: за записом журналу дзвіночок знаходить тайтл."""
+class NoticesUnitOfWork(BoardUnitOfWork, WorksUnitOfWork, WaitlistUnitOfWork, Protocol):
+    """Події борди, твори й лист очікування: за записом дзвіночок знаходить тайтл чи знайдене."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -95,6 +97,17 @@ async def _notice(tx: NoticesUnitOfWork, event: BoardEvent, kind: NoticeKind) ->
     )
 
 
+async def _wait_link(tx: NoticesUnitOfWork, subject_id: str) -> NoticeLink:
+    """Знайдене, яке ще чекає рішення, — його картка; решта (вирішене, прибране) — лист очікування."""
+    try:
+        entry = await tx.waitlist.get(UUID(hex=subject_id))
+    except ValueError:
+        return NoticeLink("wait", "")
+    if entry is None or not entry.found:
+        return NoticeLink("wait", "")
+    return NoticeLink("title", WAIT_PREFIX + entry.id.hex)
+
+
 async def _link(tx: NoticesUnitOfWork, event: BoardEvent) -> NoticeLink | None:
     subject = event.subject
     if subject is None:
@@ -105,7 +118,7 @@ async def _link(tx: NoticesUnitOfWork, event: BoardEvent) -> NoticeLink | None:
         case SubjectKind.TITLE:
             return NoticeLink("title", subject.id)
         case SubjectKind.WAITLIST:
-            return NoticeLink("wait", "")
+            return await _wait_link(tx, subject.id)
         case SubjectKind.RECORD:
             try:
                 work = await tx.works.of_view(UUID(hex=subject.id))
