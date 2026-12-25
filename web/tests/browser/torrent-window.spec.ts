@@ -1,4 +1,4 @@
-import type { Page } from "@playwright/test";
+import type { Locator, Page } from "@playwright/test";
 
 import { rendered, spyFetch, stopClock, type Fetched } from "./support/page";
 import { openBoard } from "./support/search";
@@ -10,6 +10,7 @@ import {
   mockTorrent,
   torrentFile,
   torrentView,
+  tmdbPoster,
   torrentWindow,
   work,
 } from "./support/torrent";
@@ -338,5 +339,55 @@ test.describe("«Інший твір»: пошук за назвою і вибі
     await dialog.getByRole("button", { name: "Початок світу (1999)" }).click();
     await expect(field).toHaveCount(0);
     expect((await calls()).filter((call) => call.path === CHOICE)).toEqual([]);
+  });
+});
+
+test.describe("постер твору у вікні", () => {
+  const dune = work({ tmdb_id: 438631, title: "Дюна", year: 2021, poster: tmdbPoster("dune") });
+  const other = work({ tmdb_id: 99, title: "Початок світу", year: 1999, poster: tmdbPoster("world") });
+  const WORKS = `${FILE_PATH}/works`;
+  const WORK = `${FILE_PATH}/work`;
+  const poster = (dialog: Locator) => dialog.getByTestId("work-poster");
+
+  async function opened(page: Page) {
+    await openBoard(page);
+    await dropOnPage(page, torrentFile());
+    return torrentWindow(page);
+  }
+
+  test("твір визначено — у вікні постер, назва й рік", async ({ page }) => {
+    await mockTorrent(page, { work: dune, options: [dune] });
+    const dialog = await opened(page);
+    await expect(poster(dialog)).toHaveAttribute("src", tmdbPoster("dune"));
+    await expect(dialog.getByText("Дюна (2021)", { exact: true })).toBeVisible();
+  });
+
+  test("на вибір кілька творів — постер біля кожного", async ({ page }) => {
+    await mockTorrent(page, { doubt: true, work: null, options: [dune, other] });
+    const dialog = await opened(page);
+    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    await expect(dialog.getByRole("button", { name: "Дюна (2021)" }).locator("img")).toHaveAttribute("src", tmdbPoster("dune"));
+    await expect(dialog.getByRole("button", { name: "Початок світу (1999)" }).locator("img")).toHaveAttribute("src", tmdbPoster("world"));
+  });
+
+  test("вибрано інший твір — постер змінюється", async ({ page }) => {
+    const change = await mockTorrent(page, { work: dune, options: [dune, other] });
+    await mockGet(page, WORKS, { json: [other] });
+    await mockSend(page, "PUT", WORK, () => ({ json: change({ work: other, options: [other] }) }));
+    const dialog = await opened(page);
+    await expect(poster(dialog)).toHaveAttribute("src", tmdbPoster("dune"));
+    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    await dialog.getByRole("button", { name: "Початок світу (1999)" }).click();
+    await expect(poster(dialog)).toHaveAttribute("src", tmdbPoster("world"));
+  });
+
+  test("постера нема — «Без постера», як на стіні", async ({ page }) => {
+    const bare = work({ poster: null });
+    const bareOther = work({ tmdb_id: 99, title: "Початок світу", year: 1999, poster: null });
+    await mockTorrent(page, { work: bare, options: [bare, bareOther] });
+    const dialog = await opened(page);
+    await expect(poster(dialog)).toHaveAccessibleName("Без постера");
+    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    await expect(dialog.getByRole("button", { name: "Початок світу (1999)" }).getByRole("img", { name: "Без постера" })).toBeVisible();
   });
 });

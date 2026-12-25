@@ -2,7 +2,7 @@
 
 import logging
 from collections.abc import Callable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -12,6 +12,7 @@ from anyio.from_thread import BlockingPortal
 from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.board.wall import BuildWall
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.media import TitleMatch, WorkDetails
@@ -31,6 +32,7 @@ from application.torrent_file.measure import CleanTorrentFile, MeasureTorrentFil
 from application.torrent_file.start import StartTorrentFile
 from application.torrent_file.stored import StoredTorrentFiles
 from application.works.link import LinkWork
+from application.works.poster import POSTER_JOB, FetchPoster
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.library import TorrentFile
@@ -45,6 +47,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.posters import FakePosters
 from tests.support.profile import chain_profile, limit_profile, measure_profile
 from tests.support.search import FakeCatalog
 from tests.support.torrent_file import hash_of, torrent_file
@@ -101,6 +104,11 @@ def downloads() -> FakeDownloads:
 @pytest.fixture
 def probe() -> FakeProbe:
     return FakeProbe()
+
+
+@pytest.fixture
+def posters() -> FakePosters:
+    return FakePosters()
 
 
 @pytest.fixture
@@ -329,6 +337,15 @@ def catalog_knows(
     ]
 
 
+@given(parsers.parse('в каталозі твір "{title}" має постер "{url}"'))
+def catalog_poster(catalog: FakeCatalog, title: str, url: str) -> None:
+    for key, found in catalog.options.items():
+        catalog.options[key] = [
+            replace(match, poster=url) if match.title == title else match
+            for match in found
+        ]
+
+
 def _make(name: str, files: list[tuple[str, int]]) -> bytes:
     return torrent_file(
         name, [(path.removeprefix(f"{name}/"), size * MB) for path, size in files]
@@ -471,6 +488,11 @@ def run_stream(run_jobs: Jobs) -> None:
 @when("виконується додавання на скачування")
 def run_download(run_jobs: Jobs) -> None:
     run_jobs(DOWNLOAD_JOB, run_jobs.download)
+
+
+@when("виконується завантаження постера")
+def run_poster(run_jobs: Jobs, uow: UnitOfWorkFactory, posters: FakePosters) -> None:
+    run_jobs(POSTER_JOB, FetchPoster(uow=uow, posters=posters).execute)
 
 
 @when("виконується прибирання")
@@ -780,6 +802,44 @@ def journal_work(portal: BlockingPortal, uow: UnitOfWorkFactory, title: str) -> 
     _, work = portal.call(_card, uow)
     assert work is not None
     assert title in (work.title, work.other_title)
+
+
+@then(parsers.parse('у вікні постер "{url}"'))
+def window_poster(world: World, url: str) -> None:
+    work = _view(world).work
+    assert work is not None
+    assert work.poster == url
+
+
+@then(parsers.parse('на стіні у "{title}" постер — мала копія slate'))
+def wall_poster(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    title: str,
+) -> None:
+    _, work = portal.call(_card, uow)
+    assert work is not None
+    wall = BuildWall(uow=uow, streamer=streamer, downloads=downloads)
+    page = portal.call(lambda: wall.execute(offset=0, limit=50))
+    shown = [item for item in page.items if item.title == title]
+    assert [item.poster for item in shown] == [f"/works/{work.id}/poster?size=small"]
+
+
+@then(parsers.parse('копію постера взято з "{url}"'))
+def poster_source(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, posters: FakePosters, url: str
+) -> None:
+    _, work = portal.call(_card, uow)
+    assert work is not None
+    assert posters.calls[0] == url
+
+    async def stored() -> bytes | None:
+        async with uow() as tx:
+            return await tx.works.poster(work.id, small=False)
+
+    assert portal.call(stored) == f"image:{url}".encode()
 
 
 @then("qBittorrent отримав роздачу")

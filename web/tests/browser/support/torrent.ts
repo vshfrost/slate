@@ -6,6 +6,9 @@ import { expect, mockGet, mockSend } from "./test";
 
 export const FILE_PATH = "/torrent-files/f1";
 
+// Постер у відповіді API — адреса TMDB (https): браузер бере його звідти, тож у тесті його підміняє сам тест.
+export const tmdbPoster = (name: string) => `https://image.tmdb.org/t/p/w500/${name}.jpg`;
+
 export const work = (patch: Partial<TorrentWork> = {}): TorrentWork => ({
   tmdb_id: 27205,
   kind: "movie",
@@ -44,6 +47,10 @@ export const torrentView = (patch: Partial<TorrentView> = {}): TorrentView => ({
 // Сервер файлу: перший стан — відповідь на завантаження, далі — на опитування, по черзі (останній повторюється).
 // Повертає зміну стану з боку сервера (вибір, інший твір): відтоді віддається змінений.
 export async function mockTorrent(page: Page, ...states: Partial<TorrentView>[]): Promise<(patch: Partial<TorrentView>) => TorrentView> {
+  await page.route(
+    (url) => url.origin === "https://image.tmdb.org",
+    (route) => route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' }),
+  );
   const queue = states.map((state) => torrentView(state));
   let last = queue[0] ?? torrentView();
   const next = () => {
