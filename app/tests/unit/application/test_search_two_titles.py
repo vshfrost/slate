@@ -9,6 +9,7 @@ from application.search.owned import OwnedLookup
 from application.search.run import RunSearch
 from domain.search.releases import FoundRelease
 from tests.support.clock import FakeClock
+from tests.support.concurrency import TaskGroupConcurrently
 from tests.support.messenger import FakeMessenger
 from tests.support.profile import search_profile
 from tests.support.search import FakeCatalog, FakeIndex
@@ -46,6 +47,7 @@ def _run(index: FakeIndex) -> RunSearch:
         clock=clock,
         queue=None,  # type: ignore[arg-type]
         owned=OwnedLookup(streamer=FakeStreamer(clock), downloads=FakeDownloads()),
+        concurrently=TaskGroupConcurrently(),
         **search_profile(),
     )
 
