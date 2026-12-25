@@ -882,7 +882,10 @@ def _jellyfin_step(  # noqa: PLR0913, PLR0915, PLR0917 — один крок: а
             "ТВ: відкрий застосунок Jellyfin → «Додати сервер» (він часто знаходить сервер сам)."
         )
         for line in setup_block(
-            current.get(LAN_IP) or "<IP сервера>", port, tv_password
+            current.get(LAN_IP) or "<IP сервера>",
+            port,
+            tv_password,
+            current.get(API_PORT),
         ):
             ctx.say(line)
 
@@ -1030,7 +1033,7 @@ def _launch_step(
         port = ctx.current.get(JELLYFIN_PORT) or DEFAULT_JELLYFIN_PORT
         ip = ctx.current.get(LAN_IP) or "<IP сервера>"
         # Блок з паролем — останній вивід майстра: після нього нічого не друкується.
-        for line in setup_block(ip, port, handoff.password):
+        for line in setup_block(ip, port, handoff.password, ctx.current.get(API_PORT)):
             ctx.say(line)
         handoff.password = None
 
