@@ -174,6 +174,12 @@ def current_address(command: Command, address: str) -> None:
     command.address = address
 
 
+@given(parsers.parse('борда slate слухає на порту "{port}"'))
+def board_port(session: Session, port: str) -> None:
+    with session.env_path.open("a") as env:
+        env.write(f"SLATE_API_PORT={port}\n")
+
+
 @given("файл налаштувань недоступний для читання")
 def unreadable(command: Command) -> None:
     command.settings = UnreadableSettings()
@@ -397,7 +403,7 @@ def ends_with_new_password_block(session: Session, pin: str) -> None:
         "",
         "",
         LINE,
-        "На цьому комп'ютері: http://localhost:8096",
+        "На цьому комп'ютері: http://192.168.1.20:8000/",
         "На телевізорі: http://192.168.1.20:8096",
         "Ім'я користувача: tv",
         f"Пароль: {pin}",
@@ -413,7 +419,7 @@ def ends_with_unchanged_password_block(session: Session) -> None:
         "",
         "",
         LINE,
-        "На цьому комп'ютері: http://localhost:8096",
+        "На цьому комп'ютері: http://192.168.1.20:8000/",
         "На телевізорі: http://192.168.1.20:8096",
         "Ім'я користувача: tv",
         "Пароль: той самий, що й раніше; новий дасть slate tv",
@@ -426,10 +432,14 @@ def tv_output_exact(session: Session, docstring: str) -> None:
     assert session.output == docstring.splitlines()
 
 
-@then(parsers.parse('останній рядок виводу — "{line}"'))
-def last_line(session: Session, line: str) -> None:
+@then(
+    parsers.parse(
+        'вивід slate tv закінчується новим паролем "{pin}" і текстом про одноразовий пароль'
+    )
+)
+def tv_ends_with_new_password(session: Session, pin: str) -> None:
     assert session.error is None, session.error
-    assert session.output[-1] == line
+    assert session.output[-3:] == [f"Новий пароль: {pin}", "", SHOWN_ONCE]
 
 
 @then(parsers.parse('команда зупинилась з одним повідомленням про "{text}"'))
