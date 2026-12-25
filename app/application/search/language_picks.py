@@ -53,7 +53,7 @@ class Candidate:
     languages: tuple[str, ...]
     streamable: bool
     downloadable: bool
-    quality: tuple[int, ...] = ()  # що більше, то якісніше: HDR, роздільність, джерело
+    quality: tuple[int, ...] = ()  # що більше, то якісніше: роздільність, HDR, джерело
     screener: bool = False  # екранка: у групі лише коли звичайної придатної мовою нема
     oversized: bool = False  # перевірена й придатна, але не влазить у залишок
 
@@ -94,8 +94,8 @@ def language_groups(
 ) -> list[Group]:
     """Групи за мовами зі списку, у його порядку; `candidates` — найякісніші першими.
 
-    ▶️ — перша придатна для стріму роздача мови. ⬇️ — перша придатна для скачування,
-    але лише коли вона якісніша за ▶️ (за `quality`, не за місцем у списку) або ▶️ нема.
+    ▶️ — найякісніша за `quality` придатна для стріму роздача мови (за рівної якості — перша у списку).
+    ⬇️ — така ж придатна для скачування, але лише коли вона якісніша за ▶️ або ▶️ нема.
     Екранка потрапляє, лише коли звичайної придатної роздачі цією мовою нема.
     `oversized` — найякісніша придатна роздача, що не влазить, коли її екран кращий за показані.
     Мова без жодної з двох не потрапляє; мов поза списком нема. `languages` — короткі коди ISO 639-1.
@@ -117,8 +117,8 @@ def language_groups(
         ]
         for screener in (False, True):
             pool = [i for i in mine if candidates[i].screener is screener]
-            stream = next((i for i in pool if candidates[i].streamable), None)
-            best = next((i for i in pool if candidates[i].downloadable), None)
+            stream = _best(candidates, [i for i in pool if candidates[i].streamable])
+            best = _best(candidates, [i for i in pool if candidates[i].downloadable])
             if stream is not None or best is not None:
                 break
         better = best is not None and (
@@ -131,12 +131,17 @@ def language_groups(
     return groups
 
 
+def _best(candidates: Sequence[Candidate], pool: Sequence[int]) -> int | None:
+    """Найякісніша роздача пулу; за рівної якості — перша."""
+    return max(pool, key=lambda i: candidates[i].quality, default=None)
+
+
 def _oversized(
     candidates: Sequence[Candidate], mine: Sequence[int], shown: tuple[int | None, ...]
 ) -> int | None:
     """Найякісніша роздача мови, що не влазить, якщо її екран кращий за показані ▶️ і ⬇️.
 
-    Екранку не беремо; порівнюються HDR і роздільність, джерело (WEB-DL, BDRip) не рахується.
+    Екранку не беремо; порівнюються роздільність і HDR, джерело (WEB-DL, BDRip) не рахується.
     """
     big = [i for i in mine if candidates[i].oversized and not candidates[i].screener]
     if not big:
