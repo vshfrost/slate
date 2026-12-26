@@ -39,6 +39,7 @@ from application.ports.messenger import (
     MessengerUnavailable,
     NoticeKind,
     OutgoingMessage,
+    SentMessage,
 )
 from application.ports.probe import ProbeData, ProbeFailed
 from application.ports.searches import SearchRow
@@ -169,6 +170,7 @@ scenarios(
     "features/search_second_try_guards.feature",
     "features/search_done_mention.feature",
     "features/search_done_mention_kept.feature",
+    "features/search_done_mention_race.feature",
 )
 
 GB = 1024**3
@@ -3467,6 +3469,37 @@ def redeliver_after_restart(
     ((search_id,),) = _rows(portal, engine, "SELECT id FROM searches")
     fresh = DeliverSearch(uow=uow, messenger=messenger)
     portal.call(fresh.execute, {"search_id": UUID(str(search_id)).hex})
+
+
+@when("всі перевірки виконано без надсилання")
+def checks_without_delivery(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    portal.call(jobs.check_all)
+
+
+@when("надсилання результату виконують одночасно двічі")
+def redeliver_in_parallel(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    jobs: SearchJobs,
+    messenger: FakeMessenger,
+) -> None:
+    ((search_id,),) = _rows(portal, engine, "SELECT id FROM searches")
+    payload = {"search_id": UUID(str(search_id)).hex}
+    send = messenger.send
+
+    async def slow_send(message: OutgoingMessage) -> SentMessage:
+        # Відправка в чат іде по мережі: інша задача встигає дійти до запису.
+        await asyncio.sleep(0.3)
+        return await send(message)
+
+    messenger.send = slow_send  # type: ignore[method-assign]
+
+    async def both() -> None:
+        await asyncio.gather(
+            jobs.deliver.execute(payload), jobs.deliver.execute(payload)
+        )
+
+    portal.call(both)
 
 
 @then("результат без звертання")
