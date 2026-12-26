@@ -21,6 +21,7 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.chat.commands import FIND_BUTTON
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
@@ -54,6 +55,7 @@ from application.search.check import (
 )
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
+from application.search.progress import SEARCH_PROGRESS_JOB, SearchProgress
 from application.search.run import DeliverSearch, RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
 from application.search.trackers import EnabledTrackers
@@ -171,6 +173,8 @@ scenarios(
     "features/search_done_mention.feature",
     "features/search_done_mention_kept.feature",
     "features/search_done_mention_race.feature",
+    "features/search_progress.feature",
+    "features/search_progress_updates.feature",
 )
 
 GB = 1024**3
@@ -3536,3 +3540,183 @@ def done_addressed(
 def done_says(messenger: FakeMessenger, text: str) -> None:
     (done,) = _done_messages(messenger)
     assert done.text == text
+
+
+# --- Хід пошуку (features/search_progress*.feature) ---
+
+
+class ProgressJobs:
+    """Задачі ходу пошуку: бере з черги й виконує, як воркер; `restart` — новий процес slate."""
+
+    def __init__(
+        self,
+        portal: BlockingPortal,
+        engine: AsyncEngine,
+        clock: FakeClock,
+        build: Callable[[], SearchProgress],
+    ) -> None:
+        self.portal = portal
+        self.queue = PostgresJobQueue(engine, clock, only=(SEARCH_PROGRESS_JOB,))
+        self.build = build
+        self.progress = build()
+        self.executed = 0
+
+    def restart(self) -> None:
+        self.progress = self.build()
+
+    async def _run_due(self) -> None:
+        while (job := await self.queue.claim("test")) is not None:
+            await self.progress.execute(job.payload)
+            self.executed += 1
+            await self.queue.complete(job.id, attempt=job.attempts)
+
+    def run_due(self) -> None:
+        self.portal.call(self._run_due)
+
+
+@pytest.fixture
+def progress_jobs(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> ProgressJobs:
+    return ProgressJobs(
+        portal,
+        engine,
+        clock,
+        lambda: SearchProgress(uow=uow, messenger=messenger, queue=queue, clock=clock),
+    )
+
+
+def _ack(messenger: FakeMessenger) -> tuple[str, OutgoingMessage]:
+    """Повідомлення «Зрозумів, шукаю …» та його id."""
+    found = [
+        (f"m{number}", message)
+        for number, message in enumerate(messenger.sent, 1)
+        if message.title == ACK_TITLE
+    ]
+    assert found, "повідомлення «шукаю» нема"
+    return found[0]
+
+
+def _progress(messenger: FakeMessenger) -> list[tuple[str, OutgoingMessage]]:
+    """Повідомлення про хід пошуку («⏳ Дюна») та їхні id."""
+    return [
+        (f"m{number}", message)
+        for number, message in enumerate(messenger.sent, 1)
+        if message.title.startswith("⏳ ")
+    ]
+
+
+def _the_progress(messenger: FakeMessenger) -> tuple[str, OutgoingMessage]:
+    found = _progress(messenger)
+    assert len(found) == 1, f"повідомлень про хід пошуку: {len(found)}, а треба одне"
+    return found[0]
+
+
+def _progress_edits(messenger: FakeMessenger) -> list[str | None]:
+    """Тексти правок повідомлення про хід; правка іншого повідомлення тут була б помилкою."""
+    progress_id, _ = _the_progress(messenger)
+    assert [sent.id for sent, _ in messenger.edits] == [progress_id] * len(
+        messenger.edits
+    )
+    return [change.text for _, change in messenger.edits]
+
+
+@when("воркер оновлює хід пошуку")
+def worker_updates_progress(progress_jobs: ProgressJobs) -> None:
+    progress_jobs.run_due()
+
+
+@when("щойно запущений процес оновлює хід пошуку")
+def restarted_updates_progress(progress_jobs: ProgressJobs) -> None:
+    progress_jobs.restart()
+    progress_jobs.run_due()
+
+
+@then(parsers.parse("задача ходу пошуку виконана разів: {count:d}"))
+def progress_job_ran(progress_jobs: ProgressJobs, count: int) -> None:
+    assert progress_jobs.executed == count
+
+
+@then("повідомлення про хід пошуку нема")
+def no_progress_message(messenger: FakeMessenger) -> None:
+    assert _progress(messenger) == []
+
+
+@then(parsers.parse('повідомлення про хід пошуку для "{query}" каже "{line}"'))
+def progress_says(messenger: FakeMessenger, query: str, line: str) -> None:
+    _, sent = _the_progress(messenger)
+    assert sent.title == f"⏳ {query}"
+    edits = _progress_edits(messenger)
+    assert (edits[-1] if edits else sent.text) == line
+
+
+@then("повідомлення про хід пошуку надіслано один раз і воно без кнопки «🔎 Знайти»")
+def progress_without_button(messenger: FakeMessenger) -> None:
+    _, sent = _the_progress(messenger)
+    assert sent.keyboard_button is None
+    assert sent.buttons == ()
+
+
+@then(parsers.parse("повідомлення про хід пошуку правили разів: {count:d}"))
+def progress_edited_times(messenger: FakeMessenger, count: int) -> None:
+    assert len(_progress_edits(messenger)) == count
+
+
+@then(
+    parsers.parse(
+        'повідомлення «шукаю» для "{query}" не правили й воно з кнопкою «🔎 Знайти»'
+    )
+)
+def ack_kept_with_button(messenger: FakeMessenger, query: str) -> None:
+    ack_id, ack = _ack(messenger)
+    assert ack.text == f"Зрозумів, шукаю {query}"
+    assert ack.keyboard_button == FIND_BUTTON
+    assert ack_id not in [sent.id for sent, _ in messenger.edits]
+
+
+@then("у чаті лише «шукаю» і одне повідомлення про хід пошуку")
+def only_ack_and_progress(messenger: FakeMessenger) -> None:
+    assert [m.title.startswith("⏳ ") for m in messenger.sent] == [False, True]
+    assert messenger.sent[0].title == ACK_TITLE
+
+
+@then(parsers.parse("задач ходу пошуку в черзі: {count:d}"))
+def progress_jobs_queued(
+    portal: BlockingPortal, engine: AsyncEngine, count: int
+) -> None:
+    rows = _rows(
+        portal,
+        engine,
+        "SELECT id FROM jobs WHERE kind = 'search_progress' AND state = 'queued'",
+    )
+    assert len(rows) == count
+
+
+@given("Telegram не приймає повідомлень")
+@when("Telegram не приймає повідомлень")
+def telegram_refuses(messenger: FakeMessenger) -> None:
+    messenger.unavailable = True
+
+
+@when("Telegram знову приймає повідомлення")
+def telegram_accepts(messenger: FakeMessenger) -> None:
+    messenger.unavailable = False
+
+
+@when(parsers.parse("воркер перевіряє роздач: {count:d}, а годинник стоїть"))
+def checks_with_stopped_clock(
+    portal: BlockingPortal, jobs: SearchJobs, clock: FakeClock, count: int
+) -> None:
+    """Фейковий TorrServer посуває годинник, поки перевіряє: тут час міряє лише тест."""
+    advance = clock.advance
+    clock.advance = lambda delta: clock.now()  # type: ignore[method-assign]
+    try:
+        for _ in range(count):
+            portal.call(jobs.run_check, portal.call(jobs.claim_check))
+    finally:
+        clock.advance = advance  # type: ignore[method-assign]

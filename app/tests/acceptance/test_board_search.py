@@ -10,6 +10,7 @@ from uuid import UUID
 import pytest
 from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.ports.media import TitleMatch, WorkDetails
@@ -790,6 +791,23 @@ def group_without_rows(world: World, heading: str) -> None:
     body = world.get(last)
     assert [(g["heading"], g["rows"]) for g in body["groups"]] == [(heading, [])]
     assert body["message"] is None
+
+
+@then("у Telegram нема ходу пошуку")
+def telegram_no_progress(world: World) -> None:
+    """Підтвердження «шукаю» шле лише чат: з борди нема що правити й задач ходу пошуку."""
+    assert world.channel.sent, "у Telegram нічого не прийшло"
+    assert not [m for m in world.channel.sent if "Зрозумів, шукаю" in m.text]
+    assert world.channel.edits == []
+
+    async def queued() -> int:
+        async with world.container.engine.connect() as conn:
+            rows = await conn.execute(
+                text("SELECT id FROM jobs WHERE kind = 'search_progress'")
+            )
+            return len(rows.all())
+
+    assert world.client.portal.call(queued) == 0  # type: ignore[union-attr]
 
 
 @then("у Telegram нікого не тегнули й повідомлення про завершення нема")

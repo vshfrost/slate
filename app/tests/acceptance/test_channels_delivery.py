@@ -28,6 +28,7 @@ from application.ports.waitlist import WaitEntry
 from application.remux import replies as remux_replies
 from application.search import replies as search_replies
 from application.search.owned import OwnedLookup
+from application.search.progress import SEARCH_PROGRESS_JOB, SearchProgress
 from application.search.run import INDEX_DOWN, DeliverSearch, RunSearch
 from application.search.start import StartSearch
 from application.series import replies as series_replies
@@ -429,3 +430,25 @@ def telegram_edits(telegram: FakeMessenger, count: int) -> None:
 @then(parsers.parse('Telegram отримав правку тексту "{text}"'))
 def telegram_edit_text(telegram: FakeMessenger, text: str) -> None:
     assert telegram.edits[-1][1].text == text
+
+
+@when("воркер оновлює хід пошуку з Telegram")
+def progress_from_telegram(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    channels: Channels,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
+    progress = SearchProgress(
+        uow=uow, messenger=channels.broadcast, queue=queue, clock=clock
+    )
+    jobs = PostgresJobQueue(engine, clock, only=(SEARCH_PROGRESS_JOB,))
+
+    async def run() -> None:
+        while (job := await jobs.claim("test")) is not None:
+            await progress.execute(job.payload)
+            await jobs.complete(job.id, attempt=job.attempts)
+
+    portal.call(run)

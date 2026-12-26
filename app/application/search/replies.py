@@ -67,6 +67,15 @@ def accepted(query: str, search_id: str | None = None) -> OutgoingMessage:
     )
 
 
+PROGRESS_DONE = "Результат нижче"
+PROGRESS_FAILED = "Пошук не вдався"
+
+
+def progress(query: str, text: str) -> OutgoingMessage:
+    """Хід пошуку окремим повідомленням без кнопки під полем вводу: Telegram править лише такі."""
+    return OutgoingMessage(title=f"⏳ {short(query)}", text=text, local=True)
+
+
 def search_failed(
     query: str,
     reason: str,
