@@ -11,6 +11,7 @@ from application.ports.messenger import (
 class FakeMessenger:
     def __init__(self) -> None:
         self.sent: list[OutgoingMessage] = []
+        self._by_id: dict[str, OutgoingMessage] = {}
         self.edits: list[tuple[SentMessage, MessageEdit]] = []
         self.questions: list[str] = []
         self.unavailable = False
@@ -20,7 +21,9 @@ class FakeMessenger:
         if self.unavailable:
             raise MessengerUnavailable("канал недоступний")
         self.sent.append(message)
-        return SentMessage(id=f"{self.id_prefix}{len(self.sent)}")
+        sent = SentMessage(id=f"{self.id_prefix}{len(self.sent)}")
+        self._by_id[sent.id] = message
+        return sent
 
     async def ask(self, message: OutgoingMessage, *, reply_to: str | None) -> str:
         """Запитання з полем відповіді: повертає id, на який людина відповідає."""
@@ -31,4 +34,8 @@ class FakeMessenger:
     async def edit(self, sent: SentMessage, change: MessageEdit) -> None:
         if self.unavailable:
             raise MessengerUnavailable("канал недоступний")
+        original = self._by_id.get(sent.id)
+        if original is not None and original.keyboard_button is not None:
+            # Telegram не править повідомлення з кнопкою під полем вводу.
+            raise MessengerUnavailable("повідомлення з постійною кнопкою не правиться")
         self.edits.append((sent, change))
