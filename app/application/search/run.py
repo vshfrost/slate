@@ -136,6 +136,7 @@ class DeliverSearch:
             author = None if record.channel is Channel.BOARD else record.user_id
             done = not replies.is_checking(record)
             if record.message_id:
+                # Один `commit` наприкінці: проміжний зняв би замок, і друга задача надіслала б «завершено» вдруге.
                 if record.shown != shown:
                     await self.messenger.edit(
                         SentMessage(record.message_id),
@@ -143,13 +144,13 @@ class DeliverSearch:
                     )
                     record = replace(record, shown=shown)
                     await tx.searches.save(record)
-                    await tx.commit()
                 if done and author is not None and not record.addressed:
                     await self.messenger.send(
                         replies.search_done(record, record.message_id)
                     )
-                    await tx.searches.save(replace(record, addressed=True))
-                    await tx.commit()
+                    record = replace(record, addressed=True)
+                    await tx.searches.save(record)
+                await tx.commit()
                 return
             if not done and not replies.build_layout(record).buttons:
                 return
