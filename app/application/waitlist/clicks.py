@@ -1,7 +1,7 @@
 """Кнопки листа очікування: «прибрати» і відповіді на повідомлення про роздачу."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 
 from application.download.add import DOWNLOAD_JOB
@@ -9,7 +9,7 @@ from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import TitleMatch
-from application.ports.messenger import Messenger
+from application.ports.messenger import Messenger, Subject, SubjectKind
 from application.ports.searches import SearchRecord, SearchUnitOfWork
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
 from application.search import replies as search_replies
@@ -74,7 +74,9 @@ class WaitClicks:
         row = entry.offer.rows[number - 1]
         stream = action is Action.WAIT_STREAM
         adding = stream_replies.adding if stream else search_replies.downloading
-        sent = await self.messenger.send(adding(number))
+        # Збій задачі стає сповіщенням, яке веде на картку знайденого.
+        subject = Subject(SubjectKind.WAITLIST, entry.id.hex)
+        sent = await self.messenger.send(replace(adding(number), subject=subject))
         # Задачі SL-9 і SL-10 беруть роздачу з результату пошуку, а він живе 24 год:
         # на кожне натискання кладемо свіжий з одним рядком пропозиції.
         record = SearchRecord(

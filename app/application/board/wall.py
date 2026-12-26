@@ -244,6 +244,11 @@ class Entries:
         return self._by_key[key]
 
 
+WAIT_PREFIX = (
+    "w-"  # адреса картки знайденого за записом листа: `/title/w-<id>`; веде сповіщення
+)
+
+
 def title_id(entry: Entry) -> str:
     """Id тайтла на стіні й у адресі картки: id твору, без твору — хеш ключа."""
     if entry.work:
