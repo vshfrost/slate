@@ -3662,3 +3662,17 @@ def telegram_refuses(messenger: FakeMessenger) -> None:
 @when("Telegram знову приймає правки")
 def telegram_accepts(messenger: FakeMessenger) -> None:
     messenger.unavailable = False
+
+
+@when(parsers.parse("воркер перевіряє роздач: {count:d}, а годинник стоїть"))
+def checks_with_stopped_clock(
+    portal: BlockingPortal, jobs: SearchJobs, clock: FakeClock, count: int
+) -> None:
+    """Фейковий TorrServer посуває годинник, поки перевіряє: тут час міряє лише тест."""
+    advance = clock.advance
+    clock.advance = lambda delta: clock.now()  # type: ignore[method-assign]
+    try:
+        for _ in range(count):
+            portal.call(jobs.run_check, portal.call(jobs.claim_check))
+    finally:
+        clock.advance = advance  # type: ignore[method-assign]
