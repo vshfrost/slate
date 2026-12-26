@@ -30,6 +30,7 @@ from application.search.check import (
     SEARCH_DELIVER_JOB,
     WAIT_DELIVER_JOB,
 )
+from application.search.progress import SEARCH_PROGRESS_JOB
 from application.search.start import SEARCH_JOB
 from application.series.check import (
     SERIES_CHECK_JOB,
@@ -78,6 +79,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SEARCH_JOB: container.run_search.execute,
         SEARCH_CHECK_JOB: container.search_check.execute,
         SEARCH_DELIVER_JOB: container.deliver_search.execute,
+        SEARCH_PROGRESS_JOB: container.search_progress.execute,
         STREAM_JOB: container.stream_release.execute,
         MEASURE_JOB: container.measure_speed.execute,
         DOWNLOAD_JOB: container.download_release.execute,

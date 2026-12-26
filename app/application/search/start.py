@@ -5,6 +5,7 @@ from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger
 from application.search import replies
+from application.search.progress import Tick, schedule
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 
@@ -40,3 +41,7 @@ class StartSearch:
         if channel is not None:
             payload["channel"] = channel.value
         await self._queue.enqueue(SEARCH_JOB, payload)
+        # Через 10 с без результату приходить повідомлення про хід пошуку.
+        await schedule(
+            self._queue, self._clock, Tick(search_id, query, channel, "", "", 0)
+        )
