@@ -54,6 +54,7 @@ from application.search.check import (
 )
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
+from application.search.progress import SEARCH_PROGRESS_JOB, SearchProgress
 from application.search.run import DeliverSearch, RunSearch
 from application.search.start import SEARCH_JOB, StartSearch
 from application.search.trackers import EnabledTrackers
@@ -171,6 +172,7 @@ scenarios(
     "features/search_done_mention.feature",
     "features/search_done_mention_kept.feature",
     "features/search_done_mention_race.feature",
+    "features/search_progress.feature",
 )
 
 GB = 1024**3
@@ -3536,3 +3538,93 @@ def done_addressed(
 def done_says(messenger: FakeMessenger, text: str) -> None:
     (done,) = _done_messages(messenger)
     assert done.text == text
+
+
+# --- Хід пошуку (features/search_progress*.feature) ---
+
+
+class ProgressJobs:
+    """Задачі ходу пошуку: бере з черги й виконує, як воркер; `restart` — новий процес slate."""
+
+    def __init__(
+        self,
+        portal: BlockingPortal,
+        engine: AsyncEngine,
+        clock: FakeClock,
+        build: Callable[[], SearchProgress],
+    ) -> None:
+        self.portal = portal
+        self.queue = PostgresJobQueue(engine, clock, only=(SEARCH_PROGRESS_JOB,))
+        self.build = build
+        self.progress = build()
+
+    def restart(self) -> None:
+        self.progress = self.build()
+
+    async def _run_due(self) -> None:
+        while (job := await self.queue.claim("test")) is not None:
+            await self.progress.execute(job.payload)
+            await self.queue.complete(job.id, attempt=job.attempts)
+
+    def run_due(self) -> None:
+        self.portal.call(self._run_due)
+
+
+@pytest.fixture
+def progress_jobs(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> ProgressJobs:
+    return ProgressJobs(
+        portal,
+        engine,
+        clock,
+        lambda: SearchProgress(uow=uow, messenger=messenger, queue=queue, clock=clock),
+    )
+
+
+def _ack(messenger: FakeMessenger) -> tuple[str, OutgoingMessage]:
+    """Повідомлення «Зрозумів, шукаю …» та його id."""
+    found = [
+        (f"m{number}", message)
+        for number, message in enumerate(messenger.sent, 1)
+        if message.title == ACK_TITLE
+    ]
+    assert found, "повідомлення «шукаю» нема"
+    return found[0]
+
+
+def _ack_edits(messenger: FakeMessenger) -> list[str | None]:
+    """Тексти правок повідомлення «шукаю»; правка іншого повідомлення тут була б помилкою."""
+    ack_id, _ = _ack(messenger)
+    assert [sent.id for sent, _ in messenger.edits] == [ack_id] * len(messenger.edits)
+    return [change.text for _, change in messenger.edits]
+
+
+@when("воркер оновлює хід пошуку")
+def worker_updates_progress(progress_jobs: ProgressJobs) -> None:
+    progress_jobs.run_due()
+
+
+@when("щойно запущений процес оновлює хід пошуку")
+def restarted_updates_progress(progress_jobs: ProgressJobs) -> None:
+    progress_jobs.restart()
+    progress_jobs.run_due()
+
+
+@then(parsers.parse('повідомлення «шукаю» для "{query}" каже "{line}"'))
+def ack_says(messenger: FakeMessenger, query: str, line: str) -> None:
+    edits = _ack_edits(messenger)
+    assert edits, "повідомлення «шукаю» не правили"
+    assert edits[-1] == f"Зрозумів, шукаю {query}\n{line}"
+
+
+@then(parsers.parse('повідомлення «шукаю» для "{query}" знову звичайне'))
+def ack_plain(messenger: FakeMessenger, query: str) -> None:
+    edits = _ack_edits(messenger)
+    assert edits, "повідомлення «шукаю» не правили"
+    assert edits[-1] == f"Зрозумів, шукаю {query}"
