@@ -1,5 +1,6 @@
 """Тестові допоміжники самі мають працювати так, як обіцяють."""
 
+import asyncio
 import socket
 import time
 from collections.abc import Callable
@@ -10,9 +11,15 @@ import pytest
 from anyio.from_thread import BlockingPortal
 from anyio.lowlevel import checkpoint
 
+from application.ports.messenger import (
+    MessageEdit,
+    MessengerUnavailable,
+    OutgoingMessage,
+)
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.isolation import CoreIsolationError
+from tests.support.messenger import FakeMessenger
 from tests.support.slate_update import make_archive
 
 
@@ -76,3 +83,22 @@ def test_archive_is_identical_per_version_at_different_times_and_differs_between
 
     assert first == second
     assert make_archive("0.4.0") != first
+
+
+def _messages(button: str | None) -> tuple[FakeMessenger, OutgoingMessage]:
+    return FakeMessenger(), OutgoingMessage(title="t", text="x", keyboard_button=button)
+
+
+def test_fake_messenger_refuses_edit_of_message_with_persistent_button() -> None:
+    messenger, message = _messages("🔎 Знайти")
+    sent = asyncio.run(messenger.send(message))
+    with pytest.raises(MessengerUnavailable):
+        asyncio.run(messenger.edit(sent, MessageEdit(text="y")))
+    assert messenger.edits == []
+
+
+def test_fake_messenger_edits_message_without_persistent_button() -> None:
+    messenger, message = _messages(None)
+    sent = asyncio.run(messenger.send(message))
+    asyncio.run(messenger.edit(sent, MessageEdit(text="y")))
+    assert [change.text for _, change in messenger.edits] == ["y"]
