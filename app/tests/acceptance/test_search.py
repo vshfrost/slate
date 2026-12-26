@@ -69,6 +69,7 @@ from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from domain.identity.access import Action
 from domain.identity.channel import Channel
+from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
@@ -175,6 +176,8 @@ scenarios(
     "features/search_done_mention_race.feature",
     "features/search_progress.feature",
     "features/search_progress_updates.feature",
+    "features/search_reuse.feature",
+    "features/search_reuse_new.feature",
 )
 
 GB = 1024**3
@@ -901,6 +904,11 @@ def prowlarr_down(index: FakeIndex) -> None:
     index.down = True
 
 
+@when("Prowlarr знову відповідає")
+def prowlarr_up(index: FakeIndex) -> None:
+    index.down = False
+
+
 @given(parsers.parse('Prowlarr не відповідає на запит "{query}"'))
 def prowlarr_fails(index: FakeIndex, query: str) -> None:
     index.failing.add(query)
@@ -986,9 +994,8 @@ def searches(
     message: str,
 ) -> None:
     portal.call(chat.execute, ChatPerson("1002"), f"/find {message}")
-    job = portal.call(queue.claim, "test")
-    assert job is not None, "задачі пошуку нема в черзі"
-    assert job.kind == SEARCH_JOB
+    # Раніший пошук міг лишити в черзі задачу ходу пошуку, яка вже настала.
+    job = portal.call(_claim, queue, SEARCH_JOB)
     portal.call(run_search.execute, job.payload)
     jobs.finish()
 
@@ -3720,3 +3727,79 @@ def checks_with_stopped_clock(
             portal.call(jobs.run_check, portal.call(jobs.claim_check))
     finally:
         clock.advance = advance  # type: ignore[method-assign]
+
+
+# --- Той самий запит бере готовий пошук (features/search_reuse*.feature) ---
+
+
+def _results_now(messenger: FakeMessenger) -> list[str]:
+    """Текст кожного повідомлення з результатом пошуку з урахуванням правок."""
+    texts: list[str] = []
+    for number, message in enumerate(messenger.sent, 1):
+        if not _is_result(message):
+            continue
+        edits = [
+            c.text for sent, c in messenger.edits if sent.id == f"m{number}" and c.text
+        ]
+        texts.append(edits[-1] if edits else message.text)
+    return texts
+
+
+@when(parsers.parse('людина "{chat_user_id}" шукає з борди "{query}"'))
+def searches_from_board(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    ids: SequentialIds,
+    clock: FakeClock,
+    chat_user_id: str,
+    query: str,
+) -> None:
+    async def find() -> UserId | None:
+        async with uow() as tx:
+            user = await tx.users.find_by_chat_user_id(ChatUserId(chat_user_id))
+        return None if user is None else user.id
+
+    user_id = portal.call(find)
+    assert user_id is not None
+    start = StartSearch(messenger=messenger, queue=queue, ids=ids, clock=clock)
+    portal.call(start.execute, query, user_id, Channel.BOARD)
+
+
+@then(
+    parsers.re(
+        r"кожного з них у результатах пошуку тегнули по одному разу: (?P<people>.+)$"
+    )
+)
+def results_tag_once(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    people: str,
+) -> None:
+    """Порядок, у якому доходять результати тих, хто чекав, не визначений."""
+    results = [m for m in messenger.sent if _is_result(m)]
+    assert sorted(_tagged(portal, engine, results)) == sorted(_quoted(people))
+
+
+@then(parsers.parse("результатів пошуку в чаті: {count:d}"))
+def results_in_chat(messenger: FakeMessenger, count: int) -> None:
+    assert len(_results_now(messenger)) == count
+
+
+@then("тексти результатів збігаються")
+def results_match(messenger: FakeMessenger) -> None:
+    texts = _results_now(messenger)
+    assert len(texts) >= 2, "результатів менше двох"
+    assert len(set(texts)) == 1, texts
+
+
+@then(parsers.parse("в черзі чекає задач пошуку: {count:d}"))
+def search_jobs_waiting(
+    portal: BlockingPortal, engine: AsyncEngine, count: int
+) -> None:
+    rows = _rows(
+        portal, engine, "SELECT id FROM jobs WHERE kind = 'search' AND state = 'queued'"
+    )
+    assert len(rows) == count

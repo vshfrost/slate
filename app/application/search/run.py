@@ -38,6 +38,8 @@ from application.search.check import (
     deliver_job_of,
 )
 from application.search.owned import Owned, OwnedLookup
+from application.search.reuse import Asker, copy_of, pick, waiting
+from application.search.start import SEARCH_JOB
 from application.settings.profile import CurrentProfile, ViewProfile
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
@@ -55,6 +57,7 @@ from domain.search.releases import (
     split_year,
 )
 from domain.search.relevance import Fit, judge
+from domain.search.reuse import reuse_key
 from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
 from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
@@ -62,6 +65,9 @@ from domain.viewing.advisor import AdviceRequest, advise
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
 MAX_SEASONS = 5  # скільки різних сезонів питаємо в каталозі за один пошук
+FOLLOW_EVERY = timedelta(
+    seconds=5
+)  # як часто той, хто чекає на пошук, що йде, дивиться, чи він завершений
 
 SEARCH_FAILED = "Пошук не вдався. Спробуй пізніше."
 INDEX_DOWN = "Пошук не вдався: Prowlarr не відповідає. Спробуй пізніше."
@@ -200,13 +206,18 @@ class RunSearch:
         # Запис борди без рядків (`pending`) лише чекає воркера; готові висновки не шукаються вдруге.
         if record is not None and record.failure:
             return  # пошук уже впав і про це сказано
+        key = ""
         if record is None or record.pending:
+            key = await self._reuse_key(query)
+            if await self._reuse(key, payload):
+                return
             try:
                 record = await self._prepare(
                     search_id,
                     query,
                     None if author is None else UserId.parse(str(author)),
                     channel,
+                    key,
                 )
             except IndexUnavailable:
                 await self._fail(query, INDEX_DOWN, search_id, channel, author)
@@ -217,6 +228,75 @@ class RunSearch:
                 raise JobAbandoned(f"{type(error).__name__}: {error}") from error
         # Перевірки, що вже стоять у черзі, ключ не задвоїть: і після першого результату пошук іде далі.
         await self.enqueue_checks(record, author)
+
+    async def _reuse_key(self, query: str) -> str:
+        profile = await self.profile.current()
+        return reuse_key(
+            query,
+            languages=profile.languages,
+            min_quality=profile.min_quality,
+            screeners=profile.screeners,
+            disabled_trackers=profile.disabled_trackers,
+            advice=(profile.limit_bytes, profile.chain.dv, profile.chain.link_mbps),
+        )
+
+    async def _reuse(self, key: str, payload: Mapping[str, JsonValue]) -> bool:
+        """Такий самий пошук уже є: завершений віддає видачу, той, що йде, — її чекають. `False` — шукати самим.
+
+        Перший із однакових запитів лишає запис із ключем, тож усі наступні бачать, що пошук іде.
+        """
+        author = payload.get("user_id")
+        asker = Asker(
+            search_id=UUID(str(payload["search_id"])),
+            query=str(payload["query"]),
+            user_id=None if author is None else UserId.parse(str(author)),
+            channel=Channel.parse(payload.get("channel")),
+        )
+        async with self.uow() as tx:
+            await tx.searches.lock_reuse(key)
+            mine = await tx.searches.get(asker.search_id, for_update=True)
+            found = pick(
+                await tx.searches.reusable(key, exclude=asker.search_id),
+                self.clock.now(),
+            )
+            if found is None or not found.done:
+                follows = None if found is None else found.record.id
+                await tx.searches.save(
+                    waiting(mine, asker, now=self.clock.now(), key=key, follows=follows)
+                )
+                await tx.commit()
+        if found is None:
+            return False
+        if found.done:
+            await self._copy(found.record, asker)
+        else:
+            await self._wait(asker.search_id, payload)
+        return True
+
+    async def _copy(self, leader: SearchRecord, asker: Asker) -> None:
+        """Видача завершеного пошуку для цієї людини; позначки «вже є» свіжі."""
+        owned = await self.owned.snapshot()
+        record = copy_of(leader, asker, now=self.clock.now())
+        record = replace(
+            record,
+            rows=tuple(
+                replace(row, owned=owned.label(row.info_hash)) if row.info_hash else row
+                for row in record.rows
+            ),
+        )
+        await self._save(record)
+        user = None if asker.user_id is None else str(asker.user_id)
+        await self.enqueue_checks(record, user)
+
+    async def _wait(self, search_id: UUID, payload: Mapping[str, JsonValue]) -> None:
+        """Та сама задача пошуку ще раз за мить: дивиться, чи пошук, якого чекаємо, завершено."""
+        number = int(str(payload.get("follow", 0))) + 1
+        await self.queue.enqueue(
+            SEARCH_JOB,
+            {**payload, "follow": number},
+            unique_key=f"{SEARCH_JOB}:{search_id.hex}:follow:{number}",
+            run_at=self.clock.now() + FOLLOW_EVERY,
+        )
 
     async def enqueue_checks(self, record: SearchRecord, author: JsonValue) -> None:
         """Задача на кожну обрану неперевірену роздачу; нема таких — одразу надсилання.
@@ -241,12 +321,22 @@ class RunSearch:
                 run_at=check_order_of(record) + timedelta(microseconds=place),
             )
         if not pending:
+            await self._finished(record.id)
             deliver = deliver_job_of(record)
             await self.queue.enqueue(
                 deliver,
                 {"search_id": record.id.hex},
                 unique_key=f"{deliver}:{record.id.hex}",
             )
+
+    async def _finished(self, search_id: UUID) -> None:
+        """Час завершення пошуку, від якого рахується свіжість: ставиться раз."""
+        async with self.uow() as tx:
+            record = await tx.searches.get(search_id, for_update=True)
+            if record is None or record.finished_at is not None:
+                return
+            await tx.searches.save(replace(record, finished_at=self.clock.now()))
+            await tx.commit()
 
     async def _skip(self, search_id: UUID, skipped: set[int]) -> None:
         """Пропущені роздачі — як ті, що не вдалося перевірити: без висновку вони тримали б пошук."""
@@ -271,8 +361,9 @@ class RunSearch:
         query: str,
         user_id: UserId | None,
         channel: Channel | None,
+        key: str = "",
     ) -> SearchRecord:
-        """Шукає й зберігає результат ще без повідомлення."""
+        """Шукає й зберігає результат ще без повідомлення; `key` — за ним цей пошук можуть узяти."""
         match: TitleMatch | None = None
         catalog_down = False
         title, year = split_year(query, self.clock.now().year)
@@ -290,6 +381,7 @@ class RunSearch:
             match=match,
             user_id=user_id,
             channel=channel,
+            key=key,
         )
 
     async def store(  # noqa: PLR0913 — що пошук знає про себе, окремо від знайденого
@@ -302,6 +394,7 @@ class RunSearch:
         user_id: UserId | None,
         channel: Channel | None,
         wait_id: UUID | None = None,
+        key: str = "",
     ) -> SearchRecord:
         """Зберігає знайдене як пошук ще без повідомлення; `wait_id` — це пошук листа очікування."""
         work = await self._work(match)
@@ -327,6 +420,7 @@ class RunSearch:
             year=work.year,
             channel=channel,
             wait_id=wait_id,
+            reuse_key=key,
         )
         # Запис є до перевірок: вони пишуть у нього висновки.
         await self._save(record)

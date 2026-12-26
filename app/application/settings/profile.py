@@ -21,6 +21,7 @@ class ViewProfile:
         DEFAULT_MIN_QUALITY  # нижчі роздачі не перевіряємо й не показуємо
     )
     screeners: bool = False  # чи брати екранки
+    disabled_trackers: frozenset[str] = frozenset()  # трекери, чиїх роздач не показуємо
 
 
 class CurrentProfile(Protocol):
@@ -40,6 +41,7 @@ def profile_of(settings: AppSettings) -> ViewProfile:
         languages=settings.languages,
         min_quality=settings.min_quality,
         screeners=settings.screeners,
+        disabled_trackers=settings.disabled_trackers,
     )
 
 
