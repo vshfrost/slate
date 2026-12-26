@@ -57,6 +57,7 @@ class OutgoingMessage:
     buttons: tuple[tuple[Button, ...], ...] = ()
     image: str | None = None
     mention: UserId | None = None
+    reply_to: str | None = None  # id надісланого повідомлення, на яке це відповідь
     # Кнопка під полем вводу в усіх учасників Telegram; натискання надсилає боту її текст. Під
     # `buttons` її нема. Telegram не дає редагувати повідомлення з нею: став лише там, де правок не буде.
     keyboard_button: str | None = None

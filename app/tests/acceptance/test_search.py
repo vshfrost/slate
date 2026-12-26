@@ -39,6 +39,7 @@ from application.ports.messenger import (
     MessengerUnavailable,
     NoticeKind,
     OutgoingMessage,
+    SentMessage,
 )
 from application.ports.probe import ProbeData, ProbeFailed
 from application.ports.searches import SearchRow
@@ -167,6 +168,9 @@ scenarios(
     "features/journal_works_merge.feature",
     "features/search_second_try.feature",
     "features/search_second_try_guards.feature",
+    "features/search_done_mention.feature",
+    "features/search_done_mention_kept.feature",
+    "features/search_done_mention_race.feature",
 )
 
 GB = 1024**3
@@ -1136,7 +1140,8 @@ def ack_untouched(messenger: FakeMessenger) -> None:
 
 @then("правили лише повідомлення з результатом")
 def only_result_edited(messenger: FakeMessenger) -> None:
-    assert len(messenger.sent) == 2
+    # Повідомлення «пошук завершено» — окрема відповідь, а не другий результат.
+    assert len([m for m in messenger.sent if not m.title.startswith("✅ ")]) == 2
     assert {sent.id for sent, _ in messenger.edits} == {"m2"}
 
 
@@ -3429,3 +3434,105 @@ def log_has(caplog: pytest.LogCaptureFixture, fragment: str) -> None:
         r.getMessage() for r in caplog.records if not r.name.startswith("pytest_bdd")
     ]
     assert [m for m in own if fragment in m], own
+
+
+# --- Звертання, коли пошук завершено (features/search_done_mention.feature) ---
+
+DONE_MARK = "✅ "
+
+
+def _done_messages(messenger: FakeMessenger) -> list[OutgoingMessage]:
+    return [m for m in messenger.sent if m.title.startswith(DONE_MARK)]
+
+
+@when(parsers.parse('пошук "{query}" запущено без автора'))
+def search_without_author(
+    portal: BlockingPortal, run_search: RunSearch, jobs: SearchJobs, query: str
+) -> None:
+    payload = {"query": query, "search_id": UUID(int=172).hex}
+    portal.call(run_search.execute, payload)
+
+
+@when("надсилання результату виконують ще раз")
+def redeliver(portal: BlockingPortal, engine: AsyncEngine, jobs: SearchJobs) -> None:
+    ((search_id,),) = _rows(portal, engine, "SELECT id FROM searches")
+    portal.call(jobs.deliver.execute, {"search_id": UUID(str(search_id)).hex})
+
+
+@when("надсилання результату виконує щойно запущений процес")
+def redeliver_after_restart(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+) -> None:
+    ((search_id,),) = _rows(portal, engine, "SELECT id FROM searches")
+    fresh = DeliverSearch(uow=uow, messenger=messenger)
+    portal.call(fresh.execute, {"search_id": UUID(str(search_id)).hex})
+
+
+@when("всі перевірки виконано без надсилання")
+def checks_without_delivery(portal: BlockingPortal, jobs: SearchJobs) -> None:
+    portal.call(jobs.check_all)
+
+
+@when("надсилання результату виконують одночасно двічі")
+def redeliver_in_parallel(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    jobs: SearchJobs,
+    messenger: FakeMessenger,
+) -> None:
+    ((search_id,),) = _rows(portal, engine, "SELECT id FROM searches")
+    payload = {"search_id": UUID(str(search_id)).hex}
+    send = messenger.send
+
+    async def slow_send(message: OutgoingMessage) -> SentMessage:
+        # Відправка в чат іде по мережі: інша задача встигає дійти до запису.
+        await asyncio.sleep(0.3)
+        return await send(message)
+
+    messenger.send = slow_send  # type: ignore[method-assign]
+
+    async def both() -> None:
+        await asyncio.gather(
+            jobs.deliver.execute(payload), jobs.deliver.execute(payload)
+        )
+
+    portal.call(both)
+
+
+@then("результат без звертання")
+def result_not_addressed(messenger: FakeMessenger) -> None:
+    assert _result_message(messenger)[1].mention is None
+
+
+@then(parsers.parse('результат звертається до "{person}"'))
+def result_addressed(
+    portal: BlockingPortal, engine: AsyncEngine, messenger: FakeMessenger, person: str
+) -> None:
+    assert _tagged(portal, engine, [_result_message(messenger)[1]]) == [person]
+
+
+@then(parsers.parse("повідомлень про завершення: {count:d}"))
+def done_count(messenger: FakeMessenger, count: int) -> None:
+    assert len(_done_messages(messenger)) == count
+
+
+@then(
+    parsers.parse(
+        'повідомлення про завершення звертається до "{person}" і відповідає на результат'
+    )
+)
+def done_addressed(
+    portal: BlockingPortal, engine: AsyncEngine, messenger: FakeMessenger, person: str
+) -> None:
+    (done,) = _done_messages(messenger)
+    assert _tagged(portal, engine, [done]) == [person]
+    assert done.reply_to == _result_message(messenger)[0]
+
+
+@then(parsers.parse('повідомлення про завершення каже "{text}"'))
+def done_says(messenger: FakeMessenger, text: str) -> None:
+    (done,) = _done_messages(messenger)
+    assert done.text == text

@@ -35,6 +35,7 @@ def record_data(record: SearchRecord) -> dict[str, Any]:
         "space_left": record.space_left,
         "space_counted": record.space_counted,
         "shown": record.shown,
+        "addressed": record.addressed,
         "wait_id": None if record.wait_id is None else record.wait_id.hex,
     }
 
@@ -77,5 +78,6 @@ def restore_record(head: RecordHead, data: dict[str, Any]) -> SearchRecord:
         space_left=data.get("space_left"),
         space_counted=data.get("space_counted", False),
         shown=data.get("shown", ""),
+        addressed=data.get("addressed", False),
         wait_id=None if (wait_id := data.get("wait_id")) is None else UUID(hex=wait_id),
     )

@@ -24,10 +24,16 @@ class FakeBotApi:
         self.updates: list[dict[str, Any]] = []
         self.on_idle: Callable[[], None] = lambda: None
         self.on_call: Callable[[str], None] = lambda method: None
+        # Видалені з чату повідомлення: відповідь на них Telegram приймає лише з allow_sending_without_reply.
+        self.deleted: set[int] = set()
 
     def answer(self, method: str, *answers: Answer) -> None:
         """Наступні відповіді методу; `*` — будь-якого. Далі знову успіх."""
         self._queued[method].extend(answers)
+
+    def _deliver(self, body: dict[str, Any]) -> None:
+        self._message_id += 1
+        self.delivered.append((self._message_id, body))
 
     def bodies(self, method: str) -> list[dict[str, Any]]:
         return [body for name, body in self.calls if name == method]
@@ -60,9 +66,28 @@ class FakeBotApi:
             status, payload = 200, {"ok": True, "result": {"username": "slate_bot"}}
         elif method in ("answerCallbackQuery", "setMyCommands"):
             status, payload = 200, {"ok": True, "result": True}
+        elif (reply := body.get("reply_parameters")) and reply[
+            "message_id"
+        ] in self.deleted:
+            if reply.get("allow_sending_without_reply") is True:
+                self._deliver(
+                    {k: v for k, v in body.items() if k != "reply_parameters"}
+                )
+                status, payload = (
+                    200,
+                    {"ok": True, "result": {"message_id": self._message_id}},
+                )
+            else:
+                status, payload = (
+                    400,
+                    {
+                        "ok": False,
+                        "error_code": 400,
+                        "description": "Bad Request: message to be replied not found",
+                    },
+                )
         else:
-            self._message_id += 1
-            self.delivered.append((self._message_id, body))
+            self._deliver(body)
             status, payload = (
                 200,
                 {"ok": True, "result": {"message_id": self._message_id}},

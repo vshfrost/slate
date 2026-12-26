@@ -98,7 +98,9 @@ class TelegramMessenger:
             except _PictureRefused:
                 logger.warning("Telegram не взяв картинку: повідомлення йде без неї")
         if state["photo_id"] is None or not fits:
-            state["text_id"] = await self._send_text(rendered, markup)
+            state["text_id"] = await self._send_text(
+                rendered, markup | await self._reply(message.reply_to)
+            )
         await self._save(key, state)
         return SentMessage(id=key)
 
@@ -235,6 +237,24 @@ class TelegramMessenger:
             else MessengerUnavailable
         )
         raise error(f"Telegram відповів HTTP {status}")
+
+    async def _reply(self, key: str | None) -> dict[str, Any]:
+        """Відповідь на наше повідомлення. Видалене з чату Telegram приймає без прив'язки, а не відмовляє."""
+        if key is None:
+            return {}
+        async with self._unit_of_work() as tx:
+            stored = await tx.chat_messages.state(key)
+        if stored is None:
+            return {}
+        target = stored["text_id"] or stored["photo_id"]
+        if target is None:
+            return {}
+        return {
+            "reply_parameters": {
+                "message_id": target,
+                "allow_sending_without_reply": True,
+            }
+        }
 
     async def _mention(self, user_id: UserId | None) -> dict[str, Any] | None:
         """`None` — тегнути нема кого чи як: нема id Telegram або імені."""
