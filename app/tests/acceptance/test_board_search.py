@@ -467,6 +467,11 @@ def index_untouched(world: World) -> None:
     assert world.index.queries == []
 
 
+@then(parsers.re(r"Prowlarr питали лише про (?P<queries>.+)$"))
+def index_asked_only(world: World, queries: str) -> None:
+    assert world.index.queries == [q.strip().strip('"') for q in queries.split(",")]
+
+
 @then(parsers.parse('відповідь 422 з текстом "{text}"'))
 def refused(world: World, text: str) -> None:
     assert world.response.status_code == 422
