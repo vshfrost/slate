@@ -37,6 +37,11 @@ def record_data(record: SearchRecord) -> dict[str, Any]:
         "shown": record.shown,
         "addressed": record.addressed,
         "wait_id": None if record.wait_id is None else record.wait_id.hex,
+        "reuse_key": record.reuse_key,
+        "finished_at": None
+        if record.finished_at is None
+        else record.finished_at.isoformat(),
+        "follows": None if record.follows is None else record.follows.hex,
     }
 
 
@@ -80,4 +85,9 @@ def restore_record(head: RecordHead, data: dict[str, Any]) -> SearchRecord:
         shown=data.get("shown", ""),
         addressed=data.get("addressed", False),
         wait_id=None if (wait_id := data.get("wait_id")) is None else UUID(hex=wait_id),
+        reuse_key=data.get("reuse_key", ""),
+        finished_at=None
+        if (finished := data.get("finished_at")) is None
+        else datetime.fromisoformat(finished),
+        follows=None if (follows := data.get("follows")) is None else UUID(hex=follows),
     )

@@ -2,7 +2,7 @@
 
 from uuid import UUID
 
-from sqlalchemy import delete
+from sqlalchemy import delete, select, text
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.searches import SEARCH_TTL, SearchRecord
@@ -44,3 +44,27 @@ class SqlAlchemySearchRepository:
             row.id, row.query, row.created_at, row.message_id, row.user_id
         )
         return restore_record(head, row.data)
+
+    async def lock_reuse(self, reuse_key: str) -> None:
+        await self._session.execute(
+            text("SELECT pg_advisory_xact_lock(hashtext(:key))"), {"key": reuse_key}
+        )
+
+    async def reusable(self, reuse_key: str, *, exclude: UUID) -> list[SearchRecord]:
+        rows = await self._session.scalars(
+            select(SearchResultRow)
+            .where(
+                SearchResultRow.data["reuse_key"].astext == reuse_key,
+                SearchResultRow.id != exclude,
+            )
+            .order_by(SearchResultRow.created_at.desc())
+        )
+        return [
+            restore_record(
+                RecordHead(
+                    row.id, row.query, row.created_at, row.message_id, row.user_id
+                ),
+                row.data,
+            )
+            for row in rows
+        ]

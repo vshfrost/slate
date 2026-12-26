@@ -101,6 +101,13 @@ class SearchRecord:
     wait_id: UUID | None = (
         None  # пошук листа очікування: запис листа, для якого шукали; у чат не пишеться
     )
+    reuse_key: str = (
+        ""  # ключ, за яким той самий запит бере цей пошук; порожньо — не береться
+    )
+    finished_at: datetime | None = None  # коли перевірено все; None — пошук іде
+    follows: UUID | None = (
+        None  # пошук, який цей чекає: коли він завершиться, видача буде його копією
+    )
 
 
 class SearchRepository(Protocol):
@@ -112,6 +119,14 @@ class SearchRepository(Protocol):
         self, search_id: UUID, *, for_update: bool = False
     ) -> SearchRecord | None:
         """`for_update` — тримає запис заблокованим до кінця транзакції."""
+        ...
+
+    async def lock_reuse(self, reuse_key: str) -> None:
+        """До кінця транзакції ніхто інший не бере й не займає цей ключ: два однакові запити не стають обидва першими."""
+        ...
+
+    async def reusable(self, reuse_key: str, *, exclude: UUID) -> list[SearchRecord]:
+        """Пошуки з цим ключем, нові першими; `exclude` — сам запит, що шукає."""
         ...
 
 

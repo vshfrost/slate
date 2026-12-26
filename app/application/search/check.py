@@ -329,6 +329,8 @@ class _CheckJob:
                     ),
                 )
             record = _with_second_try(record)
+            if not replies.is_checking(record):
+                record = replace(record, finished_at=self.clock.now())
             await tx.searches.save(record)
             await tx.commit()
         return record, replies.results(before) != replies.results(record)
