@@ -24,7 +24,7 @@ from application.ports.messenger import (
 )
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
-from application.ports.waitlist import WaitEntry
+from application.ports.waitlist import Offer, WaitEntry
 from application.remux import replies as remux_replies
 from application.stream import replies as stream_replies
 from application.waitlist import replies as waitlist_replies
@@ -211,8 +211,19 @@ async def _happen(world: World, event: str) -> None:
     if event == "готове скачування":
         ready = download_replies.ready("Dune", refreshed=True, mention=None)
         await send(replace(ready, subject=Subject(SubjectKind.RECORD, VIEW_ID.hex)))
-    elif event == "знахідка з листа":
-        await send(waitlist_replies.offer(_entry(), "o1", ("🎬",), ("Dune 4K",)))
+    elif event in (
+        "знахідка з листа",
+        "знахідка з листа, на яку відповіли «Ще чекаємо»",
+    ):
+        kept = event != "знахідка з листа"
+        entry = replace(
+            _entry(),
+            offer=Offer(id=UUID(int=4), rows=(_search().rows[0],), kept=kept),
+        )
+        async with world.container.unit_of_work() as tx:
+            await tx.waitlist.add(entry)
+            await tx.commit()
+        await send(waitlist_replies.offer(entry, "o1", ("🎬",), ("Dune 4K",)))
     elif event == "нові серії":
         await world.container.check_series.notify(
             {
@@ -348,6 +359,8 @@ def leads(world: World, target: str) -> None:
         "лист": {"kind": "wait", "id": ""},
         "пошук": {"kind": "search", "id": SEARCH_ID.hex},
     }
+    if target.startswith("картку знайденого "):
+        expected[target] = {"kind": "title", "id": f"w-{_entry().id.hex}"}
     if target.startswith("тайтл "):
         expected[target] = {
             "kind": "title",

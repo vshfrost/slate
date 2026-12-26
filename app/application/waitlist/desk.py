@@ -5,7 +5,7 @@
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
@@ -93,9 +93,13 @@ class WaitDesk:
             raise NotFound(NO_ENTRY)
         if entry.offer is None:
             raise Conflict(NO_OFFER)
-        if not 1 <= number <= len(entry.offer.rows):
+        # Картка показує повну видачу пошуку: номер — місце роздачі в ній. Старша пропозиція — лише кнопки Telegram.
+        record = entry.offer.record
+        rows = entry.offer.rows if record is None else record.rows
+        if not 1 <= number <= len(rows):
             raise NotFound(NO_ROW)
-        await self.clicks.order(action, entry, number, user_id, channel=Channel.BOARD)
+        chosen = replace(entry, offer=replace(entry.offer, rows=rows))
+        await self.clicks.order(action, chosen, number, user_id, channel=Channel.BOARD)
 
     async def poster(self, entry_id: UUID) -> bytes:
         async with self.uow() as tx:
