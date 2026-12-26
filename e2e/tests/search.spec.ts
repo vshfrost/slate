@@ -62,8 +62,11 @@ test("назва в чаті → підтвердження → результа
   expect(await acknowledgementEdits(query)).toEqual([]);
 
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
-  expect(asked.map((r) => r.query)).toEqual([query, other]);
-  expect(asked[0]).toMatchObject({ type: "search", key: true, categories: ["2000", "5000", "3020"] });
+  // Обидві назви шукають одночасно, тож порядок запитів не гарантований.
+  expect(asked.map((r) => r.query).sort()).toEqual([query, other].sort());
+  for (const request of asked) {
+    expect(request).toMatchObject({ type: "search", key: true, categories: ["2000", "5000", "3020"] });
+  }
   // Назву шукали мовою запиту в фільмах і серіалах, другу мову взяли за id твору.
   // Стек спільний: запити за id 693134 лишились і від інших тестів, тож за id перевіряємо лише наявність.
   const jellyfinAsked = (await jellyfin.searches()).map(({ kind, name, language, tmdb }) => ({ kind, name, language, tmdb }));
