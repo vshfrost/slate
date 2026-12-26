@@ -177,6 +177,7 @@ scenarios(
     "features/search_progress.feature",
     "features/search_progress_updates.feature",
     "features/search_reuse.feature",
+    "features/search_reuse_new.feature",
 )
 
 GB = 1024**3
@@ -903,6 +904,11 @@ def prowlarr_down(index: FakeIndex) -> None:
     index.down = True
 
 
+@when("Prowlarr знову відповідає")
+def prowlarr_up(index: FakeIndex) -> None:
+    index.down = False
+
+
 @given(parsers.parse('Prowlarr не відповідає на запит "{query}"'))
 def prowlarr_fails(index: FakeIndex, query: str) -> None:
     index.failing.add(query)
@@ -988,9 +994,8 @@ def searches(
     message: str,
 ) -> None:
     portal.call(chat.execute, ChatPerson("1002"), f"/find {message}")
-    job = portal.call(queue.claim, "test")
-    assert job is not None, "задачі пошуку нема в черзі"
-    assert job.kind == SEARCH_JOB
+    # Раніший пошук міг лишити в черзі задачу ходу пошуку, яка вже настала.
+    job = portal.call(_claim, queue, SEARCH_JOB)
     portal.call(run_search.execute, job.payload)
     jobs.finish()
 
@@ -3760,6 +3765,22 @@ def searches_from_board(
     assert user_id is not None
     start = StartSearch(messenger=messenger, queue=queue, ids=ids, clock=clock)
     portal.call(start.execute, query, user_id, Channel.BOARD)
+
+
+@then(
+    parsers.re(
+        r"кожного з них у результатах пошуку тегнули по одному разу: (?P<people>.+)$"
+    )
+)
+def results_tag_once(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    messenger: FakeMessenger,
+    people: str,
+) -> None:
+    """Порядок, у якому доходять результати тих, хто чекав, не визначений."""
+    results = [m for m in messenger.sent if _is_result(m)]
+    assert sorted(_tagged(portal, engine, results)) == sorted(_quoted(people))
 
 
 @then(parsers.parse("результатів пошуку в чаті: {count:d}"))

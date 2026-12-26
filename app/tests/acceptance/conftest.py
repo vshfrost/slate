@@ -203,6 +203,7 @@ def _desk(engine: AsyncEngine, clock: FakeClock) -> SettingsDesk:
 
 
 @given(parsers.parse('трекер "{name}" вимкнено'))
+@when(parsers.parse('трекер "{name}" вимкнено'))
 def tracker_off(
     portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, name: str
 ) -> None:

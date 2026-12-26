@@ -54,3 +54,9 @@ def test_disabled_tracker_gives_other_key() -> None:
 def test_disabled_trackers_do_not_depend_on_order_or_case() -> None:
     first = key(disabled_trackers=["Toloka", "RuTracker"])
     assert first == key(disabled_trackers=["rutracker", "TOLOKA"])
+
+
+def test_other_limit_or_tv_gives_other_key() -> None:
+    assert key(advice=(70, True, 100)) != key(advice=(70, False, 100))
+    assert key(advice=(70, True, 100)) != key(advice=(50, True, 100))
+    assert key(advice=(70, True, 100)) != key(advice=(70, True, 60))
