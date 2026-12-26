@@ -50,6 +50,7 @@ from application.search.check import CheckFile, SearchCheck
 from application.search.clicks import SearchClicks
 from application.search.desk import SearchDesk
 from application.search.owned import OwnedLookup
+from application.search.progress import SearchProgress
 from application.search.run import DeliverSearch, RunSearch
 from application.search.start import StartSearch
 from application.search.trackers import EnabledTrackers
@@ -141,6 +142,7 @@ class Container:
     search_desk: SearchDesk
     search_check: SearchCheck
     deliver_search: DeliverSearch
+    search_progress: SearchProgress
     stream_release: StreamRelease
     measure_speed: MeasureSpeed
     download_release: DownloadRelease
@@ -472,6 +474,15 @@ def build_container(settings: Settings) -> Container:
             uow=unit_of_work,
             messenger=messenger,
             space=search_space,
+        ),
+        search_progress=SearchProgress(
+            uow=unit_of_work,
+            messenger=messenger,
+            queue=queue,
+            clock=clock,
+            refused=lambda: logger.warning(
+                "Хід пошуку не оновлено: канал не прийняв правку"
+            ),
         ),
         stream_release=StreamRelease(
             searches=unit_of_work,

@@ -198,6 +198,8 @@ class RunSearch:
         async with self.uow() as tx:
             record = await tx.searches.get(search_id)
         # Запис борди без рядків (`pending`) лише чекає воркера; готові висновки не шукаються вдруге.
+        if record is not None and record.failure:
+            return  # пошук уже впав і про це сказано
         if record is None or record.pending:
             try:
                 record = await self._prepare(
@@ -353,9 +355,19 @@ class RunSearch:
             await self.messenger.send(
                 replies.search_failed(query, reason, search_id.hex, mention)
             )
-            return
         async with self.uow() as tx:
             record = await tx.searches.get(search_id, for_update=True)
+            if record is None and channel is not Channel.BOARD:
+                # Запису ще нема: за ним хід пошуку в чаті бачить, що пошук упав.
+                record = SearchRecord(
+                    id=search_id,
+                    query=query,
+                    created_at=self.clock.now(),
+                    message_id="",
+                    rows=(),
+                    user_id=None if author is None else UserId.parse(str(author)),
+                    channel=channel,
+                )
             if record is not None:
                 await tx.searches.save(replace(record, pending=False, failure=reason))
                 await tx.commit()

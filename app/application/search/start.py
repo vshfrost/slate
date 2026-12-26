@@ -5,6 +5,7 @@ from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger
 from application.search import replies
+from application.search.progress import Tick, schedule
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 
@@ -31,7 +32,8 @@ class StartSearch:
     ) -> None:
         query = " ".join(text.split())[:MAX_QUERY]
         search_id = self._ids.new().hex
-        await self._messenger.send(replies.accepted(query, search_id))
+        accepted = replies.accepted(query, search_id)
+        sent = await self._messenger.send(accepted)
         payload: dict[str, JsonValue] = {
             "search_id": search_id,
             "query": query,
@@ -40,3 +42,9 @@ class StartSearch:
         if channel is not None:
             payload["channel"] = channel.value
         await self._queue.enqueue(SEARCH_JOB, payload)
+        # Підтвердження правиться ходом пошуку, доки нема результату.
+        await schedule(
+            self._queue,
+            self._clock,
+            Tick(search_id, query, sent.id, accepted.text, 0),
+        )
