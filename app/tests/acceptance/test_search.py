@@ -173,6 +173,7 @@ scenarios(
     "features/search_done_mention_kept.feature",
     "features/search_done_mention_race.feature",
     "features/search_progress.feature",
+    "features/search_progress_updates.feature",
 )
 
 GB = 1024**3
@@ -3628,3 +3629,36 @@ def ack_plain(messenger: FakeMessenger, query: str) -> None:
     edits = _ack_edits(messenger)
     assert edits, "повідомлення «шукаю» не правили"
     assert edits[-1] == f"Зрозумів, шукаю {query}"
+
+
+@then(parsers.parse("повідомлення «шукаю» правили разів: {count:d}"))
+def ack_edited_times(messenger: FakeMessenger, count: int) -> None:
+    assert len(_ack_edits(messenger)) == count
+
+
+@then("нових повідомлень у чаті нема")
+def no_new_messages(messenger: FakeMessenger) -> None:
+    assert [m.title for m in messenger.sent] == [ACK_TITLE]
+
+
+@then(parsers.parse("задач ходу пошуку в черзі: {count:d}"))
+def progress_jobs_queued(
+    portal: BlockingPortal, engine: AsyncEngine, count: int
+) -> None:
+    rows = _rows(
+        portal,
+        engine,
+        "SELECT id FROM jobs WHERE kind = 'search_progress' AND state = 'queued'",
+    )
+    assert len(rows) == count
+
+
+@given("Telegram не приймає правки")
+@when("Telegram не приймає правки")
+def telegram_refuses(messenger: FakeMessenger) -> None:
+    messenger.unavailable = True
+
+
+@when("Telegram знову приймає правки")
+def telegram_accepts(messenger: FakeMessenger) -> None:
+    messenger.unavailable = False
