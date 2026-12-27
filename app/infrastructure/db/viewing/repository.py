@@ -1,10 +1,10 @@
 """Історія переглянутого й заміри швидкості на AsyncSession того ж unit of work."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import func, select, update
+from sqlalchemy import and_, func, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -54,6 +54,7 @@ class SqlAlchemyViewingRepository:
                 file=None if view.file is None else facts_to_json(view.file),
                 work_id=view.work_id,
                 channel=None if view.channel is None else view.channel.value,
+                season=view.season,
             )
             .on_conflict_do_nothing()
             .returning(ViewRow.id)
@@ -119,6 +120,8 @@ class SqlAlchemyViewingRepository:
             download_complete=view.download_complete,
             remux_result=view.remux_result,
             channel=Channel.parse(view.channel),
+            replaced=view.replaced_at is not None,
+            cleanup_pending=view.cleanup_pending,
         )
 
     async def additions(self, *, until: datetime) -> list[Addition]:
@@ -221,6 +224,70 @@ class SqlAlchemyViewingRepository:
             update(ViewRow)
             .where(func.lower(ViewRow.info_hash) == info_hash.lower())
             .values(files_kept=kept)
+        )
+
+    async def lock_scope(self, keys: Sequence[str]) -> None:
+        # У сталому порядку: дві заміни з кількома теками не чекатимуть одна одну по колу.
+        for key in sorted(set(keys)):
+            await self._session.execute(
+                select(func.pg_advisory_xact_lock(func.hashtext(key)))
+            )
+
+    async def active_stream_hashes(
+        self, *, work_id: UUID, season: int | None
+    ) -> set[str]:
+        rows = await self._session.scalars(
+            select(func.lower(ViewRow.info_hash)).where(
+                ViewRow.work_id == work_id,
+                ~ViewRow.downloaded,
+                ViewRow.replaced_at.is_(None),
+                ViewRow.season.is_(None)
+                if season is None
+                else ViewRow.season == season,
+            )
+        )
+        return set(rows)
+
+    async def replace_streams(
+        self, info_hashes: Collection[str], *, at: datetime
+    ) -> None:
+        if not info_hashes:
+            return
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash).in_([h.lower() for h in info_hashes]),
+                ~ViewRow.downloaded,
+                ViewRow.replaced_at.is_(None),
+            )
+            .values(replaced_at=at, cleanup_pending=True)
+        )
+
+    async def pending_cleanup(self) -> list[str]:
+        other = ViewRow.__table__.alias("other")
+        rows = await self._session.scalars(
+            select(func.lower(ViewRow.info_hash))
+            .where(
+                ViewRow.cleanup_pending,
+                ~select(other.c.id)
+                .where(
+                    and_(
+                        func.lower(other.c.info_hash) == func.lower(ViewRow.info_hash),
+                        ~other.c.downloaded,
+                        other.c.replaced_at.is_(None),
+                    )
+                )
+                .exists(),
+            )
+            .distinct()
+        )
+        return sorted(rows)
+
+    async def finish_cleanup(self, info_hash: str) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(func.lower(ViewRow.info_hash) == info_hash.lower())
+            .values(cleanup_pending=False)
         )
 
     async def set_remux_result(self, info_hash: str, result: str) -> None:

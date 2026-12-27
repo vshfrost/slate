@@ -63,6 +63,8 @@ class Entry:
     played_season: int | None = None  # сезон і серія найновішого перегляду серіалу
     played_episode: int | None = None
     hashes: set[str] = field(default_factory=set)
+    # Роздачі, чиї додавання всі замінені новішими: на телевізорі їх нема, хоч торент ще може бути.
+    replaced: set[str] = field(default_factory=set)
     watched: bool = False
     found: WaitEntry | None = None  # запис листа з роздачами, що чекає рішення
     wishlist: bool = False
@@ -147,6 +149,8 @@ class BuildWall:
             unavailable.append(QBITTORRENT)
 
         entries = Entries(works)
+        # hash, у якого є незамінене додавання
+        live = {a.info_hash.lower() for a in additions if not a.replaced}
         for addition in additions:
             entry = entries.of(addition.work_id, addition.title, None, release=True)
             entry.hashes.add(addition.info_hash.lower())
@@ -164,6 +168,8 @@ class BuildWall:
             work = entry.work
             if work is not None and (work.kind, work.tmdb_id) in from_waitlist:
                 entry.wishlist = True
+        for entry in entries.all():
+            entry.replaced = entry.hashes - live
         known = {h for entry in entries.all() for h in entry.hashes}
         streams = {h.lower(): title for h, title in streaming.items()}
         outside = {
@@ -262,7 +268,7 @@ def wall_item(
     progress: dict[str, float],
     kept: Collection[str] = (),
 ) -> WallItem:
-    owned = entry.hashes
+    owned = entry.hashes - entry.replaced
     loading = [progress[h] for h in owned if h in progress and progress[h] < 1]
     available = (
         any(h in streams for h in owned)

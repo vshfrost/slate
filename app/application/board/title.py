@@ -86,9 +86,7 @@ class Release:
     series: SeriesState | None
     streaming: bool = False  # торент є в TorrServer
     kept: bool = False  # торент прибрано, файли лишились у Jellyfin
-    replaced: bool = (
-        False  # стрім замінено новішою роздачею того самого фільму чи сезону
-    )
+    replaced: bool = False  # стрім замінено новішою роздачею
     download: DownloadState | None = None
 
 
@@ -248,7 +246,8 @@ class BuildTitle:
         releases = [
             replace(
                 r,
-                streaming=r.hash in gathered.streams,
+                replaced=r.hash in entry.replaced,
+                streaming=r.hash in gathered.streams and r.hash not in entry.replaced,
                 kept=r.hash in gathered.kept,
                 download=_download(gathered.torrents.get(r.hash), states),
             )

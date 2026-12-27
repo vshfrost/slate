@@ -47,6 +47,12 @@ class ViewRow(Base):
     channel: Mapped[str | None] = mapped_column(String(16))
     # Торент прибрано, а скачані файли лишились у Jellyfin: тайтл і далі «доступний».
     files_kept: Mapped[bool] = mapped_column(server_default=false())
+    # Сезон стріму серіалу; NULL — фільм чи роздача з кількох сезонів.
+    season: Mapped[int | None]
+    # Стрім замінено новішим того самого фільму чи сезону; NULL — активний.
+    replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Торент замінених стрімів ще в TorrServer: прибирання не вдалося, воно повторюється.
+    cleanup_pending: Mapped[bool] = mapped_column(server_default=false())
 
 
 class NotePromptRow(Base):

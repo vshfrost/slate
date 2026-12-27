@@ -26,3 +26,6 @@ def added_without_refresh(title: str) -> str:
 def failed(reason: str, *, left_behind: bool = False) -> str:
     note = "\n⚠️ торент не вдалося прибрати з TorrServer" if left_behind else ""
     return f"❌ не додано на стрім: {reason}{note}"
+
+
+OLD_NOT_REMOVED = "⚠️ стару роздачу не вдалося прибрати з TorrServer, спробую ще"

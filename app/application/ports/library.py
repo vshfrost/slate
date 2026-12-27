@@ -13,8 +13,21 @@ class MediaServerUnavailable(Exception):
 
 
 class StrmLibrary(Protocol):
-    async def write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
-        """(сегменти шляху, вміст). Пишуться всі або жоден; наявні файли замінюються."""
+    async def write(
+        self,
+        files: Sequence[tuple[tuple[str, ...], str]],
+        *,
+        replacing: Sequence[tuple[str, ...]] = (),
+    ) -> dict[tuple[str, ...], str]:
+        """(сегменти шляху, вміст). Пишуться всі або жоден; наявні файли замінюються.
+
+        `replacing` — теки (сегменти від кореня), де лишається лише новий вміст: `.strm`, яких нема серед `files`,
+        прибираються тим самим «все або нічого». Повертає, що було в цих теках до запису: шлях → hash торента.
+        """
+        ...
+
+    async def in_use(self, info_hash: str) -> bool:
+        """Чи веде якийсь `.strm` на торент."""
         ...
 
     async def remove(self, info_hash: str) -> int:

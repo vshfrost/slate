@@ -113,6 +113,13 @@ def _download(card: JournalCard) -> list[str]:
     ]
 
 
+def _replaced(card: JournalCard) -> str:
+    line = "Стан: замінено новішою роздачею"
+    if card.cleanup_pending:
+        line += "; ⚠️ торент ще не прибрано з TorrServer"
+    return line
+
+
 def render(card: JournalCard, zone: tzinfo) -> str:
     file = card.file
     top = [
@@ -135,6 +142,8 @@ def render(card: JournalCard, zone: tzinfo) -> str:
     ]
     if card.note:
         top.insert(14, f"Нотатка: {card.note}")
+    if card.replaced:
+        top.insert(5, _replaced(card))
     sections = [
         _tracks(
             "Аудіо",

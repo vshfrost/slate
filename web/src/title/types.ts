@@ -30,6 +30,7 @@ export type Release = {
   series: SeriesState | null;
   streaming: boolean;
   kept: boolean;
+  replaced?: boolean;
   download: Download | null;
 };
 

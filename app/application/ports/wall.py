@@ -30,6 +30,7 @@ class WallAddition:
     title: str
     info_hash: str
     added_at: datetime
+    replaced: bool = False  # стрім замінено новішою роздачею
 
 
 @dataclass(frozen=True, slots=True)
@@ -80,6 +81,7 @@ class WallRelease:
     download_seconds: float | None
     download_complete: bool | None
     remux_result: str | None
+    replaced: bool = False  # стрім замінено новішою роздачею
 
 
 class WallRepository(Protocol):

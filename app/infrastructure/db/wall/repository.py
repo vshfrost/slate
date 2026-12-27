@@ -55,12 +55,20 @@ class SqlAlchemyWallRepository:
     async def additions(self) -> list[WallAddition]:
         rows = await self._session.execute(
             select(
-                ViewRow.work_id, ViewRow.title, ViewRow.info_hash, ViewRow.watched_at
+                ViewRow.work_id,
+                ViewRow.title,
+                ViewRow.info_hash,
+                ViewRow.watched_at,
+                ViewRow.replaced_at.is_not(None),
             )
         )
         return [
             WallAddition(
-                work_id=row[0], title=row[1], info_hash=row[2], added_at=row[3]
+                work_id=row[0],
+                title=row[1],
+                info_hash=row[2],
+                added_at=row[3],
+                replaced=bool(row[4]),
             )
             for row in rows
         ]
@@ -151,6 +159,7 @@ class SqlAlchemyWallRepository:
                 download_seconds=view.download_seconds,
                 download_complete=view.download_complete,
                 remux_result=view.remux_result,
+                replaced=view.replaced_at is not None,
             )
             for view, name in rows
         ]
