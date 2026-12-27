@@ -1,6 +1,7 @@
 """Тексти «▶️ Стрім»."""
 
-from application.ports.messenger import OutgoingMessage
+from application.ports.messenger import Button, OutgoingMessage
+from domain.identity.access import Action
 
 NOT_CONFIGURED = "❌ стрім не налаштовано: задай SLATE_STREAM_BASE_URL і SLATE_STRM_DIR"
 NO_FILES = "TorrServer не віддав список файлів за 60 с"
@@ -29,3 +30,26 @@ def failed(reason: str, *, left_behind: bool = False) -> str:
 
 
 OLD_NOT_REMOVED = "⚠️ стару роздачу не вдалося прибрати з TorrServer, спробую ще"
+
+
+def replace_text(titles: list[str]) -> str:
+    """Що видалить стрім: для питання в чаті й для борди."""
+    named = ", ".join(f"«{title}»" for title in titles)
+    return (
+        f"У Jellyfin уже є скачана версія: {named}. Стрім замінить її: "
+        "скачані файли буде видалено, коли стрім додасться. Замінити?"
+    )
+
+
+def replace_question(titles: list[str], *, search: str, number: int) -> OutgoingMessage:
+    """«Так» ставить стрім, «Ні» нічого не міняє."""
+    return OutgoingMessage(
+        title=f"Роздача {number}",
+        text=replace_text(titles),
+        buttons=(
+            (
+                Button("Так", Action.STREAM_YES, {"search": search, "n": number}),
+                Button("Ні", Action.NOW, {"p": 1}),
+            ),
+        ),
+    )

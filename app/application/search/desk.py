@@ -17,12 +17,13 @@ from application.search.board_view import SearchView
 from application.search.clicks import SearchClicks
 from application.search.owned import Owned, OwnedLookup
 from application.search.start import MAX_QUERY, SEARCH_JOB
+from application.stream import replies as stream_replies
 from application.waitlist import replies as wait_replies
 from application.waitlist.add import AddToWaitlist, Proposal
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.search.errors import NeedsConfirmation
+from domain.search.errors import NeedsConfirmation, NeedsReplaceConfirmation
 from domain.shared.errors import Conflict, InvalidValue, NotFound
 
 NO_QUERY = "Напиши, що шукати"
@@ -136,6 +137,13 @@ class SearchDesk:
             action, record.rows[number - 1]
         ):
             raise NeedsConfirmation(QUESTION)
+        row = record.rows[number - 1]
+        if (
+            action is Action.STREAM
+            and not confirmed.replace
+            and (titles := await self.clicks.replaced(record, row))
+        ):
+            raise NeedsReplaceConfirmation(stream_replies.replace_text(titles))
         label = await self.clicks.add(action, record, number, user_id, Channel.BOARD)
         return Added(label)
 

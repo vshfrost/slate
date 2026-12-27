@@ -2,12 +2,14 @@ import { Button } from "../ui/Button";
 import { gigabytes, mbps } from "./format";
 import type { Row } from "./types";
 
-export type Local = { kind: "adding" } | { kind: "already"; text: string } | { kind: "error"; text: string };
+export type Local = { kind: "adding" } | { kind: "already"; text: string } | { kind: "error"; text: string } | { kind: "replace"; text: string };
 
 const ACTION = { stream: "Стрімити", download: "Скачати" } as const;
 
 // Один рядок роздачі: якість, відзнака, причина, «Є … · потрібно … · розмір» і одна дія.
-export function RowItem({ row, local, onAct }: { row: Row; local: Local | undefined; onAct: (row: Row) => void }) {
+type Props = { row: Row; local: Local | undefined; onAct: (row: Row) => void; onReplace: (row: Row) => void; onCancel: (row: Row) => void };
+
+export function RowItem({ row, local, onAct, onReplace, onCancel }: Props) {
   const name = row.source === "" ? row.quality : `${row.quality} · ${row.source}`;
   const added = local?.kind === "already" ? local.text : row.added;
   return (
@@ -26,6 +28,14 @@ export function RowItem({ row, local, onAct }: { row: Row; local: Local | undefi
         <p>{added}</p>
       ) : local?.kind === "adding" ? (
         <p>Додається…</p>
+      ) : local?.kind === "replace" ? (
+        <div className="grid gap-2">
+          <p role="alert">{local.text}</p>
+          <div className="flex items-center gap-4">
+            <Button variant="primary" onClick={() => { onReplace(row); }}>Замінити</Button>
+            <Button onClick={() => { onCancel(row); }}>Скасувати</Button>
+          </div>
+        </div>
       ) : (
         <div className="flex items-center gap-4">
           <Button variant="primary" onClick={() => { onAct(row); }}>{ACTION[row.action]}</Button>

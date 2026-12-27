@@ -84,12 +84,25 @@ class SearchClicks:
         user_id: UserId,
         channel: Channel | None,
     ) -> None:
-        """Номер роздачі: стрім чи скачування одразу."""
+        """Номер роздачі: стрім чи скачування одразу; стрім поверх скачаного — після «Так»."""
         row = await self._with_owned(record.rows[number - 1])
         if row.owned:
             await self.messenger.send(replies.already_have(row))
+        elif action is Action.STREAM and (titles := await self.replaced(record, row)):
+            await self.messenger.send(
+                stream_replies.replace_question(
+                    titles, search=record.id.hex, number=number
+                )
+            )
         else:
-            await self._start(action, record, number, user_id, channel)
+            stream = Action.STREAM if action is Action.STREAM_YES else action
+            await self._start(stream, record, number, user_id, channel)
+
+    async def replaced(self, record: SearchRecord, row: SearchRow) -> list[str]:
+        """Скачані версії, які видалить стрім цієї роздачі; порожньо — питати нічого."""
+        if self.replacing is None:
+            return []
+        return await self.replacing.would_replace(record.match, row.title)
 
     async def add(
         self,
