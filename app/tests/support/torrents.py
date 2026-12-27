@@ -247,6 +247,9 @@ class FakeProbe:
         self.interleave_gap: int | None = None
         self.failing = False
         self.unreadable: set[str] = set()  # hash роздач, чий файл не читається
+        self.no_video: set[str] = (
+            set()
+        )  # hash роздач, чий файл читається, але без відео
         self.duration = 9600.0  # с
         self.audio_language: str | None = "ukr"  # None — доріжка без мови
         # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
@@ -312,6 +315,8 @@ class FakeProbe:
             ),
             stream("subtitle", 1 + len(languages), "subrip", tags={"language": "eng"}),
         ]
+        if any(h in url for h in self.no_video):
+            streams = [s for s in streams if s["codec_type"] != "video"]
         return ProbeData(
             info={"streams": streams, "format": {"duration": str(self.duration)}},
             moov_at_end=self.moov_at_end or any(h in url for h in self.slow),

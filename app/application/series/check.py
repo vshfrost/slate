@@ -23,6 +23,7 @@ from application.ports.messenger import (
     Subject,
     SubjectKind,
 )
+from application.ports.probe import FileProbe
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
     TorrentSource,
@@ -91,6 +92,7 @@ class CheckSeries:
     messenger: Messenger
     settings: CurrentSettings
     catalog: TitleCatalog
+    probe: FileProbe | None = None  # None — дані файлу не читаємо
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:
