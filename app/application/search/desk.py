@@ -8,7 +8,7 @@ from uuid import UUID
 from application.download.space import SpaceLeft
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
-from application.ports.job_queue import JobQueue
+from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, TitleMatch
 from application.ports.searches import SearchRecord, SearchUnitOfWork
 from application.ports.viewing import ViewingUnitOfWork
@@ -16,7 +16,7 @@ from application.search import board_view
 from application.search.board_view import SearchView
 from application.search.clicks import SearchClicks
 from application.search.owned import Owned, OwnedLookup
-from application.search.selection import Selection
+from application.search.selection import Selection, TitleLookup
 from application.search.start import MAX_QUERY, SEARCH_JOB
 from application.waitlist import replies as wait_replies
 from application.waitlist.add import AddToWaitlist, Proposal
@@ -59,15 +59,21 @@ class SearchDesk:
     owned: OwnedLookup
     clicks: SearchClicks
     waiting: AddToWaitlist
+    titles: TitleLookup
     space: SpaceLeft | None = None
 
     async def start(
         self, text: str, user_id: UserId, selection: Selection | None = None
     ) -> UUID:
-        """Записує пошук і ставить задачу: трекерів питає воркер, а не людина, що друкує."""
+        """Записує пошук і ставить задачу: трекерів питає воркер, а не людина, що друкує.
+
+        Вибраний тайтл перевіряється тут: нема такого чи каталог мовчить — помилка, пошук не стартує.
+        """
         query = " ".join(text.split())[:MAX_QUERY]
         if not query:
             raise InvalidValue("query", NO_QUERY)
+        if selection is not None:
+            await self.titles.match(selection)
         search_id = self.ids.new()
         record = SearchRecord(
             id=search_id,
@@ -82,15 +88,15 @@ class SearchDesk:
         async with self.uow() as tx:
             await tx.searches.save(record)
             await tx.commit()
-        await self.queue.enqueue(
-            SEARCH_JOB,
-            {
-                "search_id": search_id.hex,
-                "query": query,
-                "user_id": str(user_id),
-                "channel": Channel.BOARD.value,
-            },
-        )
+        payload: dict[str, JsonValue] = {
+            "search_id": search_id.hex,
+            "query": query,
+            "user_id": str(user_id),
+            "channel": Channel.BOARD.value,
+        }
+        if selection is not None:
+            payload.update(selection.payload())
+        await self.queue.enqueue(SEARCH_JOB, payload)
         return search_id
 
     async def view(self, search_id: UUID) -> SearchView:
