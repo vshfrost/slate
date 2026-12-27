@@ -6,6 +6,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger
 from application.search import replies
 from application.search.progress import Tick, schedule
+from application.search.selection import Selection, TitleLookup
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 
@@ -21,15 +22,26 @@ class StartSearch:
         queue: JobQueue,
         ids: IdGenerator,
         clock: Clock,
+        titles: TitleLookup | None = None,
     ) -> None:
+        self._titles = titles
         self._messenger = messenger
         self._queue = queue
         self._ids = ids
         self._clock = clock
 
     async def execute(
-        self, text: str, user_id: UserId, channel: Channel | None = None
+        self,
+        text: str,
+        user_id: UserId,
+        channel: Channel | None = None,
+        selection: Selection | None = None,
     ) -> None:
+        """Вибраний тайтл спершу перевіряється в каталозі: нема такого чи каталог мовчить — помилка, нічого не надіслано й не поставлено."""
+        if selection is not None:
+            if self._titles is None:
+                raise RuntimeError("Для пошуку за тайтлом потрібен TitleLookup")
+            await self._titles.match(selection)
         query = " ".join(text.split())[:MAX_QUERY]
         search_id = self._ids.new().hex
         await self._messenger.send(replies.accepted(query, search_id))
@@ -40,6 +52,8 @@ class StartSearch:
         }
         if channel is not None:
             payload["channel"] = channel.value
+        if selection is not None:
+            payload.update(selection.payload())
         await self._queue.enqueue(SEARCH_JOB, payload)
         # Через 10 с без результату приходить повідомлення про хід пошуку.
         await schedule(

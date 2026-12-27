@@ -108,6 +108,10 @@ class SearchRecord:
     follows: UUID | None = (
         None  # пошук, який цей чекає: коли він завершиться, видача буде його копією
     )
+    chosen: bool = False  # твір вибрала людина (`match`), а не вгадав пошук за текстом
+    season: int | None = (
+        None  # сезон вибраного серіалу; None — фільм чи пошук за текстом
+    )
 
 
 class SearchRepository(Protocol):

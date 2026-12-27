@@ -202,6 +202,20 @@ class ViewingRepository(Protocol):
         """Стріми цих роздач заміненні; їхні торенти ще треба прибрати з TorrServer."""
         ...
 
+    async def switch_release(
+        self,
+        old_hash: str,
+        new_hash: str,
+        *,
+        file: FileFacts | None,
+        check_verdict: str | None,
+    ) -> None:
+        """Роздачу оновив трекер: активний стрім із hash `old_hash` стає цією роздачею.
+
+        Хто, коли, звідки й якість лишаються; дані файлу — нові, `None` — невідомо. Повтор нічого не міняє.
+        """
+        ...
+
     async def pending_cleanup(self) -> list[str]:
         """hash роздач, чиї стріми всі замінені, а торент ще в TorrServer."""
         ...

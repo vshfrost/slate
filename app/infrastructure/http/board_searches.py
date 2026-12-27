@@ -15,12 +15,18 @@ from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
 from application.search.board_view import ON_TV, SearchView
 from application.search.desk import Confirmed, SearchDesk
+from application.search.selection import Selection
 from application.waitlist import replies as wait_replies
 from domain.identity.access import Action
 
 
 class StartBody(BaseModel):
+    """Без `tmdb_id` і `kind` пошук лише за текстом; з ними — за вибраним тайтлом (сезон лише серіалу)."""
+
     query: StrictStr
+    tmdb_id: StrictInt | None = None
+    kind: Literal["movie", "tv"] | None = None
+    season: StrictInt | None = None
 
 
 class RowBody(BaseModel):
@@ -59,7 +65,8 @@ def install_board_searches(
     @router.post("", status_code=202)
     async def start(body: StartBody) -> dict[str, str]:
         user = await author.resolve()
-        return {"id": (await desk.start(body.query, user.id)).hex}
+        selection = Selection.parse(body.tmdb_id, body.kind, body.season)
+        return {"id": (await desk.start(body.query, user.id, selection)).hex}
 
     @router.get("/{search_id}")
     async def show(search_id: UUID) -> dict[str, Any]:
@@ -97,7 +104,7 @@ def install_board_searches(
                 "options": [_work(option) for option in proposed.options],
             }
         return {
-            "status": "confirm",
+            "status": "chosen" if proposed.chosen else "confirm",
             "work": _work(proposed.sure),
             "season": proposed.season,
         }

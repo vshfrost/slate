@@ -1,10 +1,11 @@
 """Кроки для features/board_search*.feature: пошук з борди через HTTP, воркер — задачі з черги."""
 
+import json
 import socket
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
-from typing import Any
+from typing import Any, Literal
 from uuid import UUID
 
 import pytest
@@ -14,13 +15,16 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.ports.media import TitleMatch, WorkDetails
+from application.ports.searches import SearchRow
 from application.ports.viewing import View
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
+from application.search.selection import Selection
 from application.search.start import SEARCH_JOB
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
 from bootstrap.settings import Settings
 from bootstrap.worker import job_handlers
+from domain.identity.channel import Channel
 from domain.search.releases import FoundRelease
 from domain.works.work import Work
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -40,6 +44,9 @@ scenarios(
     "features/board_search_early.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
+    "features/board_search_title.feature",
+    "features/board_search_title_reuse.feature",
+    "features/board_search_title_text.feature",
 )
 
 GB = 1024**3
@@ -60,6 +67,7 @@ class World:
     ids: dict[str, str] = field(default_factory=dict)  # запит → id пошуку
     response: Any = None
     views: list[Any] = field(default_factory=list)
+    chat_id: UUID | None = None  # пошук, запущений з чату
 
     def queue(self, *kinds: str) -> PostgresJobQueue:
         return PostgresJobQueue(self.container.engine, self.clock, only=kinds)
@@ -871,3 +879,311 @@ def telegram_no_mention(world: World) -> None:
     assert world.channel.sent, "у Telegram нічого не прийшло"
     assert [m.mention for m in world.channel.sent] == [None] * len(world.channel.sent)
     assert not [m for m in world.channel.sent if "завершено" in m.text]
+
+
+# --- Пошук за вибраним тайтлом ---
+
+KINDS: dict[str, Literal["movie", "tv"]] = {"фільм": "movie", "серіал": "tv"}
+
+
+@given(parsers.parse('каталог знає фільм "{title}" {year:d} року з id {tmdb_id:d}'))
+def catalog_movie(catalog: FakeCatalog, title: str, year: int, tmdb_id: int) -> None:
+    catalog.titles["movie", tmdb_id] = TitleMatch(
+        tmdb_id=tmdb_id, kind="movie", title=title, year=year, imdb_id=f"tt{tmdb_id}"
+    )
+    catalog.years[tmdb_id] = year
+
+
+@given(
+    parsers.parse('каталог знає серіал "{title}" з id {tmdb_id:d}, сезони {seasons}')
+)
+def catalog_series(
+    catalog: FakeCatalog, title: str, tmdb_id: int, seasons: str
+) -> None:
+    numbers = {int(number) for number in seasons.split(",")}
+    catalog.titles["tv", tmdb_id] = TitleMatch(
+        tmdb_id=tmdb_id, kind="tv", title=title, year=2023, imdb_id=f"tt{tmdb_id}"
+    )
+    catalog.seasons = numbers
+    catalog.season = max(numbers)
+
+
+def start_titled(
+    world: World, query: str, tmdb_id: int, kind: str, season: int | None
+) -> None:
+    body: dict[str, Any] = {"query": query, "tmdb_id": tmdb_id, "kind": KINDS[kind]}
+    if season is not None:
+        body["season"] = season
+    world.response = world.client.post(BOARD_PATH, json=body)
+    if world.response.status_code == 202:
+        world.ids[query] = world.response.json()["id"]
+
+
+@when(
+    parsers.parse(
+        'людина запускає пошук "{query}" на борді з тайтлом {tmdb_id:d} ({kind})'
+    )
+)
+def titled_started(world: World, query: str, tmdb_id: int, kind: str) -> None:
+    start_titled(world, query, tmdb_id, kind, None)
+
+
+@when(
+    parsers.parse(
+        'людина запускає пошук "{query}" на борді з тайтлом {tmdb_id:d} ({kind}), сезон {season:d}'
+    )
+)
+def titled_season_started(
+    world: World, query: str, tmdb_id: int, kind: str, season: int
+) -> None:
+    start_titled(world, query, tmdb_id, kind, season)
+
+
+@given(
+    parsers.parse(
+        'людина запустила пошук "{query}" на борді з тайтлом {tmdb_id:d} ({kind}) і дочекалась результату'
+    )
+)
+def titled_done(world: World, query: str, tmdb_id: int, kind: str) -> None:
+    start_titled(world, query, tmdb_id, kind, None)
+    assert world.response.status_code == 202, world.response.text
+    world.run_everything()
+
+
+@given(
+    parsers.parse(
+        'людина запустила пошук "{query}" на борді з тайтлом {tmdb_id:d} ({kind}), сезон {season:d} і дочекалась результату'
+    )
+)
+def titled_season_done(
+    world: World, query: str, tmdb_id: int, kind: str, season: int
+) -> None:
+    start_titled(world, query, tmdb_id, kind, season)
+    assert world.response.status_code == 202, world.response.text
+    world.run_everything()
+
+
+@when(parsers.parse('людина запускає пошук "{query}" на борді лише з id {tmdb_id:d}'))
+def id_without_kind(world: World, query: str, tmdb_id: int) -> None:
+    world.response = world.client.post(
+        BOARD_PATH, json={"query": query, "tmdb_id": tmdb_id}
+    )
+
+
+def start_in_chat(
+    world: World, query: str, tmdb_id: int, kind: str, season: int | None
+) -> None:
+    async def go() -> None:
+        author = await world.container.board_author.resolve()
+        await world.container.handle_chat_message.start_search.execute(
+            query,
+            author.id,
+            Channel.TELEGRAM,
+            Selection(tmdb_id=tmdb_id, kind=KINDS[kind], season=season),
+        )
+
+    world.client.portal.call(go)  # type: ignore[union-attr]
+    queued = _queued(world, SEARCH_JOB)
+    assert len(queued) == 1, queued
+    world.chat_id = UUID(queued[0]["search_id"])
+
+
+@when(
+    parsers.parse(
+        'людина запускає в чаті пошук "{query}" з тайтлом {tmdb_id:d} ({kind})'
+    )
+)
+def chat_titled_started(world: World, query: str, tmdb_id: int, kind: str) -> None:
+    start_in_chat(world, query, tmdb_id, kind, None)
+
+
+@when(
+    parsers.parse(
+        'людина запускає в чаті пошук "{query}" з тайтлом {tmdb_id:d} ({kind}), сезон {season:d}'
+    )
+)
+def chat_titled_season_started(
+    world: World, query: str, tmdb_id: int, kind: str, season: int
+) -> None:
+    start_in_chat(world, query, tmdb_id, kind, season)
+
+
+@when("людина тисне «Чекати» в чаті")
+def chat_wait_pressed(world: World) -> None:
+    async def go() -> None:
+        author = await world.container.board_author.resolve()
+        async with world.container.engine.connect() as conn:
+            found = await conn.execute(
+                text("SELECT id FROM searches ORDER BY created_at DESC LIMIT 1")
+            )
+            search_id = found.scalar_one()
+        async with world.container.unit_of_work() as tx:
+            record = await tx.searches.get(search_id)
+        assert record is not None
+        await world.container.search_desk.waiting.execute(record, author.id)
+
+    world.client.portal.call(go)  # type: ignore[union-attr]
+
+
+@when(parsers.parse("людина підтверджує «Чекати» для серіалу з id {tmdb_id:d}"))
+def wait_series_confirmed(world: World, tmdb_id: int) -> None:
+    last = _last(world)
+    world.response = world.client.post(
+        f"{BOARD_PATH}/{world.ids[last]}/wait",
+        json={"tmdb_id": tmdb_id, "kind": "tv"},
+    )
+
+
+def _stored_titles(world: World, search_id: UUID) -> list[str]:
+    async def read() -> list[str]:
+        async with world.container.unit_of_work() as tx:
+            record = await tx.searches.get(search_id)
+        assert record is not None
+        return sorted(row.title for row in record.rows)
+
+    return world.client.portal.call(read)  # type: ignore[union-attr]
+
+
+@then(parsers.parse('у пошуку лише роздача "{release}"'))
+def only_release(world: World, release: str) -> None:
+    assert _stored_titles(world, UUID(world.ids[_last(world)])) == [release]
+
+
+@then(parsers.parse('у пошуку з чату лише роздача "{release}"'))
+def chat_only_release(world: World, release: str) -> None:
+    assert world.chat_id is not None, "пошук у чаті не запускали"
+    assert _stored_titles(world, world.chat_id) == [release]
+
+
+@then(parsers.parse('відповідь 503 з кодом "{code}"'))
+def unavailable_code(world: World, code: str) -> None:
+    assert world.response.status_code == 503, world.response.text
+    assert world.response.json()["code"] == code
+
+
+def _asked(world: World, query: str, count: int) -> None:
+    assert world.index.queries.count(query) == count, world.index.queries
+    assert set(world.index.queries) == {query}, world.index.queries
+
+
+@then(parsers.parse('Prowlarr питали про "{query}" {count:d} раз'))
+def asked_once(world: World, query: str, count: int) -> None:
+    _asked(world, query, count)
+
+
+@then(parsers.parse('Prowlarr питали про "{query}" {count:d} рази'))
+def asked_twice(world: World, query: str, count: int) -> None:
+    _asked(world, query, count)
+
+
+@then("автору чату прийшов результат")
+def chat_got_result(world: World) -> None:
+    mentioned = [m for m in world.channel.sent if m.mention is not None]
+    assert len(mentioned) == 1, [m.text for m in world.channel.sent]
+
+
+@then(
+    parsers.parse(
+        'пропозиція «Чекати»: вибраний твір "{title}" з id {tmdb_id:d} без запитання'
+    )
+)
+def wait_chosen(world: World, title: str, tmdb_id: int) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert body["status"] == "chosen"
+    assert (body["work"]["title"], body["work"]["tmdb_id"]) == (title, tmdb_id)
+
+
+@then(
+    parsers.parse(
+        'пропозиція «Чекати»: вибраний серіал "{title}" з id {tmdb_id:d}, сезон {season:d}, без запитання'
+    )
+)
+def wait_chosen_series(world: World, title: str, tmdb_id: int, season: int) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert body["status"] == "chosen"
+    assert (body["work"]["title"], body["work"]["tmdb_id"], body["season"]) == (
+        title,
+        tmdb_id,
+        season,
+    )
+
+
+@then(parsers.parse("у листі очікування один запис про сезон {season:d}"))
+def waitlist_season(world: World, season: int) -> None:
+    async def read() -> list[int | None]:
+        async with world.container.unit_of_work() as tx:
+            return [entry.season for entry in await tx.waitlist.all()]
+
+    assert world.client.portal.call(read) == [season]  # type: ignore[union-attr]
+
+
+@then("бот не питав, чи це той твір")
+def no_question(world: World) -> None:
+    assert not [m for m in world.channel.sent if "Це той" in m.text]
+
+
+@then(parsers.parse("у пошуку роздачі: {titles}"))
+def stored_releases(world: World, titles: str) -> None:
+    expected = sorted(title.strip().strip('"') for title in titles.split('", "'))
+    assert _stored_titles(world, UUID(world.ids[_last(world)])) == expected
+
+
+@then("каталог за id не питали")
+def catalog_by_id_untouched(world: World) -> None:
+    assert world.catalog.by_ids == []
+
+
+@given(
+    parsers.parse(
+        'у базі є запис пошуку "{query}", створений до оновлення, з роздачею "{release}"'
+    )
+)
+def legacy_search(world: World, query: str, release: str) -> None:
+    """Запис, яким його писали до вибору тайтла: у даних нема `chosen` і `season`."""
+    row = SearchRow(
+        title=release,
+        link="https://tracker.example/legacy",
+        indexer="Toloka",
+        size=10 * GB,
+        seeders=5,
+        res="1080p",
+        source="WEB-DL",
+        hdr="SDR",
+        ua=True,
+        advice="stream",
+        check="ok",
+        langs="ukr",
+    )
+    data = {
+        "rows": [asdict(row)],
+        "rated": False,
+        "trailers": 0,
+        "notes": [],
+        "title": "Дюна",
+        "year": 2021,
+        "match": {"tmdb_id": 22, "kind": "movie", "title": "Дюна"},
+        "channel": "board",
+        "languages": ["uk"],
+        "reuse_key": "",
+    }
+    search_id = UUID(int=0x5EA2C4)
+
+    async def insert() -> None:
+        async with world.container.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO searches (id, created_at, query, message_id, data)"
+                    " VALUES (:id, :created, :query, '', CAST(:data AS jsonb))"
+                ),
+                {
+                    "id": search_id,
+                    "created": world.clock.now(),
+                    "query": query,
+                    "data": json.dumps(data),
+                },
+            )
+
+    world.client.portal.call(insert)  # type: ignore[union-attr]
+    world.ids[query] = search_id.hex
