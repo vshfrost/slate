@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime, time, timedelta
 from pathlib import Path
-from uuid import NAMESPACE_URL, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -21,6 +21,8 @@ from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.media import TitleMatch
 from application.ports.searches import SearchRecord, SearchRow
+from application.ports.torrents import TorrentsUnavailable
+from application.ports.viewing import JournalCard, View
 from application.search.check import CHECK_TITLE
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -35,8 +37,10 @@ from application.series.check import (
 from application.series.register import RegisterSeries, StreamedSeries
 from application.settings.desk import AppSettings, FixedSettings, SettingsDesk
 from application.settings.schedule import ConfiguredScheduler
+from domain.identity.channel import Channel
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.releases.file_facts import FileFacts, VideoFacts
 from domain.releases.library import TorrentFile, series_entries, stream_line
 from domain.works.work import Work
 from infrastructure.audit.access_log import LoggingAccessLog
@@ -49,7 +53,7 @@ from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
 from tests.support.series import series_list
-from tests.support.torrents import FakeDownloads, FakeStreamer
+from tests.support.torrents import FakeDownloads, FakeProbe, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
 
@@ -57,6 +61,8 @@ scenarios(
     "features/series_update.feature",
     "features/series_dead.feature",
     "features/series_list.feature",
+    "features/series_release_link.feature",
+    "features/series_release_probe.feature",
     "features/series_status.feature",
 )
 
@@ -101,6 +107,11 @@ def messenger() -> FakeMessenger:
 @pytest.fixture
 def streamer(clock: FakeClock) -> FakeStreamer:
     return FakeStreamer(clock)
+
+
+@pytest.fixture
+def probe() -> FakeProbe:
+    return FakeProbe()
 
 
 @pytest.fixture
@@ -230,6 +241,7 @@ def check(
     media_server: FakeMediaServer,
     messenger: FakeMessenger,
     catalog: FakeCatalog,
+    probe: FakeProbe,
     root: Path,
 ) -> CheckSeries:
     return CheckSeries(
@@ -243,6 +255,7 @@ def check(
         messenger=messenger,
         settings=SettingsDesk(uow=uow, clock=clock),
         catalog=catalog,
+        probe=probe,
     )
 
 
@@ -730,3 +743,242 @@ def still_airing(portal: BlockingPortal, uow: UnitOfWorkFactory, name: str) -> N
 @then(parsers.parse('твір "{name}" не має позначки «ще виходить»'))
 def not_airing(portal: BlockingPortal, uow: UnitOfWorkFactory, name: str) -> None:
     assert _running(portal, uow, name) is False
+
+
+ADDED_AT = datetime(2026, 1, 1, 9, 0, tzinfo=KYIV)
+
+
+def _view_id(world: World, name: str) -> UUID:
+    # Запис журналу має той самий id, що й стеження: його ставить стрім.
+    return uuid5(NAMESPACE_URL, world.shows[name].old_hash)
+
+
+def _work_id(name: str) -> UUID:
+    return uuid5(NAMESPACE_URL, f"work-{name}")
+
+
+@given(
+    parsers.parse(
+        'в журналі є додавання "{name}" від {role}: "{quality}", трекер "{tracker}", '
+        'звідки "{channel}", файл H.264 1080p'
+    )
+)
+def journal_entry(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    name: str,
+    role: str,
+    quality: str,
+    tracker: str,
+    channel: str,
+) -> None:
+    async def add() -> None:
+        await ProvisionUsers(uow=uow, ids=SequentialIds(start=10)).execute(
+            [ProvisionEntry(ChatUserId("5001"), Role(role))]
+        )
+        async with uow() as tx:
+            user = await tx.users.find_by_chat_user_id(ChatUserId("5001"))
+            assert user is not None
+            await tx.works.add(
+                Work(
+                    id=_work_id(name),
+                    kind="tv",
+                    title=name,
+                    year=YEAR,
+                    tmdb_id=1,
+                )
+            )
+            await tx.viewing.add_view(
+                View(
+                    id=_view_id(world, name),
+                    user_id=user.id,
+                    title=name,
+                    quality=quality,
+                    tracker=tracker,
+                    info_hash=world.shows[name].old_hash,
+                    watched_at=ADDED_AT,
+                    series=True,
+                    work_id=_work_id(name),
+                    season=world.shows[name].season,
+                    channel=Channel(channel),
+                    file=FileFacts(
+                        duration=2700.0,
+                        video=VideoFacts(codec="h264", width=1920, height=1080),
+                    ),
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given("ffprobe не читає файли")
+def probe_down(probe: FakeProbe) -> None:
+    probe.failing = True
+
+
+@given(parsers.parse('файл нової роздачі "{name}" без відео'))
+def no_video(probe: FakeProbe, streamer: FakeStreamer, world: World, name: str) -> None:
+    probe.no_video.add(streamer.topics[world.shows[name].url])
+
+
+@given(parsers.parse('TorrServer не прибирає стару роздачу "{name}"'))
+def keeps_old(streamer: FakeStreamer) -> None:
+    streamer.remove_fails = True
+
+
+@when("перевірка серіалів падає посеред оновлення і запускається знову")
+def restarted(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    check: CheckSeries,
+    streamer: FakeStreamer,
+) -> None:
+    async def run() -> None:
+        async with uow() as tx:
+            watches = await tx.series.all()
+        with pytest.raises(TorrentsUnavailable):
+            await check.execute({"watch_id": watches[0].id.hex})
+        streamer.remove_fails = False
+        await check.execute({"watch_id": watches[0].id.hex})
+
+    portal.call(run)
+
+
+def _card(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str
+) -> JournalCard:
+    async def read() -> JournalCard | None:
+        async with uow() as tx:
+            return await tx.viewing.journal_card(_view_id(world, name))
+
+    card = portal.call(read)
+    assert card is not None
+    return card
+
+
+def _active(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str
+) -> set[str]:
+    async def read() -> set[str]:
+        async with uow() as tx:
+            return await tx.viewing.active_stream_hashes(
+                work_id=_work_id(name), season=world.shows[name].season
+            )
+
+    return portal.call(read)
+
+
+def _views(portal: BlockingPortal, uow: UnitOfWorkFactory) -> int:
+    async def count() -> int:
+        async with uow() as tx:
+            return len(await tx.viewing.journal(limit=100, offset=0))
+
+    return portal.call(count)
+
+
+@then(
+    parsers.parse(
+        'у журналі одна роздача "{name}" з якістю "{quality}", трекером "{tracker}" '
+        "і hash нової роздачі"
+    )
+)
+def one_release(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    world: World,
+    name: str,
+    quality: str,
+    tracker: str,
+) -> None:
+    card = _card(portal, uow, world, name)
+    assert _views(portal, uow) == 1
+    assert (card.quality, card.tracker) == (quality, tracker)
+    assert card.info_hash == streamer.topics[world.shows[name].url]
+    assert not card.replaced
+
+
+@then(parsers.parse('серед активних стрімів "{name}" лише нова роздача'))
+def only_new_active(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    world: World,
+    name: str,
+) -> None:
+    new = streamer.topics[world.shows[name].url]
+    assert _active(portal, uow, world, name) == {new}
+
+
+@then(parsers.parse('серед активних стрімів "{name}" лише стара роздача'))
+def only_old_active(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str
+) -> None:
+    assert _active(portal, uow, world, name) == {world.shows[name].old_hash}
+
+
+@then(parsers.parse('журнал досі каже: додав {role}, "{moment}", звідки "{channel}"'))
+def author_kept(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    role: str,
+    moment: str,
+    channel: str,
+) -> None:
+    card = _card(portal, uow, world, world.watched)
+    assert card.role == role
+    assert card.watched_at == datetime.fromisoformat(moment).replace(tzinfo=KYIV)
+    assert card.channel == Channel(channel)
+
+
+@then(parsers.parse('у журналі файл роздачі "{name}": {codec} {width:d}x{height:d}'))
+def file_read(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    name: str,
+    codec: str,
+    width: int,
+    height: int,
+) -> None:
+    card = _card(portal, uow, world, name)
+    assert card.file is not None
+    assert card.file.video == VideoFacts(
+        codec=codec,
+        width=width,
+        height=height,
+        hdr="HDR10",
+        frame_rate=23.976,
+        bitrate=15_000_000,
+    )
+
+
+@then(parsers.parse('у журналі дані файлу роздачі "{name}" невідомі'))
+def file_unknown(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str
+) -> None:
+    assert _card(portal, uow, world, name).file is None
+
+
+@then(
+    parsers.parse(
+        'журнал досі показує стару роздачу "{name}" з файлом {codec} {width:d}x{height:d}'
+    )
+)
+def old_kept(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    name: str,
+    codec: str,
+    width: int,
+    height: int,
+) -> None:
+    card = _card(portal, uow, world, name)
+    assert card.info_hash == world.shows[name].old_hash
+    assert card.file == FileFacts(
+        duration=2700.0, video=VideoFacts(codec=codec, width=width, height=height)
+    )

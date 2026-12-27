@@ -7,6 +7,7 @@ from typing import Protocol
 from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
+from application.ports.viewing import ViewingRepository
 from application.ports.works import WorksRepository
 
 
@@ -54,3 +55,6 @@ class SeriesUnitOfWork(UnitOfWork, Protocol):
 
     @property
     def works(self) -> WorksRepository: ...
+
+    @property
+    def viewing(self) -> ViewingRepository: ...

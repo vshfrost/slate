@@ -23,17 +23,20 @@ from application.ports.messenger import (
     Subject,
     SubjectKind,
 )
+from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
     TorrentSource,
     TorrentStreamer,
     TorrentsUnavailable,
 )
+from application.search.replies import short_verdict
 from application.search.trackers import is_disabled
 from application.series import replies
 from application.series.status import refresh_running
 from application.settings.desk import CurrentSettings
 from domain.jobs.cron import daily
+from domain.releases.file_check import FileAnalysis, analyze
 from domain.releases.library import StrmEntry, series_entries, stream_line
 from domain.releases.ownership import CHECK_TITLE
 from domain.series.updates import (
@@ -50,6 +53,7 @@ SERIES_NOTIFY_JOB = "series_notify"
 LOAD_SECONDS = 10.0
 ADD_SECONDS = 10.0
 FILES_SECONDS = 60.0
+PROBE_SECONDS = 30.0
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -91,6 +95,7 @@ class CheckSeries:
     messenger: Messenger
     settings: CurrentSettings
     catalog: TitleCatalog
+    probe: FileProbe | None = None  # None — дані файлу не читаємо
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:
@@ -182,6 +187,10 @@ class CheckSeries:
             if not entries:
                 # Топік віддав щось без серій: стару роздачу не чіпаємо, `checked_at` не рухаємо.
                 return
+            analysis = await self._read(new)
+            if analysis is not None and not analysis.video:
+                # Відео нової роздачі не читається: стару не чіпаємо, `checked_at` не рухаємо.
+                return
             new_episodes = episodes_of(entries)
             for episode, file_id in old_episodes.items():
                 if file_id in old_marks and episode in new_episodes:
@@ -199,6 +208,7 @@ class CheckSeries:
                 with contextlib.suppress(TorrentsUnavailable):
                     await self.streamer.remove(new)
 
+        await self._switch(old, new, analysis)
         added = new_episodes.keys() - old_episodes.keys()
         marks = await self.streamer.viewed(new)
         fresh = tuple(
@@ -240,6 +250,38 @@ class CheckSeries:
                 dead_at=None,
             )
         )
+
+    async def _read(self, info_hash: str) -> FileAnalysis | None:
+        """Файл нової роздачі: найбільший у ній. `None` — прочитати не вдалося, дані файлу невідомі."""
+        if self.probe is None:
+            return None
+        try:
+            files = await self.streamer.files(info_hash, FILES_SECONDS)
+            if not files:
+                return None
+            biggest = max(files, key=lambda f: f.length)
+            url = self.streamer.stream_url(info_hash, biggest.id)
+            data = await self.probe.probe(url, PROBE_SECONDS)
+        except TorrentsUnavailable, ProbeFailed:
+            return None
+        return analyze(
+            data.info,
+            moov_at_end=data.moov_at_end,
+            interleave_gap=data.interleave_gap,
+        )
+
+    async def _switch(self, old: str, new: str, analysis: FileAnalysis | None) -> None:
+        """Запис журналу переходить на нову роздачу; повтор після збою нічого не міняє."""
+        async with self.uow() as tx:
+            await tx.viewing.switch_release(
+                old,
+                new,
+                file=None if analysis is None else analysis.facts,
+                check_verdict=None
+                if analysis is None
+                else short_verdict(analysis.verdict),
+            )
+            await tx.commit()
 
     async def _unchanged(self, watch: SeriesWatch, title: str, *, loaded: bool) -> None:
         """Топік той самий (чи не відповідає): переглянуті нові серії й вік роздачі."""
