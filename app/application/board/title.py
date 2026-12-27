@@ -86,6 +86,9 @@ class Release:
     series: SeriesState | None
     streaming: bool = False  # торент є в TorrServer
     kept: bool = False  # торент прибрано, файли лишились у Jellyfin
+    replaced: bool = (
+        False  # стрім замінено новішою роздачею того самого фільму чи сезону
+    )
     download: DownloadState | None = None
 
 

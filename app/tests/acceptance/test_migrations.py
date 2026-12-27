@@ -18,7 +18,7 @@ from infrastructure.db.engine import create_engine
 from infrastructure.db.migrate import alembic_config, downgrade, heads, upgrade
 from infrastructure.db.schema import metadata
 
-scenarios("features/migrations.feature")
+scenarios("features/migrations.feature", "features/stream_replace_existing.feature")
 
 
 def _tables(conn: Connection) -> list[str]:
@@ -559,3 +559,142 @@ def played_notes_kept(
         t=title,
     )
     assert [row[0] for row in found] == texts
+
+
+@given(parsers.parse('в старій схемі є твір "{name}" типу "{kind}"'))
+def old_work_of_kind(
+    portal: BlockingPortal, scratch_url: str, name: str, kind: str
+) -> None:
+    async def work(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO works (id, kind, title, tmdb_id) "
+                    "VALUES (gen_random_uuid(), :kind, :name, "
+                    "(SELECT count(*) + 1 FROM works))"
+                ),
+                {"kind": kind, "name": name},
+            )
+
+    _on_scratch(portal, scratch_url, work)
+
+
+def _old_addition(
+    portal: BlockingPortal,
+    url: str,
+    *,
+    title: str,
+    work: str | None,
+    at: str,
+    downloaded: bool,
+    series: bool,
+) -> None:
+    async def run(scratch: AsyncEngine) -> None:
+        async with scratch.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO views (id, user_id, title, quality, tracker, "
+                    "info_hash, watched_at, downloaded, series, work_id) "
+                    "VALUES (gen_random_uuid(), gen_random_uuid(), :title, '1080p', "
+                    "'Toloka', md5(:title), CAST(:at AS timestamptz), :downloaded, "
+                    ":series, (SELECT id FROM works WHERE title = :work))"
+                ),
+                {
+                    "title": title,
+                    "work": work,
+                    "at": f"{at}+00",
+                    "downloaded": downloaded,
+                    "series": series,
+                },
+            )
+
+    _on_scratch(portal, url, run)
+
+
+@given(parsers.parse('в старій схемі є стрім "{title}" твору "{work}" на "{at}"'))
+def old_stream(
+    portal: BlockingPortal, scratch_url: str, title: str, work: str, at: str
+) -> None:
+    _old_addition(
+        portal,
+        scratch_url,
+        title=title,
+        work=work,
+        at=at,
+        downloaded=False,
+        series=False,
+    )
+
+
+@given(parsers.parse('в старій схемі є стрім "{title}" без твору на "{at}"'))
+def old_stream_without_work(
+    portal: BlockingPortal, scratch_url: str, title: str, at: str
+) -> None:
+    _old_addition(
+        portal,
+        scratch_url,
+        title=title,
+        work=None,
+        at=at,
+        downloaded=False,
+        series=False,
+    )
+
+
+@given(
+    parsers.parse('в старій схемі є стрім серіалу "{title}" твору "{work}" на "{at}"')
+)
+def old_series_stream(
+    portal: BlockingPortal, scratch_url: str, title: str, work: str, at: str
+) -> None:
+    _old_addition(
+        portal,
+        scratch_url,
+        title=title,
+        work=work,
+        at=at,
+        downloaded=False,
+        series=True,
+    )
+
+
+@given(parsers.parse('в старій схемі є скачування "{title}" твору "{work}" на "{at}"'))
+def old_download(
+    portal: BlockingPortal, scratch_url: str, title: str, work: str, at: str
+) -> None:
+    _old_addition(
+        portal,
+        scratch_url,
+        title=title,
+        work=work,
+        at=at,
+        downloaded=True,
+        series=False,
+    )
+
+
+def _titles(portal: BlockingPortal, url: str, replaced: bool) -> list[str]:
+    # `to_jsonb`: до міграції колонки нема, і запис просто не має позначки.
+    rows = _rows(
+        portal,
+        url,
+        "SELECT title FROM views "
+        "WHERE (to_jsonb(views) ->> 'replaced_at' IS NOT NULL) = (:replaced = 'yes') "
+        "ORDER BY title",
+        replaced="yes" if replaced else "no",
+    )
+    return [row[0] for row in rows]
+
+
+@then(parsers.re(r"замінені записи: (?P<titles>.+)$"))
+def replaced_views(portal: BlockingPortal, scratch_url: str, titles: str) -> None:
+    assert _titles(portal, scratch_url, True) == sorted(
+        re.findall(r'"([^"]*)"', titles)
+    )
+
+
+@then(parsers.re(r"незамінені записи: (?P<titles>.+)$"))
+def kept_views(portal: BlockingPortal, scratch_url: str, titles: str) -> None:
+    assert _titles(portal, scratch_url, False) == sorted(
+        re.findall(r'"([^"]*)"', titles)
+    )

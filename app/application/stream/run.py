@@ -65,6 +65,7 @@ from domain.search.file_names import FilesVerdict
 from domain.works.work import WorkFacts
 
 STREAM_JOB = "stream"
+STREAM_CLEANUP_JOB = "stream_cleanup"
 LOAD_SECONDS = 10.0
 ADD_SECONDS = 10.0
 FILES_LIMIT = timedelta(seconds=60)
@@ -154,6 +155,10 @@ class StreamRelease:
             await self._say(sent, replies.added_without_refresh(added.title) + note)
             return
         await self._say(sent, replies.added(added.title) + note)
+
+    async def cleanup(self, payload: Mapping[str, JsonValue]) -> None:
+        """Прибирає з TorrServer торенти замінених стрімів."""
+        raise NotImplementedError
 
     async def _say(self, sent: SentMessage, text: str) -> None:
         await self.messenger.edit(sent, MessageEdit(text=text))
