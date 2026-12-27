@@ -39,7 +39,7 @@ from application.series.check import (
 )
 from application.settings.schedule import ConfiguredScheduler
 from application.stream.measure import MEASURE_JOB
-from application.stream.run import STREAM_JOB
+from application.stream.run import STREAM_CLEANUP_JOB, STREAM_JOB
 from application.torrent_file.jobs import (
     TORRENT_FILE_CLEAN_JOB,
     TORRENT_FILE_MEASURE_JOB,
@@ -81,6 +81,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SEARCH_DELIVER_JOB: container.deliver_search.execute,
         SEARCH_PROGRESS_JOB: container.search_progress.execute,
         STREAM_JOB: container.stream_release.execute,
+        STREAM_CLEANUP_JOB: container.stream_release.cleanup,
         MEASURE_JOB: container.measure_speed.execute,
         DOWNLOAD_JOB: container.download_release.execute,
         READY_JOB: container.watch_download.execute,

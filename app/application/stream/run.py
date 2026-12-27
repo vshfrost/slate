@@ -1,7 +1,7 @@
 """Задача «▶️ Стрім»: торент у TorrServer → `.strm` у бібліотеку Jellyfin → історія."""
 
 from collections.abc import Awaitable, Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import timedelta
 from uuid import UUID
 
@@ -52,6 +52,7 @@ from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.library import (
     StrmEntry,
+    entries_season,
     feature_files,
     library_name,
     movie_entries,
@@ -65,13 +66,20 @@ from domain.search.file_names import FilesVerdict
 from domain.works.work import WorkFacts
 
 STREAM_JOB = "stream"
+STREAM_CLEANUP_JOB = "stream_cleanup"
 LOAD_SECONDS = 10.0
 ADD_SECONDS = 10.0
 FILES_LIMIT = timedelta(seconds=60)
+CLEANUP_RETRY = timedelta(minutes=1)
 
 
 class _Failed(Exception):
     """Стрім не додано; текст іде людині."""
+
+
+@dataclass(slots=True)
+class _Published:
+    written: bool = False  # `.strm` записано: торент без нього більше не лишається
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -79,7 +87,6 @@ class _Added:
     info_hash: str
     title: str
     series: StreamedSeries | None  # None — фільм
-    work: WorkFacts
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -116,29 +123,22 @@ class StreamRelease:
             return
 
         row = record.rows[int(str(payload["number"])) - 1]
-        added = await self._add(sent, record, row, self.library, view_id)
+        now = self.clock.now()
+        view = View(
+            id=view_id,
+            user_id=UserId.parse(str(payload["user_id"])),
+            title="",
+            quality=history_quality(row),
+            tracker=row.indexer,
+            info_hash="",
+            watched_at=now,
+            channel=Channel.parse(payload.get("channel")),
+            **release_facts(row),
+        )
+        added = await self._add(sent, record, row, self.library, view)
         if added is None:
             return
 
-        work_id = None if self.works is None else await self.works.execute(added.work)
-        now = self.clock.now()
-        async with self.viewing() as tx:
-            await tx.viewing.add_view(
-                View(
-                    id=view_id,
-                    user_id=UserId.parse(str(payload["user_id"])),
-                    title=added.title,
-                    quality=history_quality(row),
-                    tracker=row.indexer,
-                    info_hash=added.info_hash,
-                    watched_at=now,
-                    series=added.series is not None,
-                    work_id=work_id,
-                    channel=Channel.parse(payload.get("channel")),
-                    **release_facts(row),
-                )
-            )
-            await tx.commit()
         if self.fulfilled is not None:
             await self.fulfilled(payload)
         await self.queue.enqueue(
@@ -148,12 +148,43 @@ class StreamRelease:
         note = ""
         if added.series is not None:
             note = "\n" + await self.series.execute(added.series, record, row)
+        if not await self._clean_replaced():
+            await self.queue.enqueue(
+                STREAM_CLEANUP_JOB,
+                {},
+                unique_key=f"{STREAM_CLEANUP_JOB}:{view_id.hex}",
+                run_at=self.clock.now() + CLEANUP_RETRY,
+            )
+            note += "\n" + replies.OLD_NOT_REMOVED
         try:
             await self.media_server.refresh()
         except MediaServerUnavailable:
             await self._say(sent, replies.added_without_refresh(added.title) + note)
             return
         await self._say(sent, replies.added(added.title) + note)
+
+    async def cleanup(self, payload: Mapping[str, JsonValue]) -> None:
+        """Прибирає з TorrServer торенти замінених стрімів; збій повторює черга."""
+        if not await self._clean_replaced():
+            raise TorrentsUnavailable("TorrServer не відповідає")
+
+    async def _clean_replaced(self) -> bool:
+        """Торенти замінених стрімів із TorrServer; `False` — комусь не вдалося, мітка лишилась."""
+        async with self.viewing() as tx:
+            pending = await tx.viewing.pending_cleanup()
+        done = True
+        for info_hash in pending:
+            try:
+                # `.strm`, що ще веде сюди (збірка кількох сезонів), тримає торент.
+                if self.library is None or not await self.library.in_use(info_hash):
+                    await self.streamer.remove(info_hash)
+            except TorrentsUnavailable, LibraryUnavailable:
+                done = False
+                continue
+            async with self.viewing() as tx:
+                await tx.viewing.finish_cleanup(info_hash)
+                await tx.commit()
+        return done
 
     async def _say(self, sent: SentMessage, text: str) -> None:
         await self.messenger.edit(sent, MessageEdit(text=text))
@@ -169,11 +200,15 @@ class StreamRelease:
         record: SearchRecord,
         row: SearchRow,
         library: StrmLibrary,
-        view_id: UUID,
+        view: View,
     ) -> _Added | None:
-        """Торент і `.strm` разом: без файлів торент, доданий цим викликом, прибирається."""
+        """Торент, `.strm` і запис журналу разом.
+
+        Без файлів торент, доданий цим викликом, прибирається. Попередня роздача того самого фільму чи сезону
+        позначається заміненою в тій самій транзакції, що записує `.strm`: стара лишається, поки нова не записана.
+        """
         ours = ""  # hash, який прибираємо, якщо `.strm` не записано
-        written = False
+        state = _Published()
         reason = ""
         result: _Added | None = None
         try:
@@ -205,15 +240,10 @@ class StreamRelease:
                     await self.streamer.rename(info_hash, title)
             entries = self._entries(files, row, names, year, series)
             await self.streamer.preload(info_hash, entries[0].file_id)
-            await library.write(
-                [
-                    (e.path, stream_line(self.stream_base, info_hash, e.file_id))
-                    for e in entries
-                ]
-            )
-            written = True
+            published = replace(view, title=title, info_hash=info_hash, series=series)
+            await self._publish(library, entries, published, resolved.work, state)
             streamed = StreamedSeries(
-                watch_id=view_id,
+                watch_id=view.id,
                 info_hash=info_hash,
                 files=files,
                 name=safe_segment(library_name(names, row.title)),
@@ -223,14 +253,13 @@ class StreamRelease:
                 info_hash=info_hash,
                 title=title,
                 series=streamed if series else None,
-                work=resolved.work,
             )
         except (TorrentsUnavailable, LibraryUnavailable, _Failed) as error:
             reason = str(error)
         finally:
             # Також після несподіваного збою: торента без `.strm` не лишаємо.
             left_behind = False
-            if ours and not written:
+            if ours and not state.written:
                 try:
                     await self.streamer.remove(ours)
                 except TorrentsUnavailable:
@@ -238,6 +267,60 @@ class StreamRelease:
         if result is None:
             await self._fail(sent, replies.failed(reason, left_behind=left_behind))
         return result
+
+    async def _publish(
+        self,
+        library: StrmLibrary,
+        entries: tuple[StrmEntry, ...],
+        view: View,
+        work: WorkFacts,
+        state: _Published,
+    ) -> None:
+        """`.strm` і запис журналу: стара роздача замінена тоді, коли нова вже записана."""
+        work_id = None if self.works is None else await self.works.execute(work)
+        folders = sorted({e.path[:-1] for e in entries})
+        published = replace(
+            view,
+            work_id=work_id,
+            season=entries_season(entries) if view.series else None,
+        )
+        async with self.viewing() as tx:
+            # Дві заміни одного фільму чи сезону йдуть по черзі, а не наперегони.
+            await tx.viewing.lock_scope(["/".join(f) for f in folders])
+            before = await library.write(
+                [
+                    (
+                        e.path,
+                        stream_line(self.stream_base, view.info_hash, e.file_id),
+                    )
+                    for e in entries
+                ],
+                replacing=folders,
+            )
+            state.written = True
+            await self._supersede(tx, library, before, published)
+            await tx.viewing.add_view(published)
+            await tx.commit()
+
+    async def _supersede(
+        self,
+        tx: ViewingUnitOfWork,
+        library: StrmLibrary,
+        before: Mapping[tuple[str, ...], str],
+        view: View,
+    ) -> None:
+        """Стріми, яких витіснила нова роздача, — замінені; їхні торенти прибере `_clean_replaced`."""
+        old = set(before.values())
+        # Повтор після збою: `.strm` уже нові, а старий стрім ще активний у журналі.
+        if view.work_id is not None and (view.season is not None or not view.series):
+            old |= await tx.viewing.active_stream_hashes(
+                work_id=view.work_id, season=view.season
+            )
+        old.discard(view.info_hash.lower())
+        # Збірка кількох сезонів, з якої замінено лише один: решта `.strm` ще веде на неї.
+        old = {h for h in old if not await library.in_use(h)}
+        await tx.viewing.replace_streams(old, at=view.watched_at)
+        await tx.viewing.finish_cleanup(view.info_hash)
 
     async def _files(
         self, info_hash: str, record: SearchRecord, row: SearchRow, series: bool

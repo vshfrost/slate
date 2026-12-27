@@ -20,6 +20,8 @@ _EXTRA = re.compile(
     r"(?<![a-zа-яіїєґ])(sample|trailer|трейлер|extras?|featurettes?|bonus)(?![a-zа-яіїєґ])",
     re.IGNORECASE,
 )
+_LINK = re.compile(r"[?&]link=([0-9a-f]+)&", re.IGNORECASE)
+_SEASON_FOLDER = re.compile(r"Season (\d+)$")
 _FORBIDDEN = re.compile(r'[/\\<>:"|?*\x00-\x1f\x7f]')
 _YEAR = re.compile(r"(?<!\d)(19\d\d|20\d\d)(?!\d)")
 # Усе, що йде в назві роздачі після самої назви твору.
@@ -69,6 +71,22 @@ def safe_segment(name: str) -> str:
 
 def stream_line(base: str, info_hash: str, file_id: int) -> str:
     return f"{base.rstrip('/')}/stream?link={info_hash}&index={file_id}&play"
+
+
+def linked_hash(line: str) -> str | None:
+    """Hash торента, на потік якого веде вміст `.strm` (нижній регістр); `None` — чужий файл."""
+    found = _LINK.search(line)
+    return found[1].lower() if found else None
+
+
+def entries_season(entries: Sequence[StrmEntry]) -> int | None:
+    """Сезон серіальних `.strm`; `None` — це фільм чи в роздачі кілька сезонів."""
+    seasons = {
+        int(found[1])
+        for entry in entries
+        if entry.path[0] == "shows" and (found := _SEASON_FOLDER.match(entry.path[-2]))
+    }
+    return seasons.pop() if len(seasons) == 1 else None
 
 
 def links_to(line: str, info_hash: str) -> bool:

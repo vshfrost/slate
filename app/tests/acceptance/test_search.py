@@ -21,6 +21,8 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.board.title import BuildTitle, TitleCard
+from application.board.wall import BuildWall
 from application.chat.commands import FIND_BUTTON
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
@@ -62,7 +64,8 @@ from application.search.trackers import EnabledTrackers
 from application.series.register import RegisterSeries
 from application.settings.desk import FixedSettings, SettingsDesk
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
-from application.stream.run import STREAM_JOB, StreamRelease
+from application.stream.run import STREAM_CLEANUP_JOB, STREAM_JOB, StreamRelease
+from application.watched.card import render as render_journal_card
 from application.works.link import LinkWork
 from application.works.poster import POSTER_JOB, FetchPoster, WorkPoster
 from bootstrap.container import Container, build_container
@@ -80,6 +83,7 @@ from domain.works.work import Work as JournalWork
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.runtimes.repository import StoredMovieRuntimes
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
+from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
@@ -114,6 +118,8 @@ from tests.support.wikidata import BASE_URL as WIKIDATA_URL
 from tests.support.wikidata import FakeWikidata
 
 scenarios(
+    "features/stream_replace.feature",
+    "features/stream_replace_failures.feature",
     "features/search_two_languages.feature",
     "features/search_space.feature",
     "features/search_space_fits.feature",
@@ -2652,7 +2658,7 @@ def two_writes(
 
     monkeypatch.setattr(Path, "is_dir", slow_is_dir)
 
-    async def both() -> list[BaseException | None]:
+    async def both() -> list[object]:
         return list(
             await asyncio.gather(
                 library.write([(("shows", "Show", "a.strm"), "a")]),
@@ -3803,3 +3809,284 @@ def search_jobs_waiting(
         portal, engine, "SELECT id FROM jobs WHERE kind = 'search' AND state = 'queued'"
     )
     assert len(rows) == count
+
+
+# --- Одна активна роздача фільму чи сезону (features/stream_replace*.feature) ---
+
+
+@given(parsers.parse('файли роздачі "{link}" — сезон {season:d}, серії {episodes}'))
+def season_episode_files(
+    streamer: FakeStreamer, link: str, season: int, episodes: str
+) -> None:
+    streamer.files_by_hash[info_hash_of(link)] = [
+        TorrentFile(n, 900 * 1024**2, f"Dune/Dune.S{season:02d}E{n:02d}.1080p.mkv")
+        for n in (int(part) for part in episodes.split(","))
+    ]
+
+
+@then(parsers.re(r"у TorrServer лише торенти: (?P<links>.+)$"))
+def only_torrents(streamer: FakeStreamer, links: str) -> None:
+    wanted = sorted(info_hash_of(link) for link in _quoted(links))
+    assert sorted(streamer.torrents) == wanted
+
+
+def _hash_rows(
+    portal: BlockingPortal, engine: AsyncEngine, sql: str, link: str
+) -> list[tuple[object, ...]]:
+    async def read() -> list[tuple[object, ...]]:
+        async with engine.connect() as conn:
+            result = await conn.execute(text(sql), {"hash": info_hash_of(link)})
+            return [tuple(row) for row in result]
+
+    return portal.call(read)
+
+
+@given(parsers.parse('у журналі до роздачі "{link}" додано нотатку "{note}"'))
+def note_added(
+    portal: BlockingPortal, engine: AsyncEngine, link: str, note: str
+) -> None:
+    async def write() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE views SET note = :note WHERE info_hash = :hash"),
+                {"note": note, "hash": info_hash_of(link)},
+            )
+
+    portal.call(write)
+
+
+@then(parsers.parse("в журналі {count:d} записи"))
+def journal_count(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    assert _rows(portal, engine, "SELECT count(*) FROM views") == [(count,)]
+
+
+@then(parsers.parse('нотатка запису роздачі "{link}" у журналі — "{note}"'))
+def journal_note(
+    portal: BlockingPortal, engine: AsyncEngine, link: str, note: str
+) -> None:
+    rows = _hash_rows(
+        portal, engine, "SELECT note FROM views WHERE info_hash = :hash", link
+    )
+    assert rows == [(note,)]
+
+
+def _title_card(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+) -> TitleCard:
+    wall = BuildWall(uow=uow, streamer=streamer, downloads=downloads)
+
+    async def build() -> TitleCard:
+        page = await wall.execute(offset=0, limit=50)
+        assert len(page.items) == 1
+        return await BuildTitle(uow=uow, wall=wall).execute(page.items[0].id)
+
+    return portal.call(build)
+
+
+@then(parsers.parse('на картці одна активна роздача "{link}"'))
+def one_active(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    link: str,
+) -> None:
+    card = _title_card(portal, uow, streamer, downloads)
+    assert [r.hash for r in card.releases if not r.replaced] == [info_hash_of(link)]
+
+
+@then(parsers.re(r"на картці одна активна роздача з двох: (?P<links>.+)$"))
+def one_active_of_two(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    links: str,
+) -> None:
+    card = _title_card(portal, uow, streamer, downloads)
+    active = [r.hash for r in card.releases if not r.replaced]
+    assert len(active) == 1
+    assert active[0] in {info_hash_of(link) for link in _quoted(links)}
+
+
+@then(parsers.re(r"у TorrServer лише одна з роздач: (?P<links>.+)$"))
+def only_one_of(streamer: FakeStreamer, links: str) -> None:
+    assert len(streamer.torrents) == 1
+    assert set(streamer.torrents) <= {info_hash_of(link) for link in _quoted(links)}
+
+
+@then(parsers.parse('на картці роздача "{link}" замінена й не вважається доступною'))
+def card_replaced(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    link: str,
+) -> None:
+    card = _title_card(portal, uow, streamer, downloads)
+    (release,) = [r for r in card.releases if r.hash == info_hash_of(link)]
+    assert release.replaced is True
+    assert release.streaming is False
+
+
+@then(parsers.parse('на картці роздача "{link}" доступна'))
+def card_available(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    link: str,
+) -> None:
+    card = _title_card(portal, uow, streamer, downloads)
+    (release,) = [r for r in card.releases if r.hash == info_hash_of(link)]
+    assert release.replaced is False
+    assert release.streaming is True
+    assert card.item.available is True
+
+
+@given(parsers.parse('лінк роздачі "{link}" не віддається'))
+def dead_release_link(streamer: FakeStreamer, link: str) -> None:
+    streamer.dead_links.add(link)
+
+
+@given("TorrServer не прибирає торенти")
+def remove_fails(streamer: FakeStreamer) -> None:
+    streamer.remove_fails = True
+
+
+@when("TorrServer знову прибирає торенти")
+def remove_works(streamer: FakeStreamer) -> None:
+    streamer.remove_fails = False
+
+
+def _journal_text(
+    portal: BlockingPortal, engine: AsyncEngine, uow: UnitOfWorkFactory, link: str
+) -> str:
+    ((view_id,),) = _hash_rows(
+        portal, engine, "SELECT id FROM views WHERE info_hash = :hash", link
+    )
+
+    async def read() -> str:
+        async with uow() as tx:
+            card = await tx.viewing.journal_card(view_id)  # type: ignore[arg-type]
+        assert card is not None
+        return render_journal_card(card, UTC)
+
+    return portal.call(read)
+
+
+@then(parsers.parse('у журналі запис роздачі "{link}" містить "{fragment}"'))
+def journal_has(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    link: str,
+    fragment: str,
+) -> None:
+    assert fragment in _journal_text(portal, engine, uow, link)
+
+
+@then(parsers.parse('у журналі запис роздачі "{link}" не містить "{fragment}"'))
+def journal_lacks(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    uow: UnitOfWorkFactory,
+    link: str,
+    fragment: str,
+) -> None:
+    assert fragment not in _journal_text(portal, engine, uow, link)
+
+
+@when("воркер повторює прибирання")
+def run_cleanup(
+    stream_setup: StreamSetup,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+    streamer: FakeStreamer,
+    media_server: FakeMediaServer,
+    works: LinkWork,
+    portal: BlockingPortal,
+) -> None:
+    job = portal.call(_claim, queue, STREAM_CLEANUP_JOB)
+    use_case = _stream_release(
+        stream_setup,
+        uow,
+        messenger,
+        queue,
+        clock,
+        catalog,
+        streamer,
+        media_server,
+        works,
+    )
+    portal.call(use_case.cleanup, job.payload)
+
+
+@when("воркер виконує стрім ще раз")
+def run_stream_again(run_stream: Callable[..., None]) -> None:
+    run_stream(again=True)
+
+
+@when(
+    "людина ставить роздачу на стрім, але воркер падає після запису .strm, "
+    "не встигнувши записати журнал"
+)
+def stream_and_crash(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    messenger: FakeMessenger,
+    run_stream: Callable[..., None],
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    _click(portal, clicks, _first_pick(messenger, Action.STREAM))
+
+    async def crash(*_: object, **__: object) -> bool:
+        raise RuntimeError("воркер упав")
+
+    with monkeypatch.context() as patch:
+        patch.setattr(SqlAlchemyViewingRepository, "add_view", crash)
+        with pytest.raises(RuntimeError, match="воркер упав"):
+            run_stream()
+
+
+@when("дві нові роздачі одночасно замінюють поточну")
+def two_replacements(
+    stream_setup: StreamSetup,
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    catalog: FakeCatalog,
+    streamer: FakeStreamer,
+    media_server: FakeMediaServer,
+    works: LinkWork,
+    clicks: HandleChatClick,
+    portal: BlockingPortal,
+) -> None:
+    search = _buttons(messenger)[0].args["search"]
+    for number in (1, 2):  # другий може бути схований як дубль: кнопки в нього нема
+        args = {"search": search, "n": number}
+        _click(portal, clicks, Button(str(number), Action.STREAM, args))
+    jobs = [portal.call(_claim, queue, STREAM_JOB) for _ in range(2)]
+    use_case = _stream_release(
+        stream_setup,
+        uow,
+        messenger,
+        queue,
+        clock,
+        catalog,
+        streamer,
+        media_server,
+        works,
+    )
+
+    async def both() -> None:
+        await asyncio.gather(*(use_case.execute(job.payload) for job in jobs))
+
+    portal.call(both)

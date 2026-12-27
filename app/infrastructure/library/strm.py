@@ -7,7 +7,7 @@ from collections.abc import Sequence
 from pathlib import Path
 
 from application.ports.library import LibraryUnavailable
-from domain.releases.library import links_to
+from domain.releases.library import linked_hash, links_to
 from infrastructure.library.marker import keep_scanned
 
 logger = logging.getLogger(__name__)
@@ -22,9 +22,29 @@ class FilesystemStrmLibrary:
         # По одному: задачі йдуть одночасно, а теки в них спільні.
         self._turn = asyncio.Lock()
 
-    async def write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
+    async def write(
+        self,
+        files: Sequence[tuple[tuple[str, ...], str]],
+        *,
+        replacing: Sequence[tuple[str, ...]] = (),
+    ) -> dict[tuple[str, ...], str]:
         async with self._turn:
-            await asyncio.to_thread(self._write, files)
+            return await asyncio.to_thread(self._write, files, replacing)
+
+    async def in_use(self, info_hash: str) -> bool:
+        async with self._turn:
+            return await asyncio.to_thread(self._in_use, info_hash)
+
+    def _in_use(self, info_hash: str) -> bool:
+        if not self._root.is_dir():
+            raise LibraryUnavailable(_NOT_REMOVED)
+        try:
+            return any(
+                path.is_file() and links_to(path.read_text(errors="ignore"), info_hash)
+                for path in self._root.rglob("*.strm")
+            )
+        except OSError:
+            raise LibraryUnavailable(_NOT_REMOVED) from None
 
     async def remove(self, info_hash: str) -> int:
         async with self._turn:
@@ -59,17 +79,24 @@ class FilesystemStrmLibrary:
                 return
             folder = folder.parent
 
-    def _write(self, files: Sequence[tuple[tuple[str, ...], str]]) -> None:
+    def _write(
+        self,
+        files: Sequence[tuple[tuple[str, ...], str]],
+        replacing: Sequence[tuple[str, ...]],
+    ) -> dict[tuple[str, ...], str]:
         # Кореня не створюємо: без примонтованої теки файли лягли б повз Jellyfin.
         if not self._root.is_dir():
             logger.warning("Теки .strm нема")
             raise LibraryUnavailable(_FAILED)
+        for segments in (*(s for s, _ in files), *replacing):
+            if not segments or any(s in ("", ".", "..") or "/" in s for s in segments):
+                raise LibraryUnavailable(_FAILED)
         previous: list[tuple[Path, bytes | None]] = []
         created: list[Path] = []
+        before: dict[tuple[str, ...], str] = {}
         try:
+            before, stale = self._linked(replacing, keep={s for s, _ in files})
             for segments, content in files:
-                if any(s in ("", ".", "..") or "/" in s for s in segments):
-                    raise LibraryUnavailable(_FAILED)
                 target = self._root.joinpath(*segments)
                 folder = self._root
                 for segment in segments[:-1]:
@@ -81,10 +108,36 @@ class FilesystemStrmLibrary:
                     (target, target.read_bytes() if target.is_file() else None)
                 )
                 _replace(target, content.encode())
+            for path in stale:
+                previous.append((path, path.read_bytes()))
+                path.unlink()
         except OSError as error:
             logger.warning("Запис .strm не вдався: %s", type(error).__name__)
             _restore(previous, created)
             raise LibraryUnavailable(_FAILED) from None
+        for path in stale:
+            self._prune(path.parent)
+        return before
+
+    def _linked(
+        self, folders: Sequence[tuple[str, ...]], keep: set[tuple[str, ...]]
+    ) -> tuple[dict[tuple[str, ...], str], list[Path]]:
+        """Що лежить у теках: шлях → hash, і `.strm`, яких нема серед `keep`."""
+        found: dict[tuple[str, ...], str] = {}
+        stale: list[Path] = []
+        for folder in folders:
+            directory = self._root.joinpath(*folder)
+            if not directory.is_dir():
+                continue
+            for path in sorted(directory.glob("*.strm")):
+                info_hash = linked_hash(path.read_text(errors="ignore"))
+                if not path.is_file() or info_hash is None:
+                    continue  # чужий файл не чіпаємо
+                segments = (*folder, path.name)
+                found[segments] = info_hash
+                if segments not in keep:
+                    stale.append(path)
+        return found, stale
 
 
 def _replace(target: Path, content: bytes) -> None:

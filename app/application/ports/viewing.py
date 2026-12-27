@@ -1,6 +1,6 @@
 """Порт історії переглянутого й журналу замірів швидкості."""
 
-from collections.abc import Collection
+from collections.abc import Collection, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from typing import Protocol
@@ -41,6 +41,7 @@ class View:
     file: FileFacts | None = None
     work_id: UUID | None = None  # твір, до якого належить додавання
     channel: Channel | None = None  # звідки додали; None — невідомо (старі записи)
+    season: int | None = None  # сезон стріму серіалу; None — фільм чи кілька сезонів
 
 
 @dataclass(frozen=True, slots=True)
@@ -84,6 +85,8 @@ class JournalCard:
     download_complete: bool | None
     remux_result: str | None
     channel: Channel | None = None  # звідки додали; None — невідомо
+    replaced: bool = False  # стрім замінено новішою роздачею
+    cleanup_pending: bool = False  # торент замінено, але з TorrServer ще не прибрано
 
 
 @dataclass(frozen=True, slots=True)
@@ -153,6 +156,30 @@ class ViewingRepository(Protocol):
 
     async def set_files_kept(self, info_hash: str, kept: bool) -> None:
         """Усі записи цієї роздачі (hash без урахування регістру): файли лишились чи прибрані."""
+        ...
+
+    async def lock_scope(self, keys: Sequence[str]) -> None:
+        """До кінця транзакції ніхто інший не замінює стрім з цими ключами (тека `.strm` фільму чи сезону)."""
+        ...
+
+    async def active_stream_hashes(
+        self, *, work_id: UUID, season: int | None
+    ) -> set[str]:
+        """hash активних стрімів цього твору й сезону (нижній регістр)."""
+        ...
+
+    async def replace_streams(
+        self, info_hashes: Collection[str], *, at: datetime
+    ) -> None:
+        """Стріми цих роздач заміненні; їхні торенти ще треба прибрати з TorrServer."""
+        ...
+
+    async def pending_cleanup(self) -> list[str]:
+        """hash роздач, чиї стріми всі замінені, а торент ще в TorrServer."""
+        ...
+
+    async def finish_cleanup(self, info_hash: str) -> None:
+        """Торент прибрано (чи знову потрібен): прибирати нічого."""
         ...
 
     async def set_remux_result(self, info_hash: str, result: str) -> None:

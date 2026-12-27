@@ -121,6 +121,7 @@ class ReleaseBody(BaseModel):
     series: SeriesBody | None  # стеження за роздачею; `null` — не стежимо
     streaming: bool  # торент є в TorrServer
     kept: bool  # торент прибрано, файли лишились у Jellyfin
+    replaced: bool  # стрім замінено новішою роздачею: на телевізорі її нема
     download: DownloadBody | None  # скачування slate у qBittorrent; `null` — нема
 
 
