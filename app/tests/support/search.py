@@ -34,10 +34,15 @@ class FakeCatalog:
         self.matches: dict[tuple[str, str], TitleMatch] = {}
         self.finds: list[tuple[str, int | None, str]] = []
         self.searched: list[tuple[str, int | None, str]] = []  # запити `candidates`
+        self.by_ids: list[tuple[str, int]] = []  # запити `by_id`
         # (назва, мова) → схожі твори для питання перед листом очікування; нема — лише `matches`.
         self.options: dict[tuple[str, str], list[TitleMatch]] = {}
         # id TMDB → назви й рік для `details`; нема — `work`.
         self.works: dict[int, WorkDetails] = {}
+        # (тип, id TMDB) → твір для `by_id`; нема — каталог такого не знає.
+        self.titles: dict[tuple[str, int], TitleMatch] = {}
+        # id TMDB → рік твору для `facts`; нема — рік з `work`.
+        self.years: dict[int, int | None] = {}
         self.runtime: int | None = None
         self.original: str | None = None  # мова оригіналу, ISO 639-3
         self.original_asked = 0
@@ -60,6 +65,14 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.matches.get((title, language))
+
+    async def by_id(self, tmdb_id: int, kind: str) -> TitleMatch | None:
+        self.by_ids.append((kind, tmdb_id))
+        if self.real is not None:
+            return await self.real.by_id(tmdb_id, kind)  # type: ignore[arg-type]
+        if self.down:
+            raise CatalogUnavailable("Каталог не відповідає")
+        return self.titles.get((kind, tmdb_id))
 
     async def candidates(
         self, title: str, year: int | None, language: str
@@ -130,7 +143,7 @@ class FakeCatalog:
         return Work(
             kind=match.kind,
             names=tuple(dict.fromkeys(name for name in names if name)),
-            year=self.work.year,
+            year=self.years.get(match.tmdb_id, self.work.year),
             seasons=frozenset(self.seasons),
             imdb_id=match.imdb_id or f"tt{match.tmdb_id}",
         )

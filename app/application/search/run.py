@@ -39,6 +39,7 @@ from application.search.check import (
 )
 from application.search.owned import Owned, OwnedLookup
 from application.search.reuse import Asker, copy_of, pick, waiting
+from application.search.selection import Selection
 from application.search.start import SEARCH_JOB
 from application.settings.profile import CurrentProfile, ViewProfile
 from domain.identity.channel import Channel
@@ -201,6 +202,7 @@ class RunSearch:
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
         channel = Channel.parse(payload.get("channel"))
+        selection = Selection.of_payload(payload)
         async with self.uow() as tx:
             record = await tx.searches.get(search_id)
         # Запис борди без рядків (`pending`) лише чекає воркера; готові висновки не шукаються вдруге.
@@ -208,7 +210,7 @@ class RunSearch:
             return  # пошук уже впав і про це сказано
         key = ""
         if record is None or record.pending:
-            key = await self._reuse_key(query)
+            key = await self._reuse_key(query, selection)
             if await self._reuse(key, payload):
                 return
             try:
@@ -218,6 +220,7 @@ class RunSearch:
                     None if author is None else UserId.parse(str(author)),
                     channel,
                     key,
+                    selection,
                 )
             except IndexUnavailable:
                 await self._fail(query, INDEX_DOWN, search_id, channel, author)
@@ -229,7 +232,7 @@ class RunSearch:
         # Перевірки, що вже стоять у черзі, ключ не задвоїть: і після першого результату пошук іде далі.
         await self.enqueue_checks(record, author)
 
-    async def _reuse_key(self, query: str) -> str:
+    async def _reuse_key(self, query: str, selection: Selection | None) -> str:
         profile = await self.profile.current()
         return reuse_key(
             query,
@@ -238,6 +241,7 @@ class RunSearch:
             screeners=profile.screeners,
             disabled_trackers=profile.disabled_trackers,
             advice=(profile.limit_bytes, profile.chain.dv, profile.chain.link_mbps),
+            title=None if selection is None else selection.reuse,
         )
 
     async def _reuse(self, key: str, payload: Mapping[str, JsonValue]) -> bool:
@@ -355,24 +359,40 @@ class RunSearch:
             await tx.searches.save(replace(record, rows=rows))
             await tx.commit()
 
-    async def _prepare(
+    async def _prepare(  # noqa: PLR0913, PLR0917 — що шукаємо, для кого, за яким ключем і за яким вибором
         self,
         search_id: UUID,
         query: str,
         user_id: UserId | None,
         channel: Channel | None,
         key: str = "",
+        selection: Selection | None = None,
     ) -> SearchRecord:
-        """Шукає й зберігає результат ще без повідомлення; `key` — за ним цей пошук можуть узяти."""
+        """Шукає й зберігає результат ще без повідомлення; `key` — за ним цей пошук можуть узяти.
+
+        Вибраний тайтл береться з каталогу за id, а не вгадується з тексту; для серіалу сезон — вибраний чи найновіший.
+        """
         match: TitleMatch | None = None
+        season: int | None = None
         catalog_down = False
         title, year = split_year(query, self.clock.now().year)
         try:
-            match = await self.catalog.find(title, year, other_language(title))
+            if selection is None:
+                match = await self.catalog.find(title, year, other_language(title))
+            else:
+                match = await self._chosen(selection)
+                season = await self._season(selection)
         except CatalogUnavailable:
             catalog_down = True
+        chosen = selection is not None and match is not None
         found = await self.collect(
-            query, match, title=title, year=year, catalog_down=catalog_down
+            query,
+            match,
+            title=title,
+            year=year,
+            catalog_down=catalog_down,
+            chosen=chosen,
+            season=season,
         )
         return await self.store(
             found,
@@ -382,7 +402,22 @@ class RunSearch:
             user_id=user_id,
             channel=channel,
             key=key,
+            chosen=chosen,
+            season=season,
         )
+
+    async def _chosen(self, selection: Selection) -> TitleMatch:
+        match = await self.catalog.by_id(selection.tmdb_id, selection.kind)
+        if match is None:
+            raise LookupError(f"Тайтла {selection.tmdb_id} нема в каталозі")
+        return match
+
+    async def _season(self, selection: Selection) -> int | None:
+        if selection.kind != "tv":
+            return None
+        if selection.season is not None:
+            return selection.season
+        return await self.catalog.newest_season(selection.tmdb_id)
 
     async def store(  # noqa: PLR0913 — що пошук знає про себе, окремо від знайденого
         self,
@@ -395,6 +430,8 @@ class RunSearch:
         channel: Channel | None,
         wait_id: UUID | None = None,
         key: str = "",
+        chosen: bool = False,
+        season: int | None = None,
     ) -> SearchRecord:
         """Зберігає знайдене як пошук ще без повідомлення; `wait_id` — це пошук листа очікування."""
         work = await self._work(match)
@@ -421,6 +458,8 @@ class RunSearch:
             channel=channel,
             wait_id=wait_id,
             reuse_key=key,
+            chosen=chosen,
+            season=season,
         )
         # Запис є до перевірок: вони пишуть у нього висновки.
         await self._save(record)
@@ -471,7 +510,7 @@ class RunSearch:
             await tx.searches.save(record)
             await tx.commit()
 
-    async def collect(
+    async def collect(  # noqa: PLR0913 — запит, твір і вибір людини окремими аргументами
         self,
         query: str,
         match: TitleMatch | None,
@@ -479,10 +518,15 @@ class RunSearch:
         title: str,
         year: int | None,
         catalog_down: bool = False,
+        chosen: bool = False,
+        season: int | None = None,
     ) -> Found:
-        """Prowlarr двома мовами → порада; `IndexUnavailable` — головний запит не вдався."""
+        """Prowlarr двома мовами → порада; `IndexUnavailable` — головний запит не вдався.
+
+        `chosen` — `match` вибрала людина: роздачі інших років і сезонів відсіюються за ним, а не за текстом запиту.
+        """
         notes: list[str] = []
-        other = _other_query(match, title, year)
+        other = _other_query(match, title, match.year if chosen and match else year)
         if other is None:
             releases = await self.index.search(query)
         else:
@@ -502,7 +546,9 @@ class RunSearch:
 
         profile = await self.profile.current()
         releases, trailers = merge_releases(releases)
-        fits, catalog_down = await self._judge(releases, query, match, catalog_down)
+        fits, catalog_down = await self._judge(
+            releases, query, match, catalog_down, chosen=chosen, season=season
+        )
         wanted = [
             (r, fit) for r, fit in zip(releases, fits, strict=True) if fit != "other"
         ]
@@ -560,12 +606,15 @@ class RunSearch:
             screeners=profile.screeners,
         )
 
-    async def _judge(
+    async def _judge(  # noqa: PLR0913 — вибір людини окремими іменованими аргументами
         self,
         releases: Sequence[FoundRelease],
         query: str,
         match: TitleMatch | None,
         catalog_down: bool,
+        *,
+        chosen: bool = False,
+        season: int | None = None,
     ) -> tuple[list[Fit], bool]:
         """Який із роздач той твір; (вердикти, чи каталог мовчить).
 
@@ -581,7 +630,15 @@ class RunSearch:
             return ["doubt"] * len(releases), True
         year = self.clock.now().year
         return [
-            judge(r.title, query=query, work=work, current_year=year) for r in releases
+            judge(
+                r.title,
+                query=query,
+                work=work,
+                current_year=year,
+                chosen=chosen,
+                season=season,
+            )
+            for r in releases
         ], False
 
     async def _season_episodes(

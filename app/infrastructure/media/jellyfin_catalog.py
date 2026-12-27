@@ -75,6 +75,24 @@ class JellyfinCatalog:
             imdb_id=picked.imdb_id,
         )
 
+    async def by_id(self, tmdb_id: int, kind: Kind) -> TitleMatch | None:
+        # Назва — українська, а де її нема, англійська.
+        found = await self._by_id(kind, tmdb_id, "uk") or await self._by_id(
+            kind, tmdb_id, "en"
+        )
+        if found is None:
+            return None
+        if kind == "tv":
+            self._ids[tmdb_id] = (found.imdb_id, found.tvdb_id)
+        return TitleMatch(
+            tmdb_id=tmdb_id,
+            kind=kind,
+            title=found.name,
+            poster=poster_url(found.image_url),
+            imdb_id=found.imdb_id,
+            year=release_year(found.production_year, found.premiere_date),
+        )
+
     async def candidates(
         self, title: str, year: int | None, language: str
     ) -> list[TitleMatch]:

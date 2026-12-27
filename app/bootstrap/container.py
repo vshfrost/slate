@@ -53,6 +53,7 @@ from application.search.desk import SearchDesk
 from application.search.owned import OwnedLookup
 from application.search.progress import SearchProgress
 from application.search.run import DeliverSearch, RunSearch
+from application.search.selection import TitleLookup
 from application.search.start import StartSearch
 from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
@@ -404,6 +405,7 @@ def build_container(settings: Settings) -> Container:
                 queue=queue,
                 ids=UuidGenerator(),
                 clock=clock,
+                titles=TitleLookup(catalog=catalog),
             ),
             now_list=now_list,
             waitlist=waitlist,
@@ -456,6 +458,7 @@ def build_container(settings: Settings) -> Container:
             owned=owned,
             clicks=search_clicks,
             waiting=add_to_waitlist,
+            titles=TitleLookup(catalog=catalog),
             space=search_space,
         ),
         search_check=SearchCheck(

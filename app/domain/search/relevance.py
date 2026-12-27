@@ -220,20 +220,45 @@ def _by_name(
     return "doubt" if overlaps else "other"
 
 
-def judge(release: str, *, query: str, work: Work | None, current_year: int) -> Fit:
-    """`other` — роздача іншого твору чи сезону; `doubt` — збіг сумнівний."""
+def judge(  # noqa: PLR0913 — вибраний тайтл і сезон окремими іменованими аргументами
+    release: str,
+    *,
+    query: str,
+    work: Work | None,
+    current_year: int,
+    chosen: bool = False,
+    season: int | None = None,
+) -> Fit:
+    """`other` — роздача іншого твору чи сезону; `doubt` — збіг сумнівний.
+
+    `chosen` — твір вибрала людина, тож він певний, а рік і сезон запиту не важать: рік бере твір, сезон — `season`.
+    """
     title, query_year = split_year(query, current_year)
-    wanted_seasons = named_seasons(title)
+    if chosen:
+        query_year = None
+    wanted_seasons = (
+        frozenset({season})
+        if season is not None
+        else frozenset()
+        if chosen
+        else named_seasons(title)
+    )
     release = _spaced(release)
     seasons = named_seasons(release)
     asked = _name(_cut(title, current_year))
     known = [n for text in work.names if (n := _name(text)) is not None] if work else []
     # Певні у творі: запит дослівно його називає й не суперечить йому роком.
-    sure = (
-        work is not None
-        and asked is not None
-        and any(_same(asked, name) for name in known)
-        and (work.kind == "tv" or query_year in (None, work.year) or work.year is None)
+    sure = work is not None and (
+        chosen
+        or (
+            asked is not None
+            and any(_same(asked, name) for name in known)
+            and (
+                work.kind == "tv"
+                or query_year in (None, work.year)
+                or work.year is None
+            )
+        )
     )
 
     allowed = work.seasons if sure and work and work.seasons else None

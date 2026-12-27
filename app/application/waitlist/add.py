@@ -29,6 +29,7 @@ class Proposal:
     season: int | None = None  # сезон, якого чекаємо; лише серіал
     options: tuple[TitleMatch, ...] = ()
     problem: str = ""  # `replies.UNKNOWN_WORK` чи `replies.CATALOG_DOWN`
+    chosen: bool = False  # твір і сезон вибрала людина: питати нічого, `sure` і `season` — її вибір
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -40,7 +41,12 @@ class AddToWaitlist:
     ids: IdGenerator
 
     async def propose(self, record: SearchRecord) -> Proposal:
-        """Нічого не додає: який твір запропонувати людині за запитом пошуку."""
+        """Нічого не додає: який твір запропонувати людині за запитом пошуку.
+
+        Пошук за вибраним тайтлом уже знає, який твір і сезон: вони й є пропозиція, без запитання.
+        """
+        if record.chosen and record.match is not None:
+            return Proposal(sure=record.match, season=record.season, chosen=True)
         return await self.propose_query(record.query)
 
     async def propose_query(self, query: str) -> Proposal:
@@ -65,6 +71,9 @@ class AddToWaitlist:
     async def execute(self, record: SearchRecord, user_id: UserId) -> None:
         """Нічого не додає: питає, чи це той твір, або дає вибрати з варіантів."""
         proposal = await self.propose(record)
+        if proposal.chosen and proposal.sure is not None:
+            await self._add(proposal.sure, user_id, proposal.season)
+            return
         if proposal.problem:
             reply = replies.message(proposal.problem)
         elif proposal.sure is None:
@@ -93,18 +102,23 @@ class AddToWaitlist:
         return True
 
     async def add_work(
-        self, match: TitleMatch, user_id: UserId
+        self, match: TitleMatch, user_id: UserId, season: int | None = None
     ) -> tuple[WaitEntry, bool]:
-        """Кладе твір у лист: (запис, чи він новий). `CatalogUnavailable` — каталог мовчить, нічого не додано."""
-        entry = await self._entry(match, user_id)
+        """Кладе твір у лист: (запис, чи він новий). `CatalogUnavailable` — каталог мовчить, нічого не додано.
+
+        `season` — вибраний сезон серіалу; не вказано — найновіший.
+        """
+        entry = await self._entry(match, user_id, season)
         async with self.uow() as tx:
             created = await tx.waitlist.add(entry)
             await tx.commit()
         return entry, created
 
-    async def _add(self, match: TitleMatch, user_id: UserId) -> None:
+    async def _add(
+        self, match: TitleMatch, user_id: UserId, season: int | None = None
+    ) -> None:
         try:
-            entry, created = await self.add_work(match, user_id)
+            entry, created = await self.add_work(match, user_id, season)
         except CatalogUnavailable:
             await self.messenger.send(replies.message(replies.CATALOG_DOWN))
             return
@@ -112,13 +126,13 @@ class AddToWaitlist:
             replies.added(entry) if created else replies.already(entry)
         )
 
-    async def _entry(self, match: TitleMatch, user_id: UserId) -> WaitEntry:
+    async def _entry(
+        self, match: TitleMatch, user_id: UserId, chosen_season: int | None
+    ) -> WaitEntry:
         work = await self.catalog.details(match)
-        season = (
-            await self.catalog.newest_season(match.tmdb_id)
-            if match.kind == "tv"
-            else None
-        )
+        season = chosen_season
+        if season is None and match.kind == "tv":
+            season = await self.catalog.newest_season(match.tmdb_id)
         return WaitEntry(
             id=self.ids.new(),
             poster=match.poster or await self._poster(match, work),

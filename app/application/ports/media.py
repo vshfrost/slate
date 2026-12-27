@@ -62,6 +62,12 @@ class TitleCatalog(Protocol):
         self, title: str, year: int | None, language: str
     ) -> TitleMatch | None: ...
 
+    async def by_id(
+        self, tmdb_id: int, kind: Literal["movie", "tv"]
+    ) -> TitleMatch | None:
+        """Твір за id TMDB; `None` — каталог такого не знає."""
+        ...
+
     async def candidates(
         self, title: str, year: int | None, language: str
     ) -> list[TitleMatch]:

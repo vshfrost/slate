@@ -42,6 +42,8 @@ def record_data(record: SearchRecord) -> dict[str, Any]:
         if record.finished_at is None
         else record.finished_at.isoformat(),
         "follows": None if record.follows is None else record.follows.hex,
+        "chosen": record.chosen,
+        "season": record.season,
     }
 
 
@@ -90,4 +92,6 @@ def restore_record(head: RecordHead, data: dict[str, Any]) -> SearchRecord:
         if (finished := data.get("finished_at")) is None
         else datetime.fromisoformat(finished),
         follows=None if (follows := data.get("follows")) is None else UUID(hex=follows),
+        chosen=data.get("chosen", False),
+        season=data.get("season"),
     )
