@@ -33,6 +33,7 @@ class FakeCatalog:
         # (назва, мова) → твір
         self.matches: dict[tuple[str, str], TitleMatch] = {}
         self.finds: list[tuple[str, int | None, str]] = []
+        self.searched: list[tuple[str, int | None, str]] = []  # запити `candidates`
         # (назва, мова) → схожі твори для питання перед листом очікування; нема — лише `matches`.
         self.options: dict[tuple[str, str], list[TitleMatch]] = {}
         # id TMDB → назви й рік для `details`; нема — `work`.
@@ -63,6 +64,7 @@ class FakeCatalog:
     async def candidates(
         self, title: str, year: int | None, language: str
     ) -> list[TitleMatch]:
+        self.searched.append((title, year, language))
         if self.real is not None:
             return await self.real.candidates(title, year, language)
         if self.down:
