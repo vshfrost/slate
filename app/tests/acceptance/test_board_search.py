@@ -1,8 +1,9 @@
 """Кроки для features/board_search*.feature: пошук з борди через HTTP, воркер — задачі з черги."""
 
+import json
 import socket
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import asdict, dataclass, field
 from datetime import timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -14,6 +15,7 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.ports.media import TitleMatch, WorkDetails
+from application.ports.searches import SearchRow
 from application.ports.viewing import View
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.selection import Selection
@@ -43,6 +45,7 @@ scenarios(
     "features/board_search_space.feature",
     "features/board_search_title.feature",
     "features/board_search_title_reuse.feature",
+    "features/board_search_title_text.feature",
 )
 
 GB = 1024**3
@@ -1068,3 +1071,68 @@ def waitlist_season(world: World, season: int) -> None:
 @then("бот не питав, чи це той твір")
 def no_question(world: World) -> None:
     assert not [m for m in world.channel.sent if "Це той" in m.text]
+
+
+@then(parsers.parse("у пошуку роздачі: {titles}"))
+def stored_releases(world: World, titles: str) -> None:
+    expected = sorted(title.strip().strip('"') for title in titles.split('", "'))
+    assert _stored_titles(world, UUID(world.ids[_last(world)])) == expected
+
+
+@then("каталог за id не питали")
+def catalog_by_id_untouched(world: World) -> None:
+    assert world.catalog.by_ids == []
+
+
+@given(
+    parsers.parse(
+        'у базі є запис пошуку "{query}", створений до оновлення, з роздачею "{release}"'
+    )
+)
+def legacy_search(world: World, query: str, release: str) -> None:
+    """Запис, яким його писали до вибору тайтла: у даних нема `chosen` і `season`."""
+    row = SearchRow(
+        title=release,
+        link="https://tracker.example/legacy",
+        indexer="Toloka",
+        size=10 * GB,
+        seeders=5,
+        res="1080p",
+        source="WEB-DL",
+        hdr="SDR",
+        ua=True,
+        advice="stream",
+        check="ok",
+        langs="ukr",
+    )
+    data = {
+        "rows": [asdict(row)],
+        "rated": False,
+        "trailers": 0,
+        "notes": [],
+        "title": "Дюна",
+        "year": 2021,
+        "match": {"tmdb_id": 22, "kind": "movie", "title": "Дюна"},
+        "channel": "board",
+        "languages": ["uk"],
+        "reuse_key": "",
+    }
+    search_id = UUID(int=0x5EA2C4)
+
+    async def insert() -> None:
+        async with world.container.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "INSERT INTO searches (id, created_at, query, message_id, data)"
+                    " VALUES (:id, :created, :query, '', CAST(:data AS jsonb))"
+                ),
+                {
+                    "id": search_id,
+                    "created": world.clock.now(),
+                    "query": query,
+                    "data": json.dumps(data),
+                },
+            )
+
+    world.client.portal.call(insert)  # type: ignore[union-attr]
+    world.ids[query] = search_id.hex
