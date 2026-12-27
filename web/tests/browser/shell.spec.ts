@@ -5,6 +5,7 @@ import { mockWall } from "./support/wall";
 
 const MENU = [
   ["button", "Пошук"],
+  ["link", "Головна"],
   ["button", "Додати роздачу"],
   ["link", "Лист очікування"],
   ["button", "Сповіщення"],
@@ -26,7 +27,7 @@ const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 
 for (const [path, title, mock] of ADDRESSES) {
-  test(`${path} відкривається напряму на своєму розділі, видно всі п'ять пунктів меню`, async ({ page }) => {
+  test(`${path} відкривається напряму на своєму розділі, видно всі шість пунктів меню`, async ({ page }) => {
     await mock(page);
     await page.goto(path);
     await expect(heading(page, title)).toBeVisible();
@@ -43,7 +44,7 @@ test("невідома адреса → «Сторінку не знайдено
   await expect(page.getByRole("link", { name: "На борду" })).toHaveAttribute("href", "/");
 });
 
-test("Tab проходить пункти згори донизу: пошук, додати, лист очікування, сповіщення, кабінет", async ({ page }) => {
+test("Tab проходить пункти по порядку: пошук, головна, додати, лист очікування, сповіщення, кабінет", async ({ page }) => {
   await mockWall(page, []);
   await page.goto("/");
   await expect(heading(page, "Тайтли")).toBeVisible();
