@@ -13,6 +13,7 @@ from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 from starlette.exceptions import HTTPException as StarletteHTTPException
 
+from domain.search.errors import CatalogDown
 from domain.shared.errors import (
     Conflict,
     DomainError,
@@ -36,6 +37,7 @@ _STATUS_BY_CATEGORY: tuple[tuple[type[DomainError], int], ...] = (
     (NotFound, 404),
     (Forbidden, 403),
     (Conflict, 409),
+    (CatalogDown, 503),
 )
 _DEFAULT_DOMAIN_STATUS = 400
 

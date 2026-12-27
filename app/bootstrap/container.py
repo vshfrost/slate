@@ -16,6 +16,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
+from application.board.catalog_search import SearchCatalog
 from application.board.note import PlayedNotes, TitleNotes
 from application.board.notices import BoardNotices
 from application.board.play import BuildPlay
@@ -168,6 +169,7 @@ class Container:
     board_remove: RemoveRelease
     board_notices: BoardNotices
     wait_desk: WaitDesk
+    catalog_search: SearchCatalog
     torrent_files: TorrentFileDesk
     measure_torrent_file: MeasureTorrentFile
     clean_torrent_file: CleanTorrentFile
@@ -598,6 +600,7 @@ def build_container(settings: Settings) -> Container:
         ),
         board_notices=BoardNotices(uow=unit_of_work, clock=clock),
         unwatch_release=UnwatchRelease(uow=unit_of_work),
+        catalog_search=SearchCatalog(uow=unit_of_work, catalog=catalog, clock=clock),
         wait_desk=WaitDesk(
             uow=unit_of_work,
             waiting=add_to_waitlist,
