@@ -127,6 +127,7 @@ from tests.support.wikidata import FakeWikidata
 scenarios(
     "features/one_version_download.feature",
     "features/one_version_confirm.feature",
+    "features/one_version_unmatched.feature",
     "features/one_version_failures.feature",
     "features/one_version_holds.feature",
     "features/stream_replace.feature",
