@@ -58,6 +58,8 @@ test.describe("ціль для дотику від 44×44", () => {
       await menu(page).getByRole("button", { name: "Пошук" }).click();
       const dialog = page.getByRole("dialog", { name: "Пошук" });
       await expect(dialog).toBeVisible();
+      // Вікно з'являється з масштабом .98: міряємо, коли анімація закінчилась.
+      await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
       const small = await page.evaluate(() => {
         const targets = [...document.querySelectorAll<HTMLElement>("nav a, nav button, [role=dialog] button, [role=dialog] input, [role=dialog] a")];
         return targets
@@ -74,6 +76,7 @@ test.describe("клавіатура й назви", () => {
   test("Tab проходить меню зліва направо в порядку з макета, фокус видно", async ({ page }) => {
     await mockWall(page, []);
     await page.goto("/");
+    await expect(menu(page)).toBeVisible();
     const names = ["Пошук", "Головна", "Додати роздачу", "Лист очікування", "Сповіщення", "Кабінет"];
     for (const name of names) {
       await page.keyboard.press("Tab");
