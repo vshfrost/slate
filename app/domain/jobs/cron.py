@@ -116,6 +116,10 @@ class CronSchedule:
                         return slot
         raise InvalidValue("cron", "Слотів за останні вісім років нема")
 
+    def next_slot(self, now: datetime, zone: tzinfo) -> datetime:
+        """Перший слот строго пізніше за `now`, у UTC; правила переходу годинника — як у `latest_slot`."""
+        raise NotImplementedError
+
     @staticmethod
     def _existing(day: date, hour: int, minute: int, zone: tzinfo) -> datetime | None:
         wall = datetime.combine(day, time(hour, minute), tzinfo=zone)
