@@ -306,6 +306,36 @@ test.describe("пошук у мережі: дії", () => {
     await expect(item.getByText("✅ вже на стрімі")).toBeVisible();
   });
 
+  test("стрім видалить скачане — рядок питає, «Замінити» шле запит із підтвердженням заміни", async ({ page }) => {
+    const ask = "У Jellyfin уже є скачана версія: «Дюна». Стрім замінить її: скачані файли буде видалено, коли стрім додасться. Замінити?";
+    let first = true;
+    const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, () => {
+      const answer: Reply = first ? { status: 409, json: { code: "needs_replace_confirmation", message: ask } } : { status: 202, json: { status: "adding" } };
+      first = false;
+      return answer;
+    });
+    await openSearch(page);
+    const item = line(page, "4K Dolby Vision · WEB-DL");
+    await item.getByRole("button", { name: "Стрімити" }).click();
+    await expect(item.getByRole("alert")).toContainText("скачана версія");
+    await item.getByRole("button", { name: "Замінити" }).click();
+    await expect(item.getByText("Додається…")).toBeVisible();
+    await expect.poll(() => bodies(sent)).toEqual([
+      { action: "stream", confirmed: false },
+      { action: "stream", confirmed: false, replace_confirmed: true },
+    ]);
+  });
+
+  test("«Скасувати» під питанням про заміну повертає кнопку «Стрімити» без нового запиту", async ({ page }) => {
+    const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 409, json: { code: "needs_replace_confirmation", message: "Замінити скачану версію?" } });
+    await openSearch(page);
+    const item = line(page, "4K Dolby Vision · WEB-DL");
+    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Скасувати" }).click();
+    await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
+    expect(sent).toHaveLength(1);
+  });
+
   test("збій додавання — текст помилки біля рядка", async ({ page }) => {
     await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 409, json: { code: "conflict", message: "Пошук застарів, повтори." } });
     await openSearch(page);
