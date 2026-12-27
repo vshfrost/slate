@@ -74,6 +74,29 @@ const series = (name: string) =>
     seasons: [{ season_number: 1, episode_count: 8 }, { season_number: 2, episode_count: 8 }],
   });
 
+/**
+ * Пошук за текстом без роздач і «⏳ Чекати» під ним: бот питає, який твір чекати.
+ * Каталог тайтлів додаємо після списку, тож у списку лише «Шукати за текстом».
+ */
+async function pressWait(query: string, register: () => Promise<void> = async () => {}): Promise<void> {
+  const list = await askFor(USER_ID, query);
+  await register();
+  await telegram.press(USER_ID, list, "Шукати за текстом");
+  const nothing = await shown(/^send/, "Нічого не знайдено", (call) => text(call).includes(query));
+  await telegram.press(USER_ID, nothing, "⏳ Чекати");
+}
+
+/** Фільм і серіал з однією назвою: точного збігу нема, бот дає вибрати. */
+async function choice(name: string) {
+  await pressWait(name, async () => {
+    await movie(name);
+    await series(name);
+  });
+  const question = await shown(/^send/, "Точного збігу нема. Який твір чекаємо?", (call) => labels(call).includes(`${name} (2021)`));
+  expect(labels(question)).toEqual([`${name} (2021)`, `${name} (2019)`, "Жоден"]);
+  return question;
+}
+
 /** Відповідь на `/wait`. */
 async function waitList(): Promise<string> {
   await telegram.reset();
@@ -110,6 +133,36 @@ async function offered(name: string, hash: string) {
   inWaitlist("        pass", `    await container.job_queue.enqueue("wait_check", {"wait_id": "${entryId}", "user_id": None})`);
   return shown(/^send/, `Серіал ${name} (2024), сезон 2: зʼявилась роздача`);
 }
+
+test("вибраний з кількох варіантів твір лягає в лист", async () => {
+  const question = await choice(marker);
+
+  await telegram.press(USER_ID, question, `${marker} (2019)`);
+
+  await shown(/^send/, `Додано в лист очікування: Серіал ${marker} (2019), сезон 2`);
+  const list = await waitList();
+  expect(list).toContain(`Серіал ${marker} (2019), сезон 2 · серіал`);
+  expect(list).not.toContain(`Фільм ${marker}`);
+});
+
+test("«Жоден» під вибором твору нічого не додає в лист", async () => {
+  const question = await choice(marker);
+
+  await telegram.press(USER_ID, question, "Жоден");
+
+  await shown(/^send/, "Добре, у лист не додано.");
+  expect(await waitList()).not.toContain(marker);
+});
+
+test("«Ні» під «Це той фільм?» нічого не додає в лист", async () => {
+  await pressWait(marker, () => movie(marker));
+  const question = await shown(/^send/, "Це той фільм?", (call) => text(call).includes(marker));
+
+  await telegram.press(USER_ID, question, "Ні");
+
+  await shown(/^send/, "Добре, у лист не додано.");
+  expect(await waitList()).not.toContain(marker);
+});
 
 test("вибраний у списку тайтлів серіал лягає в лист без повторного питання", async () => {
   await movie(marker);
