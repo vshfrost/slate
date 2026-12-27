@@ -1696,7 +1696,7 @@ const cabinet=(()=>{
  function languageOptions(){
   const text=query.toLocaleLowerCase().trim()
   const options=codes.filter(c=>!draft.languages.includes(c)&&(lang(c)+' '+c).toLowerCase().includes(text))
-  return options.map(c=>row(lang(c),c.toUpperCase(),mini('+','language:'+c,'Додати '+lang(c)))).join('')||'<p>Немає інших збігів.</p>'
+  return options.map(c=>row(lang(c),c.toUpperCase(),mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-plus"/></svg>','language:'+c,'Додати '+lang(c)))).join('')||'<p>Немає інших збігів.</p>'
  }
  function languageUI(){
   return '<p>Перетягни мови за пріоритетом. У такому порядку з’являться групи роздач у пошуку.</p><div id="acLangs">'+draft.languages.map((c,i)=>'<div class="acLang"><button class="handle" data-grip="'+i+'" aria-label="Перемістити '+lang(c)+'" title="Перетягни або скористайся стрілками"><svg class="ph " aria-hidden="true" width="22" height="22" viewBox="0 0 256 256"><use href="#ph-dots-six-vertical"/></svg></button><small>'+pad(i+1)+'</small><b>'+lang(c)+'</b><small>'+c.toUpperCase()+'</small>'+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-arrow-up"/></svg>','up:'+i,'Вище · '+lang(c),!i)+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-arrow-down"/></svg>','down:'+i,'Нижче · '+lang(c),i===draft.languages.length-1)+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-x"/></svg>','remove:'+i,'Прибрати · '+lang(c),draft.languages.length===1)+'</div>').join('')+'</div>'+
@@ -1705,7 +1705,7 @@ const cabinet=(()=>{
  }
  function searchBox(label,content){return '<div class="acEdit"><div class="acFlex"><input class="acWide" type="search" id="acFind" aria-label="'+label+'" placeholder="'+label+'" value="'+esc(query)+'">'+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-x"/></svg>','close','Закрити пошук')+'</div><div class="acScroll" id="acResults">'+content+'</div></div>'}
  function clockEdit(){
-  const digits=(id,label)=>'<div class="acDigits">'+mini('▲','inc:'+id,'Збільшити · '+label)+'<input inputmode="numeric" id="'+id+'" maxlength="2" value="'+edit[id]+'" aria-label="'+label+'">'+mini('▼','dec:'+id,'Зменшити · '+label)+'</div>'
+  const digits=(id,label)=>'<div class="acDigits">'+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-arrow-up"/></svg>','inc:'+id,'Збільшити · '+label)+'<input inputmode="numeric" id="'+id+'" maxlength="2" value="'+edit[id]+'" aria-label="'+label+'">'+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-arrow-down"/></svg>','dec:'+id,'Зменшити · '+label)+'</div>'
   return '<div class="acEdit"><div class="acFlex">'+digits('hours','Години')+'<h3>:</h3>'+digits('minutes','Хвилини')+'<div class="acWide"></div>'+btn('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-check"/></svg>','applyTime',true,false,'','Застосувати час')+mini('<svg class="ph inline" aria-hidden="true" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-x"/></svg>','close','Скасувати')+'</div>'+(edit.at>=0?'<div class="acBtns">'+btn('Видалити час','delTime',false,draft[edit.group].length<2,'acMini bad')+(draft[edit.group].length<2?'<p>Залиш хоча б одну перевірку.</p>':'')+'</div>':'')+'</div>'
  }
  function scheduleUI(){
@@ -1805,7 +1805,7 @@ const cabinet=(()=>{
   const errors=issue||validation()
   foot.hidden=!(dirty()||errors||feedback||leaving||edit)
   foot.innerHTML=leaving?'<div class="acPrompt"><p>Залишити кабінет із незбереженими змінами?</p><div class="acFlex">'+btn('Залишитися','stay')+btn('Відкинути','discard')+btn('Зберегти й вийти','save',true,!!validation())+'</div></div>':
-  '<div class="acFlex"><p class="'+(errors?'bad':'')+'">'+(errors||feedback||(edit?'Підтвердь час кнопкою ✓':'Є незбережені зміни'))+'</p>'+(dirty()||edit?btn('Скасувати','discard')+btn('Зберегти','save',true,!!validation()):'')+'</div>'
+  '<div class="acFlex"><p class="'+(errors?'bad':'')+'">'+(errors||feedback||(edit?'Підтвердь час кнопкою <svg class="ph inline" role="img" aria-label="Застосувати час" width="18" height="18" viewBox="0 0 256 256"><use href="#ph-check"/></svg>':'Є незбережені зміни'))+'</p>'+(dirty()||edit?btn('Скасувати','discard')+btn('Зберегти','save',true,!!validation()):'')+'</div>'
  }
  function validation(){
   if(!Number.isInteger(draft.limit)||draft.limit<=0)return 'Завантаження · Вкажи ліміт цілим числом від 1 ГБ.'
