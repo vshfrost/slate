@@ -3,6 +3,7 @@
 from dataclasses import dataclass
 from typing import Protocol
 
+from domain.releases.download_problem import Problem, TorrentState
 from domain.releases.library import TorrentFile
 
 
@@ -33,6 +34,13 @@ class DownloadTorrent:
     eta: int | None  # секунд; None — невідомо
     content_path: str = ""  # файл чи тека торента очима qBittorrent
     finished: bool = True  # файли на місці: не переносяться й не перевіряються
+    state: TorrentState | None = None
+    idle_seconds: int | None = None  # скільки нема обміну даними; None — невідомо
+
+    @property
+    def problem(self) -> Problem | None:
+        """Помилка чи зависання; `None` — усе гаразд (пауза, черга й перевірка — не помилки)."""
+        raise NotImplementedError
 
 
 __all__ = [

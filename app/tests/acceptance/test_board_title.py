@@ -35,6 +35,7 @@ from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId, User
+from domain.releases.download_problem import TorrentState
 from domain.releases.file_facts import AudioFacts, FileFacts, SubtitleFacts, VideoFacts
 from domain.releases.remux import RemuxState
 from domain.viewing.download_result import DownloadResult
@@ -763,6 +764,40 @@ def qbit_unknown_eta(
     )  # fmt: skip
 
 
+def _set_torrent(downloads: FakeDownloads, link: str, **changes: Any) -> None:
+    key = info_hash_of(link)
+    downloads.items[key] = replace(downloads.items[key], **changes)
+
+
+@given(parsers.parse('qBittorrent повідомив про помилку торента "{link}"'))
+def qbit_error(downloads: FakeDownloads, link: str) -> None:
+    _set_torrent(downloads, link, state=TorrentState.ERROR)
+
+
+@given(parsers.parse('файли "{link}" зникли з диска'))
+def qbit_files_gone(downloads: FakeDownloads, link: str) -> None:
+    _set_torrent(downloads, link, state=TorrentState.MISSING_FILES)
+
+
+@given(parsers.parse('"{link}" без даних {seconds:d} с'))
+def qbit_idle(downloads: FakeDownloads, link: str, seconds: int) -> None:
+    _set_torrent(downloads, link, speed=0, idle_seconds=seconds)
+
+
+@given(parsers.parse('"{link}" у стані qBittorrent "{state}" без даних {seconds:d} с'))
+def qbit_idle_in_state(
+    downloads: FakeDownloads, link: str, state: str, seconds: int
+) -> None:
+    _set_torrent(
+        downloads, link, state=TorrentState(state), speed=0, idle_seconds=seconds
+    )
+
+
+@given("qBittorrent не відповідає")
+def qbit_down(downloads: FakeDownloads) -> None:
+    downloads.down = True
+
+
 @given(parsers.parse('ремукс роздачі "{link}" у стані "{state}"'))
 def remux_state(
     portal: BlockingPortal, uow: UnitOfWorkFactory, link: str, state: str
@@ -979,6 +1014,7 @@ def download_without_remux(
 ) -> None:
     assert _release(world, number).get("download") == {
         "percent": percent, "speed": speed, "eta": eta, "remux": None,
+        "problem": None,
     }  # fmt: skip
 
 
@@ -993,6 +1029,7 @@ def download_with_remux(
 ) -> None:
     assert _release(world, number).get("download") == {
         "percent": percent, "speed": speed, "eta": eta, "remux": remux,
+        "problem": None,
     }  # fmt: skip
 
 
@@ -1001,6 +1038,21 @@ def eta_unknown(world: World, number: int) -> None:
     download = _release(world, number).get("download")
     assert download is not None
     assert download["eta"] is None
+
+
+@then(parsers.parse("у роздачі {number:d} скачування без проблеми"))
+def download_without_problem(world: World, number: int) -> None:
+    download = _release(world, number).get("download")
+    assert download is not None
+    assert "problem" in download
+    assert download["problem"] is None
+
+
+@then(parsers.parse('у роздачі {number:d} скачування з проблемою "{kind}": "{reason}"'))
+def download_with_problem(world: World, number: int, kind: str, reason: str) -> None:
+    download = _release(world, number).get("download")
+    assert download is not None
+    assert download.get("problem") == {"kind": kind, "reason": reason}
 
 
 @then(parsers.parse("у роздачі {number:d} скачування нема"))
