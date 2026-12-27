@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { deliveryStates, faults, reader, redeliver, searched, textsAfterVersion } from "../support/chat";
+import { askFor, deliveryStates, faults, pickFirst, reader, redeliver, searched, searchFor, textsAfterVersion } from "../support/chat";
 import { telegram, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -22,11 +22,16 @@ test("Telegram відмовляє або не відповідає під час
   const failed = async (query: string) =>
     (await faults.refused()).filter((call) => String(call.body["text"]).includes(query)).length;
 
+  // Списки тайтлів приходять до збою: збій починається, коли людина вибирає, і «шукаю» з результатом уже не доходять.
+  const refusedList = await askFor(USER_ID, refused);
+  const droppedList = await askFor(USER_ID, dropped);
+  await telegram.reset();
+
   await faults.refuse(["sendMessage"], 403);
-  await telegram.say(USER_ID, `/find ${refused}`);
+  await pickFirst(USER_ID, refusedList);
   await expect.poll(() => failed(refused), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   await faults.drop(["sendMessage"]);
-  await telegram.say(USER_ID, `/find ${dropped}`);
+  await pickFirst(USER_ID, droppedList);
   await expect.poll(() => failed(dropped), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   expect(await telegram.texts()).toEqual([]);
 
@@ -51,14 +56,14 @@ test("Telegram відмовляє або не відповідає під час
 test("перезапуск служби telegram: оброблене не виконується вдруге, надіслане під час простою — рівно раз", async () => {
   const handled = uniqueMarker("до-перезапуску");
   const missed = uniqueMarker("під-час-простою");
-  await telegram.say(USER_ID, `/find ${handled}`);
+  await searchFor(USER_ID, handled);
   await searched(handled);
 
   reader.stop();
   await telegram.reset();
   // Telegram ще раз віддає вже оброблене: відсіяти його має позиція, яку slate зберіг у базі.
   await redeliver();
-  await telegram.say(USER_ID, `/find ${missed}`);
+  await searchFor(USER_ID, missed);
   await reader.start();
 
   await searched(missed);

@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   PROWLARR_API_KEY, prowlarr, qbittorrent, serviceLog, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -20,7 +21,7 @@ async function search(releases: Record<string, unknown>[]) {
   await catalog.title({ query, id: 1, title: query, runtime: 100 });
   // Роздачу з чужою назвою пошук відсіює, тож назва твору стоїть першою.
   await prowlarr.releases(query, releases.map((r) => ({ ...r, title: `${query} / ${r.title}` })));
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
   // Правки результату саме цього пошуку: worker може донести правку попереднього тесту вже після reset.
   const results = async (fragment: string) =>
     (await calls(/^(send|editMessage)/, fragment)).filter((call) => text(call.body).includes(query));

@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   prowlarr, runInApp, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -26,6 +27,7 @@ async function message(method: RegExp, fragment: string, own = ""): Promise<Tele
 function scanNow(key: string): void {
   const result = runInApp(`
 import asyncio
+import { searchFor } from "../support/chat";
 from bootstrap.container import build_container
 from bootstrap.settings import Settings
 
@@ -52,7 +54,7 @@ test("«Чекати» → перевірка за розкладом → «ст
     { id: 2, path: `Show/${id}.S02E02.mkv`, length: 1000 },
   ]);
 
-  await telegram.say(USER_ID, `/find ${id}`);
+  await searchFor(USER_ID, id);
   const empty = await message(/^send/, "Нічого не знайдено", id);
   await telegram.press(USER_ID, empty, "⏳ Чекати");
   const question = await message(/^send/, "Чекаємо сезон 2", id);

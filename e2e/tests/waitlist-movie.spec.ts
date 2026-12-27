@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   catalog, hasButton, newTmdbId, prowlarr, runInApp, telegram, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 const text = (call: TelegramCall) => String(call.body["caption"] ?? call.body["text"] ?? "");
 const wait = { timeout: 30_000 };
@@ -21,6 +22,7 @@ async function message(fragment: string): Promise<TelegramCall> {
 function withEntry(title: string, body: string): void {
   const result = runInApp(`
 import asyncio
+import { searchFor } from "../support/chat";
 from bootstrap.container import build_container
 from bootstrap.settings import Settings
 from infrastructure.db.unit_of_work import unit_of_work_factory
@@ -64,7 +66,7 @@ test("фільм у листі: перевірка знаходить розда
   });
   await torrserver.files(hash, [{ id: 1, path: `${id}.2024.mkv`, length: 1000 }]);
 
-  await telegram.say(USER_ID, `/find ${id}`);
+  await searchFor(USER_ID, id);
   const empty = await message("Нічого не знайдено");
   await telegram.press(USER_ID, empty, "⏳ Чекати");
   const question = await message("Це той фільм?");

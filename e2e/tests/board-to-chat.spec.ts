@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { searched } from "../support/chat";
+import { searched, searchFor } from "../support/chat";
 import { ADMIN_ID, telegram, uniqueMarker } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -11,7 +11,7 @@ test("пошук з борди зʼявляється в групі Telegram б�
   const fromChat = uniqueMarker("з-чату");
   const fromBoard = uniqueMarker("з-борди");
   // Автор дій з борди — перша людина slate. Результат її пошуку з чату тегає її, тож тегнути є кого.
-  await telegram.say(ADMIN_ID, `/find ${fromChat}`, "Оля");
+  await searchFor(ADMIN_ID, fromChat, "Оля");
   expect(await searched(fromChat)).toContain(`<a href="tg://user?id=${ADMIN_ID}">Оля</a>`);
   await telegram.reset();
 

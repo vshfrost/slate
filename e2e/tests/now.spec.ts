@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   jellyfin, prowlarr, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -38,7 +39,7 @@ test("/now показує стрім, а «🗑» після «Так» приб
   await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1000 }]);
   const file = `movies/${id} (2021)/${id} (2021).strm`;
   const own = (call: TelegramCall) => text(call.body).includes(id);
-  await telegram.say(USER_ID, `/find ${id}`);
+  await searchFor(USER_ID, id);
   await telegram.press(USER_ID, await shown(/^send/, "Українською", own), "1");
   await shown(/^editMessage/, "▶️ додано", own);
   expect(Object.keys(strmFiles())).toContain(file);

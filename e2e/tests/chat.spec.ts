@@ -6,6 +6,7 @@ import {
   API_URL, bearer, newUserId, prowlarr, runningServices, strmFiles, telegram, catalog, torrserver, uniqueMarker,
   USER_ID, type TelegramCall,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -51,23 +52,23 @@ test("натискання кнопки доходить до сценарію: 
   const { query, release } = await work(hash);
 
   const own = (call: TelegramCall) => text(call.body).includes(query);
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
   await telegram.press(USER_ID, await shown(/^send/, "Українською", own), "1");
 
   await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", own);
   expect(Object.keys(strmFiles())).toContain(`movies/${query} (2021)/${query} (2021).strm`);
   expect((await torrserver.requests()).find((r) => r.hash === hash && r.action === "add" && r.save)).toBeTruthy();
-  // Натискання підтверджене Telegram без «Кнопка застаріла».
+  // Обидва натискання (тайтл у списку й номер ▶️) підтверджені Telegram без «Кнопка застаріла».
   const answers = (await telegram.calls()).filter((c) => c.method === "answerCallbackQuery");
-  expect(answers).toHaveLength(1);
-  expect(answers.map((c) => c.body["text"])).toEqual([undefined]);
+  expect(answers).toHaveLength(2);
+  expect(answers.map((c) => c.body["text"])).toEqual([undefined, undefined]);
 });
 
 test("перше повідомлення нової людини реєструє її, результат тегає автора", async () => {
   const userId = newUserId();
   const { query } = await work(newHash());
 
-  await telegram.say(userId, `/find ${query}`, "Олена");
+  await searchFor(userId, query, "Олена");
 
   await shown(/^send/, "Вітаю, Олена!");
   const result = await shown(/^send/, "Українською", (call) => text(call.body).includes(query));

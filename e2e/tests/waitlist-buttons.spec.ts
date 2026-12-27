@@ -6,6 +6,7 @@ import { labels, shown, text } from "../support/lists";
 import {
   catalog, newTmdbId, prowlarr, qbittorrent, runInApp, telegram, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 // Лист спільний, а waitlist.spec чекає порожнього: кожен тест прибирає тайтли зі своєю міткою.
 let marker = "";
@@ -28,6 +29,7 @@ test.afterEach(async () => {
 function inWaitlist(body: string, after = ""): void {
   const result = runInApp(`
 import asyncio
+import { searchFor } from "../support/chat";
 from datetime import UTC, datetime
 from uuid import UUID
 from application.ports.waitlist import WaitEntry
@@ -75,7 +77,7 @@ const series = (name: string) =>
 
 /** Пошук без роздач і «⏳ Чекати» під ним: бот питає, який твір чекати. */
 async function pressWait(query: string): Promise<void> {
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
   const nothing = await shown(/^send/, "Нічого не знайдено", (call) => text(call).includes(query));
   await telegram.press(USER_ID, nothing, "⏳ Чекати");
 }

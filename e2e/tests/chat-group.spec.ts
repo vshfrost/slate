@@ -1,7 +1,8 @@
 import { expect, test } from "@playwright/test";
 
 import {
-  BOT_USERNAME, menuRegistrations, pressData, reader, sayAs, searched, sentWith, textsAfterVersion,
+  BOT_USERNAME, menuRegistrations, pickFirst, pressData, reader, sayAs, searched, searchFor, sentWith, textsAfterVersion,
+  titleList,
 } from "../support/chat";
 import { ADMIN_ID, BUILD_VERSION, CHAT_ID, newUserId, prowlarr, telegram, uniqueMarker, USER_ID } from "../support/stack";
 
@@ -40,6 +41,7 @@ test("«🔎 Знайти» під полем вводу питає «Що шу�
   const question = await sentWith("Що шукати?");
   expect(question.body["reply_markup"]).toEqual({ force_reply: true, selective: true });
   await telegram.say(USER_ID, query, undefined, question.message_id);
+  await pickFirst(USER_ID, await titleList(query));
 
   await sentWith(`Зрозумів, шукаю ${query}`);
   await searched(query);
@@ -49,7 +51,7 @@ test("«🔎 Знайти» під полем вводу питає «Що шу�
 test("/find з іменем цього бота шукає назву", async () => {
   const query = uniqueMarker("свій-бот");
 
-  await telegram.say(USER_ID, `/find@${BOT_USERNAME} ${query}`);
+  await searchFor(USER_ID, query, undefined, `/find@${BOT_USERNAME}`);
 
   await sentWith(`Зрозумів, шукаю ${query}`);
   await searched(query);
