@@ -1,35 +1,47 @@
 @import "tailwindcss";
 
-/* Шрифти з docs/web-board: Montserrat для заголовків, Open Sans для решти (ліцензії OFL — public/fonts). */
+/* Шрифти з docs/web-board: Manrope для заголовків і великих цифр, Inter для решти (ліцензії OFL — public/fonts). */
 @font-face {
-  font-family: "Montserrat";
-  src: url("/fonts/Montserrat.ttf") format("truetype");
-  font-weight: 100 900;
+  font-family: "Manrope";
+  src: url("/fonts/Manrope.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 @font-face {
-  font-family: "Open Sans";
-  src: url("/fonts/OpenSans.ttf") format("truetype");
-  font-weight: 300 800;
+  font-family: "Inter";
+  src: url("/fonts/Inter.woff2") format("woff2");
+  font-weight: 400 700;
   font-display: swap;
 }
 
 /* Токени з docs/web-board/README.md. */
 @theme {
-  --color-bg: #060d1b;
-  --color-surface: #0e1c32;
-  --color-text: #f6f9ff;
-  --color-muted: #bdcbe1;
-  --color-accent: #96ccff;
-  --color-secondary: #244578;
-  --color-line: #c5dfff30;
-  --color-danger: #ffaab8;
-  --font-heading: "Montserrat", sans-serif;
-  --font-body: "Open Sans", sans-serif;
-  --radius-card: 13px;
-  --radius-panel: 20px;
+  --color-bg: #19191c;
+  --color-surface: #242428;
+  --color-text: #f2f2f4;
+  --color-muted: #98989f;
+  /* Акцент на темному тлі — світлий (#c6a6ff): текст, контур фокуса, смуги. Насичений #7431d8 — лише заливка під світлим текстом. */
+  --color-accent: #c6a6ff;
+  --color-accent-light: #c6a6ff;
+  --color-accent-deep: #7431d8;
+  --color-secondary: #35343f;
+  --color-line: #ffffff1a;
+  --color-danger: #ffb1ad;
+  --color-warning: #efc187;
+  --font-heading: "Manrope", "Inter", Arial, sans-serif;
+  --font-body: "Inter", Arial, sans-serif;
+  --radius-card: 12px;
+  --radius-panel: 16px;
   --radius-window: 26px;
-  --spacing-menu: 82px;
+}
+
+/* Клавіша, проміжок і відступ від краю: розмір меню та його місце над вмістом. */
+:root {
+  --key: clamp(35px, 12vw, 52px);
+  --gap: clamp(3px, 1vw, 8px);
+  --edge: clamp(7px, 2vw, 20px);
+  /* Відступ зверху там, де меню не лежить поверх вмісту (кабінет, лист очікування). */
+  --nav-space: calc(max(var(--key), 44px) + 2 * var(--edge));
 }
 
 html {
@@ -38,16 +50,39 @@ html {
   color-scheme: dark;
   font-family: var(--font-body);
   font-size: 15px;
-  font-weight: 320;
+  font-weight: 400;
+  letter-spacing: -0.01em;
+  font-synthesis: none;
   scrollbar-width: none;
 }
 
 h1, h2, h3, .font-heading {
   font-family: var(--font-heading);
-  font-weight: 300;
+  font-weight: 700;
+  letter-spacing: -0.026em;
+  line-height: 1.13;
 }
 html::-webkit-scrollbar {
   display: none;
+}
+
+/* Великі цифри: таймер, вільне місце, час. */
+.figure {
+  font-family: var(--font-heading);
+  font-weight: 500;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+
+/* Дрібні підписи. */
+.caption {
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+
+/* Екран без меню поверх вмісту: відступ під смугу меню. */
+.page-top {
+  padding-top: var(--nav-space);
 }
 
 :focus-visible {
@@ -55,18 +90,92 @@ html::-webkit-scrollbar {
   outline-offset: 2px;
 }
 
+/* Скляна клавіша меню й кнопка-значок: розмиття й насиченість з макета, світла внутрішня межа. */
+.key {
+  --lens: blur(16px) saturate(162%) brightness(.83);
+  --rim: inset 0 1px 1px #ffffff50, inset 1px 0 1px #ffffff18, inset -1px 0 1px #ffffff20, inset 0 -1px 2px #ffffff24, inset 0 0 6px #ffffff0f, 0 0 0 1px #080710b0, 0 4px 12px #08061142;
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: var(--key);
+  height: var(--key);
+  min-width: 44px;
+  min-height: 44px;
+  flex: none;
+  padding: 0;
+  color: var(--color-text);
+  border: 1px solid #ffffff20;
+  border-radius: calc(var(--key) * .23);
+  background-color: #35343f45;
+  background-image: radial-gradient(ellipse at var(--mx, 22%) var(--my, 0%), #ffffff18, transparent 65%), linear-gradient(155deg, #ffffff10, transparent 48%, #ffffff09);
+  -webkit-backdrop-filter: var(--lens);
+  backdrop-filter: var(--lens);
+  box-shadow: var(--rim);
+  cursor: pointer;
+  transition: transform 200ms, color 200ms, background-color 200ms;
+}
+.key:hover {
+  transform: translateY(-1px);
+  color: #fff;
+  background-color: #7760a44a;
+}
+.key:active {
+  transform: translateY(1px);
+}
+.key svg {
+  width: min(24px, 6dvh);
+  height: min(24px, 6dvh);
+  filter: drop-shadow(0 1px 2px #0007);
+}
+.key[aria-current="page"] {
+  color: #fbf8ff;
+  background-color: #5820b9a6;
+  border-color: #ccadff78;
+  box-shadow: var(--rim), 0 0 14px #7431d84d, inset 0 -4px 10px #47109266;
+}
+
+/* Крапка нового: лічильник на дзвіночку. */
+.key-count {
+  position: absolute;
+  top: -6px;
+  right: -6px;
+  min-width: 20px;
+  padding: 0 5px;
+  border-radius: 9999px;
+  background: #c59aff;
+  border: 2px solid #24163abb;
+  box-shadow: 0 0 10px #843affba;
+  color: #19191c;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 16px;
+  text-align: center;
+}
+
+/* Меню завжди вгорі праворуч, горизонтальне, над карткою й над вікнами (тож «Головна» працює й поверх пошуку в мережі);
+   затемнення вікон має відступ зверху під нього. Лише рамка перетягування файла (z-index 40) вища. */
+.menu {
+  position: fixed;
+  top: var(--edge);
+  right: var(--edge);
+  z-index: 35;
+  display: flex;
+  gap: var(--gap);
+}
+
 /* Скло: вікна й інші підняті поверхні. Градієнт, розмиття й насиченість — з макета. */
 .glass {
-  background: linear-gradient(160deg, #20365cd9, #091428dd);
+  background: linear-gradient(160deg, #35343fd9, #19191cdd);
   -webkit-backdrop-filter: blur(26px) saturate(145%);
   backdrop-filter: blur(26px) saturate(145%);
   border: 1px solid var(--color-line);
-  box-shadow: 0 24px 64px #02060f66;
+  box-shadow: 0 24px 64px #0a0a0e66;
 }
 
 /* Затемнення позаду вікон. */
 .backdrop {
-  background: #03132b66;
+  padding-top: var(--nav-space);
+  background: #0a0a0e66;
   -webkit-backdrop-filter: blur(4px);
   backdrop-filter: blur(4px);
 }
@@ -90,7 +199,7 @@ html::-webkit-scrollbar {
 
 /* Файл приймає весь екран: легке затемнення, посередині скляне вікно (макет, «Додавання .torrent»). */
 .dropzone {
-  background: #03132b12;
+  background: #0a0a0e12;
   -webkit-backdrop-filter: blur(2px);
   backdrop-filter: blur(2px);
   animation: window-in 220ms cubic-bezier(0.19, 0.85, 0.22, 1);
@@ -99,12 +208,12 @@ html::-webkit-scrollbar {
   width: min(338px, calc(100% - 34px));
   padding: 24px 16px;
   border-radius: 30px;
-  border: 1px solid #e4f5ff63;
-  background: linear-gradient(135deg, #d4eeff1a, transparent 52%, #9ec9ff0d), #091428b0;
+  border: 1px solid #ffffff40;
+  background: linear-gradient(135deg, #ffffff1a, transparent 52%, #c6a6ff0d), #19191cb0;
   -webkit-backdrop-filter: blur(25px) saturate(165%);
   backdrop-filter: blur(25px) saturate(165%);
   box-shadow: 0 12px 50px #0003;
-  color: #f6f9ff;
+  color: #f2f2f4;
 }
 
 .btn {
@@ -115,20 +224,21 @@ html::-webkit-scrollbar {
   border-radius: 9999px;
   border: 1px solid var(--color-line);
   color: var(--color-text);
-  font-weight: 450;
+  font-weight: 500;
+  letter-spacing: -0.012em;
   cursor: pointer;
   transition: background-color 150ms, border-color 150ms;
 }
 .btn:hover:not(:disabled) {
-  border-color: var(--color-accent);
+  border-color: var(--color-accent-light);
 }
 .btn:disabled {
   opacity: 0.5;
   cursor: not-allowed;
 }
 .btn-primary {
-  background: linear-gradient(160deg, #27436bd9, #172e50da);
-  color: #f6f9ff;
+  background: linear-gradient(160deg, #7a38e0, #5820b9);
+  color: #fbf8ff;
 }
 .btn-ghost {
   border-color: transparent;
@@ -142,12 +252,13 @@ html::-webkit-scrollbar {
   min-height: 44px;
   width: 100%;
   padding: 0 16px;
-  border-radius: 13px;
+  border-radius: 12px;
   border: 1px solid var(--color-line);
   background: #ffffff10;
   color: var(--color-text);
   font-size: 16px;
-  font-weight: 350;
+  font-weight: 500;
+  letter-spacing: -0.012em;
 }
 .field::placeholder {
   color: var(--color-muted);
@@ -162,6 +273,7 @@ html::-webkit-scrollbar {
     --color-text: #0b1b33;
     --color-muted: #3b4f6e;
     --color-accent: #1c4f93;
+    --color-accent-light: #1c4f93;
     --color-danger: #a3142e;
     --color-secondary: #c3d8f4;
     --color-line: #0b1b3333;
@@ -170,10 +282,25 @@ html::-webkit-scrollbar {
     box-shadow: 0 24px 64px #02060f55;
   }
   .window .btn-primary {
-    background: linear-gradient(160deg, #27436b, #172e50);
+    background: linear-gradient(160deg, #7a38e0, #5820b9);
   }
   .window .field {
     background: #ffffffb0;
+  }
+}
+
+/* Браузер без розмиття фону: скло стає майже непрозорим, тож текст і клавіші лишаються читабельними. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .key,
+  .glass {
+    background-color: #24232cf2;
+    background-image: none;
+  }
+  .key[aria-current="page"] {
+    background-color: #4a2a8ff2;
+  }
+  .backdrop {
+    background: #0a0a0eee;
   }
 }
 
@@ -192,20 +319,20 @@ html::-webkit-scrollbar {
   }
 }
 
-/* Повна картка: на весь екран без смуги меню, поверх стіни (docs/web-board). */
+/* Повна картка: на весь екран, поверх стіни; меню лежить над нею (docs/web-board). */
 .title-card {
   position: fixed;
-  inset: 0 var(--spacing-menu) 0 0;
+  inset: 0;
   z-index: 20;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: radial-gradient(120% 80% at 20% 0%, #20365c 0%, var(--color-bg) 70%);
+  background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
   outline: none;
 }
 .title-close {
   position: fixed;
-  top: 16px;
-  right: calc(var(--spacing-menu) + 16px);
+  top: var(--edge);
+  left: var(--edge);
   z-index: 1;
 }
 .title-grid {
@@ -267,10 +394,10 @@ html::-webkit-scrollbar {
   aspect-ratio: 2 / 3;
   overflow: hidden;
   isolation: isolate;
-  background: #253e6d;
+  background: #242428;
 }
 .wall-card:focus-visible {
-  outline: 2px solid var(--color-accent);
+  outline: 2px solid var(--color-accent-light);
   outline-offset: -2px;
 }
 .wall-poster {
@@ -294,8 +421,8 @@ html::-webkit-scrollbar {
   position: absolute;
   inset: auto 0 0;
   padding: 32px 12px 12px;
-  background: linear-gradient(transparent, #060d1bd9);
-  font-weight: 360;
+  background: linear-gradient(transparent, #19191cd9);
+  font-weight: 500;
   opacity: 0;
   pointer-events: none;
   transition: opacity 200ms;

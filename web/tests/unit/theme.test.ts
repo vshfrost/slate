@@ -18,6 +18,31 @@ function media(condition: string): string {
   return "";
 }
 
+// Блок `@supports not (...)` з тілом до закриття дужки.
+function supportsNot(): string {
+  const start = css.indexOf("@supports not");
+  if (start < 0) return "";
+  const open = css.indexOf("{", start);
+  let depth = 0;
+  for (let i = open; i < css.length; i += 1) {
+    if (css[i] === "{") depth += 1;
+    if (css[i] === "}" && --depth === 0) return css.slice(open + 1, i);
+  }
+  return "";
+}
+
+const lum = (hex: string): number => {
+  const [r, g, b] = [1, 3, 5].map((i) => {
+    const c = parseInt(hex.slice(i, i + 2), 16) / 255;
+    return c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
+  });
+  return 0.2126 * (r ?? 0) + 0.7152 * (g ?? 0) + 0.0722 * (b ?? 0);
+};
+const ratio = (a: string, b: string): number => {
+  const [hi, lo] = [lum(a), lum(b)].sort((x, y) => y - x);
+  return ((hi ?? 0) + 0.05) / ((lo ?? 0) + 0.05);
+};
+
 const rule = (selector: string): string => {
   const at = css.indexOf(`${selector} {`);
   if (at < 0) return "";
@@ -26,7 +51,7 @@ const rule = (selector: string): string => {
 
 describe("тема: темна стіна", () => {
   it("токени з макета", () => {
-    for (const token of ["#060d1b", "#0e1c32", "#f6f9ff", "#bdcbe1", "#96ccff", "#244578", "#c5dfff30", "#ffaab8"]) {
+    for (const token of ["#19191c", "#242428", "#f2f2f4", "#98989f", "#7431d8", "#c6a6ff", "#ffffff1a", "#ffb1ad", "#efc187", "#5820b9a6", "#ccadff78"]) {
       expect(css).toContain(token);
     }
   });
@@ -47,54 +72,78 @@ describe("тема: темна стіна", () => {
     expect(media("prefers-color-scheme: light")).not.toContain(".card");
   });
 
-  it("скло: градієнт, розмиття 26 px, насиченість 145%", () => {
-    const glass = rule(".glass");
-    expect(glass).toContain("#20365cd9");
-    expect(glass).toContain("#091428dd");
-    expect(glass).toContain("blur(26px)");
-    expect(glass).toContain("saturate(145%)");
+  it("скляна клавіша: розмиття 16 px, насиченість 162%, яскравість .83, радіус 23% розміру", () => {
+    const key = rule(".key");
+    expect(key).toContain("blur(16px) saturate(162%) brightness(.83)");
+    expect(key).toContain("calc(var(--key) * .23)");
+    expect(css).toMatch(/--key:\s*clamp\(35px,\s*12vw,\s*52px\)/);
+    expect(css).toMatch(/--gap:\s*clamp\(3px,\s*1vw,\s*8px\)/);
+    expect(css).toMatch(/--edge:\s*clamp\(7px,\s*2vw,\s*20px\)/);
+  });
+
+  it("активна клавіша: тло #5820b9a6, межа #ccadff78", () => {
+    expect(rule('.key[aria-current="page"]')).toContain("#5820b9a6");
+    expect(rule('.key[aria-current="page"]')).toContain("#ccadff78");
+  });
+
+  it("без розмиття в браузері тло клавіші й вікна темне й майже непрозоре", () => {
+    const fallback = media("not (backdrop-filter: blur(1px)) and not (-webkit-backdrop-filter: blur(1px))") || supportsNot();
+    expect(fallback).toContain(".key");
+    expect(fallback).toContain(".glass");
+    for (const hex of fallback.match(/#[0-9a-f]{8}\b/gi) ?? []) {
+      expect(parseInt(hex.slice(7, 9), 16)).toBeGreaterThanOrEqual(0xe6);
+    }
+    const colors = fallback.match(/#[0-9a-f]{6}(?:[0-9a-f]{2})?\b/gi) ?? [];
+    expect(colors.length).toBeGreaterThan(1);
+    for (const color of colors) expect(ratio("#f2f2f4", color.slice(0, 7))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("вікно: радіус 26 px", () => {
     expect(rule(".window")).toContain("border-radius: 26px");
   });
 
-  it("меню завширшки 82 px", () => {
-    expect(css).toMatch(/--spacing-menu:\s*82px/);
-  });
-
-  it("кнопки й поля від 44 px, основа 15 px, поля 16 px", () => {
+  it("кнопки й поля від 44 px, поля 16 px", () => {
     expect(rule(".btn")).toContain("min-height: 44px");
     expect(rule(".field")).toContain("min-height: 44px");
     expect(rule(".field")).toContain("font-size: 16px");
-    expect(rule("html")).toContain("font-size: 15px");
+    expect(rule(".key")).toContain("min-width: 44px");
+    expect(rule(".key")).toContain("min-height: 44px");
   });
 });
 
 describe("тема: шрифти", () => {
-  it("заголовки — Montserrat, решта — Open Sans", () => {
-    expect(css).toMatch(/--font-heading:\s*"Montserrat"/);
-    expect(css).toMatch(/--font-body:\s*"Open Sans"/);
+  it("заголовки — Manrope, решта — Inter, запасні Arial і sans-serif", () => {
+    expect(css).toMatch(/--font-heading:\s*"Manrope",\s*"Inter",\s*Arial,\s*sans-serif/);
+    expect(css).toMatch(/--font-body:\s*"Inter",\s*Arial,\s*sans-serif/);
     expect(rule("html")).toContain("var(--font-body)");
     expect(rule("h1, h2, h3, .font-heading")).toContain("var(--font-heading)");
+    expect(rule("html")).toContain("font-synthesis: none");
   });
 
-  it("товщина: заголовки 300, текст 320, поля 350, кнопки 450", () => {
-    expect(rule("h1, h2, h3, .font-heading")).toContain("font-weight: 300");
-    expect(rule("html")).toContain("font-weight: 320");
-    expect(rule(".field")).toContain("font-weight: 350");
-    expect(rule(".btn")).toContain("font-weight: 450");
+  it("Montserrat і Open Sans прибрано з теми", () => {
+    expect(css).not.toMatch(/Montserrat|Open Sans|OpenSans/);
+    expect(page).not.toMatch(/Montserrat|Open Sans|OpenSans/);
   });
 
-  it("шрифти й ліцензії лежать у релізі (public/fonts) і кирилиця є в самих файлах", () => {
+  it("товщина: заголовки 700, великі цифри 500, текст 400, кнопки й поля 500, основа 15 px", () => {
+    expect(rule("h1, h2, h3, .font-heading")).toContain("font-weight: 700");
+    expect(rule(".figure")).toContain("font-weight: 500");
+    expect(rule(".figure")).toContain("tabular-nums lining-nums");
+    expect(rule("html")).toContain("font-weight: 400");
+    expect(rule(".field")).toContain("font-weight: 500");
+    expect(rule(".btn")).toContain("font-weight: 500");
+    expect(rule("html")).toContain("font-size: 15px");
+  });
+
+  it("шрифти й ліцензії лежать у релізі (public/fonts), кирилиця в самих файлах", () => {
     expect(Object.keys(fonts).map((path) => path.split("/").pop()).sort()).toEqual([
-      "Montserrat-OFL.txt",
-      "Montserrat.ttf",
-      "OpenSans-OFL.txt",
-      "OpenSans.ttf",
+      "Inter-OFL.txt",
+      "Inter.woff2",
+      "Manrope-OFL.txt",
+      "Manrope.woff2",
     ]);
-    expect(css).toContain('url("/fonts/Montserrat.ttf")');
-    expect(css).toContain('url("/fonts/OpenSans.ttf")');
+    expect(css).toContain('url("/fonts/Manrope.woff2")');
+    expect(css).toContain('url("/fonts/Inter.woff2")');
   });
 
   it("із зовнішніх сайтів нічого не вантажиться", () => {
@@ -126,6 +175,17 @@ describe("зменшення руху", () => {
 describe("фокус і контраст", () => {
   it("фокус видно: контур 2 px акцентом", () => {
     expect(rule(":focus-visible")).toContain("outline: 2px solid var(--color-accent)");
+  });
+
+  it("текст і допоміжний текст на тлі й панелі: контраст від 4.5:1", () => {
+    const token = (name: string): string => new RegExp(`--color-${name}:\\s*(#[0-9a-f]{6})\\b`, "i").exec(css)?.[1] ?? "";
+    for (const text of ["text", "muted", "accent-light", "danger", "warning"]) {
+      for (const ground of ["bg", "surface"]) {
+        expect(token(text), text).not.toBe("");
+        expect(ratio(token(text), token(ground)), `${text} на ${ground}`).toBeGreaterThanOrEqual(4.5);
+      }
+    }
+    expect(ratio("#b3b1bc", token("surface"))).toBeGreaterThanOrEqual(4.5);
   });
 
   it("світле вікно задає темні кольори тексту, допоміжного й небезпеки", () => {

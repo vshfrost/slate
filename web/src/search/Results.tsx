@@ -45,7 +45,7 @@ export function Results({ view }: { view: SearchView }) {
           <Progress label="Перевірено" value={view.total === 0 ? 0 : (view.checked / view.total) * 100} />
         </div>
       )}
-      {view.on_tv !== null && <p className="text-accent">{view.on_tv.hint}</p>}
+      {view.on_tv !== null && <p className="text-accent-light">{view.on_tv.hint}</p>}
       {view.message !== null && <p role="status" className="text-muted">{view.message}</p>}
       {view.notes.map((note) => <p key={note} className="text-muted">{note}</p>)}
       {view.groups.map((group) => (

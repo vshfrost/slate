@@ -108,7 +108,7 @@ function Details({ initial, skipped }: { initial: TorrentView; skipped: number }
         <p className="text-muted">{fileSize(view.size)}</p>
         {skipped > 0 && <p className="text-muted">{`Взято лише перший файл, ще ${String(skipped)} пропущено`}</p>}
         <details className="mt-2">
-          <summary className="cursor-pointer text-accent">{`Файли роздачі · ${String(view.files.length)}`}</summary>
+          <summary className="cursor-pointer text-accent-light">{`Файли роздачі · ${String(view.files.length)}`}</summary>
           <ul className="mt-2 grid gap-1">
             {view.files.map((item) => (
               <li key={item.path} className="flex justify-between gap-4 text-sm">
@@ -150,7 +150,7 @@ function Advice({ view, stale }: { view: TorrentView; stale: boolean }) {
       <>
         <ol className="grid gap-1">
           {STEPS.map(([stage, label], index) => (
-            <li key={stage} aria-current={index === current ? "step" : undefined} className={index === current ? "text-accent" : "text-muted"}>{label}</li>
+            <li key={stage} aria-current={index === current ? "step" : undefined} className={index === current ? "text-accent-light" : "text-muted"}>{label}</li>
           ))}
         </ol>
         <Progress label="Етап заміру" value={((current + 1) / STEPS.length) * 100} />

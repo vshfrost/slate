@@ -28,8 +28,8 @@ export function WaitlistPage() {
   }, [attempt]);
 
   return (
-    <section aria-labelledby="section-title" className="px-8 py-8">
-      <h1 id="section-title" className="font-heading text-3xl font-light">Лист очікування</h1>
+    <section aria-labelledby="section-title" className="page-top px-8 pb-8">
+      <h1 id="section-title" className="font-heading text-3xl">Лист очікування</h1>
       <div className="mt-6 grid gap-8">
         <AddByName onAdded={reload} />
         <List state={state} onChanged={reload} />
