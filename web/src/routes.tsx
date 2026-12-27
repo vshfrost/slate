@@ -30,8 +30,8 @@ function Layout() {
       <QBittorrentAccessProvider>
         <NarrowProvider>
           <Menu unread={notices.unread} notices={notices} />
-          {/* Ширина стіни — без смуги меню; вікно від 1024 px (docs/web-board). */}
-          <main className="mr-menu min-h-screen min-w-[calc(1024px-var(--spacing-menu))]">
+          {/* Меню лежить поверх вмісту; екрани без перекриття (кабінет, лист очікування) мають відступ .page-top. */}
+          <main className="min-h-screen">
             {(onWall || (onTitle && wallSeen)) && (
               <div inert={onTitle} aria-hidden={onTitle || undefined}>
                 <Wall />
@@ -49,8 +49,8 @@ const Account = () => (
   <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />
 );
 const NotFound = () => (
-  <section className="px-8 py-8">
-    <h1 className="font-heading text-3xl font-light">Сторінку не знайдено</h1>
+  <section className="page-top px-8 pb-8">
+    <h1 className="font-heading text-3xl">Сторінку не знайдено</h1>
     <Link to="/" className="btn mt-6">
       На борду
     </Link>

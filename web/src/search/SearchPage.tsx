@@ -51,8 +51,8 @@ export function SearchPage() {
 
   const title = state.kind === "view" ? `${state.view.title}${state.view.year === null ? "" : ` (${String(state.view.year)})`}` : "Пошук у мережі";
   return (
-    <section aria-labelledby="section-title" className="px-8 py-8">
-      <h1 id="section-title" className="font-heading text-3xl font-light">Пошук у мережі</h1>
+    <section aria-labelledby="section-title" className="page-top px-8 pb-8">
+      <h1 id="section-title" className="font-heading text-3xl">Пошук у мережі</h1>
       <Window title={title} onClose={() => { void navigate("/"); }}>
         {state.kind === "loading" && <p role="status" className="text-muted">Завантаження…</p>}
         {state.kind === "gone" && <p role="status">{GONE}</p>}

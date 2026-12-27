@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type ReactNode } from "react"
 import { useNavigate, useParams } from "react-router";
 
 import { loadSection, type Loaded } from "../api";
+import { Icon } from "../icons/Icon";
 import { cardPath, takePreloaded } from "./preload";
 import { OUTAGES } from "../outages";
 import { POLL_MS } from "../poll";
@@ -50,9 +51,7 @@ export function TitlePage() {
   return (
     <div ref={root} tabIndex={-1} role="region" aria-label="Картка тайтла" className="title-card">
       <Button variant="ghost" aria-label="Закрити" className="title-close" onClick={close}>
-        <svg viewBox="0 0 24 24" className="size-6 fill-none stroke-current stroke-[1.25]" aria-hidden="true" strokeLinecap="round">
-          <path d="M6 6l12 12M18 6 6 18" />
-        </svg>
+        <Icon name="x" />
       </Button>
       {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
       <TitleData key={`${id}#${String(attempt)}`} id={id} retry={() => { setAttempt(attempt + 1); }} />

@@ -33,7 +33,7 @@ export function Tabs({ label, tabs }: { label: string; tabs: { id: string; label
           <button key={tab.id} ref={(node) => { refs.current[index] = node; }} type="button" role="tab"
             id={`${base}-${tab.id}`} aria-selected={index === selected} aria-controls={`${base}-panel`}
             tabIndex={index === selected ? 0 : -1} onClick={() => { setSelected(index); }}
-            className={`min-h-11 px-4 font-[450] ${index === selected ? "border-b-2 border-accent text-accent" : "text-muted hover:text-text"}`}>
+            className={`min-h-11 px-4 font-[450] ${index === selected ? "border-b-2 border-accent-light text-accent-light" : "text-muted hover:text-text"}`}>
             {tab.label}
           </button>
         ))}

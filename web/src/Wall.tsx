@@ -2,6 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react
 import { Link, useNavigate } from "react-router";
 
 import { loadWall, reloadWall, type Narrow, type WallItem, type WallPage } from "./api";
+import { Icon } from "./icons/Icon";
 import { OUTAGES } from "./outages";
 import { POLL_MS } from "./poll";
 import { FILTERS, isNarrowed, matchesWords, useNarrow } from "./search/narrow";
@@ -216,9 +217,7 @@ function NarrowBar({ narrow, total }: { narrow: Narrow; total: number }) {
     <div className="flex items-center gap-4 px-8 pt-6 text-muted">
       <p>{label}</p>
       <Button variant="ghost" aria-label="Скинути пошук та фільтри" onClick={reset}>
-        <svg viewBox="0 0 24 24" className="size-5 fill-none stroke-current stroke-[1.5]" aria-hidden="true" strokeLinecap="round">
-          <path d="m6 6 12 12M18 6 6 18" />
-        </svg>
+        <Icon name="x" size={18} />
       </Button>
     </div>
   );
@@ -243,7 +242,7 @@ function NoMatches({ query }: { query: string }) {
 function WaitGroup({ items }: { items: WaitItem[] }) {
   return (
     <section aria-labelledby="wall-wait" className="pt-8">
-      <h2 id="wall-wait" className="px-8 pb-2 font-heading text-xl font-light">{`Лист очікування · ${String(items.length)}`}</h2>
+      <h2 id="wall-wait" className="px-8 pb-2 font-heading text-xl">{`Лист очікування · ${String(items.length)}`}</h2>
       <ul aria-label="Лист очікування" className="wall">
         {items.map((entry) => (
           <li key={entry.id}>

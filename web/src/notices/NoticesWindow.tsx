@@ -57,7 +57,7 @@ function Body({ notice, isNew }: { notice: Notice; isNew: boolean }) {
       <span className="flex items-center gap-2 text-xs text-muted">
         <span>{KIND_LABEL[notice.kind]}</span>
         <time dateTime={notice.at}>{when(notice.at)}</time>
-        {isNew && <span className="rounded-full bg-accent px-2 text-bg">Нове</span>}
+        {isNew && <span className="rounded-full bg-accent-light px-2 text-bg">Нове</span>}
       </span>
       <span className="font-semibold">{notice.title}</span>
       {notice.text !== "" && <span className="text-sm text-muted">{notice.text}</span>}
