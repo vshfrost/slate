@@ -155,7 +155,9 @@ class SearchDesk:
         if match is None:
             raise Conflict(STALE_PROPOSAL)
         try:
-            _, created = await self.waiting.add_work(match, user_id)
+            _, created = await self.waiting.add_work(
+                match, user_id, proposal.season if proposal.chosen else None
+            )
         except CatalogUnavailable:
             return WaitResult("catalog_down", wait_replies.CATALOG_DOWN)
         return WaitResult("added" if created else "already")

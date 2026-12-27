@@ -99,7 +99,7 @@ def install_board_searches(
                 "options": [_work(option) for option in proposed.options],
             }
         return {
-            "status": "confirm",
+            "status": "chosen" if proposed.chosen else "confirm",
             "work": _work(proposed.sure),
             "season": proposed.season,
         }
