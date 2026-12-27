@@ -6,6 +6,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from application.keep_torrent import keep_torrent
+from application.one_version import OneVersion
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import (
@@ -36,6 +37,7 @@ from application.ports.viewing import View, ViewingUnitOfWork
 from application.search import replies as search_replies
 from application.series.register import RegisterSeries, StreamedSeries
 from application.stream import replies
+from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.measure import measure_payload
 from application.stream.naming import (
     files_refusal,
@@ -66,7 +68,6 @@ from domain.search.file_names import FilesVerdict
 from domain.works.work import WorkFacts
 
 STREAM_JOB = "stream"
-STREAM_CLEANUP_JOB = "stream_cleanup"
 LOAD_SECONDS = 10.0
 ADD_SECONDS = 10.0
 FILES_LIMIT = timedelta(seconds=60)
@@ -105,6 +106,7 @@ class StreamRelease:
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
     works: LinkWork | None = None  # без нього додавання не звʼязується з твором
+    one_version: OneVersion | None = None  # без нього скачане стрім не замінює
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""
@@ -156,6 +158,10 @@ class StreamRelease:
                 run_at=self.clock.now() + CLEANUP_RETRY,
             )
             note += "\n" + replies.OLD_NOT_REMOVED
+        # Скачане, яке стрім покриває, прибирається лише тепер, коли `.strm` уже записано.
+        # Власний `.torrent` про заміну не питає, тож скачаного не торкається.
+        if self.one_version is not None and "torrent_file" not in payload:
+            await self.one_version.after_stream(added.info_hash)
         try:
             await self.media_server.refresh()
         except MediaServerUnavailable:

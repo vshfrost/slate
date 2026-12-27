@@ -20,13 +20,17 @@ CONFIRM_FOR = timedelta(minutes=10)  # старе «Так» не видаляє
 
 
 async def mark_files(
-    viewing: Callable[[], ViewingUnitOfWork] | None, info_hash: str, *, kept: bool
+    viewing: Callable[[], ViewingUnitOfWork] | None,
+    info_hash: str,
+    *,
+    kept: bool,
+    path: str = "",
 ) -> None:
     """Файли роздачі лишились у Jellyfin без торента (`kept`) чи прибрані: від цього залежить «доступно» на борді."""
     if viewing is None:
         return
     async with viewing() as tx:
-        await tx.viewing.set_files_kept(info_hash, kept)
+        await tx.viewing.set_files_kept(info_hash, kept, path)
         await tx.commit()
 
 
@@ -97,7 +101,9 @@ class DownloadClicks:
         """Лише торент: файли лишаються, скачане повністю тримає тайтл «доступним» на борді."""
         await self.downloads.remove(torrent.info_hash, with_files=False)
         if torrent.progress >= 1:
-            await mark_files(self.viewing, torrent.info_hash, kept=True)
+            await mark_files(
+                self.viewing, torrent.info_hash, kept=True, path=torrent.content_path
+            )
         await self._say(replies.removed(torrent.name, files=0))
 
     async def _say(self, text: str) -> None:

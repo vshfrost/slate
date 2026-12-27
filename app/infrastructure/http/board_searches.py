@@ -14,7 +14,7 @@ from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
 from application.search.board_view import ON_TV, SearchView
-from application.search.desk import SearchDesk
+from application.search.desk import Confirmed, SearchDesk
 from application.search.selection import Selection
 from application.waitlist import replies as wait_replies
 from domain.identity.access import Action
@@ -32,6 +32,7 @@ class StartBody(BaseModel):
 class RowBody(BaseModel):
     action: Literal["stream", "download"]
     confirmed: StrictBool = False
+    replace_confirmed: StrictBool = False
 
 
 class WaitBody(BaseModel):
@@ -76,7 +77,11 @@ def install_board_searches(
         user = await author.resolve()
         action = Action.STREAM if body.action == "stream" else Action.DOWNLOAD
         added = await desk.add(
-            search_id, number, action, confirmed=body.confirmed, user_id=user.id
+            search_id,
+            number,
+            action,
+            confirmed=Confirmed(body.confirmed, body.replace_confirmed),
+            user_id=user.id,
         )
         if added.added:
             # Роздача вже є: нічого не поставлено, тож не 202.

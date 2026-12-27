@@ -73,5 +73,7 @@ class RemoveRelease:
             return "queued"
         await self.downloads.remove(torrent.info_hash, with_files=False)
         if torrent.progress >= 1:  # скачане лишається в Jellyfin: тайтл «доступний»
-            await mark_files(self.viewing, torrent.info_hash, kept=True)
+            await mark_files(
+                self.viewing, torrent.info_hash, kept=True, path=torrent.content_path
+            )
         return "removed"

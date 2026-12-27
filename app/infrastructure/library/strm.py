@@ -14,6 +14,7 @@ logger = logging.getLogger(__name__)
 
 _FAILED = "не вдалося записати .strm у теку бібліотеки"
 _NOT_REMOVED = "не вдалося прибрати .strm з теки бібліотеки"
+_MIN_DEPTH = 2  # `movies|shows/…/<файл>.strm`
 
 
 class FilesystemStrmLibrary:
@@ -62,6 +63,49 @@ class FilesystemStrmLibrary:
                     path.read_text(errors="ignore"), info_hash
                 ):
                     keep_scanned(self._root / path.relative_to(self._root).parts[0])
+                    path.unlink()
+                    removed += 1
+                    self._prune(path.parent)
+        except OSError as error:
+            logger.warning("Прибирання .strm не вдалося: %s", type(error).__name__)
+            raise LibraryUnavailable(_NOT_REMOVED) from None
+        return removed
+
+    async def entries(self, info_hash: str) -> list[tuple[str, ...]]:
+        async with self._turn:
+            return await asyncio.to_thread(self._entries, info_hash)
+
+    def _entries(self, info_hash: str) -> list[tuple[str, ...]]:
+        if not self._root.is_dir():
+            raise LibraryUnavailable(_NOT_REMOVED)
+        try:
+            return sorted(
+                path.relative_to(self._root).parts
+                for path in self._root.rglob("*.strm")
+                if path.is_file()
+                and links_to(path.read_text(errors="ignore"), info_hash)
+            )
+        except OSError:
+            raise LibraryUnavailable(_NOT_REMOVED) from None
+
+    async def remove_entries(self, paths: Sequence[tuple[str, ...]]) -> int:
+        async with self._turn:
+            return await asyncio.to_thread(self._remove_entries, paths)
+
+    def _remove_entries(self, paths: Sequence[tuple[str, ...]]) -> int:
+        if not self._root.is_dir():
+            logger.warning("Теки .strm нема")
+            raise LibraryUnavailable(_NOT_REMOVED)
+        removed = 0
+        try:
+            for segments in paths:
+                if len(segments) < _MIN_DEPTH or any(
+                    s in ("", ".", "..") or "/" in s for s in segments
+                ):
+                    raise LibraryUnavailable(_NOT_REMOVED)
+                path = self._root.joinpath(*segments)
+                if path.suffix == ".strm" and path.is_file():
+                    keep_scanned(self._root / segments[0])
                     path.unlink()
                     removed += 1
                     self._prune(path.parent)

@@ -46,8 +46,9 @@ export async function loadSearch(id: string, signal: AbortSignal): Promise<Searc
   }
 }
 
-export function addRow(id: string, n: number, action: Action, confirmed: boolean): Promise<RowResult> {
-  return call("POST", `${base(id)}/rows/${String(n)}`, { action, confirmed });
+// `replaceConfirmed` — людина погодилась, що стрім видалить скачану версію; без нього сервер не шле його в тілі.
+export function addRow(id: string, n: number, action: Action, confirmed: boolean, replaceConfirmed = false): Promise<RowResult> {
+  return call("POST", `${base(id)}/rows/${String(n)}`, { action, confirmed, ...(replaceConfirmed ? { replace_confirmed: true } : {}) });
 }
 
 export function loadProposal(id: string): Promise<WaitProposal> {

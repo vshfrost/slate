@@ -47,6 +47,8 @@ class ViewRow(Base):
     channel: Mapped[str | None] = mapped_column(String(16))
     # Торент прибрано, а скачані файли лишились у Jellyfin: тайтл і далі «доступний».
     files_kept: Mapped[bool] = mapped_column(server_default=false())
+    # Де лишились ці файли (шлях торента очима qBittorrent); порожньо — невідомо.
+    kept_path: Mapped[str] = mapped_column(Text, server_default=text("''"))
     # Сезон стріму серіалу; NULL — фільм чи роздача з кількох сезонів.
     season: Mapped[int | None]
     # Стрім замінено новішим того самого фільму чи сезону; NULL — активний.

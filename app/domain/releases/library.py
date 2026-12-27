@@ -155,7 +155,7 @@ def movie_entries(
     return (StrmEntry(("movies", folder, f"{folder}.strm"), biggest.id),)
 
 
-def _episode(path: str, release_title: str) -> tuple[int, int] | None:
+def episode_of(path: str, release_title: str) -> tuple[int, int] | None:
     """(сезон, серія) файлу; `None` — номера не розпізнати."""
     *folders, file_name = path.split("/")
     stem = _VIDEO.sub("", file_name)
@@ -172,6 +172,16 @@ def _episode(path: str, release_title: str) -> tuple[int, int] | None:
     return season_of(release_title), int(number[1])
 
 
+def strm_episode(path: tuple[str, ...]) -> tuple[int, int] | None:
+    """(сезон, серія) серіального `.strm` бібліотеки; `None` — не серіал чи номера не розпізнати."""
+    if path[:1] != ("shows",) or len(path) == 1:
+        return None
+    season, named = _SEASON_FOLDER.match(path[-2]), _SXXEXX.search(path[-1])
+    if season is None or named is None:
+        return None
+    return int(season[1]), int(named[2])
+
+
 def series_entries(
     name: str, year: int | None, files: Sequence[TorrentFile], release_title: str
 ) -> tuple[StrmEntry, ...]:
@@ -179,7 +189,7 @@ def series_entries(
     found: dict[tuple[int, int], TorrentFile] = {}
     # Найбільший перший: з двох файлів однієї серії лишається він.
     for file in sorted(feature_files(files), key=lambda f: -f.length):
-        episode = _episode(file.path, release_title)
+        episode = episode_of(file.path, release_title)
         if episode is not None:
             found.setdefault(episode, file)
     title = safe_segment(name)

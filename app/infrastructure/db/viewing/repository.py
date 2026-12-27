@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import and_, func, select, update
+from sqlalchemy import ColumnElement, and_, func, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -13,6 +13,7 @@ from application.ports.viewing import (
     JournalEntry,
     UnfinishedDownload,
     UnlinkedView,
+    Version,
     View,
 )
 from domain.identity.channel import Channel
@@ -219,12 +220,36 @@ class SqlAlchemyViewingRepository:
             )
         )
 
-    async def set_files_kept(self, info_hash: str, kept: bool) -> None:
+    async def set_files_kept(self, info_hash: str, kept: bool, path: str = "") -> None:
         await self._session.execute(
             update(ViewRow)
             .where(func.lower(ViewRow.info_hash) == info_hash.lower())
-            .values(files_kept=kept)
+            .values(files_kept=kept, kept_path=path if kept else "")
         )
+
+    async def version_of(self, info_hash: str) -> Version | None:
+        row = await self._session.scalar(
+            select(ViewRow)
+            .where(func.lower(ViewRow.info_hash) == info_hash.lower())
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id)
+            .limit(1)
+        )
+        return None if row is None else _version(row)
+
+    async def versions_of_work(self, work_id: UUID) -> list[Version]:
+        return await self._versions(ViewRow.work_id == work_id)
+
+    async def _versions(self, scope: ColumnElement[bool]) -> list[Version]:
+        """Активні стріми й скачування: найновіший запис кожної роздачі."""
+        rows = await self._session.scalars(
+            select(ViewRow)
+            .where(scope, or_(ViewRow.downloaded, ViewRow.replaced_at.is_(None)))
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id)
+        )
+        found: dict[tuple[str, bool], Version] = {}
+        for row in rows:
+            found.setdefault((row.info_hash.lower(), row.downloaded), _version(row))
+        return list(found.values())
 
     async def lock_scope(self, keys: Sequence[str]) -> None:
         # У сталому порядку: дві заміни з кількома теками не чекатимуть одна одну по колу.
@@ -318,3 +343,15 @@ class SqlAlchemyViewingRepository:
             .where(ViewRow.info_hash == info_hash, ViewRow.downloaded)
             .values(remux_result=result)
         )
+
+
+def _version(row: ViewRow) -> Version:
+    return Version(
+        info_hash=row.info_hash.lower(),
+        title=row.title,
+        downloaded=row.downloaded,
+        series=row.series,
+        work_id=row.work_id,
+        files_kept=row.files_kept,
+        kept_path=row.kept_path,
+    )

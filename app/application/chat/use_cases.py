@@ -289,6 +289,7 @@ _SEARCH_BUTTONS = frozenset(
         Action.WAIT_ADD,
         Action.WAIT_NONE,
         Action.STREAM,
+        Action.STREAM_YES,
         Action.DOWNLOAD,
     }
 )

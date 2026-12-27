@@ -42,6 +42,7 @@ scenarios(
     "features/board_search.feature",
     "features/board_search_actions.feature",
     "features/board_search_early.feature",
+    "features/board_search_replace.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",
     "features/board_search_title_reuse.feature",
@@ -340,6 +341,40 @@ def work_on_tv(world: World, title: str, tmdb_id: int, link: str) -> None:
     world.streamer.torrents[info_hash_of(link)] = title
 
 
+@given(
+    parsers.parse(
+        'твір "{title}" з id {tmdb_id:d} скачано роздачею "{link}", торент у qBittorrent скачано повністю'
+    )
+)
+def work_downloaded(
+    world: World, downloads: FakeDownloads, title: str, tmdb_id: int, link: str
+) -> None:
+    container = world.container
+
+    async def add() -> None:
+        author = await container.board_author.resolve()
+        work = Work(id=UUID(int=7), kind="movie", title=title, tmdb_id=tmdb_id)
+        async with container.unit_of_work() as tx:
+            await tx.works.add(work)
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(int=8),
+                    user_id=author.id,
+                    title=title,
+                    quality="1080p",
+                    tracker="Toloka",
+                    info_hash=info_hash_of(link),
+                    watched_at=world.clock.now(),
+                    downloaded=True,
+                    work_id=work.id,
+                )
+            )
+            await tx.commit()
+
+    world.client.portal.call(add)  # type: ignore[union-attr]
+    downloads.put(info_hash_of(link), name=title, progress=1.0)
+
+
 # --- Коли ---
 
 
@@ -396,11 +431,18 @@ def read_unknown(world: World, search_id: str) -> None:
     world.response = world.client.get(f"{BOARD_PATH}/{search_id}")
 
 
-def press(world: World, number: int, action: str, *, confirmed: bool = False) -> None:
+def press(
+    world: World,
+    number: int,
+    action: str,
+    *,
+    confirmed: bool = False,
+    replace: bool = False,
+) -> None:
     last = _last(world)
     world.response = world.client.post(
         f"{BOARD_PATH}/{world.ids[last]}/rows/{number}",
-        json={"action": action, "confirmed": confirmed},
+        json={"action": action, "confirmed": confirmed, "replace_confirmed": replace},
     )
 
 
@@ -421,6 +463,15 @@ def stream_row(world: World, quality: str, source: str) -> None:
 )
 def stream_row_confirmed(world: World, quality: str, source: str) -> None:
     press(world, _number(world, quality, source), "stream", confirmed=True)
+
+
+@when(
+    parsers.parse(
+        'людина тисне «Стрімити» в рядку "{quality}" "{source}" з підтвердженням заміни'
+    )
+)
+def stream_row_replace_confirmed(world: World, quality: str, source: str) -> None:
+    press(world, _number(world, quality, source), "stream", replace=True)
 
 
 @when(

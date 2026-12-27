@@ -18,12 +18,13 @@ from application.search.clicks import SearchClicks
 from application.search.owned import Owned, OwnedLookup
 from application.search.selection import Selection, TitleLookup
 from application.search.start import MAX_QUERY, SEARCH_JOB
+from application.stream import replies as stream_replies
 from application.waitlist import replies as wait_replies
 from application.waitlist.add import AddToWaitlist, Proposal
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.search.errors import NeedsConfirmation
+from domain.search.errors import NeedsConfirmation, NeedsReplaceConfirmation
 from domain.shared.errors import Conflict, InvalidValue, NotFound
 
 NO_QUERY = "Напиши, що шукати"
@@ -35,6 +36,14 @@ STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще �
 
 class DeskUnitOfWork(SearchUnitOfWork, ViewingUnitOfWork, Protocol):
     """Пошук і твори додавань в одній транзакції."""
+
+
+@dataclass(frozen=True, slots=True)
+class Confirmed:
+    """Що людина вже підтвердила: роздачу проти поради рядка; заміну скачаної версії."""
+
+    question: bool = False
+    replace: bool = False
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,15 +135,24 @@ class SearchDesk:
         number: int,
         action: Action,
         *,
-        confirmed: bool,
+        confirmed: Confirmed,
         user_id: UserId,
     ) -> Added:
         """Стрім чи скачування; проти поради рядка — лише з підтвердженням. Дубля не додає."""
         record = await self._fresh(search_id)
         if not 1 <= number <= len(record.rows):
             raise NotFound(NO_ROW)
-        if not confirmed and board_view.needs_question(action, record.rows[number - 1]):
+        if not confirmed.question and board_view.needs_question(
+            action, record.rows[number - 1]
+        ):
             raise NeedsConfirmation(QUESTION)
+        row = record.rows[number - 1]
+        if (
+            action is Action.STREAM
+            and not confirmed.replace
+            and (titles := await self.clicks.replaced(record, row))
+        ):
+            raise NeedsReplaceConfirmation(stream_replies.replace_text(titles))
         label = await self.clicks.add(action, record, number, user_id, Channel.BOARD)
         return Added(label)
 

@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from application.download import replies
+from application.one_version import OneVersion
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import MediaServer, MediaServerUnavailable
@@ -61,6 +62,7 @@ class WatchDownload:
     media_server: MediaServer
     viewing: Callable[[], ViewingUnitOfWork]
     remux: AutoRemux | None = None
+    one_version: OneVersion | None = None  # без нього стрім скачане не замінюється
     check_every: timedelta = CHECK_EVERY
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
@@ -105,6 +107,9 @@ class WatchDownload:
             refreshed = True
         except MediaServerUnavailable:
             refreshed = False
+        if self.one_version is not None:
+            # Скачане на місці й читається: стрім того самого твору, який воно покриває, прибирається.
+            await self.one_version.after_download(torrent.info_hash)
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
         board = Channel.parse(payload.get("channel")) is Channel.BOARD

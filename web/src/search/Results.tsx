@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Button } from "../ui/Button";
 import { Progress } from "../ui/Progress";
-import { addRow } from "./api";
+import { addRow, ApiError } from "./api";
 import { RowItem, type Local } from "./RowItem";
 import type { Row, SearchView } from "./types";
 import { Wait } from "./Wait";
@@ -14,12 +14,19 @@ export function Results({ view }: { view: SearchView }) {
 
   const put = (n: number, value: Local) => { setLocal((all) => ({ ...all, [n]: value })); };
 
-  const press = (row: Row) => {
+  const press = (row: Row, replace = false) => {
     put(row.n, { kind: "adding" });
-    addRow(view.id, row.n, row.action, false).then(
+    addRow(view.id, row.n, row.action, false, replace).then(
       (result) => { put(row.n, result.status === "already" ? { kind: "already", text: result.added } : { kind: "adding" }); },
-      (error: unknown) => { put(row.n, { kind: "error", text: error instanceof Error ? error.message : "Не вдалося додати" }); },
+      (error: unknown) => {
+        // Стрім видалить скачану версію: спершу питаємо, «Замінити» шле той самий запит із підтвердженням.
+        if (error instanceof ApiError && error.code === "needs_replace_confirmation") put(row.n, { kind: "replace", text: error.message });
+        else put(row.n, { kind: "error", text: error instanceof Error ? error.message : "Не вдалося додати" });
+      },
     );
+  };
+  const cancel = (row: Row) => {
+    setLocal((all) => Object.fromEntries(Object.entries(all).filter(([n]) => Number(n) !== row.n)));
   };
 
   if (view.status === "searching") return <p role="status" className="text-muted">Шукаю в мережі…</p>;
@@ -28,7 +35,7 @@ export function Results({ view }: { view: SearchView }) {
 
   const best = view.best_download;
   const bestInGroups = best !== null && view.groups.some((group) => group.rows.some((row) => row.n === best.n));
-  const item = (row: Row) => <RowItem key={row.n} row={row} local={local[row.n]} onAct={press} />;
+  const item = (row: Row) => <RowItem key={row.n} row={row} local={local[row.n]} onAct={press} onReplace={(r) => { press(r, true); }} onCancel={cancel} />;
 
   return (
     <div className="grid gap-6">
