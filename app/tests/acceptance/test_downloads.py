@@ -333,6 +333,11 @@ def failures_told(messenger: FakeMessenger, count: int) -> None:
     assert len(found) == count
 
 
+@then(parsers.parse('останнє повідомлення "{title}" з текстом "{body}"'))
+def told_last(messenger: FakeMessenger, title: str, body: str) -> None:
+    assert (messenger.sent[-1].title, messenger.sent[-1].text) == (title, body)
+
+
 @then("перевірку готовності заплановано")
 def watch_planned(portal: BlockingPortal, engine: AsyncEngine) -> None:
     assert len(_pending(portal, engine, READY_JOB)) == 1
