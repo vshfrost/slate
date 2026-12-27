@@ -2,8 +2,10 @@
 
 import asyncio
 import contextlib
+import functools
 import json
 import logging
+import os
 import time as time_module
 import urllib.request
 from collections import Counter
@@ -27,13 +29,14 @@ from application.chat.commands import FIND_BUTTON
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB
-from application.download.remove import DownloadClicks
+from application.download.remove import DownloadClicks, mark_files
 from application.download.space import SpaceLeft
 from application.download.watch import CHECK_EVERY, READY_JOB, WatchDownload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.jobs.processor import JobProcessor
 from application.now.remove import NowClicks
 from application.now.show import NowList
+from application.one_version import ONE_VERSION_JOB, OneVersion
 from application.played.record import PlaybackEvent, RecordPlayback
 from application.ports.job_queue import Job
 from application.ports.media import MovieRuntimes, TitleMatch, WorkDetails
@@ -76,6 +79,7 @@ from domain.identity.ids import UserId
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.jobs.retry import RetryPolicy
+from domain.releases.download_problem import TorrentState
 from domain.releases.file_check import Verdict
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
@@ -85,10 +89,12 @@ from infrastructure.db.runtimes.repository import StoredMovieRuntimes
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
+from infrastructure.remux.ffmpeg import FfmpegFiles
 from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.jellyfin_catalog import (
@@ -118,6 +124,7 @@ from tests.support.wikidata import BASE_URL as WIKIDATA_URL
 from tests.support.wikidata import FakeWikidata
 
 scenarios(
+    "features/one_version_download.feature",
     "features/stream_replace.feature",
     "features/stream_replace_failures.feature",
     "features/search_two_languages.feature",
@@ -443,6 +450,7 @@ def clicks(
     streamer: FakeStreamer,
     ids: SequentialIds,
     downloads: FakeDownloads,
+    one_version: OneVersion,
 ) -> HandleChatClick:
     return HandleChatClick(
         search_clicks=SearchClicks(
@@ -454,6 +462,7 @@ def clicks(
             streamer=streamer,
             ids=ids,
             waiting=add_to_waitlist(uow, messenger, clock, ids, catalog),
+            replacing=one_version,
         ),
         download_clicks=DownloadClicks(
             downloads=downloads,
@@ -1296,6 +1305,7 @@ def _click(portal: BlockingPortal, clicks: HandleChatClick, button: Button) -> N
     portal.call(clicks.execute, ChatPerson("1002"), data)
 
 
+@given(parsers.parse('людина натискає під повідомленням "{label}"'))
 @when(parsers.parse('людина натискає під повідомленням "{label}"'))
 def clicks_under_message(
     portal: BlockingPortal,
@@ -1748,6 +1758,7 @@ def _stream_release(
     streamer: FakeStreamer,
     media_server: FakeMediaServer,
     works: LinkWork,
+    one_version: OneVersion | None = None,
 ) -> StreamRelease:
     return StreamRelease(
         searches=uow,
@@ -1764,6 +1775,7 @@ def _stream_release(
             uow=uow, catalog=catalog, clock=clock, settings=FixedSettings()
         ),
         works=works,
+        one_version=one_version,
     )
 
 
@@ -1786,6 +1798,7 @@ def run_stream(
     works: LinkWork,
     portal: BlockingPortal,
     last_payloads: dict[str, Any],
+    one_version: OneVersion,
 ) -> Callable[..., None]:
     """Виконує наступну задачу стріму; налаштування читаються в мить виконання."""
 
@@ -1802,6 +1815,7 @@ def run_stream(
             streamer,
             media_server,
             works,
+            one_version,
         )
         portal.call(use_case.execute, last_payloads[STREAM_JOB])
 
@@ -1974,6 +1988,7 @@ def history_without_channel(portal: BlockingPortal, engine: AsyncEngine) -> None
 
 
 @given("людина запускає стрім роздачі")
+@when("людина запускає стрім роздачі")
 def starts_stream(
     portal: BlockingPortal, clicks: HandleChatClick, messenger: FakeMessenger
 ) -> None:
@@ -4090,3 +4105,309 @@ def two_replacements(
         await asyncio.gather(*(use_case.execute(job.payload) for job in jobs))
 
     portal.call(both)
+
+
+# --- одна версія на телевізорі ---
+
+
+@pytest.fixture
+def dl_root(tmp_path: Path) -> Path:
+    root = tmp_path / "downloads"
+    (root / "movies").mkdir(parents=True)
+    (root / "shows").mkdir()
+    return root
+
+
+@pytest.fixture
+def one_version(
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    media_server: FakeMediaServer,
+    stream_setup: StreamSetup,
+    dl_root: Path,
+) -> OneVersion:
+    return OneVersion(
+        viewing=uow,
+        downloads=downloads,
+        media_server=media_server,
+        queue=queue,
+        clock=clock,
+        library=FilesystemStrmLibrary(str(stream_setup.root)),
+        files=FfmpegFiles(downloads_dir=str(dl_root), save_path=str(dl_root)),
+        folder=FilesystemDownloadsFolder(str(dl_root), str(dl_root)),
+    )
+
+
+def _disk_files(root: Path) -> list[str]:
+    return sorted(
+        str(path.relative_to(root))
+        for path in root.rglob("*")
+        if path.is_file() and not path.name.startswith(".")
+    )
+
+
+def _put_download(
+    downloads: FakeDownloads,
+    dl_root: Path,
+    link: str,
+    paths: list[str],
+    *,
+    progress: float,
+) -> None:
+    """Файли скачування на диску й торент qBittorrent з ними."""
+    info_hash = info_hash_of(link)
+    files = [dl_root / path for path in paths]
+    for file in files:
+        file.parent.mkdir(parents=True, exist_ok=True)
+        file.write_bytes(b"video")
+    item = downloads.items[info_hash]
+    folder = files[0] if len(files) == 1 else Path(os.path.commonpath(files))
+    downloads.files[info_hash] = files
+    downloads.put(
+        info_hash,
+        name=item.name,
+        category=item.category,
+        progress=progress,
+        size=item.size or 20 * GB,
+        content_path=str(folder),
+    )
+
+
+def _watch_download(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+    one_version: OneVersion,
+) -> None:
+    clock.advance(CHECK_EVERY)
+    watch = WatchDownload(
+        downloads=downloads,
+        messenger=messenger,
+        queue=queue,
+        clock=clock,
+        media_server=media_server,
+        viewing=uow,
+        one_version=one_version,
+    )
+    job = portal.call(_claim, queue, READY_JOB)
+    portal.call(watch.execute, job.payload)
+
+
+class _Watch:
+    """Усе, що треба, щоб воркер перевірив готовність скачування."""
+
+    def __init__(self, **parts: Any) -> None:
+        self.parts = parts
+
+    def __call__(self) -> None:
+        _watch_download(**self.parts)
+
+
+@pytest.fixture
+def watch_download(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+    downloads: FakeDownloads,
+    messenger: FakeMessenger,
+    media_server: FakeMediaServer,
+    one_version: OneVersion,
+) -> _Watch:
+    return _Watch(
+        portal=portal,
+        uow=uow,
+        queue=queue,
+        clock=clock,
+        downloads=downloads,
+        messenger=messenger,
+        media_server=media_server,
+        one_version=one_version,
+    )
+
+
+@given(parsers.parse('скачування "{link}" докачалось, фільм "{name}"'))
+@when(parsers.parse('скачування "{link}" докачалось, фільм "{name}"'))
+def movie_download_done(
+    downloads: FakeDownloads,
+    dl_root: Path,
+    watch_download: _Watch,
+    link: str,
+    name: str,
+) -> None:
+    _put_download(downloads, dl_root, link, [f"movies/{name}"], progress=1.0)
+    watch_download()
+
+
+def _season_paths(seasons: str) -> list[str]:
+    paths = []
+    for part in seasons.split(" і сезон "):
+        head, _, episodes = part.removeprefix("сезон ").partition(", серії ")
+        paths += [
+            f"shows/Dune Prophecy/Dune.Prophecy.S{int(head):02d}E{int(n):02d}.mkv"
+            for n in episodes.split(",")
+        ]
+    return paths
+
+
+@given(parsers.re(r'скачування "(?P<link>[^"]+)" докачалось, (?P<seasons>сезон .+)$'))
+@when(parsers.re(r'скачування "(?P<link>[^"]+)" докачалось, (?P<seasons>сезон .+)$'))
+def season_download_done(
+    downloads: FakeDownloads,
+    dl_root: Path,
+    watch_download: _Watch,
+    link: str,
+    seasons: str,
+) -> None:
+    _put_download(downloads, dl_root, link, _season_paths(seasons), progress=1.0)
+    watch_download()
+
+
+@when(parsers.parse('скачування "{link}" дійшло до {percent:d}%'))
+def download_halfway(
+    downloads: FakeDownloads,
+    dl_root: Path,
+    watch_download: _Watch,
+    link: str,
+    percent: int,
+) -> None:
+    _put_download(
+        downloads, dl_root, link, ["movies/Dune.2021.mkv"], progress=percent / 100
+    )
+    watch_download()
+
+
+@when(parsers.parse('скачування "{link}" впало з помилкою qBittorrent'))
+def download_errored(
+    downloads: FakeDownloads, watch_download: _Watch, link: str
+) -> None:
+    item = downloads.items[info_hash_of(link)]
+    downloads.put(
+        item.info_hash,
+        name=item.name,
+        category=item.category,
+        progress=1.0,
+        content_path=item.content_path,
+        state=TorrentState.ERROR,
+    )
+    watch_download()
+
+
+@when(parsers.parse('скачування "{link}" докачалось, але файлів на диску нема'))
+def download_done_without_files(
+    downloads: FakeDownloads, dl_root: Path, watch_download: _Watch, link: str
+) -> None:
+    item = downloads.items[info_hash_of(link)]
+    downloads.put(
+        item.info_hash,
+        name=item.name,
+        category=item.category,
+        progress=1.0,
+        content_path=str(dl_root / "movies" / "Dune.2021.mkv"),
+    )
+    watch_download()
+
+
+@when(parsers.parse('файли скачування "{link}" зʼявились: фільм "{name}"'))
+def files_appeared(
+    downloads: FakeDownloads, dl_root: Path, link: str, name: str
+) -> None:
+    file = dl_root / "movies" / name
+    file.write_bytes(b"video")
+    downloads.files[info_hash_of(link)] = [file]
+
+
+@given(parsers.parse('людина прибрала торент "{link}", лишивши файли'))
+def torrent_dropped_files_kept(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, downloads: FakeDownloads, link: str
+) -> None:
+    info_hash = info_hash_of(link)
+    item = downloads.items.pop(info_hash)
+    downloads.files.pop(info_hash, None)
+    portal.call(
+        functools.partial(mark_files, uow, info_hash, kept=True, path=item.content_path)
+    )
+
+
+@given(parsers.parse('торент "{link}" тепер у категорії "{category}"'))
+def torrent_category_changed(
+    downloads: FakeDownloads, link: str, category: str
+) -> None:
+    item = downloads.items[info_hash_of(link)]
+    downloads.put(
+        item.info_hash,
+        name=item.name,
+        category=category,
+        progress=item.progress,
+        content_path=item.content_path,
+    )
+
+
+@given(parsers.parse('у Jellyfin зараз дивляться "{name}"'))
+def watching_now(media_server: FakeMediaServer, name: str) -> None:
+    media_server.playing = {name}
+
+
+@when("у Jellyfin закінчили дивитися")
+def watching_done(media_server: FakeMediaServer) -> None:
+    media_server.playing = set()
+
+
+@when("воркер повторює перевірку версій")
+def run_one_version_again(
+    portal: BlockingPortal, queue: PostgresJobQueue, one_version: OneVersion
+) -> None:
+    job = portal.call(_claim, queue, ONE_VERSION_JOB)
+    portal.call(one_version.execute, job.payload)
+
+
+@then(parsers.re(r"на диску скачувань лише файли: (?P<files>.+)$"))
+def disk_files(dl_root: Path, files: str) -> None:
+    assert _disk_files(dl_root) == sorted(_quoted(files))
+
+
+@then("на диску скачувань нема файлів")
+def disk_empty(dl_root: Path) -> None:
+    assert _disk_files(dl_root) == []
+
+
+@then(parsers.parse('у qBittorrent є торент "{link}"'))
+def qbit_has(downloads: FakeDownloads, link: str) -> None:
+    assert info_hash_of(link) in downloads.items
+
+
+@then(parsers.parse('у qBittorrent нема торента "{link}"'))
+def qbit_lacks(downloads: FakeDownloads, link: str) -> None:
+    assert info_hash_of(link) not in downloads.items
+
+
+@then(
+    parsers.parse(
+        'надіслано питання про заміну скачаної версії з кнопками "{yes}" та "{no}"'
+    )
+)
+def replace_question(messenger: FakeMessenger, yes: str, no: str) -> None:
+    message = messenger.sent[-1]
+    assert "скачана версія" in message.text
+    assert "видалено" in message.text
+    assert [b.text for row in message.buttons for b in row] == [yes, no]
+
+
+@then("стрім не поставлено в чергу")
+def no_stream_queued(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert _rows(portal, engine, "SELECT 1 FROM jobs WHERE kind = 'stream'") == []
+
+
+@then("перевірку версій заплановано")
+def one_version_planned(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert _rows(
+        portal,
+        engine,
+        "SELECT 1 FROM jobs WHERE kind = 'one_version' AND state = 'queued'",
+    )

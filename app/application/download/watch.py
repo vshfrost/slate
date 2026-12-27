@@ -13,6 +13,7 @@ from dataclasses import dataclass, replace
 from datetime import timedelta
 
 from application.download import replies
+from application.one_version import OneVersion
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import MediaServer, MediaServerUnavailable
@@ -61,6 +62,7 @@ class WatchDownload:
     media_server: MediaServer
     viewing: Callable[[], ViewingUnitOfWork]
     remux: AutoRemux | None = None
+    one_version: OneVersion | None = None  # без нього стрім скачане не замінюється
     check_every: timedelta = CHECK_EVERY
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:

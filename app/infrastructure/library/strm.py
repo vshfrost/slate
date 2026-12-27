@@ -70,6 +70,12 @@ class FilesystemStrmLibrary:
             raise LibraryUnavailable(_NOT_REMOVED) from None
         return removed
 
+    async def entries(self, info_hash: str) -> list[tuple[str, ...]]:
+        raise NotImplementedError
+
+    async def remove_entries(self, paths: Sequence[tuple[str, ...]]) -> int:
+        raise NotImplementedError
+
     def _prune(self, folder: Path) -> None:
         """Прибирає спорожнілі теки твору й сезону; `movies/` і `shows/` лишаються."""
         while len(folder.relative_to(self._root).parts) > 1:

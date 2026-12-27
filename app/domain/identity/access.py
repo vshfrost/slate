@@ -14,6 +14,7 @@ class Action(StrEnum):
     WAIT = "wait"  # «⏳ Чекати» і `/wait`
     STREAM = "stream"  # номер із ▶️ і «▶️ Стрім» у питанні
     DOWNLOAD = "download"  # номер із ⬇️ і «⬇️ Скачати» у питанні
+    STREAM_YES = "stream_yes"  # «Так» під питанням про заміну скачаного стрімом
     ITEM = "item"  # номер у списку скачувань
     REMOVE = "remove"  # «🧹 Видалити з файлами» і «лише торент»
     REMOVE_YES = "remove_yes"  # «Так» під питанням про видалення

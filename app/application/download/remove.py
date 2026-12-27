@@ -20,7 +20,11 @@ CONFIRM_FOR = timedelta(minutes=10)  # старе «Так» не видаляє
 
 
 async def mark_files(
-    viewing: Callable[[], ViewingUnitOfWork] | None, info_hash: str, *, kept: bool
+    viewing: Callable[[], ViewingUnitOfWork] | None,
+    info_hash: str,
+    *,
+    kept: bool,
+    path: str = "",
 ) -> None:
     """Файли роздачі лишились у Jellyfin без торента (`kept`) чи прибрані: від цього залежить «доступно» на борді."""
     if viewing is None:

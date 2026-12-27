@@ -9,6 +9,12 @@ class NeedsConfirmation(Conflict):
     code = "needs_confirmation"
 
 
+class NeedsReplaceConfirmation(Conflict):
+    """Стрім видалить скачану версію: людина мусить підтвердити заміну."""
+
+    code = "needs_replace_confirmation"
+
+
 class CatalogDown(DomainError):
     """Каталог назв не відповів: це не «нічого не знайдено»."""
 

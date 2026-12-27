@@ -13,6 +13,7 @@ from application.ports.viewing import (
     JournalEntry,
     UnfinishedDownload,
     UnlinkedView,
+    Version,
     View,
 )
 from domain.identity.channel import Channel
@@ -219,12 +220,21 @@ class SqlAlchemyViewingRepository:
             )
         )
 
-    async def set_files_kept(self, info_hash: str, kept: bool) -> None:
+    async def set_files_kept(self, info_hash: str, kept: bool, path: str = "") -> None:
         await self._session.execute(
             update(ViewRow)
             .where(func.lower(ViewRow.info_hash) == info_hash.lower())
             .values(files_kept=kept)
         )
+
+    async def version_of(self, info_hash: str) -> Version | None:
+        raise NotImplementedError
+
+    async def versions_of_work(self, work_id: UUID) -> list[Version]:
+        raise NotImplementedError
+
+    async def versions_of_match(self, *, kind: str, tmdb_id: int) -> list[Version]:
+        raise NotImplementedError
 
     async def lock_scope(self, keys: Sequence[str]) -> None:
         # У сталому порядку: дві заміни з кількома теками не чекатимуть одна одну по колу.

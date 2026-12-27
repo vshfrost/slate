@@ -6,6 +6,7 @@ from typing import TypeGuard
 from uuid import UUID
 
 from application.download.add import DOWNLOAD_JOB
+from application.one_version import OneVersion
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
@@ -46,6 +47,7 @@ class SearchClicks:
     streamer: TorrentStreamer
     ids: IdGenerator
     waiting: AddToWaitlist
+    replacing: OneVersion | None = None  # без нього про заміну скачаного не питають
 
     async def execute(
         self,

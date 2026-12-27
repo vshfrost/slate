@@ -6,6 +6,7 @@ from datetime import timedelta
 from uuid import UUID
 
 from application.keep_torrent import keep_torrent
+from application.one_version import OneVersion
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import (
@@ -105,6 +106,7 @@ class StreamRelease:
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
     works: LinkWork | None = None  # без нього додавання не звʼязується з твором
+    one_version: OneVersion | None = None  # без нього скачане стрім не замінює
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""

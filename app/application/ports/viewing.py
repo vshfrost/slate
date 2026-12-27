@@ -107,6 +107,19 @@ class UnfinishedDownload:
     size: int  # байт, як знали при додаванні; 0 — невідомо
 
 
+@dataclass(frozen=True, slots=True)
+class Version:
+    """Версія твору на телевізорі: активний стрім чи скачування (торент чи збережений без нього файл)."""
+
+    info_hash: str  # нижній регістр
+    title: str
+    downloaded: bool
+    series: bool
+    work_id: UUID | None
+    files_kept: bool = False  # торент прибрано, файли лишились
+    kept_path: str = ""  # де лишились (очима qBittorrent); порожньо — невідомо
+
+
 class ViewingRepository(Protocol):
     async def add_view(self, view: View) -> bool:
         """Повторний запис з тим самим id нічого не додає й повертає `False`."""
@@ -154,8 +167,23 @@ class ViewingRepository(Protocol):
 
     async def set_work(self, view_id: UUID, work_id: UUID) -> None: ...
 
-    async def set_files_kept(self, info_hash: str, kept: bool) -> None:
-        """Усі записи цієї роздачі (hash без урахування регістру): файли лишились чи прибрані."""
+    async def set_files_kept(self, info_hash: str, kept: bool, path: str = "") -> None:
+        """Усі записи цієї роздачі (hash без урахування регістру): файли лишились чи прибрані.
+
+        `path` — де лишились (шлях торента очима qBittorrent); без нього збережений файл не замінюється.
+        """
+        ...
+
+    async def version_of(self, info_hash: str) -> Version | None:
+        """Остання версія цієї роздачі; `None` — у журналі її нема."""
+        ...
+
+    async def versions_of_work(self, work_id: UUID) -> list[Version]:
+        """Активні стріми й скачування твору, по одній версії на роздачу."""
+        ...
+
+    async def versions_of_match(self, *, kind: str, tmdb_id: int) -> list[Version]:
+        """Те саме за твором каталогу (`kind`, `tmdb_id`)."""
         ...
 
     async def lock_scope(self, keys: Sequence[str]) -> None:

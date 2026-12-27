@@ -34,10 +34,25 @@ class StrmLibrary(Protocol):
         """Прибирає `.strm` цього торента й спорожнілі теки творів; повертає кількість файлів."""
         ...
 
+    async def entries(self, info_hash: str) -> list[tuple[str, ...]]:
+        """Шляхи `.strm` (сегменти від кореня), що ведуть на цей торент."""
+        ...
+
+    async def remove_entries(self, paths: Sequence[tuple[str, ...]]) -> int:
+        """Прибирає саме ці `.strm` і спорожнілі теки творів; повертає кількість файлів."""
+        ...
+
 
 class DownloadsFolder(Protocol):
     async def keep_scanned(self) -> None:
         """Лишає мітку в непорожніх `movies/` і `shows/`: порожню теку Jellyfin пропускає."""
+        ...
+
+    async def remove_files(self, content_path: str) -> None:
+        """Видаляє файл чи теку торента (шлях очима qBittorrent) лише всередині `movies/` і `shows/`.
+
+        Інше чи шлях, якого нема, — `LibraryUnavailable`.
+        """
         ...
 
 
