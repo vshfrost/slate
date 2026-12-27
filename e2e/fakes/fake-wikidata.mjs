@@ -33,6 +33,8 @@ createServer((req, res) => {
     const imdb = /wdt:P345\s+"(tt\d+)"/.exec(query)?.[1];
     // Мова оригіналу (P364) — окремий запит: журнал `requests` — про тривалість; мови фейк не знає.
     if (query.includes("wdt:P364")) return send(res, 200, { results: { bindings: [] } });
+    // Жанри (P136) для картки борди: теж не тривалість, журнал їх не рахує; жанрів фейк не знає.
+    if (query.includes("wdt:P136")) return send(res, 200, { results: { bindings: [] } });
     requests.push({ imdb, userAgent: req.headers["user-agent"] ?? "" });
     const found = titles.findLast((t) => `tt${t.id}` === imdb);
     if (found?.silent) return; // не відповідаємо: клієнт кине за своїм таймаутом
