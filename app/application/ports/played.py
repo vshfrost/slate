@@ -6,7 +6,7 @@ from typing import Literal, Protocol
 from uuid import UUID
 
 from application.ports.unit_of_work import UnitOfWork
-from application.ports.viewing import ViewingUnitOfWork
+from application.ports.viewing import PlayedVersion, ViewingUnitOfWork
 from domain.identity.ids import UserId
 
 
@@ -27,12 +27,31 @@ class Played:
     work_id: UUID | None = None  # твір додавання; None — невідомо
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Play:
+    """Один перегляд (фільм чи серія) і роздача, яку дивилися; `version` `None` — невідомо."""
+
+    id: UUID
+    played_id: UUID
+    episode: int | None  # серія серіалу; None — фільм
+    played_at: datetime
+    version: PlayedVersion | None
+
+
 class PlayedRepository(Protocol):
     async def find(self, key: str) -> Played | None: ...
 
     async def add(self, played: Played) -> None: ...
 
     async def update(self, played: Played) -> None: ...
+
+    async def has_play(
+        self, played_id: UUID, *, episode: int | None, at: datetime
+    ) -> bool:
+        """Такий перегляд уже записано: повтор тієї самої події."""
+        ...
+
+    async def add_play(self, play: Play) -> None: ...
 
     async def get(self, played_id: UUID) -> Played | None: ...
 

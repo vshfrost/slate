@@ -79,8 +79,19 @@ def matching_addition(
     return max(found, key=lambda n: n.addition.added_at).addition
 
 
+def names_season(title: str, season: int) -> bool:
+    """Назва роздачі серіалу охоплює цей сезон; сезон не названо — може охоплювати."""
+    _, _, seasons = _parse(title)
+    return not seasons or season in seasons
+
+
 def _read(addition: Addition) -> _Named:
-    head, *parts = addition.title.split(" · ")
+    names, year, seasons = _parse(addition.title)
+    return _Named(addition, names, year, seasons)
+
+
+def _parse(title: str) -> tuple[frozenset[str], int | None, range]:
+    head, *parts = title.split(" · ")
     year = next((int(p) for p in parts if _YEAR.fullmatch(p)), None)
     if year is None and (named := _YEAR_IN_NAME.search(head)):
         year, head = int(named[1]), head[: named.start()]
@@ -89,7 +100,7 @@ def _read(addition: Addition) -> _Named:
         if match := _SEASONS.fullmatch(part):
             seasons = range(int(match[1]), int(match[2] or match[1]) + 1)
     names = frozenset(plain_name(name) for name in head.split(" / "))
-    return _Named(addition, names, year, seasons)
+    return names, year, seasons
 
 
 def plain_name(name: str) -> str:

@@ -120,6 +120,16 @@ class Version:
     kept_path: str = ""  # де лишились (очима qBittorrent); порожньо — невідомо
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class PlayedVersion:
+    """Роздача, яку дивилися: знімок на мить перегляду, тож заміна його не міняє."""
+
+    info_hash: str  # нижній регістр
+    title: str  # назва роздачі в журналі
+    quality: str
+    downloaded: bool  # скачування; інакше стрім
+
+
 class ViewingRepository(Protocol):
     async def add_view(self, view: View) -> bool:
         """Повторний запис з тим самим id нічого не додає й повертає `False`."""
@@ -214,6 +224,16 @@ class ViewingRepository(Protocol):
 
     async def retire_download(self, info_hash: str, *, at: datetime) -> None:
         """Скачану роздачу замінено чи прибрано з телевізора в мить `at`; стрімів це не стосується."""
+        ...
+
+    async def version_at(
+        self, *, work_id: UUID, season: int | None, at: datetime
+    ) -> PlayedVersion | None:
+        """Роздача твору (для серіалу — сезону), активна в мить `at`.
+
+        `None` — невідомо: активної нема чи їх кілька з однаковим початком. Стрім активний від додавання до
+        заміни, скачування — від кінця скачування до заміни.
+        """
         ...
 
     async def pending_cleanup(self) -> list[str]:

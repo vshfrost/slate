@@ -154,6 +154,25 @@ class LastPlayedBody(BaseModel):
     episode: int | None  # серіал: остання додивлена серія
 
 
+class PlayVersionBody(BaseModel):
+    hash: str
+    name: str  # назва роздачі в журналі
+    quality: str
+    method: Literal["stream", "download"]
+    replaced: bool  # тепер її на телевізорі нема
+
+
+class PlayViewBody(BaseModel):
+    at: datetime
+    season: int | None  # серіал: сезон перегляду
+    episode: int | None  # серіал: серія; `null` — фільм чи серія невідома
+
+
+class PlayGroupBody(BaseModel):
+    version: PlayVersionBody | None  # `null` — версія невідома
+    views: list[PlayViewBody]  # найновіші першими
+
+
 class NoteBody(BaseModel):
     text: str
     revision: int  # 0 — нотатку ще не писали
@@ -200,6 +219,9 @@ class TitleBody(BaseModel):
     info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
     running: bool  # серіал ще виходить; завершений чи невідомо — `false`
     last_played: LastPlayedBody | None  # найновіший перегляд; `null` — не переглядали
+    plays: list[
+        PlayGroupBody
+    ]  # перегляди за версіями, також заміненими; найновіші групи першими
     note: NoteBody
 
 
@@ -285,6 +307,15 @@ def _title(card: TitleCard) -> TitleBody:
         last_played=None
         if card.last_played is None
         else LastPlayedBody(**asdict(card.last_played)),
+        plays=[
+            PlayGroupBody(
+                version=None
+                if group.version is None
+                else PlayVersionBody(**asdict(group.version)),
+                views=[PlayViewBody(**asdict(v)) for v in group.views],
+            )
+            for group in card.plays
+        ],
         note=_note(card.note),
     )
 
