@@ -9,7 +9,6 @@
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
-from pathlib import PurePosixPath
 
 from application.library_refresh import refresh_or_later
 from application.ports.clock import Clock
@@ -210,7 +209,7 @@ class OneVersion:
             return False  # стара версія не читається: її не чіпаємо
         if not old_keys or not old_keys <= keys:
             return False
-        names = [PurePosixPath(p).name for p, _ in await self._videos(content)]
+        names = [p.rsplit("/", 1)[-1] for p, _ in await self._videos(content)]
         await self._not_playing(names)
         try:
             await self.folder.keep_scanned()
