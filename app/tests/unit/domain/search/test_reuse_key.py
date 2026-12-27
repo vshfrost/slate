@@ -60,3 +60,25 @@ def test_other_limit_or_tv_gives_other_key() -> None:
     assert key(advice=(70, True, 100)) != key(advice=(70, False, 100))
     assert key(advice=(70, True, 100)) != key(advice=(50, True, 100))
     assert key(advice=(70, True, 100)) != key(advice=(70, True, 60))
+
+
+def test_selected_title_does_not_depend_on_query_text() -> None:
+    assert key("Дюна", title=("movie", 22, None)) == key(
+        "dune 2021", title=("movie", 22, None)
+    )
+
+
+def test_other_selected_title_gives_other_key() -> None:
+    assert key(title=("movie", 11, None)) != key(title=("movie", 22, None))
+
+
+def test_same_id_of_other_kind_gives_other_key() -> None:
+    assert key(title=("movie", 22, None)) != key(title=("tv", 22, None))
+
+
+def test_other_selected_season_gives_other_key() -> None:
+    assert key(title=("tv", 33, 1)) != key(title=("tv", 33, 2))
+
+
+def test_selected_title_differs_from_text_only_search() -> None:
+    assert key("Дюна", title=("movie", 22, None)) != key("Дюна")

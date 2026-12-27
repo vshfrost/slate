@@ -42,6 +42,7 @@ scenarios(
     "features/board_search_early.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",
+    "features/board_search_title_reuse.feature",
 )
 
 GB = 1024**3
