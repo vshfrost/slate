@@ -212,6 +212,10 @@ class ViewingRepository(Protocol):
         """
         ...
 
+    async def retire_download(self, info_hash: str, *, at: datetime) -> None:
+        """Скачану роздачу замінено чи прибрано з телевізора в мить `at`; стрімів це не стосується."""
+        ...
+
     async def pending_cleanup(self) -> list[str]:
         """hash роздач, чиї стріми всі замінені, а торент ще в TorrServer."""
         ...

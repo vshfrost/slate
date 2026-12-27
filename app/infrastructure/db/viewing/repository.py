@@ -310,6 +310,9 @@ class SqlAlchemyViewingRepository:
             )
         )
 
+    async def retire_download(self, info_hash: str, *, at: datetime) -> None:
+        raise NotImplementedError
+
     async def pending_cleanup(self) -> list[str]:
         other = ViewRow.__table__.alias("other")
         rows = await self._session.scalars(
