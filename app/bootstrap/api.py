@@ -16,6 +16,7 @@ from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from infrastructure.http.board import install_board
 from infrastructure.http.board_account import install_board_account
+from infrastructure.http.board_catalog import install_board_catalog
 from infrastructure.http.board_notifications import install_board_notifications
 from infrastructure.http.board_prowlarr import install_board_prowlarr
 from infrastructure.http.board_qbittorrent import install_board_qbittorrent
@@ -162,6 +163,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     install_board_searches(
         app, desk=container.search_desk, author=container.board_author
     )
+    install_board_catalog(app, search=container.catalog_search)
     install_board_waitlist(app, desk=container.wait_desk, author=container.board_author)
     return app
 
