@@ -12,7 +12,7 @@ from domain.settings.values import (
     TRACKERS_OFF,
     WAIT_TIMES,
     parse_flag,
-    parse_pair,
+    parse_times,
     parse_trackers,
 )
 from domain.shared.errors import InvalidValue
@@ -54,7 +54,7 @@ class SettingsBoard:
     async def save(self, revision: str, values: Mapping[str, object]) -> SettingsForm:
         """Усе або нічого. Хибне значення — `InvalidValue` з назвою поля, застаріла ревізія — `SettingsChanged`."""
         for key in (WAIT_TIMES, SERIES_TIMES):
-            parse_pair(key, values[key])
+            parse_times(key, values[key], unique=True)
         if not parse_flag(REMUX, values[REMUX]) and parse_flag(
             REMUX_DV, values[REMUX_DV]
         ):
