@@ -59,8 +59,7 @@
     І файли роздачі "part" — сезон 1, серії 1, 2
     І людина ставить роздачу на скачування
     Коли скачування "part" докачалось, сезон 1, серії 1, 2
-    І воркер повторює прибирання
-    Тоді у теці .strm лише файли: "shows/Dune Prophecy (2024)/Season 01/Dune Prophecy S01E03.strm"
+    Тоді у теці .strm лише файли: "shows/.slate-keep", "shows/Dune Prophecy (2024)/Season 01/Dune Prophecy S01E03.strm"
     І торент роздачі "series" ще є в TorrServer
     І на диску скачувань лише файли: "shows/Dune Prophecy/Dune.Prophecy.S01E01.mkv", "shows/Dune Prophecy/Dune.Prophecy.S01E02.mkv"
 
