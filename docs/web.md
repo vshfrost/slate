@@ -99,7 +99,7 @@
                "download_seconds": 5400, "download_complete": true, "remux": "clean",
                "series": {"season": 1, "have": 5, "total": 10, "new": 2, "stale": false},
                "streaming": false, "kept": false,
-               "download": {"percent": 40, "speed": 4800000, "eta": 600, "remux": null}}],
+               "download": {"percent": 40, "speed": 4800000, "eta": 600, "remux": null, "problem": null}}],
  "history": [{"at": "2026-01-01T12:00:00Z", "who": "Влад", "channel": "board", "method": "stream"}],
  "info_url": "https://www.themoviedb.org/movie/438631?language=uk-UA"}
 ```
@@ -113,7 +113,7 @@
 - `found` — `null` чи `{"id": "<запис листа>", "rows": [{"n": 1, "quality": "2160p WEB-DL", "ua": true, "size": 4e10, "seeders": 12}]}`. Картка показує роздачі з «Стрімити» і «Скачати» (`POST /board/waitlist/<id>/rows/<n>`) та «Ще чекаємо» (`POST …/keep`, [waitlist.md](waitlist.md#борда)).
 - `remux`: `done`, `clean`, `skipped`, `failed`; борда пише «готово», «не потрібен», «пропущено: кілька відеофайлів», «помилка».
 - `note` — `{text, revision}`: одна спільна нотатка тайтла (`""` і `0`, поки її не писали). `GET` і `PUT /board/titles/<id>/note` — [watched.md](watched.md#нотатка-тайтла).
-- **Живі дані роздачі** (з TorrServer і qBittorrent, не з журналу): `streaming` — торент є в TorrServer; `download` — скачування категорії `slate`: `percent` (0–100, 99 — ще не скачано), `speed` (байт/с), `eta` (секунд, `null` — невідомо), `remux` — стан авторемуксу ([remux.md](remux.md): `waiting`, `analyzing`, `remuxing`, `deferred`, `done`, `clean`, `skipped`, `failed`; `null` — ще нема). Торента нема в qBittorrent — `download: null`. Чужа категорія не показується ніде.
+- **Живі дані роздачі** (з TorrServer і qBittorrent, не з журналу): `streaming` — торент є в TorrServer; `download` — скачування категорії `slate`: `percent` (0–100, 99 — ще не скачано), `speed` (байт/с), `eta` (секунд, `null` — невідомо), `remux` — стан авторемуксу ([remux.md](remux.md): `waiting`, `analyzing`, `remuxing`, `deferred`, `done`, `clean`, `skipped`, `failed`; `null` — ще нема), `problem` — `{kind: "error"|"missing"|"stalled", reason}` чи `null` ([download.md](download.md#помилка-й-зависання)). qBittorrent не відповів — `download: null` і `unavailable` має `qbittorrent`, помилкою це не стає. Торента нема в qBittorrent — `download: null`. Чужа категорія не показується ніде.
 - `kept` — торент прибрано «Лише торентом» (з борди чи Telegram), а скачані файли лишились у Jellyfin: така роздача тримає тайтл «доступним» (`views.files_kept`). Видалення з файлами скидає позначку.
 
 Вигляд і поведінка: картка на весь екран без смуги меню, вміст до 1150 px, постер 38% і проміжок 6%. Праворуч назва, рік, якість і мови аудіо вибраної роздачі, значки стану, перемикач роздач і вкладки «Нотатка», «Файл» та «Історія».
@@ -191,6 +191,7 @@
 | `remux` | ремукс готовий, відкладений чи не вдався | нікуди |
 | `decided` | «Виріши за мене» щось додав чи нічого не додав | пошук |
 | `add_failed` | роздачу не додано (правка повідомлення «додаю …») | пошук |
+| `download_failed` | скачування зупинилось: помилка, зниклі файли, зависло ([download.md](download.md#помилка-й-зависання)) | тайтл запису журналу |
 | `search_ready` | пошук завершився | пошук |
 
 - `GET /board/notifications` → `{unread, items: [{id, kind, title, text, at, unread, link}]}`: найновіші першими, до 100,
