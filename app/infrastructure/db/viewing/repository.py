@@ -17,7 +17,7 @@ from application.ports.viewing import (
 )
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.releases.file_facts import facts_from_json, facts_to_json
+from domain.releases.file_facts import FileFacts, facts_from_json, facts_to_json
 from domain.viewing.authorship import Addition
 from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
@@ -261,6 +261,28 @@ class SqlAlchemyViewingRepository:
                 ViewRow.replaced_at.is_(None),
             )
             .values(replaced_at=at, cleanup_pending=True)
+        )
+
+    async def switch_release(
+        self,
+        old_hash: str,
+        new_hash: str,
+        *,
+        file: FileFacts | None,
+        check_verdict: str | None,
+    ) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash) == old_hash.lower(),
+                ~ViewRow.downloaded,
+                ViewRow.replaced_at.is_(None),
+            )
+            .values(
+                info_hash=new_hash,
+                file=None if file is None else facts_to_json(file),
+                check_verdict=check_verdict,
+            )
         )
 
     async def pending_cleanup(self) -> list[str]:

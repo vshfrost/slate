@@ -650,6 +650,7 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             settings=settings_desk,
             catalog=catalog,
+            probe=Ffprobe(),
         ),
         collect_metrics=CollectMetrics(
             system_metrics(),
