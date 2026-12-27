@@ -3,6 +3,7 @@ import { createHash } from "node:crypto";
 import { expect } from "@playwright/test";
 
 import { catalog, PROWLARR_API_KEY, prowlarr, telegram, torrserver, USER_ID } from "./stack";
+import { searchFor } from "./chat";
 
 const text = (body: Record<string, any>) => String(body["caption"] ?? body["text"] ?? "");
 const calls = async (method: RegExp, fragment: string) =>
@@ -30,7 +31,7 @@ export async function streamIncompleteSeries(id: string, release: string): Promi
     downloadUrl: `http://fake-prowlarr:9696/1/download?apikey=${PROWLARR_API_KEY}&link=${id}`,
   }]);
 
-  await telegram.say(USER_ID, `/find ${id}`);
+  await searchFor(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   await telegram.press(USER_ID, (await result()).at(-1)!, "1");

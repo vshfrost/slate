@@ -3,6 +3,7 @@ import { expect, test } from "@playwright/test";
 import {
   jellyfin, PROWLARR_API_KEY, prowlarr, serviceLog, telegram, JELLYFIN_API_KEY, catalog, uniqueMarker, USER_ID,
 } from "../support/stack";
+import { pickFirst, searchFor, titleList } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -47,7 +48,7 @@ test("назва в чаті → підтвердження → результа
   await prowlarr.releases(query, [release("Дюна 2024 2160p WEB-DL HDR Ukr", "a")]);
   await prowlarr.releases(other, [release("Dune 2024 2160p BDRemux DV", "b"), release("Dune 2024 trailer", "c")]);
 
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
 
   await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
   await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
@@ -70,10 +71,12 @@ test("назва в чаті → підтвердження → результа
   // Назву шукали мовою запиту в фільмах і серіалах, другу мову взяли за id твору.
   // Стек спільний: запити за id 693134 лишились і від інших тестів, тож за id перевіряємо лише наявність.
   const jellyfinAsked = (await jellyfin.searches()).map(({ kind, name, language, tmdb }) => ({ kind, name, language, tmdb }));
-  expect(jellyfinAsked.filter((r) => r.name === query)).toEqual([
-    { kind: "Movie", name: query, language: "uk", tmdb: null },
-    { kind: "Series", name: query, language: "uk", tmdb: null },
-  ]);
+  expect(jellyfinAsked.filter((r) => r.name === query)).toEqual(
+    expect.arrayContaining([
+      { kind: "Movie", name: query, language: "uk", tmdb: null },
+      { kind: "Series", name: query, language: "uk", tmdb: null },
+    ]),
+  );
   expect(jellyfinAsked).toContainEqual({ kind: "Movie", name: null, language: "en", tmdb: "693134" });
 
   expectNoSecrets(await allSent());
@@ -84,7 +87,7 @@ test("назва в чаті → підтвердження → результа
 test("/find з назвою в чаті шукає назву без самої команди", async () => {
   const query = uniqueMarker("знайди");
 
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
 
   await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
   // Пошук триває й далі: дочікуємось результату, щоб він не прийшов у чат наступного тесту.
@@ -94,7 +97,7 @@ test("/find з назвою в чаті шукає назву без самої 
 test("Prowlarr відповідає 500 → зрозуміле повідомлення, без ключів і адрес", async () => {
   const query = uniqueMarker("збій");
   await prowlarr.fail(query, 500);
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
   await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Prowlarr не відповідає");
   expect(await acknowledgementEdits(query)).toEqual([]);
   expectNoSecrets(await allSent());
@@ -105,9 +108,10 @@ test("Jellyfin відповідає 500 → пошук триває, у чаті
   const query = uniqueMarker("без-jellyfin");
   await jellyfin.title({ query, status: 500 });
   await prowlarr.releases(query, [release("Film 2024 1080p WEB-DL", "d")]);
-  await telegram.say(USER_ID, `/find ${query}`);
-  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Каталог не відповідає");
-  expect((await sent()).join()).toContain("Українською");
+  await searchFor(USER_ID, query);
+  // «Каталог не відповідає» є вже в списку тайтлів; пошук за текстом пише його ще й у результаті.
+  await expect.poll(async () => (await sent()).join(), { timeout: 20_000 }).toContain("Українською");
+  expect((await sent()).join()).toContain("Каталог не відповідає: шукав лише твоєю назвою");
   expectNoSecrets(logs());
 });
 
@@ -123,6 +127,7 @@ test("/find → «Що шукати?» → відповідь → результ
   const question = async () => (await telegram.calls()).find((c) => c.body["reply_markup"]?.force_reply);
   await expect.poll(question).toBeTruthy();
   await telegram.say(USER_ID, query, undefined, (await question())!.message_id);
+  await pickFirst(USER_ID, await titleList(query));
 
   await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
   await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();

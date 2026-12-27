@@ -64,6 +64,9 @@ web/tests/
 
 - Звичайний текст у групі бот не читає: пошук — `/find <назва>`, нотатка — відповідь на запитання бота
   (`telegram.say(…, replyTo)`).
+- `/find` лише показує список тайтлів, трекерів не питає: пошук стартує після вибору. `searchFor` (`support/chat.ts`) пише
+  `/find`, чекає список і натискає першу кнопку («Шукати за текстом», коли каталог тайтла не дав); `askFor` і `pickFirst` — ті самі
+  кроки окремо, `titleList` — лише чекає список.
 - Фейковий Telegram уміє (помічники — `e2e/support/chat.ts`): повідомлення з іншого чату чи від бота, `getMe`
   (бот `slate_e2e_bot`), меню команд окремо від журналу, повторну віддачу останнього оновлення й збій вибраних методів
   (відмова чи обрив). Збій після тесту знімай (`faults.restore()`), зупинену службу `telegram` запускай (`reader.start()`).
@@ -304,6 +307,7 @@ E2E чату (`e2e/tests/<фіча>.spec.ts`):
 ```ts
 import { expect, test } from "@playwright/test";
 
+import { searchFor } from "../support/chat";
 import { prowlarr, telegram, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -313,7 +317,7 @@ test.beforeEach(async () => {
 test("назва фільму в чаті приводить до пошуку й відповіді", async () => {
   const query = uniqueMarker("dune");
   await prowlarr.releases(query, [{ title: `${query} 2021 1080p`, seeders: 50, categories: [{ id: 2000 }] }]);
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query); // `/find`, список тайтлів і вибір першого: без вибору пошук не стартує
   await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
 });
 ```

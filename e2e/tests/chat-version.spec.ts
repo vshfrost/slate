@@ -1,6 +1,7 @@
 import { expect, test } from "@playwright/test";
 
 import { ADMIN_ID, BUILD_VERSION, newUserId, USER_ID, telegram, uniqueMarker } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -28,7 +29,7 @@ test("нова людина пише /version → вітання на імʼя �
 
 test("перше натискання кнопки новою людиною → вітання й дія кнопки", async () => {
   const query = uniqueMarker("first-press");
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
   const nothing = async () =>
     (await telegram.calls()).find((c) => ["Нічого не знайдено", query].every((part) => String(c.body["text"]).includes(part)));
   await expect.poll(nothing, { timeout: 30_000 }).toBeTruthy();

@@ -64,6 +64,34 @@ export async function sentWith(fragment: string): Promise<TelegramCall> {
   return (await found())!;
 }
 
+/** Чекає список тайтлів на запит `query` (повідомлення з кнопками, у тексті — запит у лапках). */
+export async function titleList(query: string): Promise<TelegramCall> {
+  const found = async () =>
+    (await telegram.calls())
+      .filter((call) => call.method === "sendMessage" && String(call.body["text"]).includes(`«${query}»`))
+      .filter((call) => (call.body["reply_markup"]?.inline_keyboard ?? []).length > 0)
+      .at(-1);
+  await expect.poll(found, wait).toBeTruthy();
+  return (await found())!;
+}
+
+/** Пише `command query` (типово `/find`) і чекає список тайтлів; трекерів бот ще не питає. */
+export async function askFor(userId: number, query: string, name?: string, command = "/find"): Promise<TelegramCall> {
+  await telegram.say(userId, `${command} ${query}`, name);
+  return titleList(query);
+}
+
+/** Вибирає в списку першу кнопку: тайтл, а коли каталог нічого не дав, — «Шукати за текстом». Далі бот шукає. */
+export async function pickFirst(userId: number, list: TelegramCall, name?: string): Promise<void> {
+  const first: { text: string } = list.body["reply_markup"].inline_keyboard.flat()[0];
+  await telegram.press(userId, list, first.text, name);
+}
+
+/** `/find query`, список тайтлів і вибір першого з них: так починається пошук людини в чаті. */
+export async function searchFor(userId: number, query: string, name?: string, command = "/find"): Promise<void> {
+  await pickFirst(userId, await askFor(userId, query, name, command), name);
+}
+
 /**
  * Чекає результат пошуку, для якого нема роздач, і повертає його текст. Кожен тест, що почав пошук,
  * дочікується його, щоб результат не прийшов у чат наступного тесту.

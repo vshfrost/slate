@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   newTmdbId, prowlarr, qbittorrent, strmFiles, telegram, catalog, torrserver, uniqueMarker, USER_ID, type TelegramCall,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -49,7 +50,7 @@ const streamed = async (hash: string) =>
 async function find(query: string, releases: unknown[]): Promise<void> {
   await catalog.title({ query, id: newTmdbId(), title: query, runtime: 100, release_date: "2021-09-15" });
   await prowlarr.releases(query, releases);
-  await telegram.say(USER_ID, `/find ${query}`);
+  await searchFor(USER_ID, query);
 }
 
 test("видача лише з груп: решта роздач без кнопки «Інші варіанти», нічого не шукається вдруге й не додається", async () => {

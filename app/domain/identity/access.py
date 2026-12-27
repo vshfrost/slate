@@ -31,6 +31,7 @@ class Action(StrEnum):
     LOG = "log"  # `/log` і гортання журналу
     SERIES = "series"  # `/series`
     UNWATCH = "unwatch"  # «перестати стежити»
+    TITLE = "title"  # тайтл у списку перед пошуком і «Шукати за текстом»
 
 
 ACTION_ROLES: Mapping[Action, Role] = {

@@ -5,6 +5,7 @@ import { expect, test } from "@playwright/test";
 import {
   downloadedMp4, jellyfin, prowlarr, putDownload, qbittorrent, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -38,7 +39,7 @@ test("«Скачати» качає послідовно, /now показує п
   const name = `Фільм ${id} / ${id} · 2021 · 1080p · WEB-DL · UA`;
   await torrserver.files(hash, [{ id: 1, path: `${id}.2021.mkv`, length: 1024 ** 3 }]);
 
-  await telegram.say(USER_ID, `/find ${id}`);
+  await searchFor(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   // Файл завеликий для стріму за 2 с відео: рядок радить «⬇️ скачати», і номер скачує одразу.
@@ -81,7 +82,7 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
     magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
   }]);
 
-  await telegram.say(USER_ID, `/find ${id}`);
+  await searchFor(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
   // Файл завеликий для стріму за 2 с відео: рядок радить «⬇️ скачати», і номер скачує одразу.

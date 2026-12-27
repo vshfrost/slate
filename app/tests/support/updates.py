@@ -141,3 +141,18 @@ def click(
             "data": data,
         },
     }
+
+
+def press_button(bot: Bot, sender: int, label: str) -> None:
+    """Людина натискає кнопку `label` у своєму останньому повідомленні (з тегом) і процес обробляє натискання."""
+    found = [
+        button["callback_data"]
+        for _, body in bot.api.delivered
+        if f"tg://user?id={sender}" in body["text"]
+        for row in body.get("reply_markup", {}).get("inline_keyboard", [])
+        for button in row
+        if button["text"] == label
+    ]
+    assert found, f"кнопки «{label}» для людини {sender} нема: {bot.sent()}"
+    bot.api.updates.append(click(10 + len(bot.api.updates), found[-1], sender=sender))
+    bot.run()

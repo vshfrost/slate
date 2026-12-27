@@ -2,6 +2,7 @@ import { expect, test } from "@playwright/test";
 
 import { streamIncompleteSeries } from "../support/series";
 import { ADMIN_ID, serviceLog, telegram, TELEGRAM_BOT_TOKEN, uniqueMarker, USER_ID } from "../support/stack";
+import { searchFor } from "../support/chat";
 
 test.beforeEach(async () => {
   await telegram.reset();
@@ -39,9 +40,9 @@ test("відмова за роллю лишає подію в лозі, а її 
 test("текст знайомого й токен бота не потрапляють у лог", async () => {
   const marker = uniqueMarker("admin-text");
   await telegram.say(ADMIN_ID, `/version ${marker}`);
-  await telegram.say(ADMIN_ID, `/find ${marker}`);
-  // Три відповіді: версія, «шукаю» й результат пошуку — його задача триває після команди, тож чекаємо й на нього.
-  await expect.poll(() => telegram.texts(), { timeout: 20_000 }).toHaveLength(3);
+  await searchFor(ADMIN_ID, marker);
+  // Чотири відповіді: версія, список тайтлів, «шукаю» й результат пошуку — його задача триває після команди, тож чекаємо й на нього.
+  await expect.poll(() => telegram.texts(), { timeout: 20_000 }).toHaveLength(4);
 
   for (const service of ["app", "telegram", "worker"] as const) {
     const log = serviceLog(service);

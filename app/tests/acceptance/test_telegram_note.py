@@ -13,7 +13,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tests.support.bot_api import FakeBotApi
 from tests.support.telegram import register_person
 from tests.support.title_notes import read_text
-from tests.support.updates import TOKEN, Bot, click, message
+from tests.support.updates import TOKEN, Bot, click, message, press_button
 
 scenarios("features/telegram_note.feature")
 
@@ -151,6 +151,12 @@ def replies_to_question(bot: Bot, sender: int, question: str, body: str) -> None
 def nothing_after_question(bot: Bot) -> None:
     assert len(questions(bot)) == 1, bot.sent()
     assert bot.api.delivered[-1][0] == questions(bot)[0][0], bot.sent()
+
+
+@when(parsers.parse("людина {sender:d} вибирає «Шукати за текстом»"))
+def picks_text_search(bot: Bot, sender: int) -> None:
+    # Каталогу в цих сценаріях нема, тож у списку лише кнопка пошуку за текстом.
+    press_button(bot, sender, "Шукати за текстом")
 
 
 @given("процес перезапустився")
