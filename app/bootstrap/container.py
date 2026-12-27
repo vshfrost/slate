@@ -305,6 +305,7 @@ def build_container(settings: Settings) -> Container:
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
     one_version = OneVersion(
         viewing=unit_of_work,
+        catalog=catalog,
         downloads=qbittorrent,
         media_server=jellyfin,
         queue=queue,

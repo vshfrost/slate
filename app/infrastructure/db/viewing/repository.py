@@ -239,15 +239,6 @@ class SqlAlchemyViewingRepository:
     async def versions_of_work(self, work_id: UUID) -> list[Version]:
         return await self._versions(ViewRow.work_id == work_id)
 
-    async def versions_of_match(self, *, kind: str, tmdb_id: int) -> list[Version]:
-        return await self._versions(
-            ViewRow.work_id.in_(
-                select(WorkRow.id).where(
-                    WorkRow.kind == kind, WorkRow.tmdb_id == tmdb_id
-                )
-            )
-        )
-
     async def _versions(self, scope: ColumnElement[bool]) -> list[Version]:
         """Активні стріми й скачування: найновіший запис кожної роздачі."""
         rows = await self._session.scalars(

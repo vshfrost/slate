@@ -9,6 +9,7 @@
 from collections.abc import Callable, Collection, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
+from typing import Protocol
 
 from application.library_refresh import refresh_or_later
 from application.ports.clock import Clock
@@ -20,11 +21,15 @@ from application.ports.library import (
     MediaServerUnavailable,
     StrmLibrary,
 )
-from application.ports.media import TitleMatch
+from application.ports.media import TitleCatalog
 from application.ports.remux import MediaFiles, RemuxFailed
+from application.ports.searches import SearchRecord, SearchRow
 from application.ports.torrents import Downloads, DownloadTorrent, TorrentsUnavailable
 from application.ports.viewing import Version, ViewingUnitOfWork
+from application.ports.works import WorksUnitOfWork
 from application.stream.jobs import STREAM_CLEANUP_JOB
+from application.stream.naming import release_work
+from application.works.link import existing_work
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 from domain.releases.seasons import season_of
 from domain.releases.versions import Key, download_keys, strm_keys
@@ -34,13 +39,18 @@ RETRY_AFTER = timedelta(minutes=5)
 MAX_STEPS = 288  # доба повторів: далі стару версію прибирає людина
 
 
+class OneVersionUnitOfWork(ViewingUnitOfWork, WorksUnitOfWork, Protocol):
+    """Журнал і твори в одній транзакції."""
+
+
 class _Wait(Exception):
     """Нову версію ще не можна вважати готовою чи стару зараз не можна прибрати: повторити пізніше."""
 
 
 @dataclass(frozen=True, kw_only=True)
 class OneVersion:
-    viewing: Callable[[], ViewingUnitOfWork]
+    viewing: Callable[[], OneVersionUnitOfWork]
+    catalog: TitleCatalog
     downloads: Downloads
     media_server: MediaServer
     queue: JobQueue
@@ -62,32 +72,35 @@ class OneVersion:
         """Стрім записаний: скачані файли, які він покриває, прибираються."""
         await self._settle(info_hash.lower(), 0)
 
-    async def would_replace(
-        self, match: TitleMatch | None, release_title: str
-    ) -> list[str]:
-        """Назви скачаних версій, які може видалити стрім цієї роздачі; порожньо — питати нічого."""
-        if match is None:
-            return []
+    async def would_replace(self, record: SearchRecord, row: SearchRow) -> list[str]:
+        """Назви скачаних версій, які може видалити стрім цієї роздачі; порожньо — питати нічого.
+
+        Дивиться на той самий твір, до якого стрім потім буде прив'язаний, а не лише на вибраний у каталозі.
+        """
+        facts = (await release_work(self.catalog, record, row)).work
         async with self.viewing() as tx:
-            versions = await tx.viewing.versions_of_match(
-                kind=match.kind, tmdb_id=match.tmdb_id
+            work = await existing_work(tx, facts)
+            versions = (
+                [] if work is None else await tx.viewing.versions_of_work(work.id)
             )
         downloaded = [v for v in versions if v.downloaded]
         if not downloaded:
             return []
         try:
-            torrents = await self._slate_torrents()
+            torrents: dict[str, DownloadTorrent] | None = await self._slate_torrents()
         except TorrentsUnavailable:
-            torrents = {}
-        season = season_of(release_title) if match.kind == "tv" else None
+            torrents = (
+                None  # стан невідомий: питаємо, щоб не видалити без підтвердження
+            )
+        season = season_of(row.title) if facts.kind == "tv" else None
         titles = []
         for version in downloaded:
-            torrent = torrents.get(version.info_hash)
-            present = (
-                torrent.progress >= 1
-                if torrent is not None
-                else version.files_kept and bool(version.kept_path)
-            )
+            if torrents is None:
+                present = True
+            elif (torrent := torrents.get(version.info_hash)) is not None:
+                present = torrent.progress >= 1
+            else:
+                present = version.files_kept and bool(version.kept_path)
             other_season = (
                 season is not None
                 and version.series

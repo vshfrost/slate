@@ -102,7 +102,7 @@ class SearchClicks:
         """Скачані версії, які видалить стрім цієї роздачі; порожньо — питати нічого."""
         if self.replacing is None:
             return []
-        return await self.replacing.would_replace(record.match, row.title)
+        return await self.replacing.would_replace(record, row)
 
     async def add(
         self,

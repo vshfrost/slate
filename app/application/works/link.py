@@ -59,6 +59,12 @@ class LinkWork:
         return filled
 
 
+async def existing_work(tx: WorksUnitOfWork, facts: WorkFacts) -> Work | None:
+    """Твір, до якого пішло б додавання з цими даними; `None` — для нього був би новий."""
+    same = [w for w in await tx.works.of_kind(facts.kind) if same_work(w, facts)]
+    return _pick(same, facts)
+
+
 def _pick(same: list[Work], facts: WorkFacts) -> Work | None:
     """Твір, до якого йде додавання; `None` — нового. Кілька різних id без підстав вибрати — новий."""
     with_id = [w for w in same if w.tmdb_id is not None]

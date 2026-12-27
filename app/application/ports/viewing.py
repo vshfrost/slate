@@ -182,10 +182,6 @@ class ViewingRepository(Protocol):
         """Активні стріми й скачування твору, по одній версії на роздачу."""
         ...
 
-    async def versions_of_match(self, *, kind: str, tmdb_id: int) -> list[Version]:
-        """Те саме за твором каталогу (`kind`, `tmdb_id`)."""
-        ...
-
     async def lock_scope(self, keys: Sequence[str]) -> None:
         """До кінця транзакції ніхто інший не замінює стрім з цими ключами (тека `.strm` фільму чи сезону)."""
         ...
