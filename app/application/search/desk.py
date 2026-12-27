@@ -16,6 +16,7 @@ from application.search import board_view
 from application.search.board_view import SearchView
 from application.search.clicks import SearchClicks
 from application.search.owned import Owned, OwnedLookup
+from application.search.selection import Selection
 from application.search.start import MAX_QUERY, SEARCH_JOB
 from application.waitlist import replies as wait_replies
 from application.waitlist.add import AddToWaitlist, Proposal
@@ -60,7 +61,9 @@ class SearchDesk:
     waiting: AddToWaitlist
     space: SpaceLeft | None = None
 
-    async def start(self, text: str, user_id: UserId) -> UUID:
+    async def start(
+        self, text: str, user_id: UserId, selection: Selection | None = None
+    ) -> UUID:
         """Записує пошук і ставить задачу: трекерів питає воркер, а не людина, що друкує."""
         query = " ".join(text.split())[:MAX_QUERY]
         if not query:

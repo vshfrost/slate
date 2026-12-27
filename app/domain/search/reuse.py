@@ -16,6 +16,7 @@ def reuse_key(  # noqa: PLR0913 — кожне налаштування пошу
     screeners: bool,
     disabled_trackers: Collection[str],
     advice: Collection[object] = (),
+    title: tuple[str, int, int | None] | None = None,
 ) -> str:
     """Однаковий ключ — однаковий пошук: регістр і зайві пробіли в запиті не важать, зміна налаштувань пошуку важить.
 

@@ -6,6 +6,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import Messenger
 from application.search import replies
 from application.search.progress import Tick, schedule
+from application.search.selection import Selection
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 
@@ -28,7 +29,11 @@ class StartSearch:
         self._clock = clock
 
     async def execute(
-        self, text: str, user_id: UserId, channel: Channel | None = None
+        self,
+        text: str,
+        user_id: UserId,
+        channel: Channel | None = None,
+        selection: Selection | None = None,
     ) -> None:
         query = " ".join(text.split())[:MAX_QUERY]
         search_id = self._ids.new().hex
