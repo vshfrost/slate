@@ -41,8 +41,8 @@ test("текст знайомого й токен бота не потрапля
   const marker = uniqueMarker("admin-text");
   await telegram.say(ADMIN_ID, `/version ${marker}`);
   await searchFor(ADMIN_ID, marker);
-  // Три відповіді: версія, «шукаю» й результат пошуку — його задача триває після команди, тож чекаємо й на нього.
-  await expect.poll(() => telegram.texts(), { timeout: 20_000 }).toHaveLength(3);
+  // Чотири відповіді: версія, список тайтлів, «шукаю» й результат пошуку — його задача триває після команди, тож чекаємо й на нього.
+  await expect.poll(() => telegram.texts(), { timeout: 20_000 }).toHaveLength(4);
 
   for (const service of ["app", "telegram", "worker"] as const) {
     const log = serviceLog(service);

@@ -3,7 +3,7 @@ import { createHash } from "node:crypto";
 import { expect, test } from "@playwright/test";
 
 import {
-  PROWLARR_API_KEY, prowlarr, qbittorrent, serviceLog, telegram, catalog, torrserver, uniqueMarker, USER_ID,
+  PROWLARR_API_KEY, newTmdbId, prowlarr, qbittorrent, serviceLog, telegram, catalog, torrserver, uniqueMarker, USER_ID,
 } from "../support/stack";
 import { searchFor } from "../support/chat";
 
@@ -18,7 +18,7 @@ const wait = { timeout: 30_000 };
 
 async function search(releases: Record<string, unknown>[]) {
   const query = uniqueMarker("перевірка");
-  await catalog.title({ query, id: 1, title: query, runtime: 100 });
+  await catalog.title({ query, id: newTmdbId(), title: query, runtime: 100 });
   // Роздачу з чужою назвою пошук відсіює, тож назва твору стоїть першою.
   await prowlarr.releases(query, releases.map((r) => ({ ...r, title: `${query} / ${r.title}` })));
   await searchFor(USER_ID, query);

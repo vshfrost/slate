@@ -27,7 +27,6 @@ async function message(method: RegExp, fragment: string, own = ""): Promise<Tele
 function scanNow(key: string): void {
   const result = runInApp(`
 import asyncio
-import { searchFor } from "../support/chat";
 from bootstrap.container import build_container
 from bootstrap.settings import Settings
 
@@ -57,8 +56,6 @@ test("«Чекати» → перевірка за розкладом → «ст
   await searchFor(USER_ID, id);
   const empty = await message(/^send/, "Нічого не знайдено", id);
   await telegram.press(USER_ID, empty, "⏳ Чекати");
-  const question = await message(/^send/, "Чекаємо сезон 2", id);
-  await telegram.press(USER_ID, question, "Так");
   await message(/^send/, `Додано в лист очікування: Серіал ${id} (2024), сезон 2`);
 
   await prowlarr.releases(id, [{

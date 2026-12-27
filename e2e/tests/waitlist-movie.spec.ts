@@ -22,7 +22,6 @@ async function message(fragment: string): Promise<TelegramCall> {
 function withEntry(title: string, body: string): void {
   const result = runInApp(`
 import asyncio
-import { searchFor } from "../support/chat";
 from bootstrap.container import build_container
 from bootstrap.settings import Settings
 from infrastructure.db.unit_of_work import unit_of_work_factory
@@ -69,8 +68,6 @@ test("фільм у листі: перевірка знаходить розда
   await searchFor(USER_ID, id);
   const empty = await message("Нічого не знайдено");
   await telegram.press(USER_ID, empty, "⏳ Чекати");
-  const question = await message("Це той фільм?");
-  await telegram.press(USER_ID, question, "Так");
   await message(`Додано в лист очікування: Фільм ${id} (2024)`);
 
   await prowlarr.releases(`${id} 2024`, [{

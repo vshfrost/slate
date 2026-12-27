@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-import { askFor, deliveryStates, faults, pickFirst, reader, redeliver, searched, searchFor, textsAfterVersion } from "../support/chat";
+import { askFor, deliveryStates, faults, pickFirst, reader, redeliver, searched, searchFor, textsAfterVersion, titleList } from "../support/chat";
 import { telegram, uniqueMarker, USER_ID } from "../support/stack";
 
 test.beforeEach(async () => {
@@ -63,9 +63,11 @@ test("перезапуск служби telegram: оброблене не вик
   await telegram.reset();
   // Telegram ще раз віддає вже оброблене: відсіяти його має позиція, яку slate зберіг у базі.
   await redeliver();
-  await searchFor(USER_ID, missed);
+  await telegram.say(USER_ID, `/find ${missed}`);
   await reader.start();
 
+  // Список тайтлів на запит, надісланий під час простою, приходить вже після запуску; пошук — після вибору.
+  await pickFirst(USER_ID, await titleList(missed));
   await searched(missed);
   const texts = await textsAfterVersion();
   expect(texts.filter((text) => text.includes(handled))).toEqual([]);

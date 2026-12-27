@@ -98,6 +98,7 @@ test("відповідь на чуже «Що шукати?» нічого не 
 
   // Запитання лишилось дійсним для того, кого питали: чужі відповіді його не забрали.
   await telegram.say(USER_ID, own, undefined, question.message_id);
+  await pickFirst(USER_ID, await titleList(own));
   await searched(own);
   expect((await telegram.texts()).join()).not.toContain(foreign);
 });
