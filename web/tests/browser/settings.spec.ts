@@ -467,3 +467,17 @@ test("«Скасувати» повертає мови, якість і екра
   await expect(combobox(dialog, QUALITY)).toHaveValue("1080p");
   await expect(checkbox(dialog, SCREENERS)).not.toBeChecked();
 });
+
+test("Збережено три часи листа → форма показує перші два, а при збереженні третій лишається", async ({ page }) => {
+  const three = { ...SETTINGS, wait_times: ["07:00", "13:00", "21:00"] };
+  const { saved } = await open(page, {
+    reads: [{ json: settingsForm({ settings: three }) }],
+    saves: [{ json: settingsForm({ revision: "r2", settings: three }) }],
+  });
+  const dialog = await edit(page);
+  await dialog.getByLabel(WAIT[0]).fill("08:00");
+  await save(dialog);
+
+  await expect(page.getByRole("dialog")).toHaveCount(0);
+  expect(saved.map((body) => body.wait_times)).toEqual([["08:00", "13:00", "21:00"]]);
+});

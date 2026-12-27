@@ -5,18 +5,23 @@ import urllib.error
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Any
+from zoneinfo import ZoneInfo
 
 import pytest
 from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
+from application.ports.account import Reach
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
 from bootstrap.settings import Settings
 from tests.support.bot_api import FakeBotApi
+from tests.support.clock import FakeClock
 from tests.support.messenger import FakeMessenger
+from tests.support.services import FakeServices
 from tests.support.torrents import FakeDownloads, info_hash_of
 
 scenarios("features/board_account.feature")
@@ -57,6 +62,11 @@ def downloads() -> FakeDownloads:
 
 
 @pytest.fixture
+def services() -> FakeServices:
+    return FakeServices()
+
+
+@pytest.fixture
 def bot_api(monkeypatch: pytest.MonkeyPatch) -> FakeBotApi:
     api = FakeBotApi(TELEGRAM_TOKEN)
     monkeypatch.setattr(urllib.request, "urlopen", api.urlopen)
@@ -70,10 +80,16 @@ def world(
     config: dict[str, Any],
     downloads: FakeDownloads,
     bot_api: FakeBotApi,
+    services: FakeServices,
+    clock: FakeClock,
 ) -> Iterator[World]:
     monkeypatch.setattr(
         "bootstrap.container.QBittorrentDownloads", lambda **_: downloads
     )
+    monkeypatch.setattr(
+        "bootstrap.container.HttpServiceProbe", services.probe, raising=False
+    )
+    monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
     monkeypatch.setattr(
         "bootstrap.container.build_messenger", lambda *_: FakeMessenger()
     )
@@ -345,3 +361,128 @@ def settings_are(world: World, datatable: list[list[str]]) -> None:
         "remux": yes[row[4]],
         "remux_dv": yes[row[5]],
     }
+
+
+# --- Розклад: наступна перевірка ---
+
+ZONES = {"Києвом": "Europe/Kyiv", "UTC": "UTC"}
+KEYS = {
+    "jellyfin_api_key": "JELLYFIN-KEY",
+    "prowlarr_api_key": "PROWLARR-KEY",
+    "qbit_password": "QBIT-PASSWORD",
+}
+NAMES = ("Jellyfin", "TorrServer", "Prowlarr", "qBittorrent", "Telegram")
+IDS = {
+    "Jellyfin": "jellyfin",
+    "TorrServer": "torrserver",
+    "Prowlarr": "prowlarr",
+    "qBittorrent": "qbittorrent",
+}
+LABELS = {
+    "працює": "ok",
+    "не відповідає": "down",
+    "не налаштовано": "not_configured",
+    "потрібен вхід": "login_required",
+}
+
+
+@given(
+    parsers.re(r"зараз (?P<moment>\d{4}-\d\d-\d\d \d\d:\d\d) за (?P<zone>Києвом|UTC)")
+)
+def now_is(clock: FakeClock, moment: str, zone: str) -> None:
+    at = datetime.strptime(moment, "%Y-%m-%d %H:%M").replace(
+        tzinfo=ZoneInfo(ZONES[zone])
+    )
+    clock.advance(at - clock.now())
+
+
+@given(
+    parsers.parse('у налаштуваннях: лист перевіряється о "{wait}", серії о "{series}"')
+)
+def stored_times(world: World, wait: str, series: str) -> None:
+    _change_settings(
+        world, {"wait_times": wait.split(), "series_times": series.split()}
+    )
+
+
+@given(parsers.parse('у налаштуваннях пояс "{zone}"'))
+def stored_zone(world: World, zone: str) -> None:
+    _change_settings(world, {"timezone": zone})
+
+
+def _next_check(world: World, key: str) -> str:
+    checks = world.body().get("next_checks")
+    assert checks is not None, "у кабінеті нема next_checks"
+    shown: str = checks[key]
+    return shown
+
+
+@then(parsers.parse('наступна перевірка листа "{moment}"'))
+def next_wait(world: World, moment: str) -> None:
+    assert _next_check(world, "waitlist") == moment
+
+
+@then(parsers.parse('наступна перевірка серій "{moment}"'))
+def next_series(world: World, moment: str) -> None:
+    assert _next_check(world, "series") == moment
+
+
+# --- Стани сервісів ---
+
+
+@given("усі сервіси налаштовано")
+def all_configured(config: dict[str, Any], bot_api: FakeBotApi) -> None:
+    config.update({key: SecretStr(value) for key, value in KEYS.items()})
+    telegram_on(config, bot_api, "Кіно на двох", "Кадрик", "kadr_bot")
+
+
+@given(parsers.parse('"{name}" не відповідає'))
+def service_down(services: FakeServices, downloads: FakeDownloads, name: str) -> None:
+    services.state[IDS[name]] = Reach.DOWN
+    if name == "qBittorrent":
+        downloads.down = True
+
+
+@given(parsers.parse('"{name}" не приймає ключ'))
+def service_login(services: FakeServices, name: str) -> None:
+    services.state[IDS[name]] = Reach.LOGIN
+
+
+@given(parsers.parse('проба "{name}" падає з помилкою'))
+def probe_crashes(services: FakeServices, name: str) -> None:
+    services.state[IDS[name]] = RuntimeError("проба впала")
+
+
+def _status(world: World, name: str) -> dict[str, Any]:
+    statuses = world.body().get("statuses")
+    assert statuses is not None, "у кабінеті нема statuses"
+    assert [s["name"] for s in statuses] == list(NAMES), statuses
+    found: dict[str, Any] = next(s for s in statuses if s["name"] == name)
+    return found
+
+
+@then("стани сервісів:")
+def statuses_are(world: World, datatable: list[list[str]]) -> None:
+    for name, label in datatable[1:]:
+        status = _status(world, name)
+        assert (status["state"], status["label"]) == (LABELS[label], label)
+
+
+@then("порад у станах нема")
+def no_advice(world: World) -> None:
+    assert all(_status(world, name)["advice"] is None for name in NAMES)
+
+
+@then(parsers.re(r'стан сервісу "?(?P<name>\w+)"? — «(?P<label>[^»]+)» з порадою'))
+def status_with_advice(world: World, name: str, label: str) -> None:
+    status = _status(world, name)
+    assert (status["state"], status["label"]) == (LABELS[label], label)
+    assert status["advice"] is not None
+    assert status["advice"].strip()
+
+
+@then(parsers.re(r'стан сервісу "?(?P<name>\w+)"? — «працює» без поради'))
+def status_ok(world: World, name: str) -> None:
+    status = _status(world, name)
+    assert (status["state"], status["label"]) == ("ok", "працює")
+    assert status["advice"] is None

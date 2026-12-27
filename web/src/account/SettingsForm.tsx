@@ -23,6 +23,7 @@ const NOT_MBPS = "Вкажіть ціле число Мбіт/с більше н
 // Ціле число більше нуля: без знака, дробу й нулів попереду.
 const WHOLE = /^[1-9]\d*$/;
 
+const PAIR = 2;
 type Pair = [string, string];
 type Draft = {
   enabled: string[]; wait: Pair; series: Pair; timezone: string; remux: boolean; dv: boolean;
@@ -118,8 +119,9 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
     const result = await saveSettings({
       revision: data.revision,
       ...(data.trackers === null ? {} : { disabled_trackers: data.trackers.filter((name) => !draft.enabled.includes(name)) }),
-      wait_times: draft.wait,
-      series_times: draft.series,
+      // Форма правит перші два часи; решту, збережену раніше, не губимо.
+      wait_times: [...draft.wait, ...data.settings.wait_times.slice(PAIR)],
+      series_times: [...draft.series, ...data.settings.series_times.slice(PAIR)],
       timezone: draft.timezone,
       remux: draft.remux,
       remux_dv: draft.remux && draft.dv,

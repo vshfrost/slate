@@ -1,16 +1,63 @@
 """Кабінет: що показати про slate. Лише читання; збій сервісу не ламає решту, а потрапляє в `problems`."""
 
-from collections.abc import Callable
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
+from datetime import datetime
+from zoneinfo import ZoneInfo
 
-from application.ports.account import TelegramDirectory, TelegramUnavailable
+from application.ports.account import (
+    Reach,
+    ServiceProbe,
+    TelegramDirectory,
+    TelegramUnavailable,
+)
+from application.ports.clock import Clock
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.ports.viewing import ViewingUnitOfWork
+from application.qbittorrent_board.board import COMMAND as QBITTORRENT_COMMAND
 from application.settings.desk import AppSettings, CurrentSettings
 from application.settings.profile import CurrentProfile
+from domain.jobs.cron import next_daily
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 TELEGRAM_COMMAND = "slate setup telegram"
+
+OK = "ok"
+DOWN = "down"
+NOT_CONFIGURED = "not_configured"
+LOGIN_REQUIRED = "login_required"
+LABELS = {
+    OK: "працює",
+    DOWN: "не відповідає",
+    NOT_CONFIGURED: "не налаштовано",
+    LOGIN_REQUIRED: "потрібен вхід",
+}
+SERVICES = (
+    ("jellyfin", "Jellyfin"),
+    ("torrserver", "TorrServer"),
+    ("prowlarr", "Prowlarr"),
+    ("qbittorrent", "qBittorrent"),
+)
+_DOWN_ADVICE = "Перевірте службу на сервері: sudo systemctl status {unit}"
+_UNITS = {
+    "jellyfin": "jellyfin",
+    "torrserver": "torrserver",
+    "prowlarr": "prowlarr",
+    "qbittorrent": "qbittorrent-nox",
+}
+_NOT_CONFIGURED_ADVICE = {
+    "jellyfin": "Задайте ключ Jellyfin на сервері: slate setup jellyfin",
+    "prowlarr": "Задайте ключ Prowlarr (SLATE_PROWLARR_API_KEY у slate.env) і перезапустіть slate; що бракує, покаже slate doctor",
+    "qbittorrent": f"Задайте пароль qBittorrent на сервері: {QBITTORRENT_COMMAND}",
+}
+_LOGIN_ADVICE = {
+    "jellyfin": "Jellyfin не прийняв ключ: створіть новий і задайте його командою slate setup jellyfin",
+    "prowlarr": "Prowlarr не прийняв ключ: перегляньте його в Prowlarr (Settings → General) і задайте в slate.env",
+    "qbittorrent": f"qBittorrent не прийняв пароль: задайте його знову командою {QBITTORRENT_COMMAND}",
+}
+_TELEGRAM_DOWN_ADVICE = (
+    "Перевірте інтернет на сервері й чи діє токен бота: slate doctor"
+)
 
 
 @dataclass(frozen=True, slots=True)
@@ -39,11 +86,22 @@ class Problem:
 
 
 @dataclass(frozen=True, slots=True)
+class ServiceStatus:
+    id: str
+    name: str
+    state: str
+    advice: str | None  # що зробити; `None`, коли сервіс працює
+
+
+@dataclass(frozen=True, slots=True)
 class AccountView:
     version: str
     settings: AppSettings
     telegram: Telegram
     disk: Disk | None  # `None` — qBittorrent не відповів
+    next_wait: datetime  # наступна перевірка листа очікування, у поясі налаштувань
+    next_series: datetime  # наступна перевірка нових серій
+    statuses: list[ServiceStatus]
     problems: list[Problem] = field(default_factory=list)
 
 
@@ -56,17 +114,44 @@ class AccountDesk:
     viewing: Callable[[], ViewingUnitOfWork]
     # `None` — свого бота Telegram нема (канал не вибрано).
     telegram: TelegramDirectory | None
+    clock: Clock
+    # Проба кожного сервісу за id (`jellyfin`, `torrserver`, `prowlarr`, `qbittorrent`); `None` — не налаштовано.
+    probes: Mapping[str, ServiceProbe | None]
 
     async def view(self) -> AccountView:
         problems: list[Problem] = []
         disk = await self._disk(problems)
         telegram = await self._telegram(problems)
+        current = await self.settings.current()
+        zone, now = ZoneInfo(current.timezone), self.clock.now()
         return AccountView(
             version=self.version,
-            settings=await self.settings.current(),
+            settings=current,
             telegram=telegram,
             disk=disk,
+            next_wait=next_daily(current.wait_times, now, zone),
+            next_series=next_daily(current.series_times, now, zone),
+            statuses=await self._statuses(telegram),
             problems=problems,
+        )
+
+    async def _statuses(self, telegram: Telegram) -> list[ServiceStatus]:
+        found = [_status(key, name, await self._reach(key)) for key, name in SERVICES]
+        found.append(_telegram_status(telegram))
+        return found
+
+    async def _reach(self, key: str) -> str:
+        probe = self.probes.get(key)
+        if probe is None:
+            return NOT_CONFIGURED
+        try:
+            reach = await probe.reach()
+        except Exception:
+            return DOWN
+        return (
+            LOGIN_REQUIRED
+            if reach is Reach.LOGIN
+            else (OK if reach is Reach.OK else DOWN)
         )
 
     async def _disk(self, problems: list[Problem]) -> Disk | None:
@@ -117,3 +202,26 @@ class AccountDesk:
             bot_name=who.bot_name,
             bot_username=who.bot_username,
         )
+
+
+def _status(key: str, name: str, state: str) -> ServiceStatus:
+    advice = {
+        OK: None,
+        DOWN: _DOWN_ADVICE.format(unit=_UNITS[key]),
+        NOT_CONFIGURED: _NOT_CONFIGURED_ADVICE.get(key),
+        LOGIN_REQUIRED: _LOGIN_ADVICE.get(key),
+    }[state]
+    return ServiceStatus(key, name, state, advice)
+
+
+def _telegram_status(telegram: Telegram) -> ServiceStatus:
+    if not telegram.connected:
+        return ServiceStatus(
+            "telegram",
+            "Telegram",
+            NOT_CONFIGURED,
+            f"Підключіть бота на сервері: {TELEGRAM_COMMAND}",
+        )
+    if telegram.group is None:
+        return ServiceStatus("telegram", "Telegram", DOWN, _TELEGRAM_DOWN_ADVICE)
+    return ServiceStatus("telegram", "Telegram", OK, None)

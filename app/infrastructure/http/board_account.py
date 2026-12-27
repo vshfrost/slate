@@ -9,7 +9,7 @@ from typing import Any
 
 from fastapi import APIRouter, FastAPI, Request
 
-from application.account.desk import AccountDesk, AccountView
+from application.account.desk import LABELS, AccountDesk, AccountView
 from application.prowlarr_board.board import COMMAND
 from application.qbittorrent_board.board import COMMAND as QBITTORRENT_COMMAND
 
@@ -96,6 +96,20 @@ def _body(
             "languages": list(shown.languages),
             "min_quality": shown.min_quality,
             "screeners": shown.screeners,
+        },
+        "statuses": [
+            {
+                "id": status.id,
+                "name": status.name,
+                "state": status.state,
+                "label": LABELS[status.state],
+                "advice": status.advice,
+            }
+            for status in view.statuses
+        ],
+        "next_checks": {
+            "waitlist": view.next_wait.isoformat(),
+            "series": view.next_series.isoformat(),
         },
         "problems": [
             {"service": problem.service, "text": problem.text}

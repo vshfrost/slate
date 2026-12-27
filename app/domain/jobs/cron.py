@@ -116,6 +116,20 @@ class CronSchedule:
                         return slot
         raise InvalidValue("cron", "Слотів за останні вісім років нема")
 
+    def next_slot(self, now: datetime, zone: tzinfo) -> datetime:
+        """Перший слот строго пізніше за `now`, у UTC; правила переходу годинника — як у `latest_slot`."""
+        local_now = now.astimezone(zone)
+        for ahead in range(_SEARCH_DAYS):
+            day = local_now.date() + timedelta(days=ahead)
+            if not self._matches_day(day):
+                continue
+            for hour in sorted(self.hours):
+                for minute in sorted(self.minutes):
+                    slot = self._existing(day, hour, minute, zone)
+                    if slot is not None and slot > now:
+                        return slot
+        raise InvalidValue("cron", "Слотів на найближчі вісім років нема")
+
     @staticmethod
     def _existing(day: date, hour: int, minute: int, zone: tzinfo) -> datetime | None:
         wall = datetime.combine(day, time(hour, minute), tzinfo=zone)
@@ -131,3 +145,8 @@ class CronSchedule:
 def daily(times: Sequence[time]) -> tuple[CronSchedule, ...]:
     """Cron на кожен час доби: по виразу на час."""
     return tuple(CronSchedule.parse(f"{at.minute} {at.hour} * * *") for at in times)
+
+
+def next_daily(times: Sequence[time], now: datetime, zone: tzinfo) -> datetime:
+    """Найближча щоденна перевірка з `times` строго після `now`, у `zone`."""
+    return min(cron.next_slot(now, zone) for cron in daily(times)).astimezone(zone)

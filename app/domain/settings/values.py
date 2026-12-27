@@ -20,7 +20,6 @@ LANGUAGES = "languages"
 MIN_QUALITY = "min_quality"
 SCREENERS = "screeners"
 
-PAIR = 2
 DEFAULT_TIMES = (time(9), time(18))
 DEFAULT_TIMEZONE = "Europe/Kyiv"
 DEFAULT_DOWNLOAD_LIMIT_GB = 70
@@ -40,8 +39,11 @@ def _clock(field: str, raw: str) -> time:
     return time(int(found[1]), int(found[2]))
 
 
-def parse_times(field: str, raw: object) -> tuple[time, ...]:
-    """`09:00,18:00` чи список таких рядків → час за зростанням без повторів."""
+def parse_times(field: str, raw: object, *, unique: bool = False) -> tuple[time, ...]:
+    """`09:00,18:00` чи список таких рядків → час за зростанням без повторів.
+
+    `unique` — однакові часи не зливаються, а відмовляють: так перевіряється введене людиною.
+    """
     if isinstance(raw, str):
         items: Sequence[object] = [item for item in raw.split(",") if item.strip()]
     elif isinstance(raw, list | tuple):
@@ -50,22 +52,17 @@ def parse_times(field: str, raw: object) -> tuple[time, ...]:
         raise InvalidValue(field, "Час задається рядком чи списком ГГ:ХХ")
     if not items:
         raise InvalidValue(field, "Потрібен хоча б один час, наприклад 09:00")
-    times = set()
+    times: set[time] = set()
     for item in items:
         if not isinstance(item, str):
             raise InvalidValue(field, f"Час «{item}» не підходить: пиши його як ГГ:ХХ")
-        times.add(_clock(field, item.strip()))
+        at = _clock(field, item.strip())
+        if unique and at in times:
+            raise InvalidValue(
+                field, f"Час {at:%H:%M} повторюється: лиши його один раз"
+            )
+        times.add(at)
     return tuple(sorted(times))
-
-
-def parse_pair(field: str, raw: object) -> tuple[time, time]:
-    """Рівно два різні часи ГГ:ХХ: так задають щоденні перевірки у формі."""
-    if not isinstance(raw, list | tuple) or len(raw) != PAIR:
-        raise InvalidValue(field, "Потрібні два часи ГГ:ХХ, наприклад 09:00 і 18:00")
-    first, *rest = parse_times(field, list(raw))
-    if not rest:
-        raise InvalidValue(field, "Вкажіть два різні часи")
-    return first, rest[0]
 
 
 def parse_timezone(raw: object) -> str:
