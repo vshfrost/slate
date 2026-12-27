@@ -919,6 +919,21 @@ def only_old_active(
     assert _active(portal, uow, world, name) == {world.shows[name].old_hash}
 
 
+@then(parsers.parse('журнал досі каже: додав {role}, "{moment}", звідки "{channel}"'))
+def author_kept(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    role: str,
+    moment: str,
+    channel: str,
+) -> None:
+    card = _card(portal, uow, world, world.watched)
+    assert card.role == role
+    assert card.watched_at == datetime.fromisoformat(moment).replace(tzinfo=KYIV)
+    assert card.channel == Channel(channel)
+
+
 @then(parsers.parse('у журналі файл роздачі "{name}": {codec} {width:d}x{height:d}'))
 def file_read(
     portal: BlockingPortal,
