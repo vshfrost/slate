@@ -2658,7 +2658,7 @@ def two_writes(
 
     monkeypatch.setattr(Path, "is_dir", slow_is_dir)
 
-    async def both() -> list[BaseException | None]:
+    async def both() -> list[object]:
         return list(
             await asyncio.gather(
                 library.write([(("shows", "Show", "a.strm"), "a")]),
@@ -3945,6 +3945,11 @@ def card_available(
     assert release.replaced is False
     assert release.streaming is True
     assert card.item.available is True
+
+
+@given(parsers.parse('лінк роздачі "{link}" не віддається'))
+def dead_release_link(streamer: FakeStreamer, link: str) -> None:
+    streamer.dead_links.add(link)
 
 
 @given("TorrServer не прибирає торенти")
