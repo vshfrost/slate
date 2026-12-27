@@ -25,6 +25,7 @@ from application.ports.messenger import Messenger, OutgoingMessage
 from application.ports.users import IdentityUnitOfWork
 from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
+from application.search.title_pick import TitlePick
 from application.series.show import SeriesList
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
@@ -138,6 +139,8 @@ class HandleChatMessage(_ChatUseCase):
     log_view: LogList
     series_list: SeriesList
     find_question: FindQuestion
+    # Каталог показує тайтли кнопками, трекерів питають після вибору; `None` — шукати одразу за текстом.
+    title_pick: TitlePick | None = None
 
     async def execute(
         self,
@@ -186,7 +189,13 @@ class HandleChatMessage(_ChatUseCase):
 
     async def _search(self, user: User, query: str) -> None:
         if await self._permitted(user, Action.SEARCH):
+            await self._start(user, query)
+
+    async def _start(self, user: User, query: str) -> None:
+        if self.title_pick is None:
             await self.start_search.execute(query, user.id, self.channel)
+        else:
+            await self.title_pick.offer(query, user.id)
 
     async def _command(self, user: User, text: str, message_id: str | None) -> None:
         action = parse_command(text)
@@ -213,7 +222,7 @@ class HandleChatMessage(_ChatUseCase):
 
     async def _find(self, user: User, query: str, message_id: str | None) -> None:
         if query:
-            await self.start_search.execute(query, user.id, self.channel)
+            await self._start(user, query)
         else:
             await self.find_question.ask(user.id, reply_to=message_id)
 
@@ -226,6 +235,7 @@ class HandleChatClick(_ChatUseCase):
     wait_clicks: WaitClicks
     watched_clicks: WatchedClicks
     series_list: SeriesList
+    title_pick: TitlePick | None = None
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         with acting_from(self.channel):
@@ -248,8 +258,18 @@ class HandleChatClick(_ChatUseCase):
 
     async def _press(self, user: User, action: Action, data: dict[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
+        if action is Action.TITLE:
+            return self.title_pick is not None and await self.title_pick.choose(
+                data, user.id, self.channel
+            )
         if action in _SEARCH_BUTTONS:
             return await self.search_clicks.execute(action, data, user.id, self.channel)
+        return await self._press_list(user, action, data)
+
+    async def _press_list(
+        self, user: User, action: Action, data: dict[str, object]
+    ) -> bool:
+        """Кнопки списків: скачування, `/now`, лист очікування, `/series`, `/watched`."""
         if action in _DOWNLOAD_BUTTONS:
             return await self.download_clicks.execute(action, data)
         if action in _NOW_BUTTONS:
@@ -284,12 +304,15 @@ _WAIT_BUTTONS = frozenset(
 
 _WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE, Action.LOG})
 
+_TITLE_BUTTONS = frozenset({Action.TITLE})
+
 _BUTTONS = (
     _SEARCH_BUTTONS
     | _DOWNLOAD_BUTTONS
     | _NOW_BUTTONS
     | _WAIT_BUTTONS
     | _WATCHED_BUTTONS
+    | _TITLE_BUTTONS
     | {Action.UNWATCH}
 )
 

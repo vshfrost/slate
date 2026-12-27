@@ -36,6 +36,7 @@ from application.now.show import NowList
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.media import TitleCatalog
 from application.ports.messenger import (
     Messenger,
     MessengerUnavailable,
@@ -55,6 +56,7 @@ from application.search.progress import SearchProgress
 from application.search.run import DeliverSearch, RunSearch
 from application.search.selection import TitleLookup
 from application.search.start import StartSearch
+from application.search.title_pick import TitlePick
 from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
 from application.series.register import RegisterSeries
@@ -324,6 +326,7 @@ def build_container(settings: Settings) -> Container:
     search_space = SpaceLeft(
         viewing=unit_of_work, downloads=qbittorrent, profile=profile
     )
+    title_pick = build_title_pick(catalog, unit_of_work, messenger, queue, clock)
     search_clicks = SearchClicks(
         uow=unit_of_work,
         messenger=messenger,
@@ -407,6 +410,7 @@ def build_container(settings: Settings) -> Container:
                 clock=clock,
                 titles=TitleLookup(catalog=catalog),
             ),
+            title_pick=title_pick,
             now_list=now_list,
             waitlist=waitlist,
             watched_list=watched_list,
@@ -442,6 +446,7 @@ def build_container(settings: Settings) -> Container:
                 listing=watched_list, notes=watched_notes, journal=log_list
             ),
             series_list=series_list,
+            title_pick=title_pick,
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -734,6 +739,29 @@ def build_messenger(
         unit_of_work=unit_of_work,
         clock=clock,
         sleep=asyncio.sleep,
+    )
+
+
+def build_title_pick(
+    catalog: TitleCatalog,
+    unit_of_work: UnitOfWorkFactory,
+    messenger: Messenger,
+    queue: JobQueue,
+    clock: Clock,
+) -> TitlePick:
+    """Вибір тайтла в чаті: список із каталогу, а пошук — після натискання."""
+    return TitlePick(
+        catalog=SearchCatalog(uow=unit_of_work, catalog=catalog, clock=clock),
+        messenger=messenger,
+        clock=clock,
+        ids=UuidGenerator(),
+        start=StartSearch(
+            messenger=messenger,
+            queue=queue,
+            ids=UuidGenerator(),
+            clock=clock,
+            titles=TitleLookup(catalog=catalog),
+        ),
     )
 
 
