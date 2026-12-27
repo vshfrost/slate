@@ -66,10 +66,10 @@ def _parse(data: Mapping[str, object]) -> _Pick | None:
     if data.get("text") == 1:
         return _Pick(pick, user, at, query, None)
     tmdb_id, kind = data.get("id"), data.get("kind")
-    if type(tmdb_id) is not int or kind not in _KINDS:
+    if type(tmdb_id) is not int or kind not in ("movie", "tv"):
         return None
     try:
-        selection = Selection(tmdb_id, kind, None)  # type: ignore[arg-type]
+        selection = Selection(tmdb_id, kind, None)
     except InvalidValue:
         return None
     return _Pick(pick, user, at, query, selection)
