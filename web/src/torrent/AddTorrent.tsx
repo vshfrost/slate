@@ -85,7 +85,7 @@ export function AddTorrent({ requested, onDismiss }: { requested: boolean; onDis
       {zone && (
         <>
           <Edge />
-          <div className="dropzone fixed inset-0 z-30 grid place-items-center pr-menu">
+          <div className="dropzone fixed inset-0 z-30 grid place-items-center">
             <div role="dialog" aria-label="Додати роздачу" className="dropzone-sheet grid justify-items-center gap-4">
               <h2 className="text-xl">Відпустіть .torrent будь-де</h2>
               <div className="flex flex-wrap justify-center gap-2">
