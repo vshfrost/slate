@@ -40,6 +40,7 @@ class NoticeKind(StrEnum):
     DECIDED = "decided"  # «Виріши за мене»
     ADD_FAILED = "add_failed"  # роздачу не додано
     SEARCH_READY = "search_ready"  # пошук завершився
+    DOWNLOAD_FAILED = "download_failed"  # скачування зупинилось: помилка чи зависло
 
 
 @dataclass(frozen=True, slots=True)

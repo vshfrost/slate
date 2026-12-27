@@ -5,9 +5,11 @@ from application.ports.torrents import DownloadTorrent
 from application.search.replies import left_text, size_text
 from domain.identity.access import Action
 from domain.identity.ids import UserId
+from domain.releases.download_problem import Problem
 
 LIST_TITLE = "⬇️ Скачування"
 READY_TITLE = "⬇️ готово в Jellyfin"
+STOPPED_TITLE = "❌ скачування зупинилось"
 UNAVAILABLE = "❌ qBittorrent не відповідає"
 FOREIGN = "❌ не додано: роздача вже є в qBittorrent поза slate"
 UNKNOWN_SIZE = "❌ не додано: розмір роздачі невідомий, ліміт не перевірити"
@@ -59,6 +61,16 @@ def ready(name: str, *, refreshed: bool, mention: UserId | None) -> OutgoingMess
     )
 
 
+def stopped(name: str, problem: Problem, *, mention: UserId | None) -> OutgoingMessage:
+    """Скачування зупинилось: помилка qBittorrent, зниклі файли чи нема даних."""
+    return OutgoingMessage(
+        title=STOPPED_TITLE,
+        text=f"{name}\n{problem.reason}",
+        mention=mention,
+        notice=NoticeKind.DOWNLOAD_FAILED,
+    )
+
+
 def _name(torrent: DownloadTorrent) -> str:
     name = torrent.name
     return name if len(name) <= _NAME else name[: _NAME - 1] + "…"
@@ -82,9 +94,13 @@ def _eta(seconds: int | None) -> str:
 def line(torrent: DownloadTorrent, from_start: int | None, step: str = "") -> str:
     """`step` — стан авторемуксу скачаного замість «готово»."""
     size = size_text(torrent.size)
+    problem = torrent.problem
     if torrent.progress >= 1:
-        return f"{_name(torrent)} · {step or '✅ готово'} · {size}"
+        done = f"❌ {problem.reason}" if problem else step or "✅ готово"
+        return f"{_name(torrent)} · {done} · {size}"
     parts = [_name(torrent), f"{int(torrent.progress * 100 + 1e-6)}%"]
+    if problem:
+        parts.append(f"❌ {problem.reason}")
     if from_start is not None:
         parts.append(f"готово з початку {from_start}%")
     parts += [_speed(torrent.speed), f"ETA {_eta(torrent.eta)}", size]

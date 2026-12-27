@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import replace
 from datetime import timedelta
 from pathlib import Path
+from typing import Any
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -32,6 +33,7 @@ from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.releases.download_problem import TorrentState
 from domain.releases.remux import RemuxState
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
@@ -208,6 +210,33 @@ def downloading(downloads: FakeDownloads, name: str, size: int, percent: int) ->
 @when(parsers.parse('скачано "{name}" на {size:d} ГБ'))
 def downloaded(downloads: FakeDownloads, name: str, size: int) -> None:
     downloads.put(info_hash_of(name), name=name, size=size * GB, progress=1.0)
+
+
+def _set(downloads: FakeDownloads, name: str, **changes: Any) -> None:
+    key = info_hash_of(name)
+    downloads.items[key] = replace(downloads.items[key], **changes)
+
+
+@given(parsers.parse('qBittorrent повідомив про помилку торента "{name}"'))
+def qbit_error(downloads: FakeDownloads, name: str) -> None:
+    _set(downloads, name, state=TorrentState.ERROR)
+
+
+@given(parsers.parse('файли "{name}" зникли з диска'))
+def files_gone(downloads: FakeDownloads, name: str) -> None:
+    _set(downloads, name, state=TorrentState.MISSING_FILES)
+
+
+@given(parsers.parse('"{name}" без даних {seconds:d} с'))
+def idle_for(downloads: FakeDownloads, name: str, seconds: int) -> None:
+    _set(downloads, name, speed=0, idle_seconds=seconds)
+
+
+@given(parsers.parse('"{name}" у стані qBittorrent "{state}" без даних {seconds:d} с'))
+def idle_in_state(
+    downloads: FakeDownloads, name: str, state: str, seconds: int
+) -> None:
+    _set(downloads, name, state=TorrentState(state), speed=0, idle_seconds=seconds)
 
 
 @given(parsers.parse('у qBittorrent є чужий торент "{name}"'))

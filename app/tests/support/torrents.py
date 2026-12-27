@@ -12,6 +12,7 @@ from application.ports.torrents import (
     TorrentSource,
     TorrentsUnavailable,
 )
+from domain.releases.download_problem import TorrentState
 from tests.support.clock import FakeClock
 
 GB = 1024**3
@@ -164,6 +165,8 @@ class FakeDownloads:
         eta: int | None = None,
         content_path: str = "",
         finished: bool = True,
+        state: TorrentState = TorrentState.ACTIVE,
+        idle_seconds: int | None = None,
     ) -> None:
         self.items[info_hash] = DownloadTorrent(
             info_hash=info_hash,
@@ -176,6 +179,8 @@ class FakeDownloads:
             eta=eta,
             content_path=content_path,
             finished=finished,
+            state=state,
+            idle_seconds=idle_seconds,
         )
 
     async def progress(self) -> dict[str, float]:

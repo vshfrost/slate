@@ -1,6 +1,8 @@
 """Кроки для features/download_ready.feature і download_gone.feature."""
 
+from dataclasses import replace
 from datetime import timedelta
+from typing import Any
 
 import pytest
 from anyio.from_thread import BlockingPortal
@@ -19,6 +21,7 @@ from application.jobs.processor import JobHandler
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.job_queue import JsonValue
+from application.ports.messenger import NoticeKind
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
@@ -27,6 +30,7 @@ from bootstrap.settings import Settings
 from bootstrap.worker import job_handlers
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.releases.download_problem import TorrentState
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -39,7 +43,11 @@ from tests.support.torrents import FakeDownloads, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
 
-scenarios("features/download_ready.feature", "features/download_gone.feature")
+scenarios(
+    "features/download_ready.feature",
+    "features/download_gone.feature",
+    "features/download_problem.feature",
+)
 
 GB = 1024**3
 OLD_REFRESH_JOB = "downloads_refresh"  # задача списку, якого вже нема
@@ -200,6 +208,44 @@ def advanced(downloads: FakeDownloads, percent: int, name: str) -> None:
     )
 
 
+def _set(downloads: FakeDownloads, name: str, **changes: Any) -> None:
+    downloads.items[name] = replace(downloads.items[name], **changes)
+
+
+@given(parsers.parse('qBittorrent повідомив про помилку торента "{name}"'))
+@when(parsers.parse('qBittorrent повідомив про помилку торента "{name}"'))
+def qbit_error(downloads: FakeDownloads, name: str) -> None:
+    _set(downloads, name, state=TorrentState.ERROR, speed=0)
+
+
+@given(parsers.parse('файли "{name}" зникли з диска'))
+def files_gone(downloads: FakeDownloads, name: str) -> None:
+    _set(downloads, name, state=TorrentState.MISSING_FILES)
+
+
+@given(parsers.parse('"{name}" без даних {seconds:d} с'))
+def idle_for(downloads: FakeDownloads, name: str, seconds: int) -> None:
+    _set(downloads, name, speed=0, idle_seconds=seconds)
+
+
+@given(parsers.parse('"{name}" у стані qBittorrent "{state}" без даних {seconds:d} с'))
+def idle_in_state(
+    downloads: FakeDownloads, name: str, state: str, seconds: int
+) -> None:
+    _set(downloads, name, state=TorrentState(state), speed=0, idle_seconds=seconds)
+
+
+@given("qBittorrent недоступний")
+@when("qBittorrent недоступний")
+def qbit_down(downloads: FakeDownloads) -> None:
+    downloads.down = True
+
+
+@when("qBittorrent знову відповідає")
+def qbit_up(downloads: FakeDownloads) -> None:
+    downloads.down = False
+
+
 @given("Jellyfin недоступний")
 def jellyfin_down(media_server: FakeMediaServer) -> None:
     media_server.down = True
@@ -272,6 +318,29 @@ def not_told(
     portal: BlockingPortal, engine: AsyncEngine, messenger: FakeMessenger
 ) -> None:
     assert messenger.sent == []
+
+
+@then(parsers.parse('єдине повідомлення — сповіщення "{title}" з текстом "{body}"'))
+def told_failure(messenger: FakeMessenger, title: str, body: str) -> None:
+    assert [(m.title, m.text, m.notice) for m in messenger.sent] == [
+        (title, body.replace("\\n", "\n"), NoticeKind.DOWNLOAD_FAILED)
+    ]
+
+
+@then(parsers.parse("надіслано сповіщень про зупинку: {count:d}"))
+def failures_told(messenger: FakeMessenger, count: int) -> None:
+    found = [m for m in messenger.sent if m.notice is NoticeKind.DOWNLOAD_FAILED]
+    assert len(found) == count
+
+
+@then(parsers.parse('останнє повідомлення "{title}" з текстом "{body}"'))
+def told_last(messenger: FakeMessenger, title: str, body: str) -> None:
+    assert (messenger.sent[-1].title, messenger.sent[-1].text) == (title, body)
+
+
+@then("перевірку готовності заплановано")
+def watch_planned(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    assert len(_pending(portal, engine, READY_JOB)) == 1
 
 
 @then(parsers.parse('надіслано "{title}" з текстом "{body}"'))

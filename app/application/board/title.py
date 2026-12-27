@@ -25,6 +25,7 @@ from application.ports.torrents import DownloadTorrent
 from application.ports.wall import WallRelease, WallSeries
 from application.search.board_view import SearchView, view_of
 from application.search.owned import Owned
+from domain.releases.download_problem import Problem
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 from domain.works.links import tmdb_url
@@ -58,6 +59,9 @@ class DownloadState:
     speed: int  # байт/с
     eta: int | None  # секунд; None — невідомо
     remux: str | None  # стан авторемуксу; None — ще нема
+    problem: Problem | None = (
+        None  # скачування зупинилось: помилка, нема файлів, зависло
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -300,6 +304,7 @@ def _download(
         speed=torrent.speed,
         eta=torrent.eta,
         remux=remuxes.get(torrent.info_hash.lower()),
+        problem=torrent.problem,
     )
 
 
