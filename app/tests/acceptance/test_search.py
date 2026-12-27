@@ -4126,6 +4126,7 @@ def dl_root(tmp_path: Path) -> Path:
 @pytest.fixture
 def one_version(
     uow: UnitOfWorkFactory,
+    catalog: FakeCatalog,
     queue: PostgresJobQueue,
     clock: FakeClock,
     downloads: FakeDownloads,
@@ -4135,6 +4136,7 @@ def one_version(
 ) -> OneVersion:
     return OneVersion(
         viewing=uow,
+        catalog=catalog,
         downloads=downloads,
         media_server=media_server,
         queue=queue,
