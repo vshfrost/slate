@@ -21,6 +21,7 @@ class Show:
     tvdb: int | None = None
     average_runtime: int | None = None
     status: str | None = None  # «Running», «Ended»…
+    genres: list[str] | None = None  # як віддає TVmaze, англійською
     seasons: dict[int, int | None] = field(default_factory=dict)
     # Інші назви: (назва, код країни або None — як `akas` TVmaze).
     akas: list[tuple[str, str | None]] = field(default_factory=list)
@@ -60,6 +61,7 @@ class FakeTvmaze:
                     "runtime": None,
                     "averageRuntime": show.average_runtime,
                     "status": show.status,
+                    "genres": show.genres,
                 }
             )
         kind = path.rsplit("/", 1)[-1]

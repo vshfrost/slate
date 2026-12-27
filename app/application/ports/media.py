@@ -37,6 +37,19 @@ class WorkDetails:
     overview: str = ""
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class CardDetails:
+    """Що каталог каже про тайтл для картки борди; `None` — невідомо.
+
+    `genres` завжди англійською, без перекладу. Фільм має `runtime_min`, серіал — `seasons`.
+    """
+
+    overview: str = ""  # український опис, а де його нема, англійський
+    genres: list[str] | None = None
+    runtime_min: int | None = None
+    seasons: int | None = None
+
+
 class ReleaseIndex(Protocol):
     async def search(self, query: str) -> list[FoundRelease]: ...
 
@@ -54,6 +67,10 @@ class MovieRuntimes(Protocol):
 
     async def original_language(self, imdb_id: str) -> str | None:
         """Мова оригіналу фільму за IMDb-id, код ISO 639-3; `None` — невідомо, джерело не відповіло вчасно чи мов кілька."""
+        ...
+
+    async def genres(self, imdb_id: str) -> list[str] | None:
+        """Жанри фільму за IMDb-id англійською; `None` — невідомо чи джерело не відповіло вчасно."""
         ...
 
 
@@ -83,6 +100,15 @@ class TitleCatalog(Protocol):
         ...
 
     async def details(self, match: TitleMatch) -> WorkDetails: ...
+
+    async def card_details(
+        self, tmdb_id: int, kind: Literal["movie", "tv"]
+    ) -> CardDetails | None:
+        """Опис, жанри, тривалість фільму чи сезони серіалу для картки; `None` — каталог тайтла не знає.
+
+        Raises: CatalogUnavailable: каталог чи TVmaze не відповіли.
+        """
+        ...
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None: ...
 

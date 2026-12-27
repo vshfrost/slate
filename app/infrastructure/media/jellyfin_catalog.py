@@ -9,6 +9,7 @@ from contextlib import suppress
 from typing import Any, Literal
 
 from application.ports.media import (
+    CardDetails,
     CatalogUnavailable,
     MovieRuntimes,
     TitleMatch,
@@ -140,6 +141,9 @@ class JellyfinCatalog:
             overview=(ukrainian.overview if ukrainian else "")
             or (english.overview if english else ""),
         )
+
+    async def card_details(self, tmdb_id: int, kind: Kind) -> CardDetails | None:
+        raise NotImplementedError
 
     async def facts(self, match: TitleMatch) -> Work:
         names = [match.title]

@@ -25,6 +25,8 @@ class Work:
     imdb: str = ""  # порожньо — "tt<id TMDB>"
     # Id інших баз у ProviderIds замість Imdb; None — лише Imdb.
     ids: dict[str, str] | None = None
+    # Опис за мовою ("uk", "en"); мови нема — поля `Overview` у відповіді нема.
+    overviews: dict[str, str] = field(default_factory=dict)
 
 
 @dataclass
@@ -79,6 +81,11 @@ class FakeJellyfinSearch:
                     else {"Imdb": work.imdb or f"tt{work.tmdb_id}"}
                 ),
             },
+            **(
+                {"Overview": work.overviews[language]}
+                if language in work.overviews
+                else {}
+            ),
             "SearchProviderName": "TheMovieDb",
         }
 

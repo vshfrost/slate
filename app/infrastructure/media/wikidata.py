@@ -17,6 +17,11 @@ IMDB_ID = re.compile(r"tt\d+")
 QUERY = 'SELECT ?d WHERE {{ ?f wdt:P345 "{imdb}"; wdt:P2047 ?d }} LIMIT 1'
 # P364 — мова оригіналу (елемент), P220 — її код ISO 639-3. Двох рядків досить, щоб побачити «кілька мов».
 LANGUAGE_QUERY = 'SELECT DISTINCT ?c WHERE {{ ?f wdt:P345 "{imdb}"; wdt:P364 ?l . ?l wdt:P220 ?c }} LIMIT 2'
+# P136 — жанр (елемент), підпис англійською.
+GENRES_QUERY = (
+    'SELECT DISTINCT ?g WHERE {{ ?f wdt:P345 "{imdb}"; wdt:P136 ?e . '
+    '?e rdfs:label ?g FILTER(lang(?g) = "en") }} LIMIT 20'
+)
 
 
 class WikidataRuntimes:
@@ -31,6 +36,9 @@ class WikidataRuntimes:
     async def original_language(self, imdb_id: str) -> str | None:
         answer = await self._ask(LANGUAGE_QUERY, imdb_id)
         return None if answer is None else _language(answer)
+
+    async def genres(self, imdb_id: str) -> list[str] | None:
+        raise NotImplementedError
 
     async def _ask(self, template: str, imdb_id: str) -> Any:
         """Відповідь SPARQL; `None` — IMDb-id негодящий, Wikidata мовчить чи збоїть."""

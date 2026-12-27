@@ -18,6 +18,9 @@ class StoredMovieRuntimes:
     async def original_language(self, imdb_id: str) -> str | None:
         return await self._inner.original_language(imdb_id)
 
+    async def genres(self, imdb_id: str) -> list[str] | None:
+        raise NotImplementedError
+
     async def runtime_min(self, imdb_id: str) -> int | None:
         async with self._engine.connect() as conn:
             stored = await conn.scalar(
