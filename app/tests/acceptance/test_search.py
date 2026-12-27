@@ -66,8 +66,9 @@ from application.search.start import SEARCH_JOB, StartSearch
 from application.search.trackers import EnabledTrackers
 from application.series.register import RegisterSeries
 from application.settings.desk import FixedSettings, SettingsDesk
+from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.measure import MEASURE_JOB, MeasureSpeed
-from application.stream.run import STREAM_CLEANUP_JOB, STREAM_JOB, StreamRelease
+from application.stream.run import STREAM_JOB, StreamRelease
 from application.watched.card import render as render_journal_card
 from application.works.link import LinkWork
 from application.works.poster import POSTER_JOB, FetchPoster, WorkPoster
@@ -127,6 +128,7 @@ scenarios(
     "features/one_version_download.feature",
     "features/one_version_confirm.feature",
     "features/one_version_failures.feature",
+    "features/one_version_holds.feature",
     "features/stream_replace.feature",
     "features/stream_replace_failures.feature",
     "features/search_two_languages.feature",
@@ -4412,4 +4414,16 @@ def one_version_planned(portal: BlockingPortal, engine: AsyncEngine) -> None:
         portal,
         engine,
         "SELECT 1 FROM jobs WHERE kind = 'one_version' AND state = 'queued'",
+    )
+
+
+@given("задачу стріму в черзі поставлено з власного .torrent")
+def stream_job_from_torrent_file(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    _rewrite(
+        portal,
+        engine,
+        "UPDATE jobs SET payload ="
+        " jsonb_set(payload, '{torrent_file}', to_jsonb(CAST(:value AS text)))"
+        " WHERE kind = 'stream' AND state = 'queued'",
+        "file",
     )
