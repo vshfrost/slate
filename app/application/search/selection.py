@@ -72,7 +72,7 @@ class Selection:
         tmdb_id, kind, season = data["tmdb_id"], data["kind"], data.get("season")
         if type(tmdb_id) is not int or kind not in ("movie", "tv"):
             return None
-        return cls(tmdb_id, kind, season if type(season) is int else None)  # type: ignore[arg-type]
+        return cls(tmdb_id, kind, season if type(season) is int else None)
 
 
 @dataclass(frozen=True, slots=True)

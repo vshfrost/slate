@@ -21,7 +21,8 @@ def reuse_key(  # noqa: PLR0913 — кожне налаштування пошу
     """Однаковий ключ — однаковий пошук: регістр і зайві пробіли в запиті не важать, зміна налаштувань пошуку важить.
 
     `advice` — що ще міняє поради видачі: ліміт місця, Dolby Vision і швидкість телевізора.
+    `title` — вибраний тайтл (тип, id, сезон): пошук за ним не залежить від тексту запиту, бо шукає саме цей твір.
     """
-    wanted = " ".join(query.split()).casefold()
+    wanted = " ".join(query.split()).casefold() if title is None else title
     off = sorted({name.casefold() for name in disabled_trackers})
     return repr((wanted, tuple(languages), min_quality, screeners, off, tuple(advice)))
