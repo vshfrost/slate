@@ -37,6 +37,14 @@ class DeskUnitOfWork(SearchUnitOfWork, ViewingUnitOfWork, Protocol):
 
 
 @dataclass(frozen=True, slots=True)
+class Confirmed:
+    """Що людина вже підтвердила: роздачу проти поради рядка; заміну скачаної версії."""
+
+    question: bool = False
+    replace: bool = False
+
+
+@dataclass(frozen=True, slots=True)
 class Added:
     """`added` порожньо — задачу поставлено; інакше роздача вже є, і це її позначка."""
 
@@ -117,14 +125,16 @@ class SearchDesk:
         number: int,
         action: Action,
         *,
-        confirmed: bool,
+        confirmed: Confirmed,
         user_id: UserId,
     ) -> Added:
         """Стрім чи скачування; проти поради рядка — лише з підтвердженням. Дубля не додає."""
         record = await self._fresh(search_id)
         if not 1 <= number <= len(record.rows):
             raise NotFound(NO_ROW)
-        if not confirmed and board_view.needs_question(action, record.rows[number - 1]):
+        if not confirmed.question and board_view.needs_question(
+            action, record.rows[number - 1]
+        ):
             raise NeedsConfirmation(QUESTION)
         label = await self.clicks.add(action, record, number, user_id, Channel.BOARD)
         return Added(label)

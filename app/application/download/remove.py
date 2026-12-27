@@ -30,7 +30,7 @@ async def mark_files(
     if viewing is None:
         return
     async with viewing() as tx:
-        await tx.viewing.set_files_kept(info_hash, kept)
+        await tx.viewing.set_files_kept(info_hash, kept, path)
         await tx.commit()
 
 

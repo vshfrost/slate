@@ -19,6 +19,7 @@ from application.ports.viewing import ViewingUnitOfWork
 
 ONE_VERSION_JOB = "one_version"
 STREAM_CLEANUP_JOB = "stream_cleanup"
+RETRY_AFTER = timedelta(minutes=5)
 MAX_STEPS = 288  # доба повторів, далі стара версія лишається людині
 
 
@@ -32,7 +33,7 @@ class OneVersion:
     library: StrmLibrary | None  # None — теку `.strm` не задано
     files: MediaFiles | None  # None — теки скачувань нема
     folder: DownloadsFolder | None
-    retry_after: timedelta | None = None
+    retry_after: timedelta = RETRY_AFTER
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повтор відкладеної заміни: `h` — hash нової версії."""
