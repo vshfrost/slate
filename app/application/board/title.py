@@ -6,8 +6,8 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
-from datetime import datetime
-from typing import Literal
+from datetime import datetime, timedelta
+from typing import Literal, Protocol
 
 from application.board.note import NotesWorld
 from application.board.wall import (
@@ -19,18 +19,29 @@ from application.board.wall import (
     title_id,
     wall_item,
 )
+from application.ports.clock import Clock
+from application.ports.media import CardCatalog, CatalogUnavailable
 from application.ports.notes import TitleNote
 from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import DownloadTorrent
 from application.ports.wall import WallRelease, WallSeries
+from application.ports.works import WorksUnitOfWork
 from application.search.board_view import SearchView, view_of
 from application.search.owned import Owned
 from domain.releases.download_problem import Problem
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
 from domain.works.links import tmdb_url
+from domain.works.work import Work
 
 Origin = Literal["slate", "outside", "watched", "found"]
+
+# Скільки збережені дані каталогу вважаються свіжими: серіал може отримати сезон, Wikidata — жанри.
+CARD_DETAILS_TTL = timedelta(days=1)
+
+
+class TitleWorld(NotesWorld, WorksUnitOfWork, Protocol):
+    """Нотатки, стіна й твори в одній транзакції."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -140,6 +151,11 @@ class TitleCard:
     note: TitleNote
     info_url: str = ""
     tmdb_id: int | None = None
+    kind: Literal["movie", "tv"] | None = None  # `None` — твору нема
+    overview: str | None = None  # український опис, а де його нема, англійський
+    genres: list[str] | None = None  # англійською, без перекладу
+    runtime_min: int | None = None  # фільм
+    seasons: int | None = None  # серіал
 
 
 def _series(watch: WallSeries | None) -> SeriesState | None:
@@ -218,9 +234,11 @@ def _outside(info_hash: str, name: str, watch: WallSeries | None) -> Release:
 
 @dataclass(frozen=True, kw_only=True)
 class BuildTitle:
-    uow: Callable[[], NotesWorld]
+    uow: Callable[[], TitleWorld]
     wall: BuildWall
     remuxes: Callable[[], RemuxUnitOfWork] | None = None
+    catalog: CardCatalog | None = None
+    clock: Clock | None = None
 
     async def execute(self, wanted: str) -> TitleCard:
         gathered = await self.wall.gather()
@@ -231,6 +249,8 @@ class BuildTitle:
             additions = await tx.wall.releases(entry.hashes)
             watches = {w.info_hash: w for w in await tx.wall.series(entry.hashes)}
             note = await tx.notes.get(entry.key)
+            work = None if entry.work is None else await tx.works.get(entry.work.id)
+        work = await self._with_details(work)
         by_hash: dict[str, WallRelease] = {}
         for (
             addition
@@ -277,9 +297,42 @@ class BuildTitle:
             ],
             info_url=_info_url(entry),
             tmdb_id=entry.work.tmdb_id if entry.work else None,
+            kind=None if work is None else work.kind,
+            overview=(work.overview or None) if work else None,
+            genres=None if work is None or work.genres is None else list(work.genres),
+            runtime_min=None if work is None else work.runtime_min,
+            seasons=None if work is None else work.seasons,
             running=entry.work is not None and entry.work.running is True,
             last_played=_last_played(entry),
             note=note,
+        )
+
+    async def _with_details(self, work: Work | None) -> Work | None:
+        """Твір зі свіжими даними каталогу; каталог мовчить чи не знає тайтл — те, що збережено."""
+        if work is None or self.catalog is None or self.clock is None:
+            return work
+        now = self.clock.now()
+        if work.tmdb_id is None or (
+            work.card_details_at is not None
+            and now - work.card_details_at < CARD_DETAILS_TTL
+        ):
+            return work
+        try:
+            found = await self.catalog.card_details(work.tmdb_id, work.kind)
+        except CatalogUnavailable:
+            return work
+        if found is None:
+            return work
+        async with self.uow() as tx:
+            await tx.works.set_card_details(work.id, found, now)
+            await tx.commit()
+        return replace(
+            work,
+            overview=found.overview or work.overview,
+            genres=None if found.genres is None else tuple(found.genres),
+            runtime_min=found.runtime_min,
+            seasons=found.seasons,
+            card_details_at=now,
         )
 
     async def _remux_states(

@@ -378,6 +378,8 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work,
         wall=board_wall,
         remuxes=unit_of_work,
+        catalog=catalog,
+        clock=clock,
     )
     wait_clicks = WaitClicks(
         uow=unit_of_work,

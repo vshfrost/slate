@@ -143,7 +143,34 @@ class JellyfinCatalog:
         )
 
     async def card_details(self, tmdb_id: int, kind: Kind) -> CardDetails | None:
-        raise NotImplementedError
+        """Опис (український, а де його нема, англійський), жанри англійською, тривалість фільму чи сезони серіалу.
+
+        Фільм: жанри й тривалість з Wikidata за IMDb-id. Серіал: жанри й сезони з TVmaze.
+        """
+        ukrainian = await self._by_id(kind, tmdb_id, "uk")
+        english = await self._by_id(kind, tmdb_id, "en")
+        known = english or ukrainian
+        if known is None:
+            return None
+        overview = (ukrainian.overview if ukrainian else "") or (
+            english.overview if english else ""
+        )
+        if kind == "movie":
+            if known.imdb_id is None:
+                return CardDetails(overview=overview)
+            return CardDetails(
+                overview=overview,
+                genres=await self._wikidata.genres(known.imdb_id),
+                runtime_min=await self._wikidata.runtime_min(known.imdb_id),
+            )
+        self._ids[tmdb_id] = (known.imdb_id, known.tvdb_id)
+        show = await self._show(tmdb_id)
+        if show is None:
+            return CardDetails(overview=overview)
+        seasons = await self._tvmaze.seasons(show.id)
+        return CardDetails(
+            overview=overview, genres=show.genres, seasons=len(seasons) or None
+        )
 
     async def facts(self, match: TitleMatch) -> Work:
         names = [match.title]

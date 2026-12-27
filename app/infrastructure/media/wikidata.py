@@ -1,6 +1,6 @@
-"""Тривалість і мова оригіналу фільму з Wikidata Query Service (SPARQL, без ключа).
+"""Тривалість, мова оригіналу й жанри фільму з Wikidata Query Service (SPARQL, без ключа).
 
-Wikidata вимагає від клієнта User-Agent з назвою застосунку. Збій чи мовчання — тривалість чи мова невідома (`None`):
+Wikidata вимагає від клієнта User-Agent з назвою застосунку. Збій чи мовчання — тривалість, мова чи жанри невідомі (`None`):
 порада тоді за роздільністю, групи видачі за мовою, пошук не чекає довше за `timeout`.
 """
 
@@ -38,7 +38,8 @@ class WikidataRuntimes:
         return None if answer is None else _language(answer)
 
     async def genres(self, imdb_id: str) -> list[str] | None:
-        raise NotImplementedError
+        answer = await self._ask(GENRES_QUERY, imdb_id)
+        return None if answer is None else _genres(answer)
 
     async def _ask(self, template: str, imdb_id: str) -> Any:
         """Відповідь SPARQL; `None` — IMDb-id негодящий, Wikidata мовчить чи збоїть."""
@@ -66,6 +67,18 @@ def _minutes(answer: Any) -> int | None:
     except KeyError, IndexError, TypeError, ValueError:
         return None
     return minutes if minutes > 0 else None
+
+
+def _genres(answer: Any) -> list[str] | None:
+    """Підписи жанрів англійською, без повторів; жанрів нема — невідомо."""
+    try:
+        names = [
+            str(row["g"]["value"]).strip() for row in answer["results"]["bindings"]
+        ]
+    except KeyError, TypeError:
+        return None
+    found = list(dict.fromkeys(name for name in names if name))
+    return found or None
 
 
 def _language(answer: Any) -> str | None:

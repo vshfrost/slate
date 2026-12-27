@@ -1,8 +1,10 @@
 """Порт творів журналу: назва, рік, id TMDB, постер і опис."""
 
+from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from application.ports.media import CardDetails
 from application.ports.unit_of_work import UnitOfWork
 from domain.works.work import Work
 
@@ -28,6 +30,12 @@ class WorksRepository(Protocol):
 
     async def poster(self, work_id: UUID, *, small: bool) -> bytes | None:
         """`None` — твору чи копії нема."""
+        ...
+
+    async def set_card_details(
+        self, work_id: UUID, details: CardDetails, at: datetime
+    ) -> None:
+        """Зберегти дані картки з каталогу; порожній опис не стирає збережений."""
         ...
 
     async def listing(self) -> list[Work]: ...

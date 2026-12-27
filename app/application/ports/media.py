@@ -50,6 +50,17 @@ class CardDetails:
     seasons: int | None = None
 
 
+class CardCatalog(Protocol):
+    async def card_details(
+        self, tmdb_id: int, kind: Literal["movie", "tv"]
+    ) -> CardDetails | None:
+        """Опис, жанри, тривалість фільму чи сезони серіалу для картки; `None` — каталог тайтла не знає.
+
+        Raises: CatalogUnavailable: каталог чи TVmaze не відповіли.
+        """
+        ...
+
+
 class ReleaseIndex(Protocol):
     async def search(self, query: str) -> list[FoundRelease]: ...
 

@@ -1,8 +1,17 @@
 """Твори журналу: до них належать додавання (`views`) і записи «переглянуто» (`played`)."""
 
+from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import LargeBinary, String, Text, UniqueConstraint, text
+from sqlalchemy import (
+    JSON,
+    DateTime,
+    LargeBinary,
+    String,
+    Text,
+    UniqueConstraint,
+    text,
+)
 from sqlalchemy.orm import Mapped, mapped_column
 
 from infrastructure.db.base import Base
@@ -27,3 +36,8 @@ class WorkRow(Base):
     poster_small: Mapped[bytes | None] = mapped_column(LargeBinary)
     # Серіал ще виходить за TVmaze; NULL — невідомо.
     running: Mapped[bool | None]
+    # Дані картки з каталогу; NULL — невідомо. `card_details_at` — коли питали каталог востаннє.
+    genres: Mapped[list[str] | None] = mapped_column(JSON(none_as_null=True))
+    runtime_min: Mapped[int | None]
+    seasons: Mapped[int | None]
+    card_details_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
