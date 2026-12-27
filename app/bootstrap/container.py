@@ -33,6 +33,7 @@ from application.download.watch import WatchDownload
 from application.library_refresh import RefreshLibraries
 from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
+from application.one_version import OneVersion
 from application.played.record import RecordPlayback
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
@@ -153,6 +154,7 @@ class Container:
     remove_download: RemoveDownload
     refresh_libraries: RefreshLibraries
     auto_remux: AutoRemux | None  # без теки скачувань авторемуксу нема
+    one_version: OneVersion
     scan_waitlist: ScanWaitlist
     check_waiting: WaitSearch
     deliver_wait: DeliverWait
@@ -179,6 +181,20 @@ class Container:
 def system_metrics() -> MetricsSources:
     return MetricsSources(
         apps=SystemdApps(), server=ProcServer(), watch=JsonWatchRecord()
+    )
+
+
+def _downloads_files(
+    settings: Settings,
+) -> tuple[FfmpegFiles | None, FilesystemDownloadsFolder | None]:
+    """Файли скачувань очима worker; без теки скачувань їх нема."""
+    if not settings.downloads_dir:
+        return None, None
+    return (
+        FfmpegFiles(
+            downloads_dir=settings.downloads_dir, save_path=settings.qbit_save_path
+        ),
+        FilesystemDownloadsFolder(settings.downloads_dir, settings.qbit_save_path),
     )
 
 
@@ -230,15 +246,14 @@ def build_container(settings: Settings) -> Container:
         base_url=str(settings.jellyfin_url),
         api_key=settings.jellyfin_api_key.get_secret_value(),
     )
-    auto_remux = None
-    if settings.downloads_dir:
-        auto_remux = AutoRemux(
+    media_files, downloads_folder = _downloads_files(settings)
+    auto_remux = (
+        None
+        if media_files is None
+        else AutoRemux(
             remuxes=unit_of_work,
             downloads=qbittorrent,
-            files=FfmpegFiles(
-                downloads_dir=settings.downloads_dir,
-                save_path=settings.qbit_save_path,
-            ),
+            files=media_files,
             probe=Ffprobe(protocols="file"),
             media_server=jellyfin,
             messenger=messenger,
@@ -246,6 +261,7 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             settings=settings_desk,
         )
+    )
     temporary_torrents = TemporaryTorrents(asyncio.Lock())
     check_file = CheckFile(
         streamer=torrserver,
@@ -284,6 +300,16 @@ def build_container(settings: Settings) -> Container:
     )
     link_work = LinkWork(uow=unit_of_work, ids=UuidGenerator(), queue=queue)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
+    one_version = OneVersion(
+        viewing=unit_of_work,
+        downloads=qbittorrent,
+        media_server=jellyfin,
+        queue=queue,
+        clock=clock,
+        library=library,
+        files=media_files,
+        folder=downloads_folder,
+    )
     played_notes = PlayedNotes()
     watched_list = WatchedList(
         uow=unit_of_work,
@@ -332,6 +358,7 @@ def build_container(settings: Settings) -> Container:
         streamer=torrserver,
         ids=UuidGenerator(),
         waiting=add_to_waitlist,
+        replacing=one_version,
     )
 
     async def added(payload: Mapping[str, JsonValue]) -> None:
@@ -505,6 +532,7 @@ def build_container(settings: Settings) -> Container:
             ),
             fulfilled=added,
             works=link_work,
+            one_version=one_version,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -534,6 +562,7 @@ def build_container(settings: Settings) -> Container:
             media_server=jellyfin,
             viewing=unit_of_work,
             remux=auto_remux,
+            one_version=one_version,
             check_every=check_every,
         ),
         now_list=now_list,
@@ -547,9 +576,7 @@ def build_container(settings: Settings) -> Container:
         ),
         remove_download=RemoveDownload(
             downloads=qbittorrent,
-            folder=FilesystemDownloadsFolder(settings.downloads_dir)
-            if settings.downloads_dir
-            else None,
+            folder=downloads_folder,
             messenger=messenger,
             media_server=jellyfin,
             queue=queue,
@@ -558,6 +585,7 @@ def build_container(settings: Settings) -> Container:
         ),
         refresh_libraries=RefreshLibraries(media_server=jellyfin),
         auto_remux=auto_remux,
+        one_version=one_version,
         scan_waitlist=ScanWaitlist(
             uow=unit_of_work, queue=queue, clock=clock, settings=settings_desk
         ),

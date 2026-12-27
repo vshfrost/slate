@@ -107,6 +107,9 @@ class WatchDownload:
             refreshed = True
         except MediaServerUnavailable:
             refreshed = False
+        if self.one_version is not None:
+            # Скачане на місці й читається: стрім того самого твору, який воно покриває, прибирається.
+            await self.one_version.after_download(torrent.info_hash)
         # Задача, поставлена до появи авторів, його не має.
         author = payload.get("user_id")
         board = Channel.parse(payload.get("channel")) is Channel.BOARD

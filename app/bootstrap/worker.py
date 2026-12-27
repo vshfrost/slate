@@ -23,6 +23,7 @@ from application.jobs.scheduler import Scheduler
 from application.library_refresh import LIBRARY_REFRESH_JOB
 from application.now.remove import STREAM_REMOVE_JOB
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
+from application.one_version import ONE_VERSION_JOB
 from application.ports.job_queue import JsonValue
 from application.remux.run import REMUX_JOB
 from application.search.check import (
@@ -38,8 +39,9 @@ from application.series.check import (
     SERIES_SCAN_JOB,
 )
 from application.settings.schedule import ConfiguredScheduler
+from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.measure import MEASURE_JOB
-from application.stream.run import STREAM_CLEANUP_JOB, STREAM_JOB
+from application.stream.run import STREAM_JOB
 from application.torrent_file.jobs import (
     TORRENT_FILE_CLEAN_JOB,
     TORRENT_FILE_MEASURE_JOB,
@@ -82,6 +84,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SEARCH_PROGRESS_JOB: container.search_progress.execute,
         STREAM_JOB: container.stream_release.execute,
         STREAM_CLEANUP_JOB: container.stream_release.cleanup,
+        ONE_VERSION_JOB: container.one_version.execute,
         MEASURE_JOB: container.measure_speed.execute,
         DOWNLOAD_JOB: container.download_release.execute,
         READY_JOB: container.watch_download.execute,

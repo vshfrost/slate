@@ -101,7 +101,9 @@ class DownloadClicks:
         """Лише торент: файли лишаються, скачане повністю тримає тайтл «доступним» на борді."""
         await self.downloads.remove(torrent.info_hash, with_files=False)
         if torrent.progress >= 1:
-            await mark_files(self.viewing, torrent.info_hash, kept=True)
+            await mark_files(
+                self.viewing, torrent.info_hash, kept=True, path=torrent.content_path
+            )
         await self._say(replies.removed(torrent.name, files=0))
 
     async def _say(self, text: str) -> None:

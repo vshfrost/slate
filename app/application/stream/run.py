@@ -37,6 +37,7 @@ from application.ports.viewing import View, ViewingUnitOfWork
 from application.search import replies as search_replies
 from application.series.register import RegisterSeries, StreamedSeries
 from application.stream import replies
+from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.measure import measure_payload
 from application.stream.naming import (
     files_refusal,
@@ -67,7 +68,6 @@ from domain.search.file_names import FilesVerdict
 from domain.works.work import WorkFacts
 
 STREAM_JOB = "stream"
-STREAM_CLEANUP_JOB = "stream_cleanup"
 LOAD_SECONDS = 10.0
 ADD_SECONDS = 10.0
 FILES_LIMIT = timedelta(seconds=60)
@@ -158,6 +158,10 @@ class StreamRelease:
                 run_at=self.clock.now() + CLEANUP_RETRY,
             )
             note += "\n" + replies.OLD_NOT_REMOVED
+        # Скачане, яке стрім покриває, прибирається лише тепер, коли `.strm` уже записано.
+        # Власний `.torrent` про заміну не питає, тож скачаного не торкається.
+        if self.one_version is not None and "torrent_file" not in payload:
+            await self.one_version.after_stream(added.info_hash)
         try:
             await self.media_server.refresh()
         except MediaServerUnavailable:
