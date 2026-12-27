@@ -21,7 +21,7 @@ from tests.support.clock import FakeClock
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.telegram import register_person, telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
-from tests.support.updates import TOKEN, Bot, click, message
+from tests.support.updates import TOKEN, Bot, click, message, press_button
 
 scenarios(
     "features/telegram_find.feature",
@@ -95,6 +95,13 @@ def writes(bot: Bot, sender: int, body: str) -> None:
 def replies_own(bot: Bot, sender: int, body: str) -> None:
     queue_message(bot, sender, body, reply_to=question_for(bot, sender))
     bot.run()
+
+
+@given(parsers.parse("людина {sender:d} вибрала «Шукати за текстом»"))
+@when(parsers.parse("людина {sender:d} вибирає «Шукати за текстом»"))
+def picks_text_search(bot: Bot, sender: int) -> None:
+    # Каталогу в цих сценаріях нема, тож у списку лише кнопка пошуку за текстом.
+    press_button(bot, sender, "Шукати за текстом")
 
 
 @given("процес перезапустився")
