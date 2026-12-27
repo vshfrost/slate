@@ -1,6 +1,5 @@
 """Кабінет: що показати про slate. Лише читання; збій сервісу не ламає решту, а потрапляє в `problems`."""
 
-import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
@@ -137,13 +136,7 @@ class AccountDesk:
         )
 
     async def _statuses(self, telegram: Telegram) -> list[ServiceStatus]:
-        reached = await asyncio.gather(
-            *(self._reach(key) for key, _ in SERVICES), return_exceptions=False
-        )
-        found = [
-            _status(key, name, state)
-            for (key, name), state in zip(SERVICES, reached, strict=True)
-        ]
+        found = [_status(key, name, await self._reach(key)) for key, name in SERVICES]
         found.append(_telegram_status(telegram))
         return found
 
