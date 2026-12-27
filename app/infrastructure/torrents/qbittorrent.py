@@ -5,6 +5,7 @@ import http
 import http.client
 import json
 import logging
+import time
 import urllib.error
 import urllib.request
 from typing import Any
@@ -15,6 +16,7 @@ from application.ports.torrents import (
     TorrentSource,
     TorrentsUnavailable,
 )
+from domain.releases.download_problem import TorrentState
 
 logger = logging.getLogger(__name__)
 
@@ -177,6 +179,7 @@ def _unavailable(reason: str) -> TorrentsUnavailable:
 
 def _torrent(data: dict[str, Any]) -> DownloadTorrent:
     eta = int(data.get("eta", _ETA_UNKNOWN))
+    state = str(data.get("state") or "")
     return DownloadTorrent(
         info_hash=str(data["hash"]).lower(),
         name=str(data.get("name") or ""),
@@ -188,8 +191,37 @@ def _torrent(data: dict[str, Any]) -> DownloadTorrent:
         speed=int(data.get("dlspeed") or 0),
         eta=eta if 0 <= eta < _ETA_UNKNOWN else None,
         content_path=str(data.get("content_path") or ""),
-        finished=_finished(str(data.get("state") or "")),
+        finished=_finished(state),
+        state=_state(state),
+        idle_seconds=_idle(data),
     )
+
+
+_STATES = (  # за початком назви стану qBittorrent
+    ("error", TorrentState.ERROR),
+    ("missingFiles", TorrentState.MISSING_FILES),
+    ("paused", TorrentState.PAUSED),
+    ("stopped", TorrentState.PAUSED),
+    ("queued", TorrentState.QUEUED),
+    ("checking", TorrentState.CHECKING),
+    ("moving", TorrentState.OTHER),
+    ("allocating", TorrentState.OTHER),
+    ("unknown", TorrentState.OTHER),
+)
+
+
+def _state(state: str) -> TorrentState:
+    """Стани qBittorrent (4.x і 5.x) до тих, що потрібні slate."""
+    return next(
+        (found for prefix, found in _STATES if state.startswith(prefix)),
+        TorrentState.ACTIVE,
+    )
+
+
+def _idle(data: dict[str, Any]) -> int | None:
+    """Скільки секунд нема обміну даними: від останньої активності чи додавання торента."""
+    since = max(int(data.get("last_activity") or 0), int(data.get("added_on") or 0))
+    return max(0, int(time.time()) - since) if since > 0 else None
 
 
 def _finished(state: str) -> bool:

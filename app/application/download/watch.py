@@ -2,6 +2,10 @@
 
 Кожна перевірка запам'ятовує пікову швидкість скачування в задачі; по кінці чи по зникненні торента
 вона йде в запис журналу разом із тривалістю (від додавання, тож перезапуск її не збиває).
+
+Помилка, зниклі файли чи зависання (`domain/releases/download_problem.py`) — одне сповіщення на нову проблему:
+задача пам'ятає, про яку вже сказала (`problem`), і скидає це, коли скачування відновилось. qBittorrent
+не відповів — нічого не міняється: скачування помилковим не стає.
 """
 
 from collections.abc import Callable, Mapping
@@ -18,6 +22,7 @@ from application.ports.viewing import ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
+from domain.releases.download_problem import Problem
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 from domain.viewing.download_result import MEGA, finished, unfinished
 
@@ -40,6 +45,7 @@ def ready_payload(
         "step": 0,
         "user_id": user_id,
         "peak": None,
+        "problem": None,
     }
     if channel is not None:
         payload["channel"] = channel.value
@@ -77,8 +83,14 @@ class WatchDownload:
         if torrent is None:
             await self._record(str(payload["info_hash"]), peak)
             return
+        problem = torrent.problem
+        if problem is not None:
+            # Скачане, чиї файли зникли, не «завершено»: чекаємо далі, може, файли повернуться.
+            await self._stopped(payload, torrent.name, problem)
+            await self._again({**payload, "peak": peak, "problem": problem.value})
+            return
         if torrent.progress < 1:
-            await self._again({**payload, "peak": peak})
+            await self._again({**payload, "peak": peak, "problem": None})
             return
         await self._record(torrent.info_hash, peak, size=torrent.size)
         if self.remux is not None:
@@ -102,6 +114,27 @@ class WatchDownload:
                     str(payload["title"]),
                     refreshed=refreshed,
                     # За бордою міг бути хтось інший, ніж автор дії: у чат без тегу.
+                    mention=None
+                    if author is None or board
+                    else UserId.parse(str(author)),
+                ),
+                subject=Subject(SubjectKind.RECORD, str(payload["view_id"])),
+            )
+        )
+
+    async def _stopped(
+        self, payload: Mapping[str, JsonValue], name: str, problem: Problem
+    ) -> None:
+        """Одне сповіщення на нову проблему; та сама, про яку вже сказано, мовчить."""
+        if payload.get("problem") == problem.value:
+            return
+        author = payload.get("user_id")
+        board = Channel.parse(payload.get("channel")) is Channel.BOARD
+        await self.messenger.send(
+            replace(
+                replies.stopped(
+                    str(payload["title"]) or name,
+                    problem,
                     mention=None
                     if author is None or board
                     else UserId.parse(str(author)),

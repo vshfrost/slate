@@ -1,6 +1,6 @@
 // Дзвіночок: GET /board/notifications (сповіщення за 30 днів і скільки з них нових), POST …/read (усе прочитано),
 // DELETE …/<id> (прибрати одне). Прочитане спільне для всіх: акаунтів нема.
-export type NoticeKind = "downloaded" | "found" | "episodes" | "remux" | "decided" | "add_failed" | "search_ready";
+export type NoticeKind = "downloaded" | "found" | "episodes" | "remux" | "decided" | "add_failed" | "search_ready" | "download_failed";
 export type NoticeLink = { kind: "title" | "search" | "wait"; id: string };
 export type Notice = {
   id: string;
@@ -43,5 +43,6 @@ export const KIND_LABEL: Record<NoticeKind, string> = {
   remux: "Ремукс",
   decided: "Виріши за мене",
   add_failed: "Не вдалося додати",
+  download_failed: "Скачування зупинилось",
   search_ready: "Пошук готовий",
 };

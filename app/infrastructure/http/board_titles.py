@@ -13,7 +13,13 @@ from pydantic import BaseModel, ConfigDict, Field
 
 from application.board.note import TitleNotes
 from application.board.play import BuildPlay
-from application.board.title import BuildTitle, HistoryItem, Release, TitleCard
+from application.board.title import (
+    BuildTitle,
+    DownloadState,
+    HistoryItem,
+    Release,
+    TitleCard,
+)
 from application.board.wall import BuildWall, WallFilter, WallItem
 from application.ports.notes import TitleNote
 from application.series.unwatch import UnwatchRelease
@@ -85,6 +91,13 @@ class SeriesBody(BaseModel):
     stale: bool  # роздача не оновлюється
 
 
+class ProblemBody(BaseModel):
+    """Чому скачування зупинилось: `error` — qBittorrent повідомив про помилку, `missing` — файли зникли, `stalled` — нема даних понад 30 хв."""
+
+    kind: Literal["error", "missing", "stalled"]
+    reason: str
+
+
 class DownloadBody(BaseModel):
     percent: int  # 0..100; 99 — ще не скачано
     speed: int  # байт/с
@@ -92,6 +105,9 @@ class DownloadBody(BaseModel):
     remux: (
         str | None
     )  # waiting, analyzing, remuxing, deferred, done, clean, skipped, failed
+    problem: (
+        ProblemBody | None
+    )  # `null` — усе гаразд; пауза, черга й перевірка — не проблема
 
 
 class ReleaseBody(BaseModel):
@@ -212,9 +228,20 @@ def _release(release: Release) -> ReleaseBody:
         if release.subtitles is None
         else [_subtitle(t) for t in release.subtitles],
         series=None if release.series is None else SeriesBody(**asdict(release.series)),
-        download=None
-        if release.download is None
-        else DownloadBody(**asdict(release.download)),
+        download=None if release.download is None else _download(release.download),
+    )
+
+
+def _download(download: DownloadState) -> DownloadBody:
+    problem = download.problem
+    return DownloadBody(
+        percent=download.percent,
+        speed=download.speed,
+        eta=download.eta,
+        remux=download.remux,
+        problem=None
+        if problem is None
+        else ProblemBody(kind=problem.value, reason=problem.reason),
     )
 
 
