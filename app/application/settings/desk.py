@@ -81,8 +81,8 @@ def _times_json(times: tuple[time, ...]) -> list[str]:
 
 
 _PARSERS: dict[str, Callable[[str, object], JsonValue]] = {
-    WAIT_TIMES: lambda key, raw: _times_json(parse_times(key, raw)),
-    SERIES_TIMES: lambda key, raw: _times_json(parse_times(key, raw)),
+    WAIT_TIMES: lambda key, raw: _times_json(parse_times(key, raw, unique=True)),
+    SERIES_TIMES: lambda key, raw: _times_json(parse_times(key, raw, unique=True)),
     TIMEZONE: lambda _, raw: parse_timezone(raw),
     REMUX: parse_flag,
     REMUX_DV: parse_flag,

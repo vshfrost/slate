@@ -35,6 +35,7 @@ from application.now.remove import NowClicks, RemoveStream
 from application.now.show import NowList
 from application.one_version import OneVersion
 from application.played.record import RecordPlayback
+from application.ports.account import ServiceProbe
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import (
@@ -86,6 +87,7 @@ from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
 from bootstrap.settings import Settings
 from domain.identity.channel import Channel
+from infrastructure.account.probe import HttpServiceProbe
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.clock import SystemClock
 from infrastructure.concurrency import AsyncioConcurrently
@@ -425,6 +427,8 @@ def build_container(settings: Settings) -> Container:
             downloads=qbittorrent,
             viewing=unit_of_work,
             telegram=_telegram_directory(settings),
+            clock=clock,
+            probes=_service_probes(settings),
         ),
         handle_chat_message=HandleChatMessage(
             start_search=StartSearch(
@@ -738,6 +742,41 @@ def _dependencies(settings: Settings) -> tuple[DependencyProbe, ...]:
 
 def _channel_of(settings: Settings) -> Channel | None:
     return None if settings.chat() is None else Channel.TELEGRAM
+
+
+def _service_probes(settings: Settings) -> dict[str, ServiceProbe | None]:
+    """Проби сервісів для кабінету; без ключа чи пароля сервіс не налаштовано — проби нема."""
+    jellyfin_key = settings.jellyfin_api_key.get_secret_value()
+    prowlarr_key = settings.prowlarr_api_key.get_secret_value()
+    qbit_password = settings.qbit_password.get_secret_value()
+    return {
+        "jellyfin": HttpServiceProbe(
+            app="jellyfin",
+            url=str(settings.jellyfin_url),
+            path="/System/Info",
+            headers={"X-Emby-Token": jellyfin_key},
+        )
+        if jellyfin_key
+        else None,
+        "torrserver": HttpServiceProbe(
+            app="torrserver", url=str(settings.torrserver_url), path="/echo"
+        ),
+        "prowlarr": HttpServiceProbe(
+            app="prowlarr",
+            url=str(settings.prowlarr_url),
+            path="/api/v1/system/status",
+            headers={"X-Api-Key": prowlarr_key},
+        )
+        if prowlarr_key
+        else None,
+        "qbittorrent": HttpServiceProbe(
+            app="qbittorrent",
+            url=str(settings.qbit_url),
+            login=(settings.qbit_user, qbit_password),
+        )
+        if qbit_password
+        else None,
+    }
 
 
 def _telegram_directory(settings: Settings) -> TelegramBotIdentity | None:

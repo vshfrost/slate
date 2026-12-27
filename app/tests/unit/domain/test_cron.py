@@ -1,6 +1,7 @@
 """Cron: останній слот не пізніше за «зараз», з урахуванням часової зони."""
 
 from datetime import UTC, datetime, timedelta, timezone
+from zoneinfo import ZoneInfo
 
 import pytest
 
@@ -82,3 +83,34 @@ def test_feb_29_finds_slot_in_leap_year() -> None:
 def test_invalid_expression_is_rejected(expression: str) -> None:
     with pytest.raises(InvalidValue):
         CronSchedule.parse(expression)
+
+
+KYIV = ZoneInfo("Europe/Kyiv")
+
+
+def test_next_slot_before_todays_slot_is_today() -> None:
+    cron = CronSchedule.parse("0 9 * * *")
+    assert cron.next_slot(utc(2026, 1, 15, 6, 59), PLUS_2) == utc(2026, 1, 15, 7, 0)
+
+
+def test_next_slot_at_slot_moment_is_tomorrow() -> None:
+    cron = CronSchedule.parse("0 9 * * *")
+    assert cron.next_slot(utc(2026, 1, 15, 7, 0), PLUS_2) == utc(2026, 1, 16, 7, 0)
+
+
+def test_next_slot_on_spring_forward_day_keeps_wall_time() -> None:
+    # Київ 2026-03-29 о 03:00 годинник іде на 04:00: 09:00 уже за +03:00, тобто 06:00 UTC, а не 07:00.
+    cron = CronSchedule.parse("0 9 * * *")
+    assert cron.next_slot(utc(2026, 3, 28, 8, 0), KYIV) == utc(2026, 3, 29, 6, 0)
+
+
+def test_next_slot_on_fall_back_day_keeps_wall_time() -> None:
+    # Київ 2026-10-25 о 04:00 годинник іде на 03:00: 09:00 уже за +02:00, тобто 07:00 UTC, а не 06:00.
+    cron = CronSchedule.parse("0 9 * * *")
+    assert cron.next_slot(utc(2026, 10, 24, 7, 0), KYIV) == utc(2026, 10, 25, 7, 0)
+
+
+def test_next_slot_skips_time_that_does_not_exist() -> None:
+    # 03:30 у Києві 2026-03-29 нема; наступний слот — 03:30 за +03:00 наступного дня (00:30 UTC).
+    cron = CronSchedule.parse("30 3 * * *")
+    assert cron.next_slot(utc(2026, 3, 28, 1, 30), KYIV) == utc(2026, 3, 30, 0, 30)
