@@ -95,6 +95,14 @@
     Тоді метрик диска й мережі про апку "jellyfin" нема
     І метрика slate_app_disk_read_bytes_total{app="torrserver"} дорівнює 1048576
 
+  Сценарій: systemd віддає [no data] — рядків мережі нема, а не 0; решта метрик апки на місці
+    Дано служба "postgresql@17-main.service" прочитала з диска 1 МБ, а мережу systemd віддає як [no data]
+    Коли запитують "/metrics"
+    Тоді метрики slate_app_network_receive_bytes_total про апку "postgres" нема
+    І метрики slate_app_network_transmit_bytes_total про апку "postgres" нема
+    І метрика slate_app_disk_read_bytes_total{app="postgres"} дорівнює 1048576
+    І метрика slate_app_up{app="postgres"} дорівнює 1
+
   Сценарій: Служба зупинена — диска й мережі про неї нема
     Дано служба "jellyfin.service" увімкнена, але не працює
     І служба "torrserver.service" прочитала з диска 1 МБ і записала 2 МБ
