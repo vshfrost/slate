@@ -9,14 +9,15 @@
   background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
   outline: none;
 }
-/* Картка фільму: постер ліворуч, праворуч угорі (2/3) дані й дії, унизу (1/3) вкладки. Вертикально вкладки йдуть під постером
+/* Картка: постер ліворуч, праворуч дві окремі панелі (2/3 і 1/3) з проміжком 5 px. Вертикально вкладки йдуть під постером
    на всю ширину (docs/web-board, «Картка фільму»). */
 .title-grid {
   --poster: min(48vw, calc((100dvh - 10px) * 2 / 3));
+  --pad: clamp(20px, 2.25vw, 40px);
   display: grid;
   grid-template-columns: var(--poster) minmax(0, 1fr);
   grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
-  column-gap: 32px;
+  gap: 5px;
   height: 100dvh;
   padding: 5px;
 }
@@ -28,26 +29,138 @@
   object-fit: cover;
   border-radius: var(--radius-panel);
 }
-.title-main {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 56px 32px 12px 0;
-}
+.title-main,
 .title-tabs {
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
-  padding-right: 32px;
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  padding: var(--pad);
+  scrollbar-width: thin;
+}
+/* Верхня панель: дані угорі, дії притиснуті до низу. Початок під рядком клавіш «TMDB» і «esc», що лежать під меню. */
+.title-main {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: clamp(14px, 2.2dvh, 28px);
+  padding-top: calc(var(--edge) + var(--key) + var(--gap) - 5px);
+}
+.title-top {
+  /* Не під клавішами «TMDB» і «esc» угорі праворуч. */
+  padding-right: calc(2 * var(--btn, 52px) + var(--gap) + var(--edge));
+}
+.title-bottom {
+  display: grid;
+  gap: clamp(10px, 1.6dvh, 18px);
+}
+.title-tmdb {
+  position: fixed;
+  top: calc(var(--edge) + var(--key) + var(--gap));
+  right: calc(var(--edge) + 52px + var(--gap));
+  z-index: 3;
+  width: 52px;
+  padding: 0;
+  font-size: 12px;
+}
+.title-kind {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 4px 12px;
+  min-height: 24px;
+  color: var(--color-accent);
+  font-size: 11px;
+}
+.title-meta {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 14px;
+  margin-top: 4px;
+  color: var(--color-muted);
+  font-size: 13px;
 }
 .title-name {
   display: -webkit-box;
   -webkit-box-orient: vertical;
   -webkit-line-clamp: 3;
   overflow: hidden;
-  margin-top: 8px;
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
-  line-height: 1.15;
+  margin: 8px 0 10px;
+  font-size: clamp(34px, min(3.9vw, 6.1vh), 72px);
+  line-height: 1.13;
+  letter-spacing: -0.035em;
+  overflow-wrap: anywhere;
+}
+.title-story {
+  max-width: 60ch;
+  color: #ceced2;
+  font-size: clamp(16px, min(1.42vw, 2.6vh), 25px);
+  line-height: 1.32;
+}
+.title-version {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  color: #c3becf;
+  font-size: 15px;
+}
+.title-version > span + span::before {
+  content: "·";
+  margin-right: 12px;
+  color: var(--color-muted);
+}
+.title-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.title-seasons {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--gap);
+}
+.title-label {
+  margin-right: 6px;
+  color: var(--color-muted);
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.055em;
+}
+/* Клавіша-значок 52×52: номер сезону, дзвін, кошик. */
+.title-key {
+  width: 52px;
+  padding: 0;
+}
+.title-status {
+  display: grid;
+  gap: 8px;
+  padding-block: 8px;
+  border-block: 1px solid #ffffff1c;
+}
+/* «Файл»: дві колонки, підпис 13 px над значенням 16 px. */
+.title-file {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 0 32px;
+  margin: 0;
+}
+.title-file > div {
+  border-top: 1px solid #ffffff17;
+  padding: 12px 0;
+}
+.title-file dt {
+  margin-bottom: 5px;
+  color: #ada9b8;
+  font-size: 13px;
+}
+.title-file dd {
+  margin: 0;
+  font-size: 16px;
+  line-height: 1.32;
   overflow-wrap: anywhere;
 }
 @media (orientation: portrait) {
@@ -61,12 +174,11 @@
     grid-row: 1;
   }
   .title-main {
+    align-self: stretch;
     overflow: visible;
-    padding-right: 24px;
   }
   .title-tabs {
     grid-column: 1 / -1;
     overflow: visible;
-    padding: 16px 24px 32px 16px;
   }
 }

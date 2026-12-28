@@ -73,25 +73,30 @@ export function SeasonStatus({ release, onChanged }: { release: Release; onChang
   const blocked = !series.watching && !series.can_watch ? (series.reason === null ? WHY_OTHER : (WHY[series.reason] ?? WHY_OTHER)) : null;
 
   return (
-    <section aria-label="Серії сезону" className="mt-4 grid gap-2">
+    <section aria-label="Серії сезону" className="title-status">
       <div className="flex flex-wrap items-center gap-x-4 gap-y-2">
         <Count series={series} />
         {series.new > 0 && <span>{`Нових серій: ${String(series.new)}`}</span>}
         {series.stale && <span className="text-muted">Роздача застаріла: давно не оновлювалась</span>}
-        {series.watching ? (
-          <Button variant="ghost" aria-label="Припинити стеження" title="Припинити стеження" onClick={() => { setAsking(true); }}>
-            <Icon name="bell-ringing" size={21} />
-          </Button>
-        ) : (
-          !complete && (
-            <Button variant="primary" disabled={!series.can_watch || busy} aria-describedby={blocked === null ? undefined : why} onClick={() => { change(true); }}>
-              <span className="inline-flex items-center gap-2"><Icon name="bell" size={18} />Стежити</span>
-            </Button>
-          )
-        )}
+        <div className="ml-auto flex flex-wrap items-center justify-end gap-x-3 gap-y-2">
+          {series.watching ? (
+            <>
+              <span className="text-accent">Стежимо</span>
+              {series.paused ? <span className="text-muted">Перевірки призупинено</span> : <NextCheck />}
+              <Button variant="ghost" className="title-key text-accent" aria-label="Припинити стеження" title="Припинити стеження" onClick={() => { setAsking(true); }}>
+                <Icon name="bell-ringing" size={21} />
+              </Button>
+            </>
+          ) : (
+            !complete && (
+              <Button variant="primary" disabled={!series.can_watch || busy} aria-describedby={blocked === null ? undefined : why} onClick={() => { change(true); }}>
+                <span className="inline-flex items-center gap-2"><Icon name="bell" size={18} />Стежити</span>
+              </Button>
+            )
+          )}
+        </div>
       </div>
       {blocked !== null && !complete && <small id={why} className="text-muted">{blocked}</small>}
-      {series.watching && (series.paused ? <span className="text-muted">Перевірки призупинено</span> : <NextCheck />)}
       {!asking && error !== null && <p role="alert" className="text-danger">{error}</p>}
       {asking && (
         <Window title="Припинити стеження?" onClose={close}>

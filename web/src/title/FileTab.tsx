@@ -18,13 +18,14 @@ function List<T>({ items, line }: { items: T[] | null; line: (item: T) => string
   );
 }
 
+// Дві колонки: підпис 13 px над значенням 16 px.
 function Rows({ rows }: { rows: [string, ReactNode][] }) {
   return (
-    <dl className="grid grid-cols-[minmax(9rem,max-content)_minmax(0,1fr)] gap-x-6 gap-y-3">
+    <dl className="title-file">
       {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted">{label}</dt>
-          <dd className="break-words">{value}</dd>
+        <div key={label}>
+          <dt>{label}</dt>
+          <dd>{value}</dd>
         </div>
       ))}
     </dl>

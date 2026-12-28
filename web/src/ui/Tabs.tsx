@@ -1,7 +1,8 @@
 import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 // Вкладки з клавіатури: стрілки, Home і End; у фокусі лише вибрана вкладка (roving tabindex).
-export function Tabs({ label, tabs }: { label: string; tabs: { id: string; label: string; content: ReactNode }[] }) {
+// `trailing` — дія в тому самому рядку праворуч (не вкладка).
+export function Tabs({ label, tabs, trailing }: { label: string; tabs: { id: string; label: string; content: ReactNode }[]; trailing?: ReactNode }) {
   const base = useId();
   const [selected, setSelected] = useState(0);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
@@ -27,8 +28,8 @@ export function Tabs({ label, tabs }: { label: string; tabs: { id: string; label
 
   const current = tabs[selected];
   return (
-    <div>
-      <div role="tablist" aria-label={label} onKeyDown={onKey} className="flex flex-wrap gap-2">
+    <div className="tabs">
+      <div role="tablist" aria-label={label} onKeyDown={onKey} className="tabs-list">
         {tabs.map((tab, index) => (
           <button key={tab.id} ref={(node) => { refs.current[index] = node; }} type="button" role="tab"
             id={`${base}-${tab.id}`} aria-selected={index === selected} aria-controls={`${base}-panel`}
@@ -39,10 +40,12 @@ export function Tabs({ label, tabs }: { label: string; tabs: { id: string; label
         ))}
       </div>
       {current !== undefined && (
-        <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-${current.id}`} tabIndex={0} className="pt-4">
+        <div role="tabpanel" id={`${base}-panel`} aria-labelledby={`${base}-${current.id}`} tabIndex={0} className="tabs-panel">
           {current.content}
         </div>
       )}
+      {/* Після панелі в порядку Tab, але в рядку вкладок праворуч. */}
+      {trailing !== undefined && <div className="tabs-trailing">{trailing}</div>}
     </div>
   );
 }

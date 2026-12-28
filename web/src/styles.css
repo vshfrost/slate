@@ -220,8 +220,8 @@ kbd {
   view-transition-name: title-poster;
 }
 ::view-transition-group(title-poster) {
-  animation-duration: 650ms;
-  animation-timing-function: cubic-bezier(0.19, 0.85, 0.22, 1);
+  animation-duration: 520ms;
+  animation-timing-function: cubic-bezier(0.22, 0.72, 0.15, 1);
 }
 ::view-transition-old(title-poster),
 ::view-transition-new(title-poster) {
@@ -230,7 +230,28 @@ kbd {
 }
 ::view-transition-old(root),
 ::view-transition-new(root) {
-  animation-duration: 650ms;
+  animation-duration: 520ms;
+}
+
+/* Вкладки: ряд клавіш і необов'язкова дія праворуч (`trailing`); дія в DOM після панелі, щоб Tab з вкладки йшов у панель. */
+.tabs {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-areas: "list trailing" "panel panel";
+  gap: 0 8px;
+}
+.tabs-list {
+  grid-area: list;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+.tabs-trailing {
+  grid-area: trailing;
+}
+.tabs-panel {
+  grid-area: panel;
+  padding-top: 16px;
 }
 
 /* Кнопка — скляна клавіша: 52 px, радіус 23% висоти, ті самі скло й тіні, що в меню. Головна дія — фіолетове скло. */
