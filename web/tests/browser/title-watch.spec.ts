@@ -234,7 +234,9 @@ test.describe("стеження: клавіатура й розкладка", ()
     test(`${size.name}: зі стеженням, часом, позначкою й поясненням — без горизонтального прокручування`, async ({ page }) => {
       await page.setViewportSize({ width: size.width, height: size.height });
       await mockAccount(page, { next_checks: { waitlist: NEXT, series: NEXT } });
-      await openTitle(page, tvCard([season(1, { have: 6, total: 8, watching: true, can_watch: false, stale: true, new: 2 }), season(2, { can_watch: false, reason: "own_torrent" })]));
+      const watched = season(1, { have: 6, total: 8, watching: true, can_watch: false, stale: true, new: 2 });
+      // Сезон 1 дивилися останнім: відкрито його, а сезон 2 з поясненням — після перемикання.
+      await openTitle(page, tvCard([watched, season(2, { can_watch: false, reason: "own_torrent" })], { last_played: { at: "2026-03-02T12:00:00Z", season: 1, episode: 2 } }));
       await expect(exact(page, "Наступна перевірка 29.12 о 09:00")).toBeVisible();
       let spill = await overflow(page);
       expect(spill.page).toBeLessThanOrEqual(0);
