@@ -17,7 +17,7 @@ test.describe("вікно", () => {
   // Питання «Незбережені зміни» над конструктором умов: «Закрити» (у заголовку), «Залишитися» першою, «Зберегти» останньою.
   async function openQuestion(page: Page) {
     await openBuilder(page, [entry()]);
-    await builder(page).getByRole("checkbox", { name: "720p", exact: true }).check();
+    await builder(page).getByRole("group", { name: "Роздільність", exact: true }).getByRole("button", { name: "720p", exact: true }).click();
     await builder(page).getByRole("button", { name: "Закрити", exact: true }).click();
     const dialog = page.getByRole("dialog", { name: "Незбережені зміни" });
     const control = (name: string) => dialog.getByRole("button", { name, exact: true });
