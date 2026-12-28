@@ -40,6 +40,10 @@ class WaitlistRow(Base):
     # NULL — записано до появи авторів.
     user_id: Mapped[UUID | None]
     poster: Mapped[str | None] = mapped_column(Text)
+    # Умови очікування запису: `resolutions`, `ranges`, `sources`, `languages`, `auto_add`.
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Лічильник правок умов і сезону: правка зі старою версією — конфлікт.
+    version: Mapped[int] = mapped_column(server_default="0")
 
 
 class WaitlistAddedRow(Base):

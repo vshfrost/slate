@@ -14,6 +14,7 @@ export const entry = (patch: Partial<WaitItem> = {}): WaitItem => ({
   kind: "movie",
   poster: "/board/waitlist/w1/poster",
   added_at: "2026-01-02T10:00:00Z",
+  state: "waiting",
   ...patch,
 });
 

@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.waitlist import Offer, WaitEntry
 from domain.identity.ids import UserId
+from domain.waitlist.conditions import Conditions
 from infrastructure.db.search.codec import RecordHead, record_data, restore_record
 from infrastructure.db.waitlist.tables import WaitlistAddedRow, WaitlistRow
 
@@ -38,6 +39,8 @@ class SqlAlchemyWaitlistRepository:
                 offer=_offer(entry),
                 user_id=None if entry.user_id is None else entry.user_id.value,
                 poster=entry.poster,
+                conditions=_conditions_json(entry.conditions),
+                version=entry.version,
             )
             .on_conflict_do_nothing()
             .returning(WaitlistRow.id)
@@ -69,6 +72,20 @@ class SqlAlchemyWaitlistRepository:
             )
         )
 
+    async def change(self, entry: WaitEntry) -> None:
+        await self._session.execute(
+            update(WaitlistRow)
+            .where(WaitlistRow.id == entry.id)
+            .values(
+                conditions=_conditions_json(entry.conditions),
+                version=entry.version,
+                season=entry.season,
+                qualities=_qualities(entry),
+                checking=entry.checking,
+                offer=_offer(entry),
+            )
+        )
+
     async def remove(self, entry_id: UUID) -> None:
         await self._session.execute(
             delete(WaitlistRow).where(WaitlistRow.id == entry_id)
@@ -80,6 +97,26 @@ class SqlAlchemyWaitlistRepository:
             .values(kind=entry.kind, tmdb_id=entry.tmdb_id)
             .on_conflict_do_nothing()
         )
+
+
+def _conditions_json(conditions: Conditions) -> dict[str, Any]:
+    return {
+        "resolutions": list(conditions.resolutions),
+        "ranges": list(conditions.ranges),
+        "sources": list(conditions.sources),
+        "languages": list(conditions.languages),
+        "auto_add": conditions.auto_add,
+    }
+
+
+def _conditions(data: dict[str, Any]) -> Conditions:
+    return Conditions(
+        resolutions=tuple(data["resolutions"]),
+        ranges=tuple(data["ranges"]),
+        sources=tuple(data["sources"]),
+        languages=tuple(data["languages"]),
+        auto_add=bool(data["auto_add"]),
+    )
 
 
 def _notified(entry: WaitEntry) -> list[int] | None:
@@ -139,6 +176,8 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         added_at=row.added_at,
         user_id=None if row.user_id is None else UserId(row.user_id),
         poster=row.poster,
+        conditions=_conditions(row.conditions),
+        version=row.version,
         notified=None if row.notified is None else tuple(row.notified),
         qualities={
             language: tuple(key) for language, key in (row.qualities or {}).items()

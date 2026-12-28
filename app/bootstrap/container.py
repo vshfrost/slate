@@ -357,6 +357,7 @@ def build_container(settings: Settings) -> Container:
         messenger=messenger,
         clock=clock,
         ids=UuidGenerator(),
+        settings=settings_desk,
     )
     search_space = SpaceLeft(
         viewing=unit_of_work, downloads=qbittorrent, profile=profile
@@ -656,6 +657,7 @@ def build_container(settings: Settings) -> Container:
             clicks=wait_clicks,
             listing=waitlist,
             posters=posters,
+            settings=settings_desk,
         ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
