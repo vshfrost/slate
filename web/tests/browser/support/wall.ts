@@ -3,7 +3,11 @@ import type { Locator, Page } from "@playwright/test";
 import type { WallItem, WallPage } from "../../../src/api";
 import { mockGet, type Reply, type Responder } from "./test";
 
-export const item = (n: number, patch: Partial<WallItem> = {}): WallItem => ({
+// Поля стану стіни (SL-182): API їх віддає, а тип борди ще без них — доповнює код.
+type WallState = { unopened: boolean; new_episodes: boolean; problem: { kind: "error" | "missing" | "stalled"; reason: string } | null };
+export type StateItem = WallItem & WallState;
+
+export const item = (n: number, patch: Partial<StateItem> = {}): StateItem => ({
   id: `w${String(n)}`,
   title: `Тайтл ${String(n)}`,
   year: 2020,
@@ -13,6 +17,9 @@ export const item = (n: number, patch: Partial<WallItem> = {}): WallItem => ({
   watched: false,
   found: false,
   wishlist: false,
+  unopened: false,
+  new_episodes: false,
+  problem: null,
   ...patch,
 });
 
