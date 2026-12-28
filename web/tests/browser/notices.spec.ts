@@ -201,7 +201,7 @@ test.describe("дзвіночок: дії сповіщень листа", () => 
     const dialog = await openBell(page, "Сповіщення, нових: 2");
     await expect(dialog.getByRole("button", { name: "Додати", exact: true })).toBeVisible();
     await expect(dialog.getByRole("button", { name: "Ще чекаємо", exact: true })).toBeVisible();
-    await expect(dialog.getByRole("button")).toHaveCount(4); // дві дії, саме сповіщення й «Закрити»
+    await expect(dialog.getByRole("button")).toHaveCount(6); // дві дії, сповіщення, «Прибрати» двічі й «Закрити сповіщення»
   });
 
   test("натискання шле дію, показує відповідь, а закрите питання лишається без кнопок", async ({ page }) => {
