@@ -6,6 +6,7 @@
 from infrastructure.db.base import Base
 from infrastructure.db.board import tables as _board_tables  # noqa: F401
 from infrastructure.db.chat_messages import tables as _chat_tables  # noqa: F401
+from infrastructure.db.dots import tables as _dots_tables  # noqa: F401
 from infrastructure.db.identity import tables as _identity_tables  # noqa: F401
 from infrastructure.db.jobs.tables import JobRow
 from infrastructure.db.notes import tables as _notes_tables  # noqa: F401

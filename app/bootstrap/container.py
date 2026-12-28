@@ -27,6 +27,7 @@ from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
+from application.dots.sync import SyncPosterDots
 from application.download.add import DownloadRelease
 from application.download.remove import DownloadClicks, RemoveDownload
 from application.download.space import SpaceLeft
@@ -106,7 +107,9 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
+from infrastructure.media.jellyfin_images import JellyfinImages
 from infrastructure.media.jellyfin_playback import JellyfinPlayback
+from infrastructure.media.poster_dot import PillowPosterDot
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
@@ -176,6 +179,7 @@ class Container:
     follow_series: FollowSeries
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
+    poster_dots: SyncPosterDots
     work_poster: WorkPoster
     board_wall: BuildWall
     board_title: BuildTitle
@@ -668,6 +672,20 @@ def build_container(settings: Settings) -> Container:
             posters=posters,
         ),
         work_poster=WorkPoster(uow=unit_of_work),
+        poster_dots=SyncPosterDots(
+            uow=unit_of_work,
+            wall=board_wall,
+            playback=JellyfinPlayback(
+                base_url=str(settings.jellyfin_url),
+                api_key=settings.jellyfin_api_key.get_secret_value(),
+            ),
+            images=JellyfinImages(
+                base_url=str(settings.jellyfin_url),
+                api_key=settings.jellyfin_api_key.get_secret_value(),
+            ),
+            drawer=PillowPosterDot(),
+            clock=clock,
+        ),
         board_wall=board_wall,
         board_title=board_title,
         board_play=BuildPlay(

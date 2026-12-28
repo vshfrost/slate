@@ -81,6 +81,7 @@ class Entry:
     # Додавання, після яких картку ще не відкривали: з Telegram і будь-яке.
     unopened_telegram: bool = False
     unopened_any: bool = False
+    unopened_since: datetime | None = None  # коли додано найновіше з них
 
     def take(self, addition: WallAddition) -> None:
         """Додавання тайтла: роздача, дата останнього додавання й чи відкривали картку після нього."""
@@ -88,6 +89,9 @@ class Entry:
         self.added_at = max(self.added_at or addition.added_at, addition.added_at)
         if not addition.opened:
             self.unopened_any = True
+            self.unopened_since = max(
+                self.unopened_since or addition.added_at, addition.added_at
+            )
             self.unopened_telegram |= addition.channel == Channel.TELEGRAM.value
 
     @property
