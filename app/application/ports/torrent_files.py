@@ -8,6 +8,8 @@ from uuid import UUID
 
 from application.ports.media import TitleMatch
 from application.ports.unit_of_work import UnitOfWork
+from application.ports.viewing import ViewingRepository
+from application.ports.works import WorksRepository
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts
 from domain.releases.library import TorrentFile
@@ -79,3 +81,9 @@ class TorrentFileRepository(Protocol):
 class TorrentFileUnitOfWork(UnitOfWork, Protocol):
     @property
     def torrent_files(self) -> TorrentFileRepository: ...
+
+    @property
+    def viewing(self) -> ViewingRepository: ...
+
+    @property
+    def works(self) -> WorksRepository: ...

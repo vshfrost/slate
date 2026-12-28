@@ -148,14 +148,14 @@ class TorrentFileDesk:
             unique_key=f"{TORRENT_FILE_CLEAN_JOB}:{key}:created",
             run_at=now + TORRENT_FILE_TTL,
         )
-        return view_of(record)
+        return await self._present(record)
 
     async def get(self, record_id: UUID) -> TorrentFileView:
         async with self.uow() as tx:
             record = await tx.torrent_files.get(record_id)
         if record is None:
             raise NotFound(_NOT_FOUND)
-        return view_of(record)
+        return await self._present(record)
 
     async def works(self, record_id: UUID, query: str) -> tuple[TitleMatch, ...]:
         """Твори з каталогу за назвою; з них людина вибирає (`pick`). Каталог мовчить — порожньо."""
@@ -196,7 +196,7 @@ class TorrentFileDesk:
             record = replace(record, match=chosen, doubt=False)
             await tx.torrent_files.save(record)
             await tx.commit()
-        return view_of(record)
+        return await self._present(record)
 
     async def choose(self, record_id: UUID, action: str) -> TorrentFileView:
         """`stream` і `download` додають одразу й зупиняють замір; `auto` — додати за порадою після заміру."""
@@ -219,7 +219,7 @@ class TorrentFileDesk:
             # Замір уже скінчився: додати за порадою треба зараз, задачі не буде.
             await self.starter.decide_if_asked(record_id)
             return await self.get(record_id)
-        return view_of(record)
+        return await self._present(record)
 
     async def _propose(
         self, name: str
@@ -238,10 +238,41 @@ class TorrentFileDesk:
         return None, bool(found), tuple(found[:OPTIONS])
 
     async def _fits(self, size: int) -> bool:
-        if size > (await self.profile.current()).limit_bytes:
-            return False
+        return await self._short(size) is None
+
+    async def _short(self, size: int) -> int | None:
+        """Скільки байт бракує для скачування: понад ліміт з налаштувань чи понад вільне місце; `None` — вміщається."""
+        lacking = size - (await self.profile.current()).limit_bytes
         try:
             free = await self.downloads.free_space()
         except TorrentsUnavailable:
-            return True
-        return free is None or size <= free
+            free = None
+        if free is not None:
+            lacking = max(lacking, size - free)
+        return lacking if lacking > 0 else None
+
+    async def _present(self, record: TorrentFileRecord) -> TorrentFileView:
+        """Відповідь для борди: збережене й те, що рахується при читанні (місце, колекція)."""
+        card, replaces = await self._collection(record)
+        return replace(
+            view_of(record),
+            short=None if record.fits else await self._short(record.size),
+            card=card,
+            replaces=replaces,
+        )
+
+    async def _collection(self, record: TorrentFileRecord) -> tuple[str | None, bool]:
+        """(картка тайтла, заміна): картка — коли саме ця роздача вже в колекції; заміна — коли в твору є інша активна."""
+        match = record.match
+        if match is None:
+            return None, False
+        async with self.uow() as tx:
+            hashes = await tx.viewing.hashes_of_work(
+                kind=match.kind, tmdb_id=match.tmdb_id
+            )
+            work = await tx.works.by_tmdb(match.kind, match.tmdb_id)
+        owned = await self.owned.snapshot()
+        active = {h for h in hashes if owned.label(h)}
+        if record.info_hash in active:
+            return (None if work is None else str(work.id)), False
+        return None, bool(active)

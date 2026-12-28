@@ -55,6 +55,9 @@ def _body(view: TorrentFileView) -> dict[str, Any]:
         "choice": None if view.choice is None else view.choice.value,
         "auto": view.auto,
         "note": view.note or None,
+        "short": view.short,
+        "card": view.card,
+        "replaces": view.replaces,
     }
 
 
