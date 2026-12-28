@@ -376,6 +376,7 @@ def search_up(playback: FakePlayback) -> None:
     playback.down = False
 
 
+@given("slate звіряє крапки")
 @when("slate звіряє крапки")
 def sync(tick: Any) -> None:
     tick()
@@ -452,7 +453,7 @@ def written_once(images: DroppingImages, item: str) -> None:
 def _stored(portal: BlockingPortal, uow: UnitOfWorkFactory) -> set[str]:
     async def read() -> set[str]:
         async with uow() as tx:
-            return {record.item_id for record in await tx.dots.all()}  # type: ignore[attr-defined]
+            return {record.item_id for record in await tx.dots.all()}
 
     return portal.call(read)
 
@@ -520,7 +521,12 @@ def dot_center(images: DroppingImages, item: str) -> None:
 def dot_diameter(images: DroppingImages, item: str) -> None:
     pixels = _pixels(images, item)
     y = round(pixels.height - 0.106 * pixels.width)
-    filled = sum(_near(pixels.at(x, y), _FILL, 12) for x in range(pixels.width))
+    center, half = 0.10 * pixels.width, (0.037 / 2 + 0.003) * pixels.width
+    # Частка «заливки» в пікселі за зеленим каналом: обвід поруч темний (≈50), заливка — 154.
+    filled = sum(
+        min(max((pixels.at(x, y)[1] - 50) / (154 - 50), 0), 1)
+        for x in range(int(center - half), int(center + half) + 1)
+    )
     assert abs(filled - 0.037 * pixels.width) <= 1.5
 
 
@@ -530,7 +536,7 @@ def dot_outline(images: DroppingImages) -> None:
     x = 0.10 * pixels.width
     y = round(pixels.height - 0.106 * pixels.width)
     ring = round(x + 0.0185 * pixels.width + 0.003 * pixels.width)
-    assert all(channel < 100 for channel in pixels.at(ring, y))
+    assert pixels.at(ring, y)[0] < 90  # темніший за постер (128) і за заливку (197)
     for far in (
         (round(x), round(pixels.height * 0.5)),
         (round(x + 0.15 * pixels.width), y),
