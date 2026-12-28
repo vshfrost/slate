@@ -150,11 +150,23 @@ class ReleaseBody(BaseModel):
     download: DownloadBody | None  # скачування slate у qBittorrent; `null` — нема
 
 
+class HistoryReleaseBody(BaseModel):
+    """Роздача, яку додали записом; `null` — невідомо."""
+
+    name: str | None  # назва на трекері
+    quality: str | None
+    size: int | None  # байт
+    tracker: str | None
+    seeders: int | None  # на мить цього додавання
+    audio_languages: list[str] | None
+
+
 class HistoryBody(BaseModel):
     at: datetime
     who: str | None
     channel: str | None  # board, telegram; у старих записах — notificator
     method: Literal["stream", "download"]
+    release: HistoryReleaseBody | None  # `null` — про роздачу нічого не відомо
 
 
 class LastPlayedBody(BaseModel):
@@ -285,8 +297,13 @@ def _download(download: DownloadState) -> DownloadBody:
 
 
 def _history(item: HistoryItem) -> HistoryBody:
+    release = item.release
     return HistoryBody(
-        at=item.at, who=item.who, channel=item.channel, method=item.method
+        at=item.at,
+        who=item.who,
+        channel=item.channel,
+        method=item.method,
+        release=None if release is None else HistoryReleaseBody(**asdict(release)),
     )
 
 

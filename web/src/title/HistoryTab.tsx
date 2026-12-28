@@ -2,7 +2,7 @@ import { useState } from "react";
 
 import { Button } from "../ui/Button";
 import * as fmt from "./format";
-import type { PlayGroup, PlayView, TitleCard } from "./types";
+import type { HistoryRelease, PlayGroup, PlayView, TitleCard } from "./types";
 
 const NOTES = {
   outside: "Додано поза slate: історії додавань нема.",
@@ -21,7 +21,19 @@ const viewLine = (view: PlayView): string => {
   return `${when} · сезон ${String(view.season)}${view.episode === null ? "" : `, серія ${String(view.episode)}`}`;
 };
 
-// Коли, хто, звідки й яким способом додав тайтл; перегляди за версіями. Додане поза slate чи лише переглянуте каже про це.
+// Відомі дані роздачі одним рядком; невідоме пропущено.
+const releaseFacts = (release: HistoryRelease): string =>
+  [
+    release.quality,
+    release.size === null ? null : fmt.size(release.size),
+    release.tracker,
+    release.seeders === null ? null : `сіди: ${String(release.seeders)}`,
+    release.audio_languages === null ? null : `мови: ${release.audio_languages.join(", ")}`,
+  ]
+    .filter((part) => part !== null)
+    .join(" · ");
+
+// Коли, хто, звідки й яким способом додав тайтл і яку роздачу; перегляди за версіями. Додане поза slate чи лише переглянуте каже про це.
 export function HistoryTab({ card }: { card: TitleCard }) {
   return (
     <div className="grid gap-6">
@@ -47,16 +59,24 @@ function Additions({ card }: { card: TitleCard }) {
           <th scope="col" className="py-2 font-[450]">Спосіб</th>
         </tr>
       </thead>
-      <tbody>
-        {card.history.map((item, index) => (
-          <tr key={index} className="border-t border-line">
+      {card.history.map((item, index) => (
+        <tbody key={index} className="border-t border-line">
+          <tr>
             <td className="py-2"><time dateTime={item.at}>{fmt.moment(item.at)}</time></td>
             <td className="py-2">{item.who ?? fmt.UNKNOWN}</td>
             <td className="py-2">{fmt.channel(item.channel)}</td>
             <td className="py-2">{item.method === "download" ? "Скачування" : "Стрім"}</td>
           </tr>
-        ))}
-      </tbody>
+          {item.release != null && (
+            <tr>
+              <td colSpan={4} className="pb-3 [overflow-wrap:anywhere]">
+                {item.release.name !== null && <div>{item.release.name}</div>}
+                <div className="text-muted">{releaseFacts(item.release)}</div>
+              </td>
+            </tr>
+          )}
+        </tbody>
+      ))}
     </table>
   );
 }
