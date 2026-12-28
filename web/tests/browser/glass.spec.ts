@@ -29,7 +29,8 @@ const px = (value: string): number => Number.parseFloat(value);
 
 const menuKey = (page: Page) => page.getByRole("navigation", { name: "Меню" }).locator("a, button").first();
 const erase = (page: Page) => page.getByRole("button", { name: "Стерти", exact: true });
-const play = (page: Page) => page.getByRole("link", { name: "Відтворити", exact: true }).or(page.getByRole("button", { name: "Відтворити", exact: true })).first();
+// Посилання з'являється, коли сервер відповів, що тайтл готовий до відтворення; до цього «Відтворити» — інший елемент.
+const play = (page: Page) => page.getByRole("link", { name: "Відтворити", exact: true });
 const tab = (page: Page, name: string) => page.getByRole("tab", { name, exact: true });
 const resolutions = (page: Page) => builder(page).getByRole("group", { name: "Роздільність", exact: true });
 
@@ -53,8 +54,9 @@ test.describe("кнопка", () => {
 
   test("головна дія — та сама клавіша з фіолетовим склом #602bbb ≈61%, межа #b08bf3 ≈50%, без градієнта", async ({ page }) => {
     await openTitle(page, cardOf({ available: true }));
-    const main = await style(play(page), ["height", "border-top-left-radius", "background-color", "border-top-color", "background-image", "backdrop-filter"]);
-    within(px(main["height"] ?? ""), 52);
+    await expect(play(page)).toBeVisible();
+    const main = await style(play(page), ["border-top-left-radius", "background-color", "border-top-color", "background-image", "backdrop-filter"]);
+    within((await play(page).boundingBox())?.height, 52);
     within(px(main["border-top-left-radius"] ?? ""), 52 * 0.23, 1);
     near(main["background-color"] ?? "", [96, 43, 187, 0.61]);
     near(main["border-top-color"] ?? "", [176, 139, 243, 0.5]);
@@ -100,7 +102,7 @@ test.describe("вибраний варіант і вкладка", () => {
     await tab(page, "Нотатка").focus();
     await page.keyboard.press("ArrowRight");
     await expect(tab(page, "Файл")).toBeFocused();
-    near((await style(tab(page, "Файл"), ["background-color"]))["background-color"] ?? "", SELECTED_BG);
+    await expect(tab(page, "Файл")).toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
     await page.keyboard.press("End");
     await expect(tab(page, "Історія")).toBeFocused();
     await page.keyboard.press("Home");
@@ -121,7 +123,7 @@ test.describe("вибраний варіант і вкладка", () => {
     expect((await style(off, ["background-color"]))["background-color"]).not.toBe(pressed["background-color"]);
     await off.click();
     await expect(off).toHaveAttribute("aria-pressed", "true");
-    near((await style(off, ["background-color"]))["background-color"] ?? "", SELECTED_BG);
+    await expect(off).toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
   });
 });
 
@@ -169,8 +171,9 @@ test.describe("перемикач", () => {
     const look = await style(toggle, ["appearance", "backdrop-filter", "border-top-left-radius"]);
     expect(look["appearance"]).toBe("none");
     expect(look["backdrop-filter"]).toContain("blur(16px)");
-    const label = await toggle.locator("xpath=ancestor::label[1]").boundingBox();
-    expect(label?.height).toBeGreaterThanOrEqual(44);
+    // Вікно ще з'являється (масштаб 0,98 → 1): розмір міряємо, коли анімація скінчилась.
+    const label = toggle.locator("xpath=ancestor::label[1]");
+    await expect.poll(async () => (await label.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await toggle.click();
     await expect(toggle).not.toBeChecked();
     await toggle.press("Space");
@@ -180,9 +183,9 @@ test.describe("перемикач", () => {
   test("увімкнений повзунок фіолетовий, як вибрана клавіша", async ({ page }) => {
     await openBuilder(page, [entry()]);
     const toggle = builder(page).getByRole("switch", { name: "Автододавання" });
-    near((await style(toggle, ["background-color"]))["background-color"] ?? "", SELECTED_BG);
+    await expect(toggle).toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
     await toggle.click();
-    expect((await style(toggle, ["background-color"]))["background-color"]).not.toBe(`rgba(88, 32, 185, 0.65)`);
+    await expect(toggle).not.toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
   });
 });
 
@@ -211,5 +214,53 @@ test.describe("світла тема системи", () => {
     expect(await style(builder(page), props)).toEqual(dark);
     expect(await style(save, ["color", "background-color", "border-top-color"])).toEqual(darkSave);
     near(dark["color"] ?? "", [242, 242, 244, 1]);
+  });
+});
+
+// Захист: це виконувалось і до змін, але нові клавіші, поля й вікна мають його зберегти.
+const SIZES = [
+  [834, 1194],
+  [1194, 834],
+  [1440, 900],
+  [2560, 1440],
+] as const;
+
+test.describe("розміри екрана", () => {
+  for (const [width, height] of SIZES) {
+    test(`${String(width)}×${String(height)}: без горизонтального прокручування, текст на клавішах не обрізано`, async ({ page }) => {
+      await page.setViewportSize({ width, height });
+      await openBuilder(page, [entry()]);
+      const scan = () => page.evaluate(() => ({
+        overflow: document.documentElement.scrollWidth > window.innerWidth,
+        clipped: [...document.querySelectorAll<HTMLElement>(".btn, .field, .switch-label")]
+          .filter((node) => node.scrollWidth > node.clientWidth + 1 || node.scrollHeight > node.clientHeight + 1)
+          .map((node) => node.textContent),
+      }));
+      expect(await scan()).toEqual({ overflow: false, clipped: [] });
+      await builder(page).getByRole("button", { name: "Закрити", exact: true }).click();
+      await openTitle(page, cardOf());
+      expect(await scan()).toEqual({ overflow: false, clipped: [] });
+    });
+  }
+});
+
+test.describe("доступність клавіш", () => {
+  test("кнопки, вкладки й перемикач — не менше 44×44 px", async ({ page }) => {
+    await openBuilder(page, [entry()]);
+    // Вікно ще з'являється (масштаб 0,98 → 1): міряємо, коли анімація скінчилась.
+    await expect.poll(() => builder(page).locator("button, [role=tab], .switch-label").evaluateAll((nodes) =>
+      nodes.map((node) => ({ name: node.textContent, box: node.getBoundingClientRect() }))
+        .filter(({ box }) => box.width > 0 && (box.width < 43.9 || box.height < 43.9))
+        .map(({ name }) => name))).toEqual([]);
+  });
+
+  test("фокус з клавіатури видно: контур 2 px", async ({ page }) => {
+    await openTitle(page, cardOf());
+    await page.keyboard.press("Tab");
+    const outline = await page.evaluate(() => {
+      const focused = document.activeElement;
+      return focused === null ? "" : `${getComputedStyle(focused).outlineStyle} ${getComputedStyle(focused).outlineWidth}`;
+    });
+    expect(outline).toBe("solid 2px");
   });
 });

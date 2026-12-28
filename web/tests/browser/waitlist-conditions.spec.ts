@@ -59,14 +59,21 @@ test.describe("категорії умов", () => {
       ["Діапазон", ["SDR", "HDR", "Dolby Vision"]],
       ["Джерело", ["WEB-DL", "Blu-ray", "REMUX"]],
     ] as const) {
-      // Останнє значення не знімається: aria-disabled, тож клік по ньому примусовий.
-      for (const [at, value] of values.entries()) await box(page, name, value).click({ force: at === values.length - 1 });
+      // Останнє значення не знімається: aria-disabled, тож до нього йдемо з клавіатури (клавіша може лежати під панеллю дій).
+      for (const [at, value] of values.entries()) {
+        if (at < values.length - 1) await box(page, name, value).click();
+        else {
+          await box(page, name, value).focus();
+          await page.keyboard.press("Space");
+        }
+      }
       const left = await category(page, name).getByRole("button").evaluateAll((nodes) => nodes.filter((node) => node.getAttribute("aria-pressed") === "true").length);
       expect(left, name).toBe(1);
       await expect(category(page, name).locator('[aria-disabled="true"]'), name).toHaveCount(1);
     }
     await expect(box(page, "Мови аудіо", "Українська")).toHaveAttribute("aria-disabled", "true");
-    await box(page, "Мови аудіо", "Українська").click({ force: true });
+    await box(page, "Мови аудіо", "Українська").focus();
+    await page.keyboard.press("Space");
     await expect(box(page, "Мови аудіо", "Українська")).toHaveAttribute("aria-pressed", "true");
   });
 

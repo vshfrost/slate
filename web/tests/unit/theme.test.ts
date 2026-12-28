@@ -129,7 +129,9 @@ describe("тема: темна стіна", () => {
   });
 
   it("вибраний варіант і поточна вкладка: тло #5820b9a6, межа #ccadff78", () => {
-    const selected = css.match(/[^{}]*aria-(?:pressed|selected)="true"[^{}]*\{[^}]*\}/g) ?? [];
+    // Без блоку @supports not: там вибрана клавіша лише темнішає (контраст), а не стає фіолетовою.
+    const withoutFallback = css.replace(`@supports not${css.slice(css.indexOf("@supports not") + 13, css.indexOf("{", css.indexOf("@supports not")))}{${supportsNot()}}`, "");
+    const selected = withoutFallback.match(/[^{}]*aria-(?:pressed|selected)="true"[^{}]*\{[^}]*\}/g) ?? [];
     expect(selected.length).toBeGreaterThan(0);
     for (const block of selected) {
       expect(block).toContain("#5820b9a6");
