@@ -70,18 +70,18 @@ test.describe("вікно", () => {
 });
 
 test.describe("два вікна одне над одним", () => {
-  // Результати пошуку, а над ними «Чекати», яке відкриває їхня кнопка.
+  // Результати пошуку, а над ними «Додати до листа очікування», яке відкриває їхня кнопка.
   async function openStack(page: Page) {
     await mockWall(page, []);
     await mockGet(page, SEARCH, { json: searchView({ total: 0, checked: 0, message: "Нічого не знайдено." }) });
     const work = { tmdb_id: 1, kind: "movie", title: "Дюна: Частина друга", year: 2024 };
     await mockGet(page, `${SEARCH}/wait`, { json: { status: "confirm", work, season: null } });
     await page.goto("/search/abc");
-    const results = page.getByRole("dialog", { name: "Дюна: Частина друга (2024)" });
-    const opener = results.getByRole("button", { name: "Чекати", exact: true });
+    const results = page.getByRole("dialog", { name: "Дюна: Частина друга" });
+    const opener = results.getByRole("button", { name: "Додати до листа очікування", exact: true });
     await opener.focus();
     await page.keyboard.press("Enter");
-    const question = page.getByRole("dialog", { name: "Чекати", exact: true });
+    const question = page.getByRole("dialog", { name: "Додати до листа очікування", exact: true });
     await expect(question.getByText("Це той фільм?")).toBeVisible();
     return { results, question, opener };
   }

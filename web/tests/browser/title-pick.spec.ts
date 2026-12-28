@@ -195,6 +195,18 @@ test.describe("вибір тайтла з клавіатури й мишею", (
   });
 });
 
+test.describe("Enter, поки каталог відповідає", () => {
+  test("Enter одразу після введення вибирає перший тайтл, щойно каталог відповів", async ({ page }) => {
+    await mockGet(page, "/board/searches/abc", { json: searchView() });
+    const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
+    await openPicker(page);
+    await field(page).fill("Дюна");
+    await field(page).press("Enter");
+    await expect(page).toHaveURL("/search/abc");
+    expect(bodies(sent)).toEqual([{ query: "Дюна", tmdb_id: 22, kind: "movie" }]);
+  });
+});
+
 test.describe("трекери до вибору тайтла", () => {
   test("поки тайтл не вибрано, пошуку роздач нема: лише читання каталогу, навіть коли збіг один", async ({ page }) => {
     await stopClock(page);
@@ -275,5 +287,14 @@ test.describe("шукати за текстом", () => {
     expect(await catalogCalls(calls)).toEqual([]);
     await expect(textSearch(page)).toHaveCount(0);
     await expect(panel(page).getByRole("option")).toHaveCount(0);
+  });
+});
+
+// Поведінка, яка вже була на червоному коміті: тести пройшли б і без коду, тож вони тут, а не в червоних комітах.
+test.describe("запобіжники", () => {
+  test("кнопка «Пошук» у меню відкриває той самий пошук", async ({ page }) => {
+    await openBoard(page);
+    await menu(page).getByRole("button", { name: "Пошук" }).click();
+    await expect(field(page)).toBeFocused();
   });
 });

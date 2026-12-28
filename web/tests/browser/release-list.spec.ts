@@ -315,3 +315,53 @@ test.describe("клавіатура й назви", () => {
   });
 
 });
+
+// Поведінка, яка вже була на червоному коміті: тести пройшли б і без коду, тож вони тут, а не в червоних комітах.
+test.describe("запобіжники", () => {
+  test("роздача вміщається — «Скачати» ввімкнено, про брак нічого нема", async ({ page }) => {
+    await openSearch(page, { ...READY, space_left: 12 * GB });
+    const item = line(page, "1080p · BDRip");
+    await expect(item.getByRole("button", { name: "Скачати" })).toBeEnabled();
+    await expect(item.getByText(/Бракує/)).toHaveCount(0);
+  });
+
+  test("залишок не рахували — «Скачати» ввімкнено", async ({ page }) => {
+    await openSearch(page, { ...READY, space_left: null });
+    await expect(line(page, "1080p · BDRip").getByRole("button", { name: "Скачати" })).toBeEnabled();
+  });
+
+  test("стрім місця не потребує: «Стрімити» ввімкнено, хоч місця нема", async ({ page }) => {
+    await openSearch(page, { ...READY, space_left: 0 });
+    await expect(line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Стрімити" })).toBeEnabled();
+  });
+
+  test("активної версії нема — додається одразу, без питання", async ({ page }) => {
+    const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
+    await openSearch(page);
+    const item = line(page, "4K Dolby Vision · WEB-DL");
+    await item.getByRole("button", { name: "Стрімити" }).click();
+    await expect(item.getByRole("alert")).toHaveCount(0);
+    await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }]);
+  });
+
+  test("за вибраним тайтлом попередження про текст нема", async ({ page }) => {
+    await openSearch(page);
+    await expect(results(page).getByText(/Пошук за текстом/)).toHaveCount(0);
+  });
+
+  test("Tab доходить до дії рядка, фокус видно, Enter додає роздачу", async ({ page }) => {
+    const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
+    await openSearch(page);
+    let found = false;
+    for (let step = 0; step < 12 && !found; step += 1) {
+      await page.keyboard.press("Tab");
+      found = (await page.locator(":focus").getAttribute("aria-label")) === null && (await page.locator(":focus").textContent()) === "Стрімити";
+    }
+    expect(found).toBe(true);
+    const outline = await page.locator(":focus").evaluate((node) => ({ style: getComputedStyle(node).outlineStyle, width: parseFloat(getComputedStyle(node).outlineWidth) }));
+    expect(outline.style).not.toBe("none");
+    expect(outline.width).toBeGreaterThanOrEqual(2);
+    await page.keyboard.press("Enter");
+    await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }]);
+  });
+});

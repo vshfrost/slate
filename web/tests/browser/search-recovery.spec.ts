@@ -107,3 +107,11 @@ test.describe("нічого не знайдено", () => {
   });
 
 });
+
+// Поведінка, яка вже була на червоному коміті: тести пройшли б і без коду, тож вони тут, а не в червоних комітах.
+test.describe("запобіжники", () => {
+  test("коли роздачі є, «Повторити» не пропонується", async ({ page }) => {
+    await openSearch(page, viewOf({ groups: [{ heading: "Українською", rows: [row(1, "1080p", "WEB-DL", { mark: "stream" })] }] }));
+    await expect(results(page).getByRole("button", { name: "Повторити" })).toHaveCount(0);
+  });
+});
