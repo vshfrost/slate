@@ -20,6 +20,7 @@ from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.media import TitleMatch
+from application.ports.messenger import OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.torrents import TorrentsUnavailable
 from application.ports.viewing import JournalCard, SeasonProgress, View
@@ -37,6 +38,7 @@ from application.series.check import (
 )
 from application.series.follow import FollowSeries
 from application.series.register import RegisterSeries, StreamedSeries
+from application.series.stale import SERIES_ASK_JOB, StaleQuestion
 from application.settings.desk import AppSettings, FixedSettings, SettingsDesk
 from application.settings.schedule import ConfiguredScheduler
 from domain.identity.channel import Channel
@@ -54,7 +56,7 @@ from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog
-from tests.support.series import series_list
+from tests.support.series import series_list, stale_question
 from tests.support.torrents import FakeDownloads, FakeProbe, FakeStreamer
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
 from tests.support.watched import watched as watched_parts
@@ -68,6 +70,8 @@ scenarios(
     "features/series_status.feature",
     "features/series_follow.feature",
     "features/series_follow_held.feature",
+    "features/series_stale.feature",
+    "features/series_stale_answers.feature",
 )
 
 BASE = "http://tv.lan:8090"
@@ -302,11 +306,24 @@ def check(
     )
 
 
-async def _drain(queue: PostgresJobQueue, scan: ScanSeries, check: CheckSeries) -> None:
+@pytest.fixture
+def stale(
+    uow: UnitOfWorkFactory,
+    messenger: FakeMessenger,
+    streamer: FakeStreamer,
+    clock: FakeClock,
+) -> StaleQuestion:
+    return stale_question(uow, messenger, streamer, clock)
+
+
+async def _drain(
+    queue: PostgresJobQueue, scan: ScanSeries, check: CheckSeries, stale: StaleQuestion
+) -> None:
     handlers = {
         SERIES_SCAN_JOB: scan.execute,
         SERIES_CHECK_JOB: check.execute,
         SERIES_NOTIFY_JOB: check.notify,
+        SERIES_ASK_JOB: stale.ask,
     }
     while (job := await queue.claim("test")) is not None:
         await handlers[job.kind](job.payload)
@@ -321,6 +338,7 @@ def checks_all(
     queue: PostgresJobQueue,
     clock: FakeClock,
     check: CheckSeries,
+    stale: StaleQuestion,
     world: World,
 ) -> None:
     scan = _scan(uow, queue, clock, world)
@@ -330,7 +348,7 @@ def checks_all(
             watches = await tx.series.all()
         for watch in watches:
             await check.execute({"watch_id": watch.id.hex})
-        await _drain(queue, scan, check)
+        await _drain(queue, scan, check, stale)
 
     portal.call(run)
 
@@ -565,6 +583,7 @@ def clicks(
     ids: SequentialIds,
     clock: FakeClock,
     streamer: FakeStreamer,
+    stale: StaleQuestion,
 ) -> HandleChatClick:
     downloads = FakeDownloads()
     return HandleChatClick(
@@ -602,6 +621,7 @@ def clicks(
             uow, messenger, clock, SequentialIds(start=700)
         ).clicks,
         series_list=series_list(uow, messenger),
+        series_stale=stale,
         uow=uow,
         messenger=messenger,
         access_log=LoggingAccessLog(),
@@ -726,6 +746,57 @@ def new_kept(
     assert new in streamer.kept
     assert new in streamer.torrents
     assert not dropped, "перевірка прибрала роздачу посеред заміни"
+
+
+_QUESTION = "Стежити далі"
+
+
+def _questions(messenger: FakeMessenger) -> list[OutgoingMessage]:
+    return [
+        m
+        for m in messenger.sent
+        if m.buttons and m.buttons[0] and m.buttons[0][0].text == _QUESTION
+    ]
+
+
+@then(parsers.parse("питань про застарілий серіал: {count:d}"))
+def question_count(messenger: FakeMessenger, count: int) -> None:
+    assert len(_questions(messenger)) == count
+
+
+@then(parsers.parse('є питання про "{name}" з кнопками "{labels}"'))
+def question_buttons(messenger: FakeMessenger, name: str, labels: str) -> None:
+    [question] = _questions(messenger)
+    assert name in question.title
+    assert [b.text for row in question.buttons for b in row] == labels.split(", ")
+
+
+@then(parsers.parse("у теці .strm серіалу є файли: {count:d}"))
+def strm_count(root: Path, count: int) -> None:
+    assert len(list(root.rglob("*.strm"))) == count
+
+
+@given(parsers.parse('запис "{name}" вже стояв з ❗ понад 30 діб'))
+def long_dead(
+    portal: BlockingPortal, engine: AsyncEngine, clock: FakeClock, name: str
+) -> None:
+    """Запис часів, коли через 30 діб з ❗ роздачу видаляли: питання про нього ще не ставили."""
+
+    async def old() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE series_watches SET changed_at = :changed, dead_at = :dead "
+                    "WHERE name = :name"
+                ),
+                {
+                    "changed": clock.now() - timedelta(days=61),
+                    "dead": clock.now() - timedelta(days=31),
+                    "name": name,
+                },
+            )
+
+    portal.call(old)
 
 
 @given(parsers.parse('у базі є твір серіалу "{name}" з id TMDB {tmdb_id:d}'))

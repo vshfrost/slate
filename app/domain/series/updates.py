@@ -7,8 +7,7 @@ from datetime import datetime, timedelta
 from domain.releases.library import StrmEntry
 
 DEAD_MARK = "❗ (мертва роздача) "
-DEAD_AFTER = timedelta(days=30)  # без змін → ❗
-DELETE_AFTER = timedelta(days=30)  # з ❗ без змін → роздачу видаляємо
+DEAD_AFTER = timedelta(days=30)  # без змін → ❗ і питання; роздача не видаляється
 _NEW_MARK = re.compile(r"^(?:🆕 \+\d+ · )+")
 
 
@@ -46,7 +45,3 @@ def dead_since(
     if dead_at is not None:
         return dead_at
     return now if now - changed_at >= DEAD_AFTER else None
-
-
-def to_delete(dead_at: datetime | None, now: datetime) -> bool:
-    return dead_at is not None and now - dead_at >= DELETE_AFTER

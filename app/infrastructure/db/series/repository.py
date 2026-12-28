@@ -75,4 +75,6 @@ def _watch(row: SeriesWatchRow) -> SeriesWatch:
         enabled=row.enabled,
         downloaded=row.downloaded,
         off_reason=row.off_reason,
+        question_id=row.question_id,
+        answered=row.answered,
     )

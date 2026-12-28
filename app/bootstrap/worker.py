@@ -38,6 +38,7 @@ from application.series.check import (
     SERIES_NOTIFY_JOB,
     SERIES_SCAN_JOB,
 )
+from application.series.stale import SERIES_ASK_JOB
 from application.settings.schedule import ConfiguredScheduler
 from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.measure import MEASURE_JOB
@@ -100,6 +101,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_SCAN_JOB: container.scan_series.execute,
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,
+        SERIES_ASK_JOB: container.stale_question.ask,
         POSTER_JOB: container.fetch_poster.execute,
         TORRENT_FILE_MEASURE_JOB: container.measure_torrent_file.execute,
         TORRENT_FILE_CLEAN_JOB: container.clean_torrent_file.execute,
