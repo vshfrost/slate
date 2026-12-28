@@ -2,10 +2,21 @@
 
 from collections.abc import Callable, Mapping
 
+from application.install import service_units as units
 from application.install.artifacts import PINNED, Artifact
 from application.install.loader import StepLoader
 from application.install.plan import PlanItem, make_plan
-from application.install.services import ChatChannel, InstallServices
+from application.install.qbittorrent_port import (
+    foreign_owner,
+    free_port,
+    installed_port,
+)
+from application.install.services import (
+    ENV_FILE,
+    UNIT_DIR,
+    ChatChannel,
+    InstallServices,
+)
 from application.install.steps import Step, StepContext, build_steps
 from application.ports.host import Host, HostError
 
@@ -51,13 +62,16 @@ class InstallAll:
                 "Підтримується лише Debian 13 (amd64); на цьому сервері інша система. "
                 "Нічого не змінено."
             )
-        steps = build_steps(self._artifacts)
+        qbit_port, moved = self._qbittorrent_port()
+        steps = build_steps(self._artifacts, qbit_port)
         done = {
             step.key
             for step in steps
             if step.is_done is not None and step.is_done(host)
         }
         self._check_ports([step for step in steps if step.key not in done])
+        if moved is not None:
+            self._report(moved)
         context = StepContext(host, channel, self._artifacts, self._new_password)
         loader = self._loader
         try:
@@ -68,6 +82,29 @@ class InstallAll:
                 loader.close()
         if (advice := InstallServices(host).restart_advice()) is not None:
             self._report(advice)
+
+    def _qbittorrent_port(self) -> tuple[int, str | None]:
+        """Порт qBittorrent і, якщо його довелося змінити з типового, пояснення для людини."""
+        host = self._host
+        settings = host.read_file(ENV_FILE) or ""
+        unit = host.read_file(f"{UNIT_DIR}/{units.QBITTORRENT}") or ""
+        if (installed := installed_port(settings, unit)) is not None:
+            return installed, None
+        default = units.QBITTORRENT_PORT
+        if (owner := foreign_owner(host, default)) is None:
+            return default, None
+        taken = {
+            port.number for step in build_steps(self._artifacts) for port in step.ports
+        }
+        if (port := free_port(host, settings, taken)) is None:
+            raise InstallError(
+                f"Порт {default} зайнятий, а вільного порту для qBittorrent не знайшлося. "
+                "Нічого не змінено."
+            )
+        return port, (
+            f"Порт {default} зайнятий (процес {owner.name}, pid {owner.pid}): "
+            f"qBittorrent ставлю на порт {port}."
+        )
 
     def _run_step(self, item: PlanItem, step: Step, context: StepContext) -> None:
         loader = self._loader
