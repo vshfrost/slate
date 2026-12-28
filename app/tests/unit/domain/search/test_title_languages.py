@@ -91,3 +91,13 @@ def test_track_count_with_cyrillic_x_and_cyrillic_names() -> None:
 def test_track_count_of_a_language_outside_the_list_is_still_not_checked() -> None:
     assert not worth_checking("Dune 2021 2160p 2xEng", WANTED)
 
+
+def test_track_count_inside_subtitles_does_not_name_a_voice_language() -> None:
+    title = "Dune 2021 2160p Sub 2xUkr/Eng"
+    assert named_languages(title).languages == ()
+    assert listed_languages(title, WANTED) == ()
+
+
+def test_languages_without_a_track_count_and_ukraine_stay_as_before() -> None:
+    assert named_languages("Dune 2021 2160p Ukr/Eng").languages == ("uk", "en")
+    assert named_languages("Dune 2021 2160p Ukraine").languages == ("uk",)
