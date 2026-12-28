@@ -36,25 +36,36 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
   const [active, setActive] = useState(0);
   const [again, setAgain] = useState(0);
 
+  const waitingEnter = useRef(false); // Enter натиснули, поки каталог ще не відповів: вирішить відповідь
+  const decide = useRef<(found: CatalogTitle[]) => void>(() => undefined);
+
   useEffect(() => {
     if (text === "") return;
     const controller = new AbortController();
     const timer = setTimeout(() => {
+      const settle = (found: CatalogTitle[]) => {
+        if (!waitingEnter.current) return;
+        waitingEnter.current = false;
+        decide.current(found);
+      };
       findTitles(text, controller.signal).then(
         (titles) => {
           if (controller.signal.aborted) return;
           setActive(0);
           setLookup(titles.length === 0 ? { text, kind: "none" } : { text, kind: "found", titles });
+          settle(titles);
         },
         (failure: unknown) => {
           if (controller.signal.aborted) return;
           setLookup({ text, kind: "error", message: failure instanceof ApiError ? failure.message : CATALOG_DOWN });
+          settle([]);
         },
       );
     }, TYPING_PAUSE_MS);
     return () => {
       clearTimeout(timer);
       controller.abort();
+      waitingEnter.current = false;
     };
   }, [text, again]);
 
@@ -71,6 +82,15 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
 
   const pick = (title: CatalogTitle) => { start(title.title, { tmdb_id: title.tmdb_id, kind: title.kind }); };
 
+  useEffect(() => {
+    // Перший тайтл, а без тайтлів — пошук за текстом.
+    decide.current = (found) => {
+      const first = found[0];
+      if (first === undefined) start(text);
+      else pick(first);
+    };
+  });
+
   const submit = (event: SubmitEvent<HTMLFormElement>) => {
     event.preventDefault();
     if (titles.length > 0) {
@@ -78,6 +98,8 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
       if (title !== undefined) pick(title);
     } else if (textual) {
       start(text);
+    } else if (text !== "") {
+      waitingEnter.current = true;
     }
   };
 
