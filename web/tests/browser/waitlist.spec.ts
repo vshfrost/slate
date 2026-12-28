@@ -1,132 +1,15 @@
 import type { Page } from "@playwright/test";
 
 import type { FoundRow, TitleCard } from "../../src/title/types";
-import type { Proposal, WaitItem, WaitWork } from "../../src/waitlist/types";
 import { spyWrites } from "./support/page";
 import { row as searchRow, searchView } from "./support/search";
-import { expect, mockGet, mockSend, test, type Reply } from "./support/test";
+import { expect, mockSend, test, type Reply } from "./support/test";
 import { cardOf, openTitle } from "./support/title";
-import { entry, openWaitlist, WAITLIST } from "./support/waitlist";
+import { WAITLIST } from "./support/waitlist";
 import { item, mockWall, wallLinks } from "./support/wall";
-
-const PROPOSAL = `${WAITLIST}/proposal`;
-const WORK: WaitWork = { tmdb_id: 27205, kind: "movie", title: "Inception", year: 2010, poster: null };
-const ADDED: Reply = { json: { status: "added", message: null } };
 
 const row = (page: Page, text: string) => page.getByRole("listitem").filter({ hasText: text });
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
-
-// Відповідь каталогу на назву. Повертає адреси запитів по порядку.
-async function mockProposal(page: Page, proposal: Proposal): Promise<URL[]> {
-  const asked: URL[] = [];
-  await mockGet(page, PROPOSAL, (url) => {
-    asked.push(url);
-    return { json: proposal };
-  });
-  return asked;
-}
-
-async function ask(page: Page, query: string): Promise<void> {
-  await page.getByRole("textbox", { name: "Назва" }).fill(query);
-  await button(page, "Знайти").click();
-}
-
-test.describe("лист очікування: додати за назвою", () => {
-  test("питає, чи це той твір, і лише після «Так» додає", async ({ page }) => {
-    const sent = await spyWrites(page);
-    const asked = await mockProposal(page, { status: "confirm", work: WORK, season: null });
-    await mockSend(page, "POST", WAITLIST, ADDED);
-    await openWaitlist(page, []);
-    await ask(page, "Inception");
-    await expect(page.getByText("Inception (2010)", { exact: true })).toBeVisible();
-    await expect(page.getByText("Це той фільм?")).toBeVisible();
-    expect(await sent()).toEqual([]);
-    expect(asked.map((url) => url.searchParams.get("query"))).toEqual(["Inception"]);
-
-    await button(page, "Так").click();
-    await expect(page.getByText("Додано в лист очікування")).toBeVisible();
-    expect(await sent()).toEqual([{ method: "POST", path: WAITLIST, body: { query: "Inception", tmdb_id: 27205, kind: "movie" } }]);
-  });
-
-  test("серіал: «Чекаємо сезон N»", async ({ page }) => {
-    const work: WaitWork = { ...WORK, kind: "tv", title: "Дюна: Пророцтво", year: 2024 };
-    await mockProposal(page, { status: "confirm", work, season: 2 });
-    await openWaitlist(page, []);
-    await ask(page, "Дюна: Пророцтво");
-    await expect(page.getByText("Чекаємо сезон 2")).toBeVisible();
-    await expect(page.getByText("Це той серіал?")).toBeVisible();
-  });
-
-  test("«Ні» нічого не додає", async ({ page }) => {
-    const sent = await spyWrites(page);
-    await mockProposal(page, { status: "confirm", work: WORK, season: null });
-    await openWaitlist(page, []);
-    await ask(page, "Inception");
-    await button(page, "Ні").click();
-    await expect(page.getByText("Це той фільм?")).toHaveCount(0);
-    expect(await sent()).toEqual([]);
-  });
-
-  test("точного збігу нема → варіанти й «Жоден»; варіант і є підтвердження", async ({ page }) => {
-    const sent = await spyWrites(page);
-    await mockProposal(page, {
-      status: "choose",
-      options: [
-        { ...WORK, tmdb_id: 438631, title: "Дюна", year: 2021 },
-        { ...WORK, tmdb_id: 90228, title: "Дюна: Пророцтво", kind: "tv", year: 2024 },
-      ],
-    });
-    await mockSend(page, "POST", WAITLIST, ADDED);
-    await openWaitlist(page, []);
-    await ask(page, "Дюна");
-    await expect(page.getByText("Точного збігу нема. Який твір чекаємо?")).toBeVisible();
-    await expect(button(page, "Жоден")).toBeVisible();
-    await button(page, "Дюна: Пророцтво (2024)").click();
-    await expect(page.getByText("Додано в лист очікування")).toBeVisible();
-    expect(await sent()).toEqual([{ method: "POST", path: WAITLIST, body: { query: "Дюна", tmdb_id: 90228, kind: "tv" } }]);
-  });
-
-  test("той самий твір удруге → «вже чекаємо»", async ({ page }) => {
-    await mockProposal(page, { status: "confirm", work: WORK, season: null });
-    await mockSend(page, "POST", WAITLIST, { json: { status: "already", message: null } });
-    await openWaitlist(page, [entry()]);
-    await ask(page, "Inception");
-    await button(page, "Так").click();
-    await expect(page.getByText("Цей твір уже чекаємо")).toBeVisible();
-  });
-
-  test("каталог мовчить → «не додано» з причиною, нічого не відправлено", async ({ page }) => {
-    const message = "Каталог не відповідає — у лист не додано. Спробуй пізніше.";
-    const sent = await spyWrites(page);
-    await mockProposal(page, { status: "catalog_down", message });
-    await openWaitlist(page, []);
-    await ask(page, "Inception");
-    await expect(page.getByRole("alert")).toHaveText(message);
-    expect(await sent()).toEqual([]);
-  });
-
-  test("каталог не знає твору → «не додано» з причиною", async ({ page }) => {
-    const message = "Каталог не знає такого твору — у лист не додано.";
-    await mockProposal(page, { status: "unknown", message });
-    await openWaitlist(page, []);
-    await ask(page, "Вигадка");
-    await expect(page.getByRole("alert")).toHaveText(message);
-  });
-
-  test("після додавання список читається знову", async ({ page }) => {
-    const list: WaitItem[] = [];
-    await mockProposal(page, { status: "confirm", work: WORK, season: null });
-    await mockSend(page, "POST", WAITLIST, () => {
-      list.push(entry({ title: "Inception" }));
-      return ADDED;
-    });
-    await openWaitlist(page, list);
-    await expect(page.getByText("Лист очікування порожній")).toBeVisible();
-    await ask(page, "Inception");
-    await button(page, "Так").click();
-    await expect(row(page, "Inception")).toBeVisible();
-  });
-});
 
 test.describe("стіна: значки листа", () => {
   // Нова головна показує лише чотири стани: переглянуто, скачування, помилка, нове (docs/web-board, «Стіна»).

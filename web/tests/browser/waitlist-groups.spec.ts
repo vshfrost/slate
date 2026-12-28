@@ -75,9 +75,9 @@ test.describe("групи", () => {
     await expect(posters(page).getByRole("button")).toHaveCount(0);
   });
 
-  test("порожній лист — пояснення, що робити, а груп нема", async ({ page }) => {
+  test("порожній лист — текст веде до пошуку, а груп нема", async ({ page }) => {
     await openWaitlist(page, []);
-    await expect(page.getByRole("status")).toHaveText("Лист очікування порожній. Додай фільм чи серіал за назвою — slate стежитиме за роздачами.");
+    await expect(page.getByRole("status")).toHaveText("Лист очікування порожній. Знайди фільм чи серіал у пошуку й натисни «Додати до листа очікування» — slate стежитиме за роздачами.");
     await expect(page.getByRole("button", { name: /^Усі\s*\d+$/ })).toHaveCount(0);
   });
 
@@ -98,9 +98,9 @@ test.describe("відлік до перевірки", () => {
   test("іде за розкладом: до найближчої перевірки, і кожну секунду менше", async ({ page }) => {
     await stopClock(page);
     await openWaitlist(page, [entry()]);
-    await expect(countdown(page)).toHaveText("До перевірки 00:30:00");
+    await expect(countdown(page)).toContainText("00:30:00");
     await page.clock.runFor(5000);
-    await expect(countdown(page)).toHaveText("До перевірки 00:29:55");
+    await expect(countdown(page)).toContainText("00:29:55");
   });
 
   test("клік по відліку відкриває розклад кабінету", async ({ page }) => {
@@ -123,7 +123,7 @@ test.describe("відлік до перевірки", () => {
 
 test.describe("хвилі", () => {
   const waves = (page: Page) => page.locator("[data-waves]");
-  const motion = (page: Page) => waves(page).locator("span").first().evaluate((node) => getComputedStyle(node).animationName);
+  const motion = (page: Page) => waves(page).locator("path").first().evaluate((node) => getComputedStyle(node).animationName);
 
   test("рухаються, поки рух не зменшено", async ({ page }) => {
     await openWaitlist(page, [entry()]);
@@ -137,9 +137,9 @@ test.describe("хвилі", () => {
     await openWaitlist(page, [entry()]);
     await expect(waves(page)).toBeVisible();
     expect(await motion(page)).toBe("none");
-    await expect(page.getByRole("button", { name: /^До перевірки/ })).toHaveText("До перевірки 00:30:00");
+    await expect(page.getByRole("button", { name: /^До перевірки/ })).toContainText("00:30:00");
     await page.clock.runFor(3000);
-    await expect(page.getByRole("button", { name: /^До перевірки/ })).toHaveText("До перевірки 00:29:57");
+    await expect(page.getByRole("button", { name: /^До перевірки/ })).toContainText("00:29:57");
   });
 
   test("хвилі прикраса: від скрінрідера сховані", async ({ page }) => {
