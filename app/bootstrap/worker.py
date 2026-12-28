@@ -47,6 +47,7 @@ from application.torrent_file.jobs import (
     TORRENT_FILE_CLEAN_JOB,
     TORRENT_FILE_MEASURE_JOB,
 )
+from application.waitlist.auto_done import WAIT_VERIFY_JOB
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
     WAIT_SCAN_JOB,
@@ -98,6 +99,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         WAIT_SCAN_JOB: container.scan_waitlist.execute,
         WAIT_CHECK_JOB: container.check_waiting.execute,
         WAIT_DELIVER_JOB: container.deliver_wait.execute,
+        WAIT_VERIFY_JOB: container.auto_done.verify,
         SERIES_SCAN_JOB: container.scan_series.execute,
         SERIES_CHECK_JOB: container.check_series.execute,
         SERIES_NOTIFY_JOB: container.check_series.notify,

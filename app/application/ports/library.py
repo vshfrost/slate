@@ -38,6 +38,12 @@ class StrmLibrary(Protocol):
         """Шляхи `.strm` (сегменти від кореня), що ведуть на цей торент."""
         ...
 
+    async def read(
+        self, paths: Sequence[tuple[str, ...]]
+    ) -> dict[tuple[str, ...], str]:
+        """Вміст цих `.strm` (шлях від кореня → вміст): знімок, за яким заміну можна скасувати."""
+        ...
+
     async def remove_entries(self, paths: Sequence[tuple[str, ...]]) -> int:
         """Прибирає саме ці `.strm` і спорожнілі теки творів; повертає кількість файлів."""
         ...

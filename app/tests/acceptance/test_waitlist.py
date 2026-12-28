@@ -24,9 +24,11 @@ from application.download.watch import READY_JOB, WatchDownload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
 from application.now.show import NowList
+from application.one_version import ONE_VERSION_JOB, OneVersion
 from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import OutgoingMessage
+from application.ports.playback import Found
 from application.ports.searches import SearchRecord
 from application.ports.torrents import TorrentFile
 from application.ports.viewing import View
@@ -45,9 +47,11 @@ from application.search.trackers import EnabledTrackers
 from application.series.register import RegisterSeries
 from application.settings.desk import FixedSettings, SettingsDesk
 from application.settings.schedule import ConfiguredScheduler
+from application.stream.cleanup import StreamCleanup
+from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.run import STREAM_JOB, StreamRelease
 from application.waitlist.auto import AutoAdd
-from application.waitlist.auto_done import AutoDone
+from application.waitlist.auto_done import WAIT_VERIFY_JOB, AutoDone
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
     WAIT_SCAN_JOB,
@@ -58,15 +62,20 @@ from application.waitlist.check import (
 from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.now import CheckWaitNow
+from application.waitlist.replaceable import Replaceable
 from application.works.link import LinkWork
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
+from domain.releases.file_facts import AudioFacts, FileFacts
+from domain.releases.library import links_to, stream_line
+from domain.releases.seasons import season_of
 from domain.search.releases import FoundRelease, other_language
 from domain.waitlist.conditions import Conditions
 from domain.works.work import WorkFacts
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
+from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.tvmaze import TvmazeShows
@@ -79,6 +88,7 @@ from tests.support.jellyfin_catalog import API_KEY, BASE_URL, FakeJellyfinSearch
 from tests.support.jellyfin_catalog import Work as JellyfinWork
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.playback import FakePlayback
 from tests.support.posters import FakePosters
 from tests.support.profile import chain_profile, limit_profile, search_profile
 from tests.support.search import FakeCatalog, FakeIndex
@@ -117,6 +127,10 @@ scenarios(
     "features/wait_auto_state.feature",
     "features/wait_auto_failures.feature",
     "features/wait_auto_legacy.feature",
+    "features/wait_replace.feature",
+    "features/wait_replace_failures.feature",
+    "features/wait_replace_restart.feature",
+    "features/wait_replace_remove.feature",
 )
 
 GB = 1024**3
@@ -160,6 +174,10 @@ class World:
     media: FakeMediaServer = field(default_factory=FakeMediaServer)
     # Збирання автододавання: без нього лист лише пропонує, як до SL-187.
     auto_wired: bool = False
+    playback: FakePlayback = field(default_factory=FakePlayback)
+    ordered: list[Job] = field(default_factory=list)  # виконані замовлення з листа
+    verified: list[Job] = field(default_factory=list)  # виконані перевірки Jellyfin
+    watched: list[Job] = field(default_factory=list)  # виконані перевірки скачування
 
     @property
     def desk(self) -> SettingsDesk:
@@ -212,6 +230,8 @@ class World:
                 downloads=self.downloads,
                 messenger=self.messenger,
                 clock=self.clock,
+                viewing=self.uow,
+                replaceable=Replaceable(uow=self.uow),
             ),
             now_clicks=NowClicks(
                 streamer=self.streamer,
@@ -296,6 +316,26 @@ class World:
             viewing=self.uow, downloads=self.downloads, **chain_profile(self.desk)
         )
 
+    @property
+    def strm_root(self) -> Path:
+        path = self.root / "strm"
+        path.mkdir(exist_ok=True)
+        return path
+
+    def one_version(self) -> OneVersion:
+        root = str(self.downloads_dir)
+        return OneVersion(
+            viewing=self.uow,
+            catalog=self.catalog,
+            downloads=self.downloads,
+            media_server=self.media,
+            queue=self.queue,
+            clock=self.clock,
+            library=FilesystemStrmLibrary(str(self.strm_root)),
+            files=FfmpegFiles(downloads_dir=root, save_path=root),
+            folder=FilesystemDownloadsFolder(root, root),
+        )
+
     def auto_add(self) -> AutoAdd:
         return AutoAdd(
             viewing=self.uow,
@@ -303,6 +343,8 @@ class World:
             clicks=wait_clicks(
                 self.uow, self.messenger, self.queue, self.clock, self.ids
             ),
+            one_version=self.one_version(),
+            library=FilesystemStrmLibrary(str(self.strm_root)),
         )
 
     def auto_done(self) -> AutoDone:
@@ -315,6 +357,11 @@ class World:
             downloads=self.downloads,
             media_server=self.media,
             files=FfmpegFiles(downloads_dir=root, save_path=root),
+            playback=self.playback,
+            queue=self.queue,
+            library=FilesystemStrmLibrary(str(self.strm_root)),
+            one_version=self.one_version(),
+            streamer=self.streamer,
         )
 
     def wait_desk(self) -> WaitDesk:
@@ -1152,8 +1199,13 @@ def free_space(world: World, size: int) -> None:
 def run_ordered(portal: BlockingPortal, world: World) -> None:
     jobs = _jobs(portal, world, STREAM_JOB, DOWNLOAD_JOB)
     assert len(jobs) == 1, "замовлення нема в черзі"
-    root = world.root / "strm"
-    root.mkdir(exist_ok=True)
+    world.ordered.append(jobs[0])
+    _run_order(portal, world, jobs[0])
+
+
+def _run_order(portal: BlockingPortal, world: World, job: Job) -> None:
+    jobs = [job]
+    root = world.strm_root
     done = world.auto_done()
     fulfilled = FulfilWait(uow=world.uow, done=done)
     works = LinkWork(uow=world.uow, ids=world.ids, queue=world.queue)
@@ -1179,6 +1231,7 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             fulfilled=fulfilled,
             failed=done.failed,
             works=works,
+            one_version=world.one_version(),
         ).execute
     else:
         run = DownloadRelease(
@@ -1556,8 +1609,8 @@ def human_version(portal: BlockingPortal, world: World, number: int) -> None:
                 View(
                     id=world.ids.new(),
                     user_id=author,
-                    title="Дюна / Dune · 2021 · 720p",
-                    quality="720p",
+                    title="Дюна / Dune · 2021 · 1080p",
+                    quality="1080p",
                     tracker="Toloka",
                     info_hash=info_hash_of("manual"),
                     watched_at=world.clock.now(),
@@ -1630,7 +1683,8 @@ def media_up(world: World) -> None:
 @when(parsers.parse('скачування завершується з файлом "{path}"'))
 @given(parsers.parse('скачування завершується з файлом "{path}"'))
 def download_done(world: World, path: str) -> None:
-    ((info_hash, torrent),) = world.downloads.items.items()
+    info_hash = world.downloads.added[-1][0]
+    torrent = world.downloads.items[info_hash]
     file = world.downloads_dir / path
     file.parent.mkdir(parents=True, exist_ok=True)
     file.write_bytes(b"video")
@@ -1657,8 +1711,10 @@ def watch_download(portal: BlockingPortal, world: World) -> None:
         media_server=world.media,
         viewing=world.uow,
         activation=world.auto_done(),
+        one_version=world.one_version(),
     )
     for job in jobs:
+        world.watched.append(job)
         portal.call(watch.execute, job.payload)
 
 
@@ -1672,3 +1728,440 @@ def download_removed(world: World) -> None:
 def download_untouched(world: World) -> None:
     assert world.downloads.removed == []
     assert len(world.downloads.items) == 1
+
+
+# --- автозаміна кращою версією (SL-188) ---
+
+STRM_BASE = "http://tv.lan:8090"
+_VERSION_FILE = "Dune.2021.mkv"
+
+
+def _quoted_links(values: str) -> set[str]:
+    return {info_hash_of(link) for link in _quoted(values) if link}
+
+
+def _strm_path(world: World, number: int, title: str) -> tuple[str, ...]:
+    work = world.works[number]
+    name = f"{work.details.en} ({work.details.year})"
+    if work.kind == "movie":
+        return ("movies", name, f"{name}.strm")
+    season = season_of(title)
+    return (
+        "shows",
+        name,
+        f"Season {season:02d}",
+        f"{name} - S{season:02d}E01.strm",
+    )
+
+
+def _facts_of(world: World, number: int) -> WorkFacts:
+    work = world.works[number]
+    return WorkFacts(
+        kind=work.kind,
+        title=work.details.ua,
+        other_title=work.details.en,
+        year=work.details.year,
+        tmdb_id=number,
+    )
+
+
+def _view_of(
+    world: World,
+    number: int,
+    *,
+    author: Any,
+    digest: str,
+    title: str,
+    work_id: Any,
+    language: str | None,
+    downloaded: bool,
+) -> View:
+    work = world.works[number]
+    series = work.kind == "tv"
+    return View(
+        id=world.ids.new(),
+        user_id=author,
+        title=f"{work.details.ua} / {work.details.en} · {work.details.year} · {title}",
+        quality=title,
+        tracker="Toloka",
+        info_hash=digest,
+        watched_at=world.clock.now(),
+        downloaded=downloaded,
+        size=10 * GB if downloaded else 0,
+        series=series,
+        season=None if downloaded or not series else season_of(title),
+        work_id=work_id,
+        original_title=title,
+        file=FileFacts(audio=(AudioFacts(language=language or "ukr"),)),
+    )
+
+
+_ON_TV = (
+    r'на телевізорі є {kind} "(?P<link>[^"]+)" твору (?P<number>\d+): "(?P<title>[^"]+)"'
+    r'(?:, мова доріжки "(?P<language>[^"]+)")?$'
+)
+
+
+@given(parsers.re(_ON_TV.format(kind="стрім")))
+def stream_on_tv(
+    portal: BlockingPortal,
+    world: World,
+    link: str,
+    number: str,
+    title: str,
+    language: str | None,
+) -> None:
+    """Стрім, який уже на телевізорі (поставила людина чи лист): `.strm`, торент у TorrServer і запис журналу."""
+    digest = info_hash_of(link)
+    author = _entry_of(portal, world, int(number)).user_id
+    path = _strm_path(world, int(number), title)
+
+    async def add() -> list[str]:
+        work_id = await LinkWork(
+            uow=world.uow, ids=world.ids, queue=world.queue
+        ).execute(_facts_of(world, int(number)))
+        library = FilesystemStrmLibrary(str(world.strm_root))
+        await library.write(
+            [(path, stream_line(STRM_BASE, digest, 1))], replacing=[path[:-1]]
+        )
+        world.streamer.torrents[digest] = title
+        async with world.uow() as tx:
+            season = season_of(title) if world.works[int(number)].kind == "tv" else None
+            old = await tx.viewing.active_stream_hashes(work_id=work_id, season=season)
+            await tx.viewing.replace_streams(old - {digest}, at=world.clock.now())
+            await tx.viewing.add_view(
+                _view_of(
+                    world,
+                    int(number),
+                    author=author,
+                    digest=digest,
+                    title=title,
+                    work_id=work_id,
+                    language=language,
+                    downloaded=False,
+                )
+            )
+            await tx.commit()
+        return sorted(old - {digest})
+
+    for replaced in portal.call(add):
+        world.streamer.torrents.pop(replaced, None)
+
+
+@given(parsers.re(_ON_TV.format(kind="скачане")))
+def download_on_tv(
+    portal: BlockingPortal,
+    world: World,
+    link: str,
+    number: str,
+    title: str,
+    language: str | None,
+) -> None:
+    """Скачане, яке вже на телевізорі: торент у qBittorrent, файл у теці скачувань і запис журналу."""
+    digest = info_hash_of(link)
+    author = _entry_of(portal, world, int(number)).user_id
+    work = world.works[int(number)]
+    file = (
+        world.downloads_dir
+        / "movies"
+        / f"{work.details.en} ({work.details.year})"
+        / _VERSION_FILE
+    )
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"video")
+    world.downloads.files[digest] = [file]
+    world.downloads.put(
+        digest, name=title, progress=1.0, size=10 * GB, content_path=str(file)
+    )
+
+    async def add() -> None:
+        work_id = await LinkWork(
+            uow=world.uow, ids=world.ids, queue=world.queue
+        ).execute(_facts_of(world, int(number)))
+        async with world.uow() as tx:
+            await tx.viewing.add_view(
+                _view_of(
+                    world,
+                    int(number),
+                    author=author,
+                    digest=digest,
+                    title=title,
+                    work_id=work_id,
+                    language=language,
+                    downloaded=True,
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(parsers.parse('Jellyfin листа бачить роздачу "{link}"'))
+def jellyfin_sees(world: World, link: str) -> None:
+    world.playback.seen[info_hash_of(link)] = Found("item", "item")
+
+
+@given("Jellyfin листа бачить лише стару версію твору 11")
+def jellyfin_sees_only_old(world: World) -> None:
+    """Справжній Jellyfin за TMDB id знаходить стару версію того ж твору."""
+    world.playback.by_tmdb[11] = Found("old", "old")
+
+
+@given(parsers.parse('Jellyfin листа бачить скачаний файл "{name}"'))
+def jellyfin_sees_file(world: World, name: str) -> None:
+    world.playback.folders[name] = Found("item", "item")
+
+
+@given(parsers.parse('файл "{name}" зараз дивляться'))
+def playing(world: World, name: str) -> None:
+    world.media.playing.add(name)
+
+
+@given(parsers.parse('файл "{name}" більше не дивляться'))
+def stopped_playing(world: World, name: str) -> None:
+    world.media.playing.discard(name)
+
+
+@given("qBittorrent листа не відповідає")
+def qbittorrent_down(world: World) -> None:
+    world.downloads.down = True
+
+
+@given("qBittorrent листа знову відповідає")
+def qbittorrent_up(world: World) -> None:
+    world.downloads.down = False
+
+
+def _run_verify(portal: BlockingPortal, world: World, *, advance: bool) -> int:
+    """Перевірка Jellyfin, як її виконує воркер; повертає, скільки задач було."""
+    if advance:
+        world.clock.advance(timedelta(minutes=5))
+    jobs = _jobs(portal, world, WAIT_VERIFY_JOB)
+    for job in jobs:
+        world.verified.append(job)
+        portal.call(world.auto_done().verify, job.payload)
+    return len(jobs)
+
+
+@given("воркер перевіряє, що Jellyfin бачить нову версію")
+@when("воркер перевіряє, що Jellyfin бачить нову версію")
+def verify_seen(portal: BlockingPortal, world: World) -> None:
+    assert _run_verify(portal, world, advance=True), "перевірки Jellyfin нема в черзі"
+
+
+@when("Jellyfin листа так і не бачить нову версію")
+def verify_never_seen(portal: BlockingPortal, world: World) -> None:
+    for _ in range(100):
+        if not _run_verify(portal, world, advance=True):
+            return
+    raise AssertionError("перевірка Jellyfin не припинилась")
+
+
+@when("Jellyfin листа так і не бачить скачане")
+def download_never_seen(portal: BlockingPortal, world: World) -> None:
+    for _ in range(100):
+        watch_download(portal, world)
+        if world.downloads.removed:
+            return
+    raise AssertionError("перевірка скачування не припинилась")
+
+
+@when("slate перезапускається, а замовлення приходить знову")
+def order_again(portal: BlockingPortal, world: World) -> None:
+    _run_order(portal, world, world.ordered[-1])
+
+
+@when("slate перезапускається, а перевірка Jellyfin приходить знову")
+def verify_again(portal: BlockingPortal, world: World) -> None:
+    assert world.verified, "перевірки Jellyfin ще не було"
+    portal.call(world.auto_done().verify, world.verified[-1].payload)
+
+
+@when("slate перезапускається, а перевірка скачування приходить знову")
+def watch_again(portal: BlockingPortal, world: World) -> None:
+    assert world.watched, "перевірки скачування ще не було"
+    watch = WatchDownload(
+        downloads=world.downloads,
+        messenger=world.messenger,
+        queue=world.queue,
+        clock=world.clock,
+        media_server=world.media,
+        viewing=world.uow,
+        activation=world.auto_done(),
+        one_version=world.one_version(),
+    )
+    portal.call(watch.execute, world.watched[-1].payload)
+
+
+@then("в черзі є повтор прибирання старої версії")
+def removal_queued(portal: BlockingPortal, world: World) -> None:
+    async def count() -> int:
+        async with world.engine.connect() as conn:
+            result = await conn.execute(
+                text("SELECT count(*) FROM jobs WHERE kind = :kind"),
+                {"kind": ONE_VERSION_JOB},
+            )
+            return int(result.scalar_one())
+
+    assert portal.call(count) >= 1
+
+
+@when("воркер повторює прибирання старої версії")
+def removal_again(portal: BlockingPortal, world: World) -> None:
+    world.clock.advance(timedelta(minutes=6))
+    jobs = _jobs(portal, world, ONE_VERSION_JOB)
+    assert jobs, "повтору прибирання нема в черзі"
+    for job in jobs:
+        portal.call(world.one_version().execute, job.payload)
+
+
+def _strm_files(world: World) -> list[Path]:
+    return sorted(world.strm_root.rglob("*.strm"))
+
+
+@then(parsers.parse('на телевізорі лише стрім "{link}"'))
+def only_stream(world: World, link: str) -> None:
+    files = _strm_files(world)
+    assert len(files) == 1, files
+    assert links_to(files[0].read_text(), info_hash_of(link)), files[0].read_text()
+
+
+@then(parsers.parse('на телевізорі лише скачане "{link}"'))
+def only_download(world: World, link: str) -> None:
+    assert _strm_files(world) == []
+    assert set(world.downloads.items) == {info_hash_of(link)}
+    assert all(p.exists() for p in world.downloads.files[info_hash_of(link)])
+
+
+@then("скачаного на телевізорі нема")
+def no_download(world: World) -> None:
+    assert world.downloads.items == {}
+    left = [p for p in world.downloads_dir.rglob("*") if p.is_file()]
+    assert [p for p in left if not p.name.startswith(".")] == []
+
+
+@then(parsers.parse('скачане "{link}" ще на телевізорі'))
+def download_still(world: World, link: str) -> None:
+    assert info_hash_of(link) in world.downloads.items
+    assert all(p.exists() for p in world.downloads.files[info_hash_of(link)])
+
+
+@then(parsers.re(r"у TorrServer листа лише торенти: (?P<links>.*)$"))
+def only_torrents(world: World, links: str) -> None:
+    assert set(world.streamer.torrents) == _quoted_links(links)
+
+
+@then(parsers.parse('запис твору {number:d} замінює лише версію "{link}"'))
+def replaces_only(portal: BlockingPortal, world: World, number: int, link: str) -> None:
+    auto = _entry_of(portal, world, number).auto
+    assert auto is not None
+    assert set(auto.replaces) == {info_hash_of(link)}
+
+
+@given(parsers.parse('до версії "{link}" є нотатка "{note}" і перегляд'))
+def note_and_view(portal: BlockingPortal, world: World, link: str, note: str) -> None:
+    digest = info_hash_of(link)
+    played = world.ids.new()
+
+    async def write() -> None:
+        async with world.engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE views SET note = :note WHERE info_hash = :h"),
+                {"note": note, "h": digest},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO played (id, key, kind, title, played_at, note) "
+                    "VALUES (:id, 'k', 'movie', 'Dune', :at, '')"
+                ),
+                {"id": played, "at": world.clock.now()},
+            )
+            await conn.execute(
+                text(
+                    "INSERT INTO played_versions "
+                    "(id, played_id, episode, played_at, info_hash, quality, title, downloaded) "
+                    "VALUES (:id, :played, 0, :at, :h, '1080p', 'Dune', false)"
+                ),
+                {
+                    "id": world.ids.new(),
+                    "played": played,
+                    "at": world.clock.now(),
+                    "h": digest,
+                },
+            )
+
+    portal.call(write)
+
+
+@then(
+    parsers.parse('в історії є стара версія "{link}" з нотаткою "{note}" і переглядом')
+)
+def old_kept(portal: BlockingPortal, world: World, link: str, note: str) -> None:
+    digest = info_hash_of(link)
+
+    async def read() -> tuple[list[Any], int]:
+        async with world.engine.connect() as conn:
+            views = (
+                await conn.execute(
+                    text("SELECT note, replaced_at FROM views WHERE info_hash = :h"),
+                    {"h": digest},
+                )
+            ).all()
+            plays = (
+                await conn.execute(
+                    text("SELECT count(*) FROM played_versions WHERE info_hash = :h"),
+                    {"h": digest},
+                )
+            ).scalar_one()
+            return list(views), int(plays)
+
+    views, plays = portal.call(read)
+    assert [v.note for v in views] == [note]
+    assert views[0].replaced_at is not None
+    assert plays == 1
+
+
+@then(parsers.parse('в історії є нова версія "{link}"'))
+def new_in_history(portal: BlockingPortal, world: World, link: str) -> None:
+    async def read() -> list[Any]:
+        async with world.engine.connect() as conn:
+            rows = await conn.execute(
+                text("SELECT replaced_at FROM views WHERE info_hash = :h"),
+                {"h": info_hash_of(link)},
+            )
+            return list(rows)
+
+    rows = portal.call(read)
+    assert len(rows) == 1
+    assert rows[0].replaced_at is None
+
+
+@then(parsers.parse('стрім "{link}" лишається на телевізорі'))
+def stream_stays(world: World, link: str) -> None:
+    digest = info_hash_of(link)
+    assert any(links_to(f.read_text(), digest) for f in _strm_files(world))
+    assert digest in world.streamer.torrents
+
+
+@when("інше прибирання торентів замінених стрімів спрацьовує")
+def other_cleanup(portal: BlockingPortal, world: World) -> None:
+    """`stream_cleanup` від іншого стріму, поки заміна ще не перевірена."""
+    cleanup = StreamCleanup(
+        viewing=world.uow,
+        streamer=world.streamer,
+        library=FilesystemStrmLibrary(str(world.strm_root)),
+    )
+    portal.call(cleanup)
+
+
+@when("воркер прибирає торенти замінених стрімів")
+def clean_replaced(portal: BlockingPortal, world: World) -> None:
+    """Задача `stream_cleanup`, яку ставить заміна скачаним: `.strm` старого вже прибрано, торент ще в TorrServer."""
+    world.clock.advance(timedelta(minutes=2))
+    cleanup = StreamCleanup(
+        viewing=world.uow,
+        streamer=world.streamer,
+        library=FilesystemStrmLibrary(str(world.strm_root)),
+    )
+    assert _jobs(portal, world, STREAM_CLEANUP_JOB), "прибирання нема в черзі"
+    assert portal.call(cleanup)

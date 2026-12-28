@@ -11,12 +11,14 @@ from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from application.download.space import SpaceLeft
+from application.one_version import StateUnknown
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, IndexUnavailable, TitleMatch
 from application.ports.messenger import Messenger
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchUnitOfWork
+from application.ports.viewing import Version
 from application.ports.waitlist import Auto, Offer, WaitEntry, WaitlistUnitOfWork
 from application.search import replies as search_replies
 from application.search.run import RunSearch
@@ -286,6 +288,14 @@ class DeliverWait:
             )
             await tx.commit()
 
+    @staticmethod
+    async def _busy(auto: AutoAdd, versions: list[Version]) -> bool:
+        """Файл активної версії зараз дивляться чи це невідомо (Jellyfin, `.strm` чи qBittorrent мовчать)."""
+        try:
+            return await auto.playing(versions)
+        except StateUnknown:
+            return True
+
     async def _auto_add(
         self,
         tx: WaitlistUnitOfWork,
@@ -294,17 +304,24 @@ class DeliverWait:
         record: SearchRecord,
         left: int | None,
     ) -> bool:
-        """Автододавання: найкраща роздача, коли активної версії ще нема. `True` — перевірку закрито тут.
+        """Автододавання: найкраща роздача, коли активної версії ще нема, а коли є — заміна, якщо роздача краща.
 
-        `False` — версія вже є (чи автододавання вимкнене): краща роздача лише пропонується.
+        `True` — перевірку закрито тут. `False` — автододавання вимкнене чи запис без автора: краща роздача лише пропонується.
         """
-        if self.auto is None or not entry.conditions.auto_add:
+        if (
+            self.auto is None
+            or not entry.conditions.auto_add
+            or entry.user_id is None  # без автора нікому приписати додавання
+        ):
             return False
-        if entry.user_id is None:
-            return False  # без автора нікому приписати додавання
         adding = entry.stage == "adding"
-        if not adding and await self.auto.has_version(entry):
-            return False
+        try:
+            versions = [] if adding else await self.auto.versions(entry)
+        except StateUnknown:
+            # qBittorrent мовчить: чи є версія, невідомо, тож нічого не додаємо й не міняємо.
+            await tx.waitlist.save(checked)
+            await tx.commit()
+            return True
         refused = set(entry.auto.refused) if entry.auto is not None else set()
         # Місце тут не рахуємо: роздачу, що не влізла, треба помітити, а не мовчки обійти.
         picks = [
@@ -312,11 +329,20 @@ class DeliverWait:
             for pick in ranked(replace(record, space_left=None), entry.conditions)
             if record.rows[pick.index].link not in refused
         ]
-        chosen = next((pick for pick in picks if pick.stream), None) or next(
-            iter(picks), None
-        )
+        if versions:
+            # Краща за активну — заміна, інакше нічого: пропозицій для вже наявної версії нема.
+            chosen = self.auto.upgrade(entry, record, picks, versions)
+        else:
+            chosen = next((pick for pick in picks if pick.stream), None) or next(
+                iter(picks), None
+            )
         if adding or chosen is None:
             # Ще йде додавання, поставлене раніше, чи додавати нічого: другої роздачі нема.
+            await tx.waitlist.save(checked)
+            await tx.commit()
+            return True
+        if versions and await self._busy(self.auto, versions):
+            # Версію зараз дивляться чи Jellyfin мовчить: заміна чекає наступної перевірки, стара лишається.
             await tx.waitlist.save(checked)
             await tx.commit()
             return True
@@ -335,7 +361,12 @@ class DeliverWait:
             return True
         # Задача ставиться до коміту, під замком запису: її результат чекатиме на цей коміт.
         started = await self.auto.start(
-            entry, record, chosen, entry.user_id, others=len(picks) - 1
+            entry,
+            record,
+            chosen,
+            entry.user_id,
+            others=len(picks) - 1,
+            replaces=versions,
         )
         quality = quality_of(
             search_replies.quality_rank(row), screener=row.source == "cam"

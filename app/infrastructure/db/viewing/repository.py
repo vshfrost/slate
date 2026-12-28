@@ -22,6 +22,7 @@ from application.ports.viewing import (
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json, facts_to_json
+from domain.releases.seasons import title_episodes
 from domain.viewing.authorship import Addition, names_season
 from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
@@ -279,7 +280,7 @@ class SqlAlchemyViewingRepository:
         return set(rows)
 
     async def replace_streams(
-        self, info_hashes: Collection[str], *, at: datetime
+        self, info_hashes: Collection[str], *, at: datetime, hold: bool = False
     ) -> None:
         if not info_hashes:
             return
@@ -290,7 +291,33 @@ class SqlAlchemyViewingRepository:
                 ~ViewRow.downloaded,
                 ViewRow.replaced_at.is_(None),
             )
-            .values(replaced_at=at, cleanup_pending=True)
+            .values(replaced_at=at, cleanup_pending=not hold)
+        )
+
+    async def mark_cleanup(self, info_hashes: Collection[str]) -> None:
+        if not info_hashes:
+            return
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash).in_([h.lower() for h in info_hashes]),
+                ~ViewRow.downloaded,
+                ViewRow.replaced_at.is_not(None),
+            )
+            .values(cleanup_pending=True)
+        )
+
+    async def restore_streams(self, info_hashes: Collection[str]) -> None:
+        if not info_hashes:
+            return
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash).in_([h.lower() for h in info_hashes]),
+                ~ViewRow.downloaded,
+                ViewRow.replaced_at.is_not(None),
+            )
+            .values(replaced_at=None, cleanup_pending=False)
         )
 
     async def switch_release(
@@ -461,4 +488,15 @@ def _version(row: ViewRow) -> Version:
         work_id=row.work_id,
         files_kept=row.files_kept,
         kept_path=row.kept_path,
+        release_title=row.original_title or "",
+        file=None if row.file is None else facts_from_json(row.file),
+        episodes=_episodes(row),
     )
+
+
+def _episodes(row: ViewRow) -> int | None:
+    """Скільки серій сезону в версії: з розбору файлів, інакше з назви роздачі; `None` — фільм чи невідомо."""
+    if row.series_have is not None:
+        return row.series_have
+    found = title_episodes(row.original_title or row.title) if row.series else None
+    return None if found is None else found[0]
