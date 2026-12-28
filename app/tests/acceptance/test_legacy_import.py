@@ -907,3 +907,16 @@ def old_import_row(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
             await tx.commit()
 
     portal.call(add)
+
+
+@then(parsers.parse('картка "{title}" не позначена переглянутою'))
+def card_not_watched(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    assert not card.item.watched
+    assert card.last_played is None
+    assert card.plays == []
