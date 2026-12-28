@@ -66,6 +66,8 @@ test.describe("кнопка", () => {
 
   test("овальних кнопок нема: жодна кнопка сторінки не має радіуса 9999 px", async ({ page }) => {
     await openTitle(page, cardOf({ available: true }));
+    // Відповідь `/play` замінює кнопку посиланням; замінений вузол уже не має стилів, і радіус читався б як NaN.
+    await expect(page.getByRole("link", { name: "Відтворити" })).toBeVisible();
     const radii = await page.locator(".btn").evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).borderTopLeftRadius));
     expect(radii.length).toBeGreaterThan(0);
     for (const radius of radii) expect(px(radius)).toBeLessThan(20);
