@@ -15,11 +15,12 @@ from os import getpid
 from zoneinfo import ZoneInfo
 
 from application.chat.broadcast import DELIVER_JOB
+from application.dots.sync import DOTS_JOB
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DOWNLOAD_REMOVE_JOB
 from application.download.watch import READY_JOB
 from application.jobs.processor import JobHandler, JobProcessor
-from application.jobs.scheduler import Scheduler
+from application.jobs.scheduler import ScheduleEntry, Scheduler
 from application.library_refresh import LIBRARY_REFRESH_JOB
 from application.now.remove import STREAM_REMOVE_JOB
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB
@@ -56,6 +57,7 @@ from application.works.poster import POSTER_JOB
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
 from bootstrap.settings_seed import env_seed
+from domain.jobs.cron import CronSchedule
 from domain.jobs.retry import RetryPolicy
 from infrastructure.jobs.lane import ExclusiveLane
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -105,6 +107,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_NOTIFY_JOB: container.check_series.notify,
         SERIES_ASK_JOB: container.stale_question.ask,
         POSTER_JOB: container.fetch_poster.execute,
+        DOTS_JOB: container.poster_dots.execute,
         TORRENT_FILE_MEASURE_JOB: container.measure_torrent_file.execute,
         TORRENT_FILE_CLEAN_JOB: container.clean_torrent_file.execute,
     }
@@ -176,6 +179,14 @@ class Worker:
             queue=container.job_queue,
             clock=container.clock,
             grace=timedelta(seconds=settings.schedule_grace_seconds),
+            extra=(
+                ScheduleEntry(
+                    name="poster_dots",
+                    cron=CronSchedule.parse("* * * * *"),
+                    kind=DOTS_JOB,
+                    payload={},
+                ),
+            ),
         )
 
     async def run(self, stop: asyncio.Event) -> None:
