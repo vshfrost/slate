@@ -56,7 +56,7 @@ test.describe("збереження", () => {
     await page.getByRole("switch", { name: "Автоматичний ремукс після скачування" }).click();
     await page.getByRole("switch", { name: "Перетворювати Dolby Vision P7 на P8.1" }).click();
     await goTo(page, "Пошук");
-    await page.getByRole("combobox", { name: "Найнижча якість" }).selectOption("4K");
+    await page.getByRole("group", { name: "Найнижча якість", exact: true }).getByRole("button", { name: "4K", exact: true }).click();
     await page.getByRole("switch", { name: "Шукати екранки" }).click();
     await saveButton(page).click();
     await expect(page.getByRole("status")).toHaveText("Збережено");
