@@ -248,7 +248,7 @@ function NoMatches({ query }: { query: string }) {
   );
 }
 
-// Збіги з листа очікування — окремою групою під стіною; у картку їм іти нікуди, тож вони ведуть на лист.
+// Збіги з листа очікування — окремою групою під стіною; у картку їм іти нікуди, тож вони відкривають умови запису, а закриття вертає на стіну.
 function WaitGroup({ items }: { items: WaitItem[] }) {
   return (
     <section aria-labelledby="wall-wait" className="pt-8">
@@ -256,7 +256,7 @@ function WaitGroup({ items }: { items: WaitItem[] }) {
       <ul aria-label="Лист очікування" className="wall">
         {items.map((entry) => (
           <li key={entry.id}>
-            <Link to="/wait" className="wall-card">
+            <Link to={{ pathname: "/wait", search: `?entry=${encodeURIComponent(entry.id)}` }} state={{ from: "/" }} className="wall-card">
               {entry.poster === null ? <NoPoster className="wall-poster" /> : <img src={entry.poster} alt="" className="wall-poster" loading="lazy" />}
               <span className="wall-title">{entry.title}</span>
               <span className="wall-badges"><Badge state="waiting" /></span>

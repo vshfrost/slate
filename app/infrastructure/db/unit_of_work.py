@@ -12,6 +12,7 @@ from sqlalchemy.ext.asyncio import AsyncEngine, AsyncSession, async_sessionmaker
 
 from infrastructure.db.board.repository import SqlAlchemyBoardRepository
 from infrastructure.db.chat_messages.repository import SqlAlchemyChatMessageRepository
+from infrastructure.db.dots.repository import SqlAlchemyDotRepository
 from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.notes.repository import SqlAlchemyNotesRepository
 from infrastructure.db.played.repository import SqlAlchemyPlayedRepository
@@ -98,6 +99,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def settings(self) -> SqlAlchemySettingsRepository:
         return SqlAlchemySettingsRepository(self.session)
+
+    @property
+    def dots(self) -> SqlAlchemyDotRepository:
+        return SqlAlchemyDotRepository(self.session)
 
     @property
     def wall(self) -> SqlAlchemyWallRepository:

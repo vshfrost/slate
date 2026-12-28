@@ -105,6 +105,22 @@ class SqlAlchemyBoardRepository:
             .values(read_at=now)
         )
 
+    async def resolve(self, event_id: UUID, resolution: str) -> bool:
+        won = await self._session.scalar(
+            update(BoardEventRow)
+            .where(BoardEventRow.id == event_id, BoardEventRow.resolved.is_(None))
+            .values(resolved=resolution)
+            .returning(BoardEventRow.id)
+        )
+        return won is not None
+
+    async def reopen(self, event_id: UUID) -> None:
+        await self._session.execute(
+            update(BoardEventRow)
+            .where(BoardEventRow.id == event_id)
+            .values(resolved=None)
+        )
+
     async def drop_notice(self, event_id: UUID) -> bool:
         row = await self._session.get(BoardEventRow, event_id, with_for_update=True)
         if row is None or row.notice is None:
@@ -176,4 +192,5 @@ def _event(row: BoardEventRow) -> BoardEvent:
         version=row.version,
         notice=None if row.notice is None else NoticeKind(row.notice),
         read_at=row.read_at,
+        resolved=row.resolved,
     )

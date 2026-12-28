@@ -32,13 +32,13 @@ type Loading = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data:
 
 // Налаштування кабінету. Значення читаються з сервера щоразу, коли їх відкривають: правка починається з чинних,
 // а не з тих, що були при відкритті кабінету.
-export function SettingsView({ account, close, saved }: { account: Account; close: () => void; saved: () => void }) {
+export function SettingsView({ account, close, saved, section }: { account: Account; close: () => void; saved: () => void; section?: Section }) {
   const [attempt, setAttempt] = useState(0);
   // key: повтор перемонтовує завантаження, без ручного скидання стану.
-  return <Loader key={attempt} account={account} close={close} saved={saved} retry={() => { setAttempt(attempt + 1); }} />;
+  return <Loader key={attempt} account={account} close={close} saved={saved} section={section} retry={() => { setAttempt(attempt + 1); }} />;
 }
 
-function Loader({ account, close, saved, retry }: { account: Account; close: () => void; saved: () => void; retry: () => void }) {
+function Loader({ account, close, saved, section, retry }: { account: Account; close: () => void; saved: () => void; section?: Section; retry: () => void }) {
   const [state, setState] = useState<Loading>({ kind: "loading" });
   useEffect(() => {
     let current = true;
@@ -68,7 +68,7 @@ function Loader({ account, close, saved, retry }: { account: Account; close: () 
       </div>
     );
   }
-  return <Editor account={account} first={state.data} close={close} saved={saved} />;
+  return <Editor account={account} first={state.data} close={close} saved={saved} section={section} />;
 }
 
 function Body({ section, ...props }: { section: Section; account: Account; draft: Draft; errors: Errors; change: (patch: Partial<Draft>) => void; data: SettingsData }): ReactNode {
@@ -82,10 +82,10 @@ function Body({ section, ...props }: { section: Section; account: Account; draft
   }
 }
 
-function Editor({ account, first, close, saved }: { account: Account; first: SettingsData; close: () => void; saved: () => void }) {
+function Editor({ account, first, close, saved, section: opened }: { account: Account; first: SettingsData; close: () => void; saved: () => void; section?: Section }) {
   const [data, setData] = useState(first);
   const [draft, setDraft] = useState(() => draftOf(first));
-  const [section, setSection] = useState<Section>("Пошук");
+  const [section, setSection] = useState<Section>(opened ?? "Пошук");
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [done, setDone] = useState(false);

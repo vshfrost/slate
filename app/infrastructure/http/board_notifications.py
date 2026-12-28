@@ -11,12 +11,23 @@ from uuid import UUID
 from fastapi import APIRouter, FastAPI, Response
 from pydantic import BaseModel
 
+from application.board.notice_actions import NoticeActions
 from application.board.notices import BoardNotices, Notice, NoticeLink
 
 
 class LinkBody(BaseModel):
     kind: Literal["title", "search", "wait"]
     id: str  # лист очікування id не має: порожньо
+
+
+class ActionBody(BaseModel):
+    action: str  # add, keep, follow, stop, retry, conditions
+    label: str
+
+
+class AnswerBody(BaseModel):
+    status: Literal["done", "resolved", "stale", "info"]
+    text: str
 
 
 class NoticeBody(BaseModel):
@@ -27,6 +38,8 @@ class NoticeBody(BaseModel):
     at: datetime
     unread: bool
     link: LinkBody | None
+    actions: list[ActionBody]  # що можна зробити; закрите питання — порожньо
+    resolved: str | None  # чим закрито питання
 
 
 class NoticesBody(BaseModel):
@@ -47,10 +60,14 @@ def _item(notice: Notice) -> NoticeBody:
         at=notice.at,
         unread=notice.unread,
         link=_link(notice.link),
+        actions=[ActionBody(action=a.action, label=a.label) for a in notice.actions],
+        resolved=notice.resolved,
     )
 
 
-def install_board_notifications(app: FastAPI, *, notices: BoardNotices) -> None:
+def install_board_notifications(
+    app: FastAPI, *, notices: BoardNotices, actions: NoticeActions
+) -> None:
     router = APIRouter(tags=["board"])
 
     @router.get("/board/notifications", response_model=NoticesBody)
@@ -67,5 +84,12 @@ def install_board_notifications(app: FastAPI, *, notices: BoardNotices) -> None:
     async def dismiss_notification(notice_id: UUID) -> Response:
         await notices.dismiss(notice_id)
         return Response(status_code=204)
+
+    @router.post(
+        "/board/notifications/{notice_id}/actions/{action}", response_model=AnswerBody
+    )
+    async def press(notice_id: UUID, action: str) -> AnswerBody:
+        outcome = await actions.press(notice_id, action)
+        return AnswerBody(status=outcome.status, text=outcome.text)
 
     app.include_router(router)

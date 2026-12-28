@@ -14,6 +14,7 @@ from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
 from application.ports.waitlist import CheckState, WaitEntry
 from application.waitlist import replies
+from application.waitlist.best import best_of
 from application.waitlist.desk import WaitDesk
 from domain.identity.access import Action
 from domain.waitlist.conditions import Conditions, needs_language, searchable
@@ -47,6 +48,15 @@ class AutoBody(BaseModel):
     error: str | None  # чому не вдалося додати; `None` — вдалося
 
 
+class OfferBody(BaseModel):
+    """Найкраща знайдена роздача, яку людина ще не додала: за `n` її додають (`POST /{id}/rows/{n}`)."""
+
+    n: int
+    quality: str  # як на екрані: «2160p WEB-DL»
+    method: Literal["stream", "download"]  # як її додати за замовчуванням
+    others: int  # скільки ще підхожих варіантів
+
+
 class WaitItemBody(BaseModel):
     id: str
     title: str
@@ -61,6 +71,7 @@ class WaitItemBody(BaseModel):
     stage: Literal["waiting", "adding", "better", "error"]
     auto: AutoBody | None
     version: int  # версія для правки умов
+    offer: OfferBody | None  # лише для `state: found`; `None` — нема що додати
     needs_language: bool  # жодної мови запису в налаштуваннях: потрібно вибрати мову
     conditions: ConditionsView
     check: CheckBody
@@ -101,6 +112,20 @@ def _check(state: CheckState) -> CheckBody:
     )
 
 
+def _offer(entry: WaitEntry) -> OfferBody | None:
+    """Найкраща роздача знайденого. Номер — місце в повній видачі, як у `WaitDesk.order`."""
+    best = best_of(entry)
+    if best is None:
+        return None
+    row = best.row
+    return OfferBody(
+        n=best.n,
+        quality=" ".join(p for p in (row.res, row.source, row.hdr) if p),
+        method="stream" if best.stream else "download",
+        others=best.others,
+    )
+
+
 def _item(
     entry: WaitEntry, languages: tuple[str, ...], state: CheckState
 ) -> WaitItemBody:
@@ -123,6 +148,7 @@ def _item(
             error=entry.auto.error or None,
         ),
         version=entry.version,
+        offer=_offer(entry),
         needs_language=needs_language(entry.conditions, languages),
         conditions=ConditionsView(
             resolutions=list(entry.conditions.resolutions),

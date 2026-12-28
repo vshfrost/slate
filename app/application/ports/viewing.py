@@ -143,6 +143,9 @@ class Version:
     work_id: UUID | None
     files_kept: bool = False  # торент прибрано, файли лишились
     kept_path: str = ""  # де лишились (очима qBittorrent); порожньо — невідомо
+    release_title: str = ""  # назва роздачі на трекері; порожньо — невідомо
+    file: FileFacts | None = None  # дані файлу; `None` — файл не читали
+    episodes: int | None = None  # серій сезону в версії; `None` — фільм чи невідомо
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -228,9 +231,16 @@ class ViewingRepository(Protocol):
         ...
 
     async def replace_streams(
-        self, info_hashes: Collection[str], *, at: datetime
+        self, info_hashes: Collection[str], *, at: datetime, hold: bool = False
     ) -> None:
-        """Стріми цих роздач заміненні; їхні торенти ще треба прибрати з TorrServer."""
+        """Стріми цих роздач заміненні; їхні торенти ще треба прибрати з TorrServer.
+
+        `hold` — торенти прибирати ще рано (заміну не перевірено): мітку ставить `mark_cleanup`.
+        """
+        ...
+
+    async def mark_cleanup(self, info_hashes: Collection[str]) -> None:
+        """Замінені стріми цих роздач віддано на прибирання торентів із TorrServer."""
         ...
 
     async def switch_release(
@@ -261,6 +271,10 @@ class ViewingRepository(Protocol):
         `None` — невідомо: активної нема чи їх кілька з однаковим початком. Стрім активний від додавання до
         заміни, скачування — від кінця скачування до заміни.
         """
+        ...
+
+    async def restore_streams(self, info_hashes: Collection[str]) -> None:
+        """Замінені стріми знову активні (заміну скасовано): торент у TorrServer прибирати не треба."""
         ...
 
     async def pending_cleanup(self) -> list[str]:

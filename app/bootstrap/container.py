@@ -18,6 +18,7 @@ from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
 from application.board.catalog_search import SearchCatalog
 from application.board.note import PlayedNotes, TitleNotes
+from application.board.notice_actions import NoticeActions
 from application.board.notices import BoardNotices
 from application.board.play import BuildPlay
 from application.board.remove import RemoveRelease
@@ -26,6 +27,7 @@ from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
 from application.chat.find_question import FindQuestion
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
+from application.dots.sync import SyncPosterDots
 from application.download.add import DownloadRelease
 from application.download.remove import DownloadClicks, RemoveDownload
 from application.download.space import SpaceLeft
@@ -80,8 +82,10 @@ from application.waitlist.auto import AutoAdd
 from application.waitlist.auto_done import AutoDone
 from application.waitlist.check import DeliverWait, ScanWaitlist, WaitSearch
 from application.waitlist.clicks import WaitClicks
+from application.waitlist.closing import Closing
 from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
+from application.waitlist.replaceable import Replaceable
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
 from application.watched.journal import LogList
@@ -103,7 +107,9 @@ from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.downloads import FilesystemDownloadsFolder
 from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin import Jellyfin
+from infrastructure.media.jellyfin_images import JellyfinImages
 from infrastructure.media.jellyfin_playback import JellyfinPlayback
+from infrastructure.media.poster_dot import PillowPosterDot
 from infrastructure.media.posters import HttpPosters
 from infrastructure.media.prowlarr import ProwlarrIndex
 from infrastructure.media.prowlarr_web import ProwlarrWebSession
@@ -166,12 +172,14 @@ class Container:
     scan_waitlist: ScanWaitlist
     check_waiting: WaitSearch
     deliver_wait: DeliverWait
+    auto_done: AutoDone
     scan_series: ScanSeries
     check_series: CheckSeries
     stale_question: StaleQuestion
     follow_series: FollowSeries
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
+    poster_dots: SyncPosterDots
     work_poster: WorkPoster
     board_wall: BuildWall
     board_title: BuildTitle
@@ -179,6 +187,7 @@ class Container:
     title_notes: TitleNotes
     board_remove: RemoveRelease
     board_notices: BoardNotices
+    notice_actions: NoticeActions
     wait_desk: WaitDesk
     catalog_search: SearchCatalog
     torrent_files: TorrentFileDesk
@@ -371,6 +380,14 @@ def build_container(settings: Settings) -> Container:
         downloads=qbittorrent,
         media_server=jellyfin,
         files=media_files,
+        playback=JellyfinPlayback(
+            base_url=str(settings.jellyfin_url),
+            api_key=settings.jellyfin_api_key.get_secret_value(),
+        ),
+        queue=queue,
+        library=library,
+        one_version=one_version,
+        streamer=torrserver,
     )
     title_pick = build_title_pick(catalog, unit_of_work, messenger, queue, clock)
     search_clicks = SearchClicks(
@@ -407,6 +424,7 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         ids=UuidGenerator(),
         listing=waitlist,
+        closing=Closing(uow=unit_of_work, messenger=messenger),
     )
     posters = HttpPosters(timeout=settings.catalog_timeout_seconds)
     return Container(
@@ -486,6 +504,7 @@ def build_container(settings: Settings) -> Container:
                 messenger=messenger,
                 clock=clock,
                 viewing=unit_of_work,
+                replaceable=Replaceable(uow=unit_of_work),
             ),
             now_clicks=NowClicks(
                 streamer=torrserver,
@@ -633,6 +652,7 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             ids=UuidGenerator(),
         ),
+        auto_done=auto_done,
         deliver_wait=DeliverWait(
             uow=unit_of_work,
             searches=unit_of_work,
@@ -641,7 +661,11 @@ def build_container(settings: Settings) -> Container:
             profile=profile,
             space=search_space,
             auto=AutoAdd(
-                viewing=unit_of_work, downloads=qbittorrent, clicks=wait_clicks
+                viewing=unit_of_work,
+                downloads=qbittorrent,
+                clicks=wait_clicks,
+                one_version=one_version,
+                library=library,
             ),
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
@@ -650,6 +674,20 @@ def build_container(settings: Settings) -> Container:
             posters=posters,
         ),
         work_poster=WorkPoster(uow=unit_of_work),
+        poster_dots=SyncPosterDots(
+            uow=unit_of_work,
+            wall=board_wall,
+            playback=JellyfinPlayback(
+                base_url=str(settings.jellyfin_url),
+                api_key=settings.jellyfin_api_key.get_secret_value(),
+            ),
+            images=JellyfinImages(
+                base_url=str(settings.jellyfin_url),
+                api_key=settings.jellyfin_api_key.get_secret_value(),
+            ),
+            drawer=PillowPosterDot(),
+            clock=clock,
+        ),
         board_wall=board_wall,
         board_title=board_title,
         board_play=BuildPlay(
@@ -667,6 +705,15 @@ def build_container(settings: Settings) -> Container:
             viewing=unit_of_work,
         ),
         board_notices=BoardNotices(uow=unit_of_work, clock=clock),
+        notice_actions=NoticeActions(
+            uow=unit_of_work,
+            clicks=wait_clicks,
+            author=BoardAuthor(
+                uow=unit_of_work,
+                ids=UuidGenerator(),
+                bootstrap=settings.bootstrap_users,
+            ),
+        ),
         follow_series=FollowSeries(uow=unit_of_work, clock=clock),
         catalog_search=SearchCatalog(uow=unit_of_work, catalog=catalog, clock=clock),
         wait_desk=WaitDesk(

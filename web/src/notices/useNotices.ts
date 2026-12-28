@@ -7,6 +7,7 @@ export type Notices = {
   unread: number;
   items: Notice[];
   markRead: () => void;
+  refresh: () => void; // одразу перепитати сервер: після дії сповіщення воно вже закрите
 };
 
 const EMPTY: NoticeList = { unread: 0, items: [] };
@@ -17,6 +18,8 @@ export function useNotices(openSearch: string | null): Notices {
   const [list, setList] = useState<NoticeList>(EMPTY);
   const [gone, setGone] = useState<ReadonlySet<string>>(new Set());
   const sent = useRef(new Set<string>());
+
+  const [version, setVersion] = useState(0);
 
   useEffect(() => {
     const controller = new AbortController();
@@ -32,7 +35,7 @@ export function useNotices(openSearch: string | null): Notices {
       controller.abort();
       clearInterval(timer);
     };
-  }, []);
+  }, [version]);
 
   const covered = useCallback(
     (notice: Notice) => gone.has(notice.id) || (openSearch !== null && notice.kind === "search_ready" && notice.link?.id === openSearch),
@@ -60,5 +63,7 @@ export function useNotices(openSearch: string | null): Notices {
     );
   }, []);
 
-  return { unread: Math.max(0, list.unread - hiddenUnread), items, markRead };
+  const refresh = useCallback(() => { setVersion((now) => now + 1); }, []);
+
+  return { unread: Math.max(0, list.unread - hiddenUnread), items, markRead, refresh };
 }

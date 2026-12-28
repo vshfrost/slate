@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { Link, useLocation } from "react-router";
 
 import { Button } from "../ui/Button";
 import { gigabytes, mbps } from "../search/format";
@@ -11,6 +12,7 @@ type Status = { kind: "idle" } | { kind: "adding" } | { kind: "kept" } | { kind:
 // Знайдене з листа очікування: саме нічого не додається, людина вирішує — стрімити, скачати чи ще чекати.
 // Видача — та сама, що дав би звичайний пошук: групи за мовами, поради, «найкраще для скачування».
 export function FoundActions({ found }: { found: Found }) {
+  const location = useLocation();
   const [status, setStatus] = useState<Status>({ kind: "idle" });
   const fail = (error: unknown) => { setStatus({ kind: "error", text: error instanceof Error ? error.message : "Не вдалося виконати. Спробуй ще раз." }); };
 
@@ -72,8 +74,10 @@ export function FoundActions({ found }: { found: Found }) {
           ))}
         </ul>
       )}
-      <div>
+      <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" disabled={adding} onClick={keep}>Ще чекаємо</Button>
+        {/* Умови запису відкриваються поверх листа; закриття вертає на цю картку. */}
+        <Link to={{ pathname: "/wait", search: `?entry=${encodeURIComponent(found.id)}` }} state={{ from: location.pathname }} className="btn btn-ghost">Умови очікування</Link>
       </div>
       {adding && <p role="status">Додаємо. Хід видно на стіні.</p>}
       {status.kind === "error" && <p role="alert" className="text-danger">{status.text}</p>}

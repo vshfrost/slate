@@ -25,6 +25,11 @@ CHOOSE = "Точного збігу нема. Який твір чекаємо?"
 GONE = "Цього вже нема в листі."
 BUSY = "Інша заміна ще триває"
 STALE = "Пропозиція застаріла. Список: /wait"
+STALE_LINE = "Пропозиція застаріла"
+CONDITIONS = (
+    "Умови змінюються на борді: розділ «Лист очікування», картка тайтла, «Умови». "
+    "У Telegram умови не редагуються."
+)
 # Ліміт клавіатури: до 5 рядків по 3 кнопки, тож «🗑» вистачає на 15 тайтлів.
 SHOWN = 15
 _PER_ROW = 3
@@ -102,6 +107,15 @@ def keeping(entry: WaitEntry) -> OutgoingMessage:
     return message(f"Чекаємо далі: {label(entry)}")
 
 
+def decided(known: str) -> OutgoingMessage:
+    """Дію вже закрито (в іншому каналі чи раніше): що вирішено."""
+    return message(f"Вже вирішено: {known}")
+
+
+def retrying(entry: WaitEntry) -> OutgoingMessage:
+    return message(f"Перевіряю знову: {label(entry)}")
+
+
 def listing(entries: Sequence[WaitEntry]) -> OutgoingMessage:
     shown = entries[:SHOWN]
     lines = [
@@ -175,15 +189,23 @@ def auto_added(entry: WaitEntry, auto: Auto) -> OutgoingMessage:
             ),
         ),
         subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
+        notice=NoticeKind.ADDED,
         mention=entry.user_id,
     )
 
 
 def not_added(entry: WaitEntry, reason: str) -> OutgoingMessage:
-    """Автододавання не вдалося: причина без кнопок, запис лишається в листі."""
+    """Автододавання не вдалося: причина й «Повторити» та «Змінити умови»; запис лишається в листі."""
+    args: dict[str, str | int] = {"w": entry.id.hex}
     return OutgoingMessage(
         title=f"🎬 {label(entry)}: не додано",
         text=reason,
+        buttons=(
+            (
+                Button("Повторити", Action.WAIT_RETRY, args),
+                Button("Змінити умови", Action.WAIT_CONDITIONS, args),
+            ),
+        ),
         subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
         notice=NoticeKind.ADD_FAILED,
         mention=entry.user_id,

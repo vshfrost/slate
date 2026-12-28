@@ -142,7 +142,9 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         jellyfin_port=container.settings.jellyfin_url.port or 8096,
     )
     install_board_remove(app, remove=container.board_remove)
-    install_board_notifications(app, notices=container.board_notices)
+    install_board_notifications(
+        app, notices=container.board_notices, actions=container.notice_actions
+    )
     install_work_posters(app, poster=container.work_poster)
     install_torrent_files(
         app, desk=container.torrent_files, author=container.board_author
