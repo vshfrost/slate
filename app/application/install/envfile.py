@@ -16,6 +16,18 @@ def has_setting(text: str, key: str) -> bool:
     return any(_key(line, commented=False) == key for line in text.splitlines())
 
 
+def setting(text: str, key: str) -> str | None:
+    """Значення розкоментованого рядка `KEY=значення`."""
+    return next(
+        (
+            line.partition("=")[2].strip()
+            for line in text.splitlines()
+            if _key(line, commented=False) == key
+        ),
+        None,
+    )
+
+
 def with_setting(text: str, key: str, value: str) -> str:
     """Підставляє `KEY=value`: замість розкоментованого чи закоментованого рядка, інакше в кінець."""
     lines = text.splitlines()

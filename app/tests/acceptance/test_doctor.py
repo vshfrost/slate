@@ -94,6 +94,11 @@ def no_telegram(world: World) -> None:
         world.env.pop(key, None)
 
 
+@given(parsers.parse("qBittorrent налаштований на порту {port:d}"))
+def qbittorrent_on_port(world: World, port: int) -> None:
+    world.move_qbit(port)
+
+
 @given("Postgres не відповідає")
 def postgres_down(world: World) -> None:
     world.database.down = True

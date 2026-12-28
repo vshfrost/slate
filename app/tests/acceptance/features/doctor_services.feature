@@ -253,3 +253,9 @@
       | SLATE_QBIT_PASSWORD    | qBittorrent | qbittorrent | :8080      |
       | SLATE_PROWLARR_API_KEY | Prowlarr    | prowlarr    | :9696      |
       | SLATE_JELLYFIN_API_KEY | Jellyfin    | jellyfin    | :8096      |
+
+  Сценарій: qBittorrent на вибраному при встановленні порту — doctor перевіряє саме його
+    Дано qBittorrent налаштований на порту 8081
+    Коли запускають slate doctor
+    Тоді рядок "qBittorrent" має рівень "ок"
+    І запитів до ":8080" не було

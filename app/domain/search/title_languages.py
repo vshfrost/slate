@@ -5,9 +5,11 @@ from collections.abc import Sequence
 from dataclasses import dataclass
 
 _I = re.IGNORECASE
+# Назва мови починається зі слова чи після кількості доріжок (`2xUkr`, `2хУкр`; друга `х` — кирилична).
+_START = r"(?:\b|(?<=\d[xх]))"
 # Мова → як її називають у назвах роздач (коди ISO 639-1, як у налаштуванні).
 _NAMES: dict[str, re.Pattern[str]] = {
-    code: re.compile(pattern, _I)
+    code: re.compile(re.sub(r"(^|\|)\\b", lambda m: m[1] + _START, pattern), _I)
     for code, pattern in {
         "uk": r"\bukr|\bукр(?!аин)",
         "ru": r"\brus(?:sian)?\b|\bрус(?:ск\w*)?\b",

@@ -162,6 +162,38 @@ def port_taken(host: FakeHost, port: int, name: str, pid: int) -> None:
     host.listening[port] = ListeningProcess(name, pid)
 
 
+@given(
+    parsers.parse(
+        'порти від {first:d} до {last:d} слухає процес "{name}" з pid {pid:d}'
+    )
+)
+def ports_taken(host: FakeHost, first: int, last: int, name: str, pid: int) -> None:
+    for port in range(first, last + 1):
+        host.listening[port] = ListeningProcess(name, pid)
+
+
+@given(parsers.parse('з файлу налаштувань прибрано "{key}"'))
+def setting_removed(host: FakeHost, key: str) -> None:
+    lines = host.files[ENV_FILE].splitlines()
+    host.files[ENV_FILE] = "".join(
+        f"{line}\n" for line in lines if not line.startswith(f"{key}=")
+    )
+
+
+@given(parsers.parse("порт {port:d} звільнився"))
+def port_released(host: FakeHost, port: int) -> None:
+    del host.listening[port]
+
+
+@then(
+    parsers.parse("юніт qBittorrent запускає веб-інтерфейс на порту {port:d}"),
+)
+def qbittorrent_unit_port(host: FakeHost, outcome: Outcome, port: int) -> None:
+    assert outcome.error is None, outcome.error
+    unit = host.files["/etc/systemd/system/qbittorrent-nox.service"]
+    assert f"--webui-port={port}" in unit.split(), unit
+
+
 @given(parsers.parse('SQL падає з "{message}"'))
 def sql_breaks(host: FakeHost, message: str) -> None:
     host.broken_sql = message

@@ -35,7 +35,7 @@ qBittorrent: заборонений запит до qBittorrent не доход�
 | Що | Як |
 |---|---|
 | Порт | slate сам слухає `SLATE_QBIT_PROXY_PORT` (типово `8093`, пише `slate setup qbittorrent`) на тих самих адресах, що й API. Другий сервер у тому ж процесі, як для Prowlarr; запускається лише коли `create_app()` викликано без аргументів. Порт зайнятий → попередження в журналі, slate працює далі |
-| qBittorrent | власний порт (8080) слухає лише `127.0.0.1` (`WebUI\Address=127.0.0.1` у `qBittorrent.conf`, пише `slate setup qbittorrent`) і в ufw не відкривається ніколи |
+| qBittorrent | власний порт (`SLATE_QBIT_PORT`, типово 8080; [install.md](install.md#порти)) слухає лише `127.0.0.1` (`WebUI\Address=127.0.0.1` у `qBittorrent.conf`, пише `slate setup qbittorrent`) і в ufw не відкривається ніколи |
 | Вхід | slate входить у qBittorrent сам (`SLATE_QBIT_USER` / `SLATE_QBIT_PASSWORD`: `POST /api/v2/auth/login`) і підставляє кукі `SID` у кожен запит. Кукі лежить лише в пам'яті; `403` від qBittorrent → вхід знову й повтор запиту один раз |
 | Доступ | `POST /board/qbittorrent/access` → кукі `slate_qbittorrent` (ключ доступу; `HttpOnly`, `SameSite=Strict`) і `{"url": "http://<хост борди>:<порт проксі>/"}`. Без ключа проксі відповідає `403`. Ключ Prowlarr qBittorrent не відкриває: доступи окремі |
 | Сигнал, закриття, кілька людей | як для Prowlarr: `PUT` раз на 10 с, доступ до 3 хв без сигналу, `DELETE` одразу після закриття вкладки, у кожного натискання свій ключ |

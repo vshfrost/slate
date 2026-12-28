@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from application.install import service_units as units
 from application.install.artifacts import PINNED, Artifact
 from application.install.envfile import has_setting, with_setting
+from application.install.qbittorrent_port import PORT_KEY
 from application.install.services import (
     ENV_FILE,
     ENV_FILE_MODE,
@@ -99,9 +100,13 @@ def _ensure_group_member(host: Host, user: str, group: str) -> None:
         ) from error
 
 
-def _start_service(host: Host, unit: str, *, restart: bool = False) -> None:
+def _start_service(
+    host: Host, unit: str, *, text: str | None = None, restart: bool = False
+) -> None:
     host.write_file(
-        f"{UNIT_DIR}/{unit}", units.render_service_units()[unit], mode=UNIT_MODE
+        f"{UNIT_DIR}/{unit}",
+        text or units.render_service_units()[unit],
+        mode=UNIT_MODE,
     )
     host.reload_units()
     host.enable_units((unit,))
@@ -168,8 +173,9 @@ def _release_step(
     )
 
 
-def _qbittorrent_step() -> Step:
+def _qbittorrent_step(port: int) -> Step:
     unit_path = f"{UNIT_DIR}/{units.QBITTORRENT}"
+    unit = units.render_service_units(port)[units.QBITTORRENT]
 
     def run(ctx: StepContext) -> None:
         ctx.host.install_packages(("qbittorrent-nox",))
@@ -177,16 +183,24 @@ def _qbittorrent_step() -> Step:
         # `slate` (авторемукс) пише поруч із файлами qBittorrent: потрібна його група.
         # До запуску сервісу: збій лишає крок неготовим, повтор його продовжує.
         _ensure_group_member(ctx.host, SERVICE_USER, "qbittorrent")
-        _start_service(ctx.host, units.QBITTORRENT)
+        settings = ctx.host.read_file(ENV_FILE)
+        if settings is None:
+            raise HostError(f"нема файлу налаштувань {ENV_FILE}")
+        # До юніта: `slate setup` і повтор `slate install` беруть порт звідси.
+        ctx.host.write_file(
+            ENV_FILE,
+            with_setting(settings, PORT_KEY, str(port)),
+            mode=ENV_FILE_MODE,
+        )
+        _start_service(ctx.host, units.QBITTORRENT, text=unit)
 
     return Step(
         "qbittorrent-nox",
         "qbittorrent-nox",
-        (Port(units.QBITTORRENT_PORT, "qbittorrent-nox", ("qbittorrent-nox",)),),
+        (Port(port, "qbittorrent-nox", ("qbittorrent-nox",)),),
         lambda host: (
             host.package_installed("qbittorrent-nox")
-            and host.read_file(unit_path)
-            == units.render_service_units()[units.QBITTORRENT]
+            and host.read_file(unit_path) == unit
             and host.user_in_group(SERVICE_USER, "qbittorrent")
         ),
         run,
@@ -276,13 +290,16 @@ def _jellyfin_step(key: Artifact) -> Step:
     )
 
 
-def build_steps(artifacts: Mapping[str, Artifact] = PINNED) -> tuple[Step, ...]:
+def build_steps(
+    artifacts: Mapping[str, Artifact] = PINNED,
+    qbit_port: int = units.QBITTORRENT_PORT,
+) -> tuple[Step, ...]:
     return (
         _slate_step(),
         _postgres_step(),
         _package_step("ffmpeg", "FFmpeg", ("ffmpeg",)),
         _package_step("mkvtoolnix", "MKVToolNix", ("mkvtoolnix",)),
-        _qbittorrent_step(),
+        _qbittorrent_step(qbit_port),
         _package_step("ufw", "ufw", ("ufw",)),
         _release_step(
             "torrserver",

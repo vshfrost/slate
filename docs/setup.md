@@ -105,7 +105,7 @@ slate працює без Telegram: борда й API не потребують 
    `/var/lib/qbittorrent/qBittorrent/config/qBittorrent.conf` дописується: `WebUI\Address` (`127.0.0.1`: власний порт qBittorrent слухає лише сервер), `WebUI\Port`, `WebUI\Username`, `WebUI\Password_PBKDF2`
    (PBKDF2-SHA512, відкритого пароля в конфігу нема), `Downloads\SavePath`, `Session\DefaultSavePath`. Решта рядків лишається.
    Працюючий qBittorrent спершу зупиняється (він перезаписує конфіг при виході), потім запис і старт. Конфіг не змінився —
-   перезапуску нема. Порт веб-інтерфейсу — 8080, той самий, що в юніті (`--webui-port`); `SLATE_QBIT_URL=http://127.0.0.1:8080`.
+   перезапуску нема. Порт веб-інтерфейсу — `SLATE_QBIT_PORT`, який вибрав `slate install` (без нього 8080; [install.md](install.md#порти)), той самий, що в юніті (`--webui-port`); `SLATE_QBIT_URL=http://127.0.0.1:<порт>`.
 2. `torrserver`: адреса (типово `http://127.0.0.1:<SLATE_TORRSERVER_PORT>`) і кеш у МБ (типово 256). Налаштування читаються
    `POST /settings {"action":"get"}`, змінюється лише `CacheSize`, усе записується назад `{"action":"set","sets":…}` (TorrServer
    замінює налаштування цілком) і перечитується.
@@ -116,7 +116,7 @@ slate працює без Telegram: борда й API не потребують 
    Той самий пароль лишає наявний хеш.
 5. qBittorrent з кабінету ([qbittorrent-board.md](qbittorrent-board.md)): коли відома локальна мережа (`SLATE_LAN_CIDR`), крок
    `qbittorrent` пише `SLATE_QBIT_PROXY_PORT` (типово `8093`; уже задане не міняється) і додає правило ufw на цей порт лише для
-   `SLATE_LAN_CIDR` (повтор правило не дублює). Власний порт qBittorrent (8080) у ufw не відкривається ніколи. Мережу ще не пройдено
+   `SLATE_LAN_CIDR` (повтор правило не дублює). Власний порт qBittorrent у ufw не відкривається ніколи. Мережу ще не пройдено
    → порт не відкривається, кнопка qBittorrent у кабінеті показує команду `slate setup qbittorrent`. Порт зайнятий іншою програмою →
    slate працює далі, у журналі `journalctl -u slate-api` попередження; задай вільний `SLATE_QBIT_PROXY_PORT` у `slate.env`, додай
    правило ufw (`ufw allow from <SLATE_LAN_CIDR> to any port <порт> proto tcp`) і перезапусти API. Повторний крок на вже налаштованому
