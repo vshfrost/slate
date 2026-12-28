@@ -373,6 +373,7 @@ npm --prefix web run build        # tsc і vite build у web/dist
 | `Window` | скляне вікно: заголовок і «Закрити» вгорі, затемнення позаду; Escape закриває лише верхнє, Tab не виходить за вікно, фокус повертається на елемент, що відкрив. Фокус на відкритті — елемент із `data-autofocus`, інакше перший у вмісті |
 | `Button` | `variant`: `primary`, `secondary` (типово), `ghost`, `danger`; `type="button"` типово; від 44 px |
 | `Field` | поле з видимим підписом; `error` читається з полем і оголошується (`role="alert"`) |
+| `Switch` | перемикач: `input[role=switch]` у `label`, підпис — назва; `disabled` вимикає |
 | `Tabs` | вкладки зі стрілками, Home і End; у фокусі лише вибрана |
 | `Badge` | значок стану тайтла: `available`, `downloading` (з `percent`), `watched`, `wishlist`, `found`, `waiting` (`wishlist` і `found` — із листа очікування; `waiting` ще нічого не показує) |
 | `Progress` | смуга прогресу, значення обрізається до 0–100 |
