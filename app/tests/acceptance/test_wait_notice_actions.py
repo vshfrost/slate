@@ -240,12 +240,24 @@ def _notice(world: World, kind: str) -> dict[str, Any]:
     return item
 
 
+# Дія за підписом: закрите сповіщення вже не пропонує кнопок, але екран, відкритий до відповіді, ще може її надіслати.
+NAMES = {
+    "Додати": "add",
+    "Ще чекаємо": "keep",
+    "Стежити далі": "follow",
+    "Припинити стеження": "stop",
+    "Повторити": "retry",
+    "Змінити умови": "conditions",
+}
+
+
 def _board_press(world: World, label: str, kind: str) -> Any:
     item = _notice(world, kind)
-    actions = [a for a in item.get("actions", []) if a["label"] == label]
-    assert actions, f"у сповіщенні «{kind}» нема дії «{label}»: {item}"
+    offered = {a["label"]: a["action"] for a in item.get("actions", [])}
+    if item.get("resolved") is None:
+        assert label in offered, f"у сповіщенні «{kind}» нема дії «{label}»: {item}"
     return world.client.post(
-        f"/board/notifications/{item['id']}/actions/{actions[0]['action']}"
+        f"/board/notifications/{item['id']}/actions/{offered.get(label, NAMES[label])}"
     )
 
 

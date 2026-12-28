@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import type { Notice } from "../../../src/notices/api";
+import type { Answer, Notice } from "../../../src/notices/api";
 import { BELL } from "./test";
 
 export const notice = (patch: Partial<Notice> = {}): Notice => ({
@@ -23,11 +23,12 @@ type Server = {
   items: Notice[]; // тест міняє, як міняв би сервер
   writes: { method: string; path: string }[]; // «прочитано» й «прибрати», по порядку
   reads: number; // скільки разів віддано список
+  answer: Answer; // що відповідає сервер на дію сповіщення
 };
 
 // Сервер сповіщень у пам'яті: читання, «прочитано» й «прибрати» міняють його стан, як справжній. Викликати до `goto`.
 export async function mockNotices(page: Page, initial: Notice[]): Promise<Server> {
-  const server: Server = { items: initial, writes: [], reads: 0 };
+  const server: Server = { items: initial, writes: [], reads: 0, answer: { status: "done", text: "Ще чекаємо (на борді)" } };
   await page.route(
     (url) => url.pathname === BELL || url.pathname.startsWith(`${BELL}/`),
     (route) => {
@@ -41,6 +42,12 @@ export async function mockNotices(page: Page, initial: Notice[]): Promise<Server
         server.writes.push({ method, path });
         server.items = server.items.map((item) => ({ ...item, unread: false }));
         return route.fulfill({ status: 204 });
+      }
+      if (method === "POST" && path.includes("/actions/")) {
+        server.writes.push({ method, path });
+        const id = path.split("/")[3];
+        server.items = server.items.map((item) => (item.id === id ? { ...item, actions: [], resolved: server.answer.text } : item));
+        return route.fulfill({ json: server.answer });
       }
       if (method === "DELETE" && path.startsWith(`${BELL}/`)) {
         server.writes.push({ method, path });

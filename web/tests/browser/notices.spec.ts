@@ -181,6 +181,60 @@ test.describe("дзвіночок: куди веде сповіщення", () =
   });
 });
 
+test.describe("дзвіночок: дії сповіщень листа", () => {
+  const found = (patch: Partial<Notice> = {}) =>
+    notice({
+      kind: "found",
+      title: "🎬 Dune: зʼявилась роздача",
+      link: { kind: "wait", id: "" },
+      actions: [
+        { action: "add", label: "Додати" },
+        { action: "keep", label: "Ще чекаємо" },
+      ],
+      ...patch,
+    });
+  const action = (id: string, name: string) => ({ method: "POST", path: `/board/notifications/${id}/actions/${name}` });
+
+  test("дії сповіщення — кнопки під ним, а без дій кнопок нема", async ({ page }) => {
+    await mockNotices(page, [found(), notice({ id: "n2", kind: "remux", title: "✅ ремукс готовий", link: null })]);
+    await openBoard(page);
+    const dialog = await openBell(page, "Сповіщення, нових: 2");
+    await expect(dialog.getByRole("button", { name: "Додати", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: "Ще чекаємо", exact: true })).toBeVisible();
+    await expect(dialog.getByRole("button")).toHaveCount(4); // дві дії, саме сповіщення й «Закрити»
+  });
+
+  test("натискання шле дію, показує відповідь, а закрите питання лишається без кнопок", async ({ page }) => {
+    const server = await mockNotices(page, [found({ unread: false })]);
+    await openBoard(page);
+    const dialog = await openBell(page);
+    await dialog.getByRole("button", { name: "Ще чекаємо", exact: true }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Ще чекаємо (на борді)");
+    await expect(dialog.getByRole("button", { name: "Ще чекаємо", exact: true })).toHaveCount(0);
+    expect(server.writes).toContainEqual(action("n1", "keep"));
+  });
+
+  test("відповідь «Пропозиція застаріла» видно людині, нічого не додано", async ({ page }) => {
+    const server = await mockNotices(page, [found({ unread: false })]);
+    server.answer = { status: "stale", text: "Пропозиція застаріла. Список: /wait" };
+    await openBoard(page);
+    const dialog = await openBell(page);
+    await dialog.getByRole("button", { name: "Додати", exact: true }).click();
+    await expect(dialog.getByRole("status")).toHaveText("Пропозиція застаріла. Список: /wait");
+  });
+
+  test("«Змінити умови» веде в лист очікування й закриває вікно", async ({ page }) => {
+    const server = await mockNotices(page, [found({ kind: "add_failed", actions: [{ action: "conditions", label: "Змінити умови" }] })]);
+    server.answer = { status: "info", text: "Умови змінюються на борді" };
+    await mockGet(page, "/board/waitlist", { json: { items: [] } });
+    await openBoard(page);
+    const dialog = await openBell(page, "Сповіщення, нових: 1");
+    await dialog.getByRole("button", { name: "Змінити умови", exact: true }).click();
+    await expect(page).toHaveURL("/wait");
+    await expect(noticesWindow(page)).toHaveCount(0);
+  });
+});
+
 test.describe("дзвіночок: «Пошук готовий» і вікно пошуку", () => {
   const ready = (id: string) => notice({ id: `r-${id}`, kind: "search_ready", title: `🔎 ${id}`, link: { kind: "search", id } });
   const searchWindow = (page: Page) => page.getByRole("dialog", { name: "Пошук у мережі" });
