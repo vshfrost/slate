@@ -719,3 +719,34 @@ def unknown_version_plays(
     assert _rows(portal, scratch_url, "SELECT count(*) FROM played_versions") == [
         (count,)
     ]
+
+
+@given(parsers.parse('в старій схемі є стрім "{title}" з Telegram на "{at}"'))
+def old_telegram_stream(
+    portal: BlockingPortal, scratch_url: str, title: str, at: str
+) -> None:
+    _old_addition(
+        portal,
+        scratch_url,
+        title=title,
+        work=None,
+        at=at,
+        downloaded=False,
+        series=False,
+    )
+    _execute(portal, scratch_url, "UPDATE views SET channel = 'telegram'")
+
+
+@then("усі записи журналу вважаються відкритими")
+def all_views_opened(portal: BlockingPortal, scratch_url: str) -> None:
+    columns = _rows(
+        portal,
+        scratch_url,
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_name = 'views' AND column_name = 'opened_at'",
+    )
+    assert columns, "колонки views.opened_at нема"
+    assert _rows(
+        portal, scratch_url, "SELECT count(*) FROM views WHERE opened_at IS NULL"
+    ) == [(0,)]
+    assert _rows(portal, scratch_url, "SELECT count(*) FROM views") == [(1,)]
