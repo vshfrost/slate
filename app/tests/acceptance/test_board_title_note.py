@@ -1,6 +1,7 @@
 """Кроки для features/board_title_note.feature: нотатка тайтла через HTTP борди."""
 
 import socket
+from collections.abc import Iterator
 from dataclasses import dataclass, field
 from datetime import UTC, datetime
 from typing import Any
@@ -53,7 +54,7 @@ def uow(engine: Any) -> UnitOfWorkFactory:
 
 
 @pytest.fixture
-def client(monkeypatch: pytest.MonkeyPatch, database_url: str) -> TestClient:
+def client(monkeypatch: pytest.MonkeyPatch, database_url: str) -> Iterator[TestClient]:
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
     monkeypatch.setattr(
         "bootstrap.container.TorrServer", lambda **_: FakeStreamer(FakeClock())
@@ -67,7 +68,11 @@ def client(monkeypatch: pytest.MonkeyPatch, database_url: str) -> TestClient:
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
     )
-    return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
+    # `with` запускає lifespan, який закриває пул з'єднань застосунку.
+    with TestClient(
+        create_app(settings), base_url="http://192.168.1.20:8000"
+    ) as client:
+        yield client
 
 
 def _at(stamp: str) -> datetime:
