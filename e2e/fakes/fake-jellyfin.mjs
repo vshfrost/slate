@@ -129,4 +129,5 @@ createServer((req, res) => {
     refreshes += 1;
     return send(res, 204);
   });
-}).listen(port, "0.0.0.0", () => console.log(`fake jellyfin on :${port}`));
+// Простій не закриває з'єднання (типово ~6 с): інакше клієнт бере його саме тоді, коли фейк рве, — «other side closed».
+}).listen(port, "0.0.0.0", () => console.log(`fake jellyfin on :${port}`)).keepAliveTimeout = 0;

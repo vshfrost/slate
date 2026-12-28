@@ -174,4 +174,5 @@ createServer((req, res) => {
     if (match[2] !== "getUpdates") requests.push(call);
     return telegram(res, match[2], body);
   });
-}).listen(port, "0.0.0.0", () => console.log(`fake telegram on :${port}`));
+// Простій не закриває з'єднання (типово ~6 с): інакше клієнт бере його саме тоді, коли фейк рве, — «other side closed».
+}).listen(port, "0.0.0.0", () => console.log(`fake telegram on :${port}`)).keepAliveTimeout = 0;
