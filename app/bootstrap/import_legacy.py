@@ -12,7 +12,7 @@ from sqlalchemy.exc import SQLAlchemyError
 from application.board.author import BoardAuthor
 from application.legacy.import_legacy import ImportLegacy, ImportReport
 from application.legacy.old_works import OldWorks
-from application.ports.legacy import LegacyData, LegacyDataError
+from application.ports.legacy import WORK_MAP, LegacyData, LegacyDataError
 from application.ports.media import CatalogUnavailable
 from application.works.link import LinkWork
 from bootstrap.catalog import build_catalog
@@ -125,8 +125,17 @@ def _render(report: ImportReport, missing: Sequence[str]) -> str:
     lines.append(f"- id твору й постер: доповнено записів {report.linked}")
     lines += [f"- {name}: файла нема" for name in missing]
     if report.unlinked:
-        lines.append("Без id твору (назва й рік не дали певного збігу в каталозі):")
+        lines.append(
+            "Без id твору (назва й рік не дали певного збігу в каталозі; "
+            f"твір можна вказати в {WORK_MAP}):"
+        )
         lines += [f"- {line}" for line in report.unlinked]
+    if report.left_out:
+        lines.append(f"Не переносяться (позначено в {WORK_MAP}):")
+        lines += [f"- {line}" for line in report.left_out]
+    if report.unused:
+        lines.append("Відповідності без запису в історії:")
+        lines += [f"- {line}" for line in report.unused]
     if report.skipped:
         lines.append("Не перенесено (додай вручну):")
         lines += [f"- {line}" for line in report.skipped]
