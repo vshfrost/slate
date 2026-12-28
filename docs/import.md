@@ -163,6 +163,8 @@ TorrServer — `.strm` і hash у записі історії ([живі стр�
    sudo install -o torrserver -g torrserver -m 600 <тека даних старого TorrServer>/viewed.json /var/lib/torrserver/
    sudo systemctl start torrserver
    ```
+   Торенту, у назві якого нема назви твору (наприклад, вона починається з «S1E1-7»), спершу виправ назву на веб-сторінці
+   TorrServer slate (порт 8090), інакше в slate назва буде хибна.
 5. `sudo slate setup import` і тека з кроку 2. Звір у звіті «стріми: перенесено N» з кількістю торентів у старому
    TorrServer. Неперенесене виправ і запусти ще раз (базу вдруге не копіюй).
 6. ```bash
