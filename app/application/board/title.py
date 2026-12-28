@@ -185,6 +185,7 @@ def _series(
     watch: WallSeries | None,
     progress: SeasonProgress | None,
     off: frozenset[str],
+    downloaded: bool = False,
 ) -> SeriesState | None:
     """Стан сезону активної роздачі; `None` — про серії нічого не відомо."""
     if watch is not None:
@@ -216,7 +217,8 @@ def _series(
         )
     if progress is None:
         return None
-    reason = refusal(progress)
+    # Стрім без запису стеження не вмикається: теки `.strm` за ним ми вже не знаємо.
+    reason = refusal(progress) or (None if downloaded else NO_LINK)
     return SeriesState(
         season=progress.season,
         have=progress.have,
@@ -260,7 +262,7 @@ def _release(
         download_seconds=latest.download_seconds,
         download_complete=latest.download_complete,
         remux=latest.remux_result,
-        series=_series(watch, latest.progress, off),
+        series=_series(watch, latest.progress, off, latest.downloaded),
     )
 
 

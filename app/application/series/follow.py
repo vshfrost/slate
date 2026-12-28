@@ -5,7 +5,7 @@ from dataclasses import dataclass, replace
 
 from application.ports.clock import Clock
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
-from application.series.progress import NO_LINK, refusal, refused
+from application.series.progress import MAGNET, NO_LINK, REPLACED, refusal, refused
 from domain.shared.errors import NotFound
 
 
@@ -26,6 +26,8 @@ class FollowSeries:
                 current = known[0]
                 if current.enabled:
                     return
+                if current.off_reason == REPLACED and not current.torrent_url:
+                    raise refused(MAGNET)
                 if not current.torrent_url:
                     raise refused(NO_LINK)
                 if current.have >= current.total:
