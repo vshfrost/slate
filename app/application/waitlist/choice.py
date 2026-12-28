@@ -43,14 +43,23 @@ def release_of(row: SearchRow) -> Release:
 def ranked(record: SearchRecord, conditions: Conditions) -> list[Pick]:
     """Перевірені роздачі, що підходять умовам і телевізору (для стріму чи скачування), найкращі першими."""
     found: list[tuple[tuple[int, ...], Pick]] = []
+    searched = {short_language(code) for code in record.languages}
     for index, row in enumerate(record.rows):
         stream, download = usable(record, row)
         release = release_of(row)
         if not (stream or download) or not fits(conditions, release):
             continue
+        # Лише мови, що лишились у налаштуваннях: інших у видачі не групують і ▶️ для них нема.
         language = next(
-            code for code in conditions.languages if code in release.languages
+            (
+                code
+                for code in conditions.languages
+                if code in release.languages and code in searched
+            ),
+            None,
         )
+        if language is None:
+            continue
         found.append((preference(conditions, release), Pick(index, stream, language)))
     found.sort(key=lambda item: item[0], reverse=True)
     return [pick for _, pick in found]
