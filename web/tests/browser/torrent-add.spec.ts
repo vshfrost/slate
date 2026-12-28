@@ -238,6 +238,44 @@ test.describe("заміна активної версії", () => {
     expect(bodies(sent)).toEqual([{ action: "download" }]);
   });
 
+  test("«Виріши за мене» спершу попереджає про заміну — auto не шлеться, доки не підтверджено", async ({ page }) => {
+    const change = await mockTorrent(page, { replaces: true });
+    const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ stage: "chosen", choice: "stream", auto: true }) }));
+    await openBoard(page);
+    await dropOnPage(page, torrentFile());
+    const screen = await readFile(page);
+    await button(screen, "Виріши за мене").click();
+    await expect(screen.getByRole("alert")).toHaveText(REPLACE);
+    expect(bodies(sent)).toEqual([]);
+  });
+
+  test("«Виріши за мене» → «Замінити» — надсилається саме auto", async ({ page }) => {
+    const change = await mockTorrent(page, { replaces: true });
+    const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ stage: "chosen", choice: "stream", auto: true }) }));
+    await openBoard(page);
+    await dropOnPage(page, torrentFile());
+    const screen = await readFile(page);
+    await button(screen, "Виріши за мене").click();
+    await expect(screen.getByRole("alert")).toHaveText(REPLACE);
+    await button(screen, "Замінити").click();
+    await expect(page).toHaveURL(/\/$/);
+    expect(bodies(sent)).toEqual([{ action: "auto" }]);
+  });
+
+  test("«Виріши за мене» → «Скасувати» — нічого не шлеться, кнопки вибору знову видно", async ({ page }) => {
+    const change = await mockTorrent(page, { replaces: true });
+    const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ stage: "chosen", choice: "stream", auto: true }) }));
+    await openBoard(page);
+    await dropOnPage(page, torrentFile());
+    const screen = await readFile(page);
+    await button(screen, "Виріши за мене").click();
+    await expect(screen.getByRole("alert")).toHaveText(REPLACE);
+    await button(screen, "Скасувати").click();
+    await expect(screen.getByRole("alert")).toHaveCount(0);
+    for (const name of ["Стрімити", "Скачати", "Виріши за мене"]) await expect(button(screen, name)).toBeVisible();
+    expect(bodies(sent)).toEqual([]);
+  });
+
   test("активної версії нема — додається одразу, без попередження", async ({ page }) => {
     const change = await mockTorrent(page, { replaces: false });
     const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ stage: "chosen", choice: "stream" }) }));
