@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -18,6 +18,7 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.board.author import BoardAuthor
+from application.board.note import TitleNotes
 from application.board.title import BuildTitle, TitleCard
 from application.board.wall import BuildWall
 from application.identity.provision import ProvisionEntry, ProvisionUsers
@@ -48,6 +49,7 @@ scenarios(
     "features/legacy_import_languages.feature",
     "features/legacy_import_reading.feature",
     "features/legacy_import_releases.feature",
+    "features/legacy_import_notes.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
@@ -683,7 +685,8 @@ def history_rows(folder: Path, datatable: list[list[str]]) -> None:
     for cells in datatable[1:]:
         row = dict(zip(names, cells, strict=True))
         lines.append(
-            f"| {row['дата']} | ivan | {row['фільм']} | — | {row['ресурс']} "
+            f"| {row['дата']} | ivan | {row['фільм']} | {row.get('рік', '—')} "
+            f"| {row['ресурс']} "
             f"| {row['якість']} | {row['розмір']} | {row['сідери']} "
             f"| {row['мова']} | {row['нотатка']} |\n"
         )
@@ -836,3 +839,71 @@ def not_on_screen(portal: BlockingPortal, uow: UnitOfWorkFactory, tmdb: int) -> 
             )
 
     portal.call(check)
+
+
+# --- Нотатки й повторний запуск (features/legacy_import_notes.feature) ---
+
+
+@then(parsers.re(r'нотатка картки "(?P<title>[^"]*)" — "(?P<note>[^"]*)"'))
+def card_note(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    note: str,
+) -> None:
+    assert _card(portal, uow, streamer, title).note.text == note
+
+
+@then(
+    parsers.parse('нотатка картки "{title}" з абзаців "{first}" і "{second}"'),
+)
+def card_note_paragraphs(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    first: str,
+    second: str,
+) -> None:
+    assert _card(portal, uow, streamer, title).note.text == f"{first}\n\n{second}"
+
+
+@given(parsers.parse('у тайтла "{title}" в slate є нотатка "{note}"'))
+def slate_note(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    note: str,
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    notes = TitleNotes(uow=uow, wall=_wall(uow, streamer))
+    portal.call(notes.save, card.item.id, note, 0)
+
+
+# Запис, який імпорт до появи даних роздачі зробив з рядка сценарію: id виведений з незмінних колонок рядка.
+_OLD_ROW_ID = "9e23a8dc-b279-5aef-89c5-8abeefc2c4fb"
+
+
+@given("в базі є запис, який попередній імпорт переніс без даних роздачі")
+def old_import_row(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            user = await tx.users.find_by_chat_user_id(ChatUserId("1001"))
+            assert user is not None
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(_OLD_ROW_ID),
+                    user_id=user.id,
+                    title="Тихий Берег / Quiet Shore (2011) BDRip 1080p Ukr/Eng",
+                    quality="1080p BDRIP",
+                    tracker="Toloka.to",
+                    info_hash="",
+                    watched_at=datetime(2026, 1, 2, tzinfo=ZoneInfo("Europe/Kyiv")),
+                    note="добрий фільм",
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
