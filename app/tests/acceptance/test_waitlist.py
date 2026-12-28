@@ -1901,6 +1901,17 @@ def jellyfin_sees(world: World, link: str) -> None:
     world.playback.seen[info_hash_of(link)] = Found("item", "item")
 
 
+@given("Jellyfin листа бачить лише стару версію твору 11")
+def jellyfin_sees_only_old(world: World) -> None:
+    """Справжній Jellyfin за TMDB id знаходить стару версію того ж твору."""
+    world.playback.by_tmdb[11] = Found("old", "old")
+
+
+@given(parsers.parse('Jellyfin листа бачить скачаний файл "{name}"'))
+def jellyfin_sees_file(world: World, name: str) -> None:
+    world.playback.folders[name] = Found("item", "item")
+
+
 @given(parsers.parse('файл "{name}" зараз дивляться'))
 def playing(world: World, name: str) -> None:
     world.media.playing.add(name)
@@ -2130,6 +2141,17 @@ def stream_stays(world: World, link: str) -> None:
     digest = info_hash_of(link)
     assert any(links_to(f.read_text(), digest) for f in _strm_files(world))
     assert digest in world.streamer.torrents
+
+
+@when("інше прибирання торентів замінених стрімів спрацьовує")
+def other_cleanup(portal: BlockingPortal, world: World) -> None:
+    """`stream_cleanup` від іншого стріму, поки заміна ще не перевірена."""
+    cleanup = StreamCleanup(
+        viewing=world.uow,
+        streamer=world.streamer,
+        library=FilesystemStrmLibrary(str(world.strm_root)),
+    )
+    portal.call(cleanup)
 
 
 @when("воркер прибирає торенти замінених стрімів")
