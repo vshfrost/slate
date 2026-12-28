@@ -266,6 +266,17 @@ test.describe("вихід із незбереженими змінами", () =>
     await expect(page).toHaveURL("/");
   });
 
+  test("перехід через меню: «Зберегти» зберігає й веде туди, куди йшли", async ({ page }) => {
+    await mockWall(page, []);
+    const { saved } = await dirty(page);
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
+    await leaveDialog(page).getByRole("button", { name: "Зберегти", exact: true }).click();
+    await expect(page).toHaveURL("/");
+    await expect(leaveDialog(page)).toHaveCount(0);
+    expect(saved).toHaveLength(1);
+    expect(saved[0]?.download_limit_gb).toBe(90);
+  });
+
   test("перехід через меню: «Залишитися» лишає на кабінеті", async ({ page }) => {
     await mockWall(page, []);
     await dirty(page);

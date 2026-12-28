@@ -348,4 +348,13 @@ test.describe("сервіси", () => {
       await expect(main.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
     }
   });
+
+  test("налаштування не прочиталися → пояснення й «Повторити», огляд доступний", async ({ page }) => {
+    await openCabinet(page, { form: { reads: [{ status: 500, json: { code: "internal_error" } }] } });
+    await page.getByRole("button", { name: "Налаштування", exact: true }).click();
+    await expect(page.getByRole("alert")).toContainText("Не вдалося завантажити налаштування");
+    await expect(page.getByRole("button", { name: "Повторити" })).toBeVisible();
+    await page.getByRole("button", { name: "Огляд", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Jellyfin", exact: true })).toBeVisible();
+  });
 });
