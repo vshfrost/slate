@@ -133,3 +133,29 @@ test.describe("стани видно без розгортання", () => {
     await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }, { action: "stream", confirmed: true }]);
   });
 });
+
+// Поведінка, яка вже була на червоному коміті: тести пройшли б і без коду, тож вони тут, а не в червоних комітах.
+test.describe("запобіжники", () => {
+  test("натискання дії не розгортає рядок", async ({ page }) => {
+    await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
+    await openSearch(page);
+    const item = line(page, NAME);
+    await item.getByRole("button", { name: "Стрімити" }).click();
+    await expect(item.getByText(/Доступно/)).toBeHidden();
+  });
+
+  test("сумнівний збіг видно в рядку", async ({ page }) => {
+    const doubtful = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", title: "Dune.1984.1080p.WEB-DL" });
+    await openSearch(page, searchView({ chosen: false, tmdb_id: null, kind: null, groups: [{ heading: "Українською", rows: [doubtful] }] }));
+    await expect(line(page, NAME).getByText("Сумнівний збіг: Dune.1984.1080p.WEB-DL", { exact: true })).toBeVisible();
+  });
+
+  test("збій додавання — текст помилки в рядку, дія лишається", async ({ page }) => {
+    await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 409, json: { code: "conflict", message: "Пошук застарів, повтори." } });
+    await openSearch(page);
+    const item = line(page, NAME);
+    await item.getByRole("button", { name: "Стрімити" }).click();
+    await expect(item.getByRole("alert")).toContainText("Пошук застарів, повтори.");
+    await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
+  });
+});
