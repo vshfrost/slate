@@ -66,10 +66,12 @@ class SqlAlchemyWallRepository:
                 ViewRow.replaced_at.is_not(None),
                 ViewRow.channel,
                 ViewRow.opened_at.is_not(None),
+                ViewRow.id,
             )
         )
         return [
             WallAddition(
+                view_id=row[7],
                 work_id=row[0],
                 title=row[1],
                 info_hash=row[2],
@@ -216,13 +218,20 @@ class SqlAlchemyWallRepository:
         )
         return {row[0] for row in rows}
 
-    async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
-        if not info_hashes:
+    async def releases(
+        self, info_hashes: Collection[str], view_ids: Collection[UUID] = ()
+    ) -> list[WallRelease]:
+        if not info_hashes and not view_ids:
             return []
         rows = await self._session.execute(
             select(ViewRow, TelegramUserRow.name)
             .outerjoin(TelegramUserRow, TelegramUserRow.user_id == ViewRow.user_id)
-            .where(func.lower(ViewRow.info_hash).in_(info_hashes))
+            .where(
+                or_(
+                    func.lower(ViewRow.info_hash).in_(info_hashes),
+                    ViewRow.id.in_(view_ids),
+                )
+            )
             .order_by(ViewRow.watched_at.desc(), ViewRow.id)
         )
         return [
@@ -247,6 +256,9 @@ class SqlAlchemyWallRepository:
                 download_seconds=view.download_seconds,
                 download_complete=view.download_complete,
                 remux_result=view.remux_result,
+                audio_languages=None
+                if view.audio_languages is None
+                else tuple(view.audio_languages),
                 replaced=view.replaced_at is not None,
                 progress=progress_of(view),
             )

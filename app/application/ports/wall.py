@@ -25,8 +25,12 @@ class WallWork:
 
 @dataclass(frozen=True, slots=True)
 class WallAddition:
-    """Додавання (стрім чи скачування); `work_id` `None` — твору нема, лише назва роздачі."""
+    """Додавання (стрім чи скачування); `work_id` `None` — твору нема, лише назва роздачі.
 
+    `info_hash` порожній — перенесене зі старого агента: hash невідомий.
+    """
+
+    view_id: UUID
     work_id: UUID | None
     title: str
     info_hash: str
@@ -113,6 +117,7 @@ class WallRelease:
     download_seconds: float | None
     download_complete: bool | None
     remux_result: str | None
+    audio_languages: tuple[str, ...] | None = None  # коли даних файлу нема
     replaced: bool = False  # стрім замінено новішою роздачею
     progress: SeasonProgress | None = (
         None  # серії сезону; `None` — невідомо чи не серіал
@@ -150,8 +155,10 @@ class WallRepository(Protocol):
         """Hash (нижній регістр) роздач, чий торент прибрано, а файли лишились у Jellyfin."""
         ...
 
-    async def releases(self, info_hashes: Collection[str]) -> list[WallRelease]:
-        """Усі додавання цих роздач (hash у нижньому регістрі), найновіші першими."""
+    async def releases(
+        self, info_hashes: Collection[str], view_ids: Collection[UUID] = ()
+    ) -> list[WallRelease]:
+        """Усі додавання цих роздач (hash у нижньому регістрі) й записи без hash за id, найновіші першими."""
         ...
 
 

@@ -4,7 +4,7 @@ from collections.abc import Collection, Sequence
 from datetime import datetime, timedelta
 from uuid import UUID
 
-from sqlalchemy import ColumnElement, and_, func, or_, select, update
+from sqlalchemy import ColumnElement, and_, func, literal, or_, select, update
 from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -30,6 +30,9 @@ from infrastructure.db.identity.tables import TelegramUserRow, UserRow
 from infrastructure.db.viewing.progress import progress_of, progress_values
 from infrastructure.db.viewing.tables import SpeedSampleRow, ViewRow
 from infrastructure.db.works.tables import WorkRow
+
+# Записи, перенесені зі старого агента, hash не мають: на телевізорі їх нема, версією вони не бувають.
+_HASHED = ViewRow.info_hash != ""
 
 
 class SqlAlchemyViewingRepository:
@@ -58,6 +61,7 @@ class SqlAlchemyViewingRepository:
                 advice=view.advice,
                 check_verdict=view.check_verdict,
                 file=None if view.file is None else facts_to_json(view.file),
+                audio_languages=_codes(view.audio_languages),
                 work_id=view.work_id,
                 channel=None if view.channel is None else view.channel.value,
                 season=view.season,
@@ -67,6 +71,24 @@ class SqlAlchemyViewingRepository:
             .returning(ViewRow.id)
         )
         return added.first() is not None
+
+    async def complete_view(self, view: View) -> None:
+        known = (
+            (ViewRow.original_title, view.original_title),
+            (ViewRow.release_size, view.release_size),
+            (ViewRow.seeders, view.seeders),
+            (ViewRow.audio_languages, _codes(view.audio_languages)),
+        )
+        await self._session.execute(
+            update(ViewRow)
+            .where(ViewRow.id == view.id)
+            .values(
+                {
+                    column: func.coalesce(column, literal(value, column.type))
+                    for column, value in known
+                }
+            )
+        )
 
     async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
         rows = await self._session.execute(
@@ -249,7 +271,11 @@ class SqlAlchemyViewingRepository:
         """Активні стріми й скачування: найновіший запис кожної роздачі."""
         rows = await self._session.scalars(
             select(ViewRow)
-            .where(scope, or_(ViewRow.downloaded, ViewRow.replaced_at.is_(None)))
+            .where(
+                scope,
+                _HASHED,
+                or_(ViewRow.downloaded, ViewRow.replaced_at.is_(None)),
+            )
             .order_by(ViewRow.watched_at.desc(), ViewRow.id)
         )
         found: dict[tuple[str, bool], Version] = {}
@@ -270,6 +296,7 @@ class SqlAlchemyViewingRepository:
         rows = await self._session.scalars(
             select(func.lower(ViewRow.info_hash)).where(
                 ViewRow.work_id == work_id,
+                _HASHED,
                 ~ViewRow.downloaded,
                 ViewRow.replaced_at.is_(None),
                 ViewRow.season.is_(None)
@@ -393,7 +420,9 @@ class SqlAlchemyViewingRepository:
         self, *, work_id: UUID, season: int | None, at: datetime
     ) -> PlayedVersion | None:
         rows = await self._session.scalars(
-            select(ViewRow).where(ViewRow.work_id == work_id, ViewRow.watched_at <= at)
+            select(ViewRow).where(
+                ViewRow.work_id == work_id, _HASHED, ViewRow.watched_at <= at
+            )
         )
         # Найпізніший початок кожної роздачі, що вже діяла й ще не була замінена.
         active: dict[tuple[str, bool], tuple[datetime, ViewRow]] = {}
@@ -457,6 +486,10 @@ class SqlAlchemyViewingRepository:
             .where(ViewRow.info_hash == info_hash, ViewRow.downloaded)
             .values(remux_result=result)
         )
+
+
+def _codes(languages: tuple[str, ...] | None) -> list[str] | None:
+    return None if languages is None else list(languages)
 
 
 def _active_from(row: ViewRow) -> datetime | None:

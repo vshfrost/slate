@@ -73,6 +73,7 @@ class Entry:
     played_episode: int | None = None
     played_ids: list[UUID] = field(default_factory=list)  # записи «переглянуто» тайтла
     hashes: set[str] = field(default_factory=set)
+    unhashed: list[UUID] = field(default_factory=list)  # додавання без hash роздачі
     # Роздачі, чиї додавання всі замінені новішими: на телевізорі їх нема, хоч торент ще може бути.
     replaced: set[str] = field(default_factory=set)
     watched: bool = False
@@ -85,8 +86,12 @@ class Entry:
 
     def take(self, addition: WallAddition) -> None:
         """Додавання тайтла: роздача, дата останнього додавання й чи відкривали картку після нього."""
-        self.hashes.add(addition.info_hash.lower())
         self.added_at = max(self.added_at or addition.added_at, addition.added_at)
+        if not addition.info_hash:
+            # Перенесене зі старого агента: торента нема, тож нічого відтворити й нема нового.
+            self.unhashed.append(addition.view_id)
+            return
+        self.hashes.add(addition.info_hash.lower())
         if not addition.opened:
             self.unopened_any = True
             self.unopened_since = max(
