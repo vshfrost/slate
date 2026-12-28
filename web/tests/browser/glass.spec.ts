@@ -1,8 +1,9 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./support/test";
+import { openBoard } from "./support/search";
 import { cardOf, openTitle } from "./support/title";
-import { builder, entry, openBuilder, openWaitlist } from "./support/waitlist";
+import { builder, entry, openBuilder } from "./support/waitlist";
 
 // Кнопки, поля, перемикач, вибір, вкладки й вікна як у макеті (docs/web-board): обчислені стилі при 1440×900, допуск ±2 px.
 
@@ -193,8 +194,9 @@ test.describe("перемикач", () => {
 
 test.describe("поле", () => {
   test("поле — скляна клавіша: від 52 px, радіус 23%, скло меню", async ({ page }) => {
-    await openWaitlist(page, []);
-    const field = page.getByRole("textbox", { name: "Назва", exact: true });
+    await openBoard(page);
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
+    const field = page.getByRole("textbox", { name: "Що шукати", exact: true });
     const look = await style(field, ["height", "border-top-left-radius", "backdrop-filter", "font-size", "font-weight"]);
     within(px(look["height"] ?? ""), 52);
     within(px(look["border-top-left-radius"] ?? ""), 52 * 0.23, 1);

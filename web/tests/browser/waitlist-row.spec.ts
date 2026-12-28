@@ -41,10 +41,9 @@ test.describe("групи", () => {
     await group(page, "Шукаємо краще").click();
     await expect(group(page, "Шукаємо краще")).toHaveAttribute("aria-pressed", "true");
     await expect(group(page, "Усі")).toHaveAttribute("aria-pressed", "false");
-    const other = await style(group(page, "Усі"), ["background-color"]);
-    expect(other["background-color"]).not.toBe(chosen["background-color"]);
-    const now = await style(group(page, "Шукаємо краще"), ["background-color"]);
-    expect(now["background-color"]).toBe(chosen["background-color"]);
+    // Колір змінюється плавно, тож чекаємо кінця переходу.
+    await expect.poll(async () => (await style(group(page, "Усі"), ["background-color"]))["background-color"]).not.toBe(chosen["background-color"]);
+    await expect.poll(async () => (await style(group(page, "Шукаємо краще"), ["background-color"]))["background-color"]).toBe(chosen["background-color"]);
   });
 
   test("клавіші гортання праворуч від груп", async ({ page }) => {
@@ -118,12 +117,14 @@ test.describe("клавіші гортання", () => {
   });
 
   test("у кінці ряду «Наступні» вимкнена", async ({ page }) => {
+    // Без плавної прокрутки: кожен крок завершується одразу.
+    await page.emulateMedia({ reducedMotion: "reduce" });
     await openWaitlist(page, many(8));
     await expect(following(page)).toBeVisible();
-    for (let step = 0; step < 8; step++) {
-      if (await following(page).isDisabled()) break;
+    for (let step = 0; step < 8 && (await following(page).isEnabled()); step++) {
+      const before = await scrolled(page);
       await following(page).click();
-      await page.waitForTimeout(400);
+      await expect.poll(() => scrolled(page)).toBeGreaterThan(before);
     }
     await expect(following(page)).toBeDisabled();
     await expect(previous(page)).toBeEnabled();
@@ -142,15 +143,16 @@ test.describe("розміри", () => {
     test(`${String(size.width)}×${String(size.height)}: без горизонтального прокручування, текст не обрізано, постер як на стіні`, async ({ page }) => {
       await page.setViewportSize(size);
       await openWaitlist(page, many(8));
+      await expect(page.locator("[data-timer]")).toBeVisible();
       const page_ = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }));
       expect(page_.scroll).toBeLessThanOrEqual(page_.client);
       const clipped = await page.locator("h1, h1 ~ p, [data-caption], [data-timer], [data-when], section button").evaluateAll((nodes) =>
         nodes
-          .filter((node) => node.getClientRects().length > 0)
+          .filter((node) => node.getClientRects().length > 0 && node.closest("ul") === null)
           .filter((node) => node.scrollWidth > node.clientWidth + 1 || node.getBoundingClientRect().right > document.documentElement.clientWidth)
           .map((node) => node.textContent.trim().slice(0, 30)),
       );
-      expect(clipped.filter((text) => !text.startsWith("Тайтл"))).toEqual([]);
+      expect(clipped).toEqual([]);
       within((await box(tiles(page).first())).width, (size.width - 25) / 4);
     });
   }
@@ -161,6 +163,9 @@ test.describe("доступність", () => {
 
   test("контраст тексту від 4.5:1", async ({ page }) => {
     await openWaitlist(page, many(8));
+    // Відлік з'являється, коли кабінет назвав час перевірки.
+    await expect(page.locator("[data-timer]")).toBeVisible();
+    await expect(tiles(page).first().locator("[data-flag]")).toBeVisible();
     const ratios = await page.evaluate(() => {
       const channels = (value: string) => (/rgba?\(([^)]+)\)/.exec(value)?.[1] ?? "").split(",").map((part) => Number(part.trim()));
       const light = (value: string) => {

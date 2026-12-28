@@ -66,6 +66,7 @@ test.describe("відлік", () => {
   });
 
   test("над цифрами «До перевірки», під ними день і час", async ({ page }) => {
+    await stopClock(page);
     await openWaitlist(page, [entry()]);
     await expect(caption(page)).toHaveText("До перевірки");
     await expect(when(page)).toHaveText(/^(Сьогодні|Завтра) о \d\d:\d\d$/);
