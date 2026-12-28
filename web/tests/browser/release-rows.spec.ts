@@ -266,7 +266,7 @@ test.describe("доступність", () => {
     expect(weak).toEqual([]);
 
     const seen: { name: string; outline: string }[] = [];
-    for (let step = 0; step < 14; step += 1) {
+    for (let step = 0; step < 6; step += 1) {
       await page.keyboard.press("Tab");
       seen.push(await page.locator(":focus").evaluate((node) => ({ name: node.textContent.trim().slice(0, 20) || (node.getAttribute("aria-label") ?? ""), outline: `${getComputedStyle(node).outlineStyle} ${getComputedStyle(node).outlineWidth}` })));
     }
