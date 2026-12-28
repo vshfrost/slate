@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { openCabinet, STATUSES, withStatus } from "./support/account";
+import { mockAccount, openCabinet, STATUSES, withStatus } from "./support/account";
 import { expect, test } from "./support/test";
 
 // Вигляд огляду кабінету за макетом docs/web-board (розділ «Кабінет»). Числа — обчислені стилі при 1440×900, допуск ±2 px.
@@ -260,6 +260,41 @@ test("вільне місце на диску менше за залишок л�
   expect((await css(note, ["color"]))["color"]).toBe("rgb(239, 193, 135)");
   await expect(space(page).getByText("30", { exact: true })).toBeVisible();
 });
+
+test("вільного місця на диску вистачає або воно невідоме → про нестачу не пишемо", async ({ page }) => {
+  await open(page);
+  await expect(space(page).getByText("Вільно на диску 500 ГБ", { exact: true })).toBeVisible();
+  await expect(space(page)).not.toContainText("менше за залишок");
+  await mockAccount(page, { disk: { used_bytes: 20 * GB, limit_bytes: 70 * GB, free_bytes: 50 * GB, available_bytes: 50 * GB } });
+  await page.reload();
+  await expect(space(page).getByText("Вільно на диску 50 ГБ", { exact: true })).toBeVisible();
+  await expect(space(page)).not.toContainText("менше за залишок");
+});
+
+for (const size of SIZES) {
+  test(`${String(size.width)}×${String(size.height)}: огляд без горизонтального прокручування, текст не обрізано`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await open(page, { statuses: withStatus("jellyfin", { state: "down", label: "не відповідає", advice: LONG_ADVICE }) });
+    await expect(space(page).getByRole("progressbar")).toBeVisible();
+    const report = await page.evaluate(() => {
+      const root = document.documentElement;
+      const cut: string[] = [];
+      for (const node of document.querySelectorAll<HTMLElement>("main *")) {
+        const style = getComputedStyle(node);
+        const clips = style.overflowX !== "visible";
+        if (clips && node.scrollWidth > node.clientWidth + 1 && node.textContent.trim() !== "") cut.push(`${node.tagName} ${node.textContent.slice(0, 30)}`);
+        const own = [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
+        if (own) {
+          const rect = node.getBoundingClientRect();
+          if (rect.left < 0 || rect.right > root.clientWidth + 1) cut.push(`${node.tagName} за межами: ${node.textContent.slice(0, 30)}`);
+        }
+      }
+      return { scroll: root.scrollWidth, client: root.clientWidth, cut };
+    });
+    expect(report.scroll).toBeLessThanOrEqual(report.client);
+    expect(report.cut).toEqual([]);
+  });
+}
 
 test("кнопки огляду не менші за 44×44, фокус видно", async ({ page }) => {
   await open(page);
