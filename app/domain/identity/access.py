@@ -27,6 +27,8 @@ class Action(StrEnum):
     WAIT_KEEP = "wait_keep"  # «Ще чекаємо»
     WAIT_FOLLOW = "wait_follow"  # «Стежити далі» під повідомленням, що роздачу додано
     WAIT_STOP = "wait_stop"  # «Припинити стеження» там само
+    WAIT_RETRY = "wait_retry"  # «Повторити» під повідомленням, що роздачу не додано
+    WAIT_CONDITIONS = "wait_conditions"  # «Змінити умови» там само
     WAIT_ADD = "wait_add"  # «Так» і вибраний варіант у питанні перед листом очікування
     WAIT_NONE = "wait_none"  # «Ні» і «Жоден» там само
     WATCHED = "watched"  # `/watched` і гортання

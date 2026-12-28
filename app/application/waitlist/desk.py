@@ -18,8 +18,8 @@ from application.ports.waitlist import CheckState, WaitEntry, WaitlistUnitOfWork
 from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from application.waitlist.add import AddToWaitlist, Proposal
-from application.waitlist.check import WAIT_CHECK_JOB, check_payload
-from application.waitlist.clicks import Origin, WaitClicks
+from application.waitlist.check_job import WAIT_CHECK_JOB, check_payload
+from application.waitlist.clicks import WaitClicks
 from application.waitlist.now import NO_ENTRY, CheckWaitNow
 from application.waitlist.show import WaitList
 from domain.identity.access import Action
@@ -30,8 +30,6 @@ from domain.waitlist.conditions import Conditions, choose
 
 MAX_QUERY = 200
 NO_QUERY = "Напиши назву"
-NO_ROW = "Такої роздачі нема"
-NO_OFFER = "Пропозиція застаріла: знайдене змінилось"
 NO_POSTER = "Постера нема"
 STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще раз"
 NO_SEASON = "Сезон можна вибрати лише для серіалу"
@@ -184,19 +182,7 @@ class WaitDesk:
         self, entry_id: UUID, number: int, action: Action, user_id: UserId
     ) -> None:
         """Роздача зі знайденого: ті самі задачі, що й кнопки Telegram; запис прибере задача, коли вдасться."""
-        async with self.uow() as tx:
-            entry = await tx.waitlist.get(entry_id)
-        if entry is None:
-            raise NotFound(NO_ENTRY)
-        if entry.offer is None:
-            raise Conflict(NO_OFFER)
-        # Картка показує повну видачу пошуку: номер — місце роздачі в ній. Старша пропозиція — лише кнопки Telegram.
-        record = entry.offer.record
-        rows = entry.offer.rows if record is None else record.rows
-        if not 1 <= number <= len(rows):
-            raise NotFound(NO_ROW)
-        chosen = replace(entry, offer=replace(entry.offer, rows=rows))
-        await self.clicks.order(action, chosen, number, user_id, Origin(Channel.BOARD))
+        await self.clicks.order_listed(entry_id, number, action, user_id, Channel.BOARD)
 
     async def poster(self, entry_id: UUID) -> bytes:
         async with self.uow() as tx:

@@ -313,6 +313,8 @@ _WAIT_BUTTONS = frozenset(
         Action.WAIT_KEEP,
         Action.WAIT_FOLLOW,
         Action.WAIT_STOP,
+        Action.WAIT_RETRY,
+        Action.WAIT_CONDITIONS,
     }
 )
 

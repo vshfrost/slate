@@ -18,6 +18,7 @@ from application.account.desk import AccountDesk
 from application.board.author import BoardAuthor
 from application.board.catalog_search import SearchCatalog
 from application.board.note import PlayedNotes, TitleNotes
+from application.board.notice_actions import NoticeActions
 from application.board.notices import BoardNotices
 from application.board.play import BuildPlay
 from application.board.remove import RemoveRelease
@@ -80,6 +81,7 @@ from application.waitlist.auto import AutoAdd
 from application.waitlist.auto_done import AutoDone
 from application.waitlist.check import DeliverWait, ScanWaitlist, WaitSearch
 from application.waitlist.clicks import WaitClicks
+from application.waitlist.closing import Closing
 from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.replaceable import Replaceable
@@ -181,6 +183,7 @@ class Container:
     title_notes: TitleNotes
     board_remove: RemoveRelease
     board_notices: BoardNotices
+    notice_actions: NoticeActions
     wait_desk: WaitDesk
     catalog_search: SearchCatalog
     torrent_files: TorrentFileDesk
@@ -415,6 +418,7 @@ def build_container(settings: Settings) -> Container:
         clock=clock,
         ids=UuidGenerator(),
         listing=waitlist,
+        closing=Closing(uow=unit_of_work, messenger=messenger),
     )
     posters = HttpPosters(timeout=settings.catalog_timeout_seconds)
     return Container(
@@ -681,6 +685,15 @@ def build_container(settings: Settings) -> Container:
             viewing=unit_of_work,
         ),
         board_notices=BoardNotices(uow=unit_of_work, clock=clock),
+        notice_actions=NoticeActions(
+            uow=unit_of_work,
+            clicks=wait_clicks,
+            author=BoardAuthor(
+                uow=unit_of_work,
+                ids=UuidGenerator(),
+                bootstrap=settings.bootstrap_users,
+            ),
+        ),
         follow_series=FollowSeries(uow=unit_of_work, clock=clock),
         catalog_search=SearchCatalog(uow=unit_of_work, catalog=catalog, clock=clock),
         wait_desk=WaitDesk(
