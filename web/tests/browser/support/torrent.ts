@@ -41,6 +41,9 @@ export const torrentView = (patch: Partial<TorrentView> = {}): TorrentView => ({
   choice: null,
   auto: false,
   note: null,
+  short: null,
+  card: null,
+  replaces: false,
   ...patch,
 });
 
@@ -86,9 +89,20 @@ export async function dropOnPage(page: Page, ...files: Dropped[]): Promise<void>
   }
 }
 
-// Вікно з уже прочитаним файлом: спершу воно показує «Читаємо файл…».
-export async function torrentWindow(page: Page): Promise<Locator> {
-  const dialog = page.getByRole("dialog", { name: "Додати з .torrent" });
-  await expect(dialog.getByText(torrentView().name, { exact: true })).toBeVisible();
-  return dialog;
+// Екран «Додати роздачу» (адреса /add) з уже прочитаним файлом: спершу він показує «Читаємо файл…».
+export const addScreen = (page: Page): Locator => page.getByRole("region", { name: "Додати роздачу" });
+
+export async function readFile(page: Page): Promise<Locator> {
+  const screen = addScreen(page);
+  await expect(screen.getByText(torrentView().name, { exact: true })).toBeVisible();
+  return screen;
+}
+
+// Файл, вибраний кнопкою «Вибрати файл» через прихований input.
+export async function pickFile(page: Page, file: Dropped = torrentFile()): Promise<void> {
+  await page.getByLabel("Файл .torrent", { exact: true }).setInputFiles({
+    name: file.name,
+    mimeType: "application/x-bittorrent",
+    buffer: Buffer.alloc(file.size),
+  });
 }

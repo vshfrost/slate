@@ -4,7 +4,7 @@ import type { TorrentView } from "../../src/torrent/types";
 import { rendered, spyFetch, stopClock } from "./support/page";
 import { GB, openBoard } from "./support/search";
 import { expect, mockGet, mockSend, test } from "./support/test";
-import { dropOnPage, FILE_PATH, mockTorrent, torrentFile, torrentWindow, work } from "./support/torrent";
+import { addScreen, dropOnPage, FILE_PATH, mockTorrent, pickFile, readFile, torrentFile, work } from "./support/torrent";
 
 const CHOICE = `${FILE_PATH}/choice`;
 const BUTTONS = ["Стрімити", "Скачати", "Виріши за мене"];
@@ -29,7 +29,7 @@ async function drop(page: Page, file = torrentFile()): Promise<void> {
 async function dropReady(page: Page, state: Partial<TorrentView>): Promise<Locator> {
   await mockTorrent(page, state);
   await drop(page);
-  return torrentWindow(page);
+  return readFile(page);
 }
 
 test.describe("порада після заміру", () => {
@@ -121,18 +121,31 @@ test.describe("диск і дублі", () => {
 });
 
 test.describe("після вибору й за браком часу", () => {
-  test("додавання йде — кнопки неактивні", async ({ page }) => {
-    const dialog = await dropReady(page, { stage: "chosen", choice: "stream" });
-    await expect(dialog.getByText("Стрім додається")).toBeVisible();
-    for (const name of BUTTONS) {
-      await expect(button(dialog, name)).toBeDisabled();
-    }
+  test("вибір уже зроблено — опитування веде на головну з доданим тайтлом", async ({ page }) => {
+    await mockTorrent(page, { stage: "chosen", choice: "stream" });
+    await drop(page);
+    await expect(page.getByRole("status").filter({ hasText: "Додано" })).toHaveText("Додано: Початок (2010) — стрім");
   });
 
-  test("15 хвилин без вибору — файл прибрано, кнопки неактивні, пояснення", async ({ page }) => {
+  test("15 хвилин без вибору — файл прибрано, вибору нема, є «Додати знову»", async ({ page }) => {
     const dialog = await dropReady(page, { stage: "expired" });
     await expect(dialog.getByText("Файл прибрано, бо вибору не було 15 хвилин. Додай його знову.")).toBeVisible();
-    await expect(button(dialog, "Стрімити")).toBeDisabled();
+    await expect(button(dialog, "Стрімити")).toHaveCount(0);
+    await expect(button(dialog, "Скачати")).toHaveCount(0);
+    await button(dialog, "Додати знову").click();
+    await expect(addScreen(page).getByRole("button", { name: "Вибрати файл" })).toBeVisible();
+  });
+
+  test("файл простояв 15 хвилин, поки екран відкритий, — пропозиція додати знову", async ({ page }) => {
+    await mockTorrent(page, ready({ advice: "🟢 стрім" }));
+    await stopClock(page);
+    await drop(page);
+    const dialog = await readFile(page);
+    await rendered(page);
+    await page.clock.runFor(15 * 60 * 1000);
+    await expect(dialog.getByText("Файл прибрано, бо вибору не було 15 хвилин. Додай його знову.")).toBeVisible();
+    await expect(button(dialog, "Стрімити")).toHaveCount(0);
+    await expect(button(dialog, "Додати знову")).toBeVisible();
   });
 
   test("вибір після прибирання (409) — текст помилки сервера, вікно лишається", async ({ page }) => {
@@ -144,24 +157,47 @@ test.describe("після вибору й за браком часу", () => {
   });
 });
 
-test.describe("помилки файлу", () => {
-  for (const message of ["це не файл .torrent", "файл .torrent пошкоджено", "у торренті нема відео"]) {
-    test(`сервер відмовив — «${message}»: текст у вікні, вибору нема`, async ({ page }) => {
+test.describe("помилки файлу: кожна зі своїм поясненням", () => {
+  const EXPLAINED: [string, string][] = [
+    ["це не файл .torrent", "Це не файл .torrent. Вибери файл із розширенням .torrent."],
+    ["файл .torrent пошкоджено", "Файл пошкоджений. Спробуй інший .torrent."],
+    ["у торренті нема відео", "У цій роздачі нема відео. Вибери інший .torrent."],
+    ["файл .torrent більший за 10 МБ", "Файл перевищує 10 МБ. Вибери менший .torrent."],
+  ];
+  for (const [message, explanation] of EXPLAINED) {
+    test(`сервер відмовив — «${message}»: окреме пояснення, вибору нема, можна вибрати інший файл`, async ({ page }) => {
       await mockSend(page, "POST", "/torrent-files", { status: 422, json: { code: "invalid_value", message } });
       await drop(page);
-      const dialog = page.getByRole("dialog", { name: "Не вдалося відкрити" });
-      await expect(dialog.getByRole("alert")).toContainText(message);
-      await expect(button(dialog, "Стрімити")).toHaveCount(0);
-      await button(dialog, "Закрити").click();
-      await expect(page.getByRole("dialog")).toHaveCount(0);
+      const screen = addScreen(page);
+      await expect(screen.getByRole("heading", { name: "Не вдалося відкрити" })).toBeVisible();
+      await expect(screen.getByRole("alert")).toHaveText(explanation);
+      await expect(button(screen, "Стрімити")).toHaveCount(0);
+      await expect(button(screen, "Вибрати інший файл")).toBeVisible();
     });
   }
+
+  test("файл не .torrent — відмова без надсилання", async ({ page }) => {
+    const calls = await spyFetch(page);
+    await drop(page, torrentFile("Фільм.mkv"));
+    await expect(page.getByRole("alert")).toHaveText("Це не файл .torrent. Вибери файл із розширенням .torrent.");
+    expect((await calls()).filter((call) => call.path.startsWith("/torrent-files"))).toEqual([]);
+  });
 
   test("файл більший за 10 МБ — відмова без надсилання", async ({ page }) => {
     const calls = await spyFetch(page);
     await drop(page, torrentFile("Великий.torrent", 10 * 1024 ** 2 + 1));
-    await expect(page.getByRole("alert")).toContainText("файл .torrent більший за 10 МБ");
+    await expect(page.getByRole("alert")).toHaveText("Файл перевищує 10 МБ. Вибери менший .torrent.");
     expect((await calls()).filter((call) => call.path.startsWith("/torrent-files"))).toEqual([]);
+  });
+
+  test("після відмови можна вибрати інший файл", async ({ page }) => {
+    await mockTorrent(page, {});
+    await drop(page, torrentFile("Фільм.mkv"));
+    await expect(page.getByRole("alert")).toBeVisible();
+    await button(addScreen(page), "Вибрати інший файл").focus();
+    await pickFile(page);
+    await expect(addScreen(page).getByText("Inception.2010.2160p.UHD.BluRay", { exact: true })).toBeVisible();
+    await expect(page.getByRole("alert")).toHaveCount(0);
   });
 
   test("мережа впала — «Не вдалося надіслати файл»", async ({ page }) => {
@@ -209,7 +245,7 @@ test.describe("«Інший твір»: збої", () => {
     await mockGet(page, FILE_PATH, "offline");
     await stopClock(page);
     await drop(page);
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     await rendered(page);
     await page.clock.runFor(1500);
     await expect(dialog.getByText("Не вдалося оновити стан")).toBeVisible();

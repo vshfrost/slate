@@ -24,4 +24,7 @@ export type TorrentView = {
   choice: "stream" | "download" | null;
   auto: boolean;
   note: string | null;
+  short: number | null; // скільки байт бракує на диску
+  card: string | null; // id картки тайтла, коли роздача вже є
+  replaces: boolean; // у твору є активна версія, яку нова замінить
 };

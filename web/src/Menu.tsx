@@ -10,7 +10,7 @@ import { Window } from "./ui/Window";
 
 const KEY = "key";
 
-// Меню завжди вгорі праворуч: пошук, головна, додати роздачу, лист очікування, сповіщення, кабінет.
+// Меню завжди вгорі праворуч: пошук, головна, додати роздачу (екран /add), лист очікування, сповіщення, кабінет.
 // Підписів нема на екрані, але назва кожного пункту є в доступному імені. Поточний розділ — aria-current="page".
 // notices — живі сповіщення дзвіночка; unread — лише число для лічильника, коли списку нема.
 export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notices }) {
@@ -53,15 +53,15 @@ export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notic
       <nav aria-label="Меню" className="menu">
         {panelButton("Пошук", "magnifying-glass", 0, pathname.startsWith("/search/"))}
         {link("/", "Головна", "squares-four", pathname === "/" || pathname.startsWith("/title/"))}
-        {panelButton("Додати роздачу", "plus")}
+        {link("/add", "Додати роздачу", "plus", pathname === "/add")}
         {link("/wait", "Лист очікування", "clock", pathname === "/wait")}
         {panelButton("Сповіщення", "bell", notices?.unread ?? unread)}
         {link("/account", "Кабінет", "user", pathname === "/account")}
       </nav>
       {open === "Пошук" && <SearchPanel onClose={() => { setOpen(null); }} />}
-      <AddTorrent requested={open === "Додати роздачу"} onDismiss={() => { setOpen((now) => (now === "Додати роздачу" ? null : now)); }} />
+      <AddTorrent />
       {open === "Сповіщення" && notices !== undefined && <NoticesWindow notices={notices} onClose={() => { setOpen(null); }} />}
-      {open !== null && open !== "Пошук" && open !== "Додати роздачу" && !(open === "Сповіщення" && notices !== undefined) && (
+      {open !== null && open !== "Пошук" && !(open === "Сповіщення" && notices !== undefined) && (
         <Window title={open} onClose={() => { setOpen(null); }}>
           <p className="text-muted">Ця частина з’явиться пізніше.</p>
         </Window>
