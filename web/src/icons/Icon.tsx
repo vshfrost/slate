@@ -37,7 +37,7 @@ export type IconName = keyof typeof PATHS;
 
 export function Icon({ name, size = 24, ...props }: { name: IconName; size?: number } & Omit<SVGProps<SVGSVGElement>, "name" | "width" | "height">) {
   return (
-    <svg viewBox="0 0 256 256" width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false" {...props}>
+    <svg viewBox="0 0 256 256" data-icon={name} width={size} height={size} fill="currentColor" aria-hidden="true" focusable="false" {...props}>
       <path d={PATHS[name]} />
     </svg>
   );

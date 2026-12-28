@@ -13,6 +13,9 @@ export const item = (n: number, patch: Partial<WallItem> = {}): WallItem => ({
   watched: false,
   found: false,
   wishlist: false,
+  unopened: false,
+  new_episodes: false,
+  problem: null,
   ...patch,
 });
 

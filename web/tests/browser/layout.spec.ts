@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { openCabinet, openSettings } from "./support/account";
 import { expect, mockGet, test, type Reply } from "./support/test";
 import { items, mockWall } from "./support/wall";
 
@@ -47,6 +48,29 @@ test.describe("розміри без горизонтального прокру
         }
       });
     }
+  }
+});
+
+const SECTIONS = ["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"];
+
+test.describe("кабінет без горизонтального прокручування", () => {
+  const overflow = (page: Page) =>
+    page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, body: document.body.scrollWidth }));
+
+  for (const size of SIZES) {
+    test(`${String(size.width)}×${String(size.height)}: огляд і кожен із шести розділів`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await openCabinet(page, { form: { reads: [{ json: { revision: "r1", settings: { disabled_trackers: [], wait_times: ["06:00", "09:00", "12:00", "18:00", "23:30"], series_times: ["08:00", "21:15"], timezone: "Europe/Warsaw", remux: true, remux_dv: false, download_limit_gb: 70, tv_dolby_vision: true, tv_max_mbps: 150, languages: ["uk", "ru", "en", "pl", "de", "fr"], min_quality: "1080p", screeners: false }, trackers: ["Rutracker", "Toloka", "Кінохвиля", "NoNaMe Club", "UATorrent", "Nyaa.si", "TorrentGalaxy"] } }] } });
+      const shown = await overflow(page);
+      expect(shown.scroll).toBeLessThanOrEqual(shown.client);
+      await expect(page.getByRole("region", { name: "qBittorrent", exact: true })).toBeVisible();
+      for (const section of SECTIONS) {
+        await openSettings(page, section);
+        const now = await overflow(page);
+        expect(now.scroll, section).toBeLessThanOrEqual(now.client);
+        expect(now.body, section).toBeLessThanOrEqual(now.client);
+      }
+    });
   }
 });
 

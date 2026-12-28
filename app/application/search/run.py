@@ -42,6 +42,7 @@ from application.search.reuse import Asker, copy_of, pick, waiting
 from application.search.selection import Selection
 from application.search.start import SEARCH_JOB
 from application.settings.profile import CurrentProfile, ViewProfile
+from application.waitlist.choice import release_of
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.chain_profile import effective_hdr
@@ -63,6 +64,8 @@ from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
 from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 from domain.viewing.advisor import AdviceRequest, advise
+from domain.waitlist.choice import fits_screen
+from domain.waitlist.conditions import Conditions, searchable
 
 MAX_ROWS = 200  # стільки найкращих роздач зберігаємо (25 сторінок)
 MAX_SEASONS = 5  # скільки різних сезонів питаємо в каталозі за один пошук
@@ -520,10 +523,13 @@ class RunSearch:
         catalog_down: bool = False,
         chosen: bool = False,
         season: int | None = None,
+        wanted: Conditions | None = None,
     ) -> Found:
         """Prowlarr двома мовами → порада; `IndexUnavailable` — головний запит не вдався.
 
         `chosen` — `match` вибрала людина: роздачі інших років і сезонів відсіюються за ним, а не за текстом запиту.
+        `wanted` — умови запису листа: вони, а не налаштування пошуку, вирішують мови, найнижчу якість, екранки,
+        роздільність, діапазон і джерело (мови доріжок відомі лише після читання файлу).
         """
         notes: list[str] = []
         other = _other_query(match, title, match.year if chosen and match else year)
@@ -545,18 +551,23 @@ class RunSearch:
                 releases += second
 
         profile = await self.profile.current()
+        languages = profile.languages
+        min_quality = profile.min_quality
+        screeners = profile.screeners
+        if wanted is not None:
+            languages = searchable(wanted, languages)
+            min_quality = wanted.resolutions[0]
+            screeners = "cam" in wanted.sources
         releases, trailers = merge_releases(releases)
         fits, catalog_down = await self._judge(
             releases, query, match, catalog_down, chosen=chosen, season=season
         )
-        wanted = [
+        named = [
             (r, fit) for r, fit in zip(releases, fits, strict=True) if fit != "other"
         ]
         # Назва, що прямо називає лише чужі мови, файл не вартує перевірки.
-        listed = [
-            (r, fit) for r, fit in wanted if worth_checking(r.title, profile.languages)
-        ]
-        foreign = len(wanted) - len(listed)
+        listed = [(r, fit) for r, fit in named if worth_checking(r.title, languages)]
+        foreign = len(named) - len(listed)
         parsed = [
             _Ranked(
                 parse_release(r.title, r.indexer),
@@ -569,9 +580,7 @@ class RunSearch:
         ]
         # Нижчу за найнижчу якість роздачу, невідому роздільність і зайву екранку не перевіряємо.
         suited = [
-            row
-            for row in parsed
-            if is_wanted(row.release, profile.min_quality, profile.screeners)
+            row for row in parsed if is_wanted(row.release, min_quality, screeners)
         ]
         ranked = sort_by_quality(suited, profile.chain)[:MAX_ROWS]
 
@@ -589,21 +598,24 @@ class RunSearch:
             notes.append(CATALOG_DOWN)
 
         owned = await self.owned.snapshot()
+        rows = tuple(
+            self._row(r, match, runtime, episodes, _Basis(owned, profile))
+            for r in ranked
+        )
+        if wanted is not None:
+            rows = tuple(r for r in rows if fits_screen(wanted, release_of(r)))
         return Found(
-            rows=tuple(
-                self._row(r, match, runtime, episodes, _Basis(owned, profile))
-                for r in ranked
-            ),
+            rows=rows,
             rated=runtime is not None,
             trailers=trailers,
             notes=tuple(notes),
-            dropped=len(releases) - len(wanted),
+            dropped=len(releases) - len(named),
             original=original or "",
-            languages=profile.languages,
+            languages=languages,
             foreign=foreign,
             below=len(parsed) - len(suited),
-            min_quality=profile.min_quality,
-            screeners=profile.screeners,
+            min_quality=min_quality,
+            screeners=screeners,
         )
 
     async def _judge(  # noqa: PLR0913 — вибір людини окремими іменованими аргументами

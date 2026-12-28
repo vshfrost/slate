@@ -6,7 +6,8 @@ const entry = (id: string) => `${base}/${encodeURIComponent(id)}`;
 
 export async function loadWaitlist(signal: AbortSignal): Promise<WaitItem[]> {
   const body = await call<{ items?: WaitItem[] } | null>("GET", base, undefined, signal);
-  return Array.isArray(body?.items) ? body.items : [];
+  // Сервер віддає всі записи зі станом; розділ листа показує лише те, чого ще чекаємо (знайдене лежить на стіні).
+  return Array.isArray(body?.items) ? body.items.filter((item) => item.state !== "found") : [];
 }
 
 export function loadProposal(query: string): Promise<Proposal> {

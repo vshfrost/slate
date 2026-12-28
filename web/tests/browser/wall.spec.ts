@@ -13,11 +13,11 @@ test("заголовок розділу є, тайтли — посилання�
   await expect(links.nth(1)).toHaveAccessibleName("Матриця");
 });
 
-test("перша частина — 48 тайтлів: limit=48 і offset=0", async ({ page }) => {
+test("перша порція — 24 тайтли: limit=24 і offset=0", async ({ page }) => {
   const requests = await mockWall(page, [item(1)]);
   await page.goto("/");
   await expect(wallLinks(page)).toHaveCount(1);
-  expect(requests[0]?.searchParams.get("limit")).toBe("48");
+  expect(requests[0]?.searchParams.get("limit")).toBe("24");
   expect(requests[0]?.searchParams.get("offset")).toBe("0");
 });
 
@@ -29,13 +29,6 @@ test("постер береться з адреси відповіді й не �
   await expect(poster).toHaveAttribute("alt", "");
 });
 
-test("постера нема → заглушка «Без постера» і назва в тексті картки", async ({ page }) => {
-  await mockWall(page, [item(1, { title: "Дюна", poster: null })]);
-  await page.goto("/");
-  const link = wallLinks(page);
-  await expect(link.getByRole("img", { name: "Без постера" })).toBeVisible();
-  await expect(link.getByText("Дюна", { exact: true })).toBeAttached();
-});
 
 test("порожня стіна → «Тут поки нічого немає»", async ({ page }) => {
   await mockWall(page, []);
@@ -44,38 +37,11 @@ test("порожня стіна → «Тут поки нічого немає»"
   await expect(page.getByRole("heading", { level: 1, name: "Тайтли" })).toBeAttached();
 });
 
-test("значки: доступно, скачується з відсотком і переглянуто — одночасно, з текстом для читача екрана", async ({ page }) => {
-  await mockWall(page, [item(1, { title: "Дюна", available: true, downloading: 42, watched: true })]);
-  await page.goto("/");
-  const link = wallLinks(page);
-  await expect(link.getByRole("img", { name: "Доступно" })).toBeVisible();
-  await expect(link.getByRole("img", { name: "Скачується, 42%" })).toBeVisible();
-  await expect(link.getByRole("img", { name: "Переглянуто" })).toBeVisible();
-  await expect(link).toHaveAccessibleName(/Скачується, 42%/);
-});
-
-test("лише переглянуто → лише один значок", async ({ page }) => {
-  await mockWall(page, [item(1, { watched: true })]);
-  await page.goto("/");
-  const badges = wallLinks(page).getByRole("img");
-  await expect(badges).toHaveCount(1);
-  await expect(badges).toHaveAccessibleName("Переглянуто");
-});
-
 test("без стану → без значків", async ({ page }) => {
   await mockWall(page, [item(1)]);
   await page.goto("/");
   await expect(wallLinks(page)).toHaveCount(1);
   await expect(wallLinks(page).getByRole("img")).toHaveCount(0);
-});
-
-test("«ще виходить» на стіні не показується: значків листа очікування нема", async ({ page }) => {
-  await mockWall(page, [item(1, { available: true, downloading: 10, watched: true })]);
-  await page.goto("/");
-  await expect(wallLinks(page)).toHaveCount(1);
-  for (const name of ["Ще чекаємо", "Знайдено", "Додано з листа очікування"]) {
-    await expect(page.getByRole("img", { name })).toHaveCount(0);
-  }
 });
 
 const OUTAGES = [

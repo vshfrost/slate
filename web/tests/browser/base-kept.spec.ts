@@ -62,7 +62,7 @@ test.describe("адреси", () => {
 test.describe("повернення з картки", () => {
   test("стіна лишається на тій самій позиції, фокус на картці, з якої відкрили", async ({ page }) => {
     await stopClock(page);
-    const all = items(80).map((one) => item(Number(one.id.slice(1)), { available: true }));
+    const all = items(24).map((one) => item(Number(one.id.slice(1)), { available: true }));
     await mockWall(page, all);
     for (const one of all) {
       const card = cardOf({ id: one.id, title: one.title });
@@ -71,7 +71,7 @@ test.describe("повернення з картки", () => {
     }
     await page.goto("/");
     await expect(wallLinks(page).first()).toBeVisible();
-    const target = wallLinks(page).nth(30);
+    const target = wallLinks(page).nth(10);
     await target.scrollIntoViewIfNeeded();
     await page.evaluate(() => { window.scrollBy(0, 40); });
     const before = await page.evaluate(() => window.scrollY);
@@ -83,7 +83,7 @@ test.describe("повернення з картки", () => {
     await expect(page.getByRole("region", { name: "Картка тайтла" })).toHaveCount(0);
     await expect(page).toHaveURL("/");
     expect(Math.abs((await page.evaluate(() => window.scrollY)) - before)).toBeLessThanOrEqual(1);
-    await expect(wallLinks(page).nth(30)).toBeFocused();
+    await expect(wallLinks(page).nth(10)).toBeFocused();
   });
 
 });

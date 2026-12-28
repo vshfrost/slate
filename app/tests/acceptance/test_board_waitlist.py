@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 from uuid import UUID
 
 import pytest
@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
-from application.ports.waitlist import Offer, WaitEntry
+from application.ports.waitlist import Auto, AutoState, Offer, WaitEntry
 from application.waitlist.fulfil import FulfilWait
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
@@ -56,6 +56,9 @@ class World:
         default_factory=dict
     )  # назва → id звичайного пошуку
     counter: int = 0
+    seen: dict[tuple[str, str], int] = field(
+        default_factory=dict
+    )  # (людина, запис) → версія, яку вона бачила
 
     def next_id(self) -> UUID:
         self.counter += 1
@@ -130,6 +133,7 @@ def _save(
     offer: Offer | None = None,
     tmdb_id: int | None = None,
     kind: str = "movie",
+    key: str | None = None,
 ) -> None:
     entry_id = world.next_id()
 
@@ -153,12 +157,48 @@ def _save(
             await tx.commit()
 
     world.call(add)
-    world.entries[title] = entry_id
+    world.entries[key or title] = entry_id
     if offer is not None:
         world.offers[title] = offer.id
 
 
 # --- Дано ---
+
+
+@given(
+    parsers.parse(
+        'у листі очікування є серіал "{title}" сезон {season:d} з id {tmdb_id:d}'
+    )
+)
+def waiting_series_with_id(world: World, title: str, season: int, tmdb_id: int) -> None:
+    _save(
+        world,
+        title,
+        year=2024,
+        season=season,
+        kind="tv",
+        tmdb_id=tmdb_id,
+        key=f"{title} сезон {season}",
+    )
+
+
+@given(
+    parsers.parse(
+        'налаштування: мови "{languages}", найнижча якість "{quality}", екранки "{screeners}"'
+    )
+)
+@when(
+    parsers.parse(
+        'змінюють налаштування: мови "{languages}", найнижча якість "{quality}", екранки "{screeners}"'
+    )
+)
+def settings_are(world: World, languages: str, quality: str, screeners: str) -> None:
+    values = {
+        "languages": _words(languages),
+        "min_quality": quality,
+        "screeners": screeners == "так",
+    }
+    world.call(lambda: world.container.settings_desk.change(values))
 
 
 @given(parsers.parse('у листі очікування є "{title}" {year:d} з постером "{poster}"'))
@@ -325,6 +365,92 @@ def work_has_poster(world: World, title: str) -> None:
 # --- Коли ---
 
 
+@given(parsers.parse('остання перевірка "{title}" була "{at}"'))
+def last_check(world: World, title: str, at: str) -> None:
+    _mark_check(world, title, checked_at=datetime.fromisoformat(at))
+
+
+@given(parsers.parse('перевірка "{title}" не вдалася: "{reason}"'))
+def failed_check(world: World, title: str, reason: str) -> None:
+    _mark_check(world, title, check_error=reason)
+
+
+_AUTO = (
+    r'(?P<stage>\w+), (?P<method>\w+), якість "(?P<quality>[^"]*)", '
+    r'інших (?P<others>\d+), помилка "(?P<error>[^"]*)"'
+)
+
+
+@given(parsers.re(r'автододавання "(?P<title>[^"]*)": ' + _AUTO))
+def auto_state(
+    world: World,
+    title: str,
+    stage: str,
+    method: str,
+    quality: str,
+    others: str,
+    error: str,
+) -> None:
+    auto = Auto(
+        state=cast(AutoState, stage),
+        method=cast(Literal["stream", "download"], method),
+        quality=quality,
+        others=int(others),
+        error=error,
+    )
+    _mark_check(world, title, auto=auto)
+
+
+@then(parsers.re(r'у списку "(?P<title>[^"]*)" на етапі ' + _AUTO))
+def listed_auto(
+    world: World,
+    title: str,
+    stage: str,
+    method: str,
+    quality: str,
+    others: str,
+    error: str,
+) -> None:
+    item = _listed(world, title)
+    assert item["stage"] == stage
+    assert item["auto"] == {
+        "method": method,
+        "quality": quality,
+        "others": int(others),
+        "error": error or None,
+    }
+
+
+@then(parsers.parse('у списку "{title}" на етапі {stage} без автододавання'))
+def listed_without_auto(world: World, title: str, stage: str) -> None:
+    item = _listed(world, title)
+    assert item["stage"] == stage
+    assert item["auto"] is None
+
+
+def _mark_check(world: World, title: str, **changes: Any) -> None:
+    async def save() -> None:
+        async with world.container.unit_of_work() as tx:
+            entry = await tx.waitlist.get(world.entries[title], for_update=True)
+            assert entry is not None
+            await tx.waitlist.save(replace(entry, **changes))
+            await tx.commit()
+
+    world.call(save)
+
+
+@when(parsers.parse('людина "{who}" тисне «Перевірити зараз» для "{title}"'))
+def check_now(world: World, who: str, title: str) -> None:
+    world.response = world.client.post(
+        f"/board/waitlist/{world.entries[title].hex}/check"
+    )
+
+
+@when(parsers.parse('людина "{who}" тисне «Перевірити зараз» для неіснуючого запису'))
+def check_now_missing(world: World, who: str) -> None:
+    world.response = world.client.post(f"/board/waitlist/{UUID(int=99).hex}/check")
+
+
 @when("відкривають лист очікування")
 def open_list(world: World) -> None:
     world.response = world.client.get("/board/waitlist")
@@ -462,6 +588,138 @@ def telegram_list(world: World) -> None:
     world.call(run)
 
 
+def _words(text: str) -> list[str]:
+    return [word.strip() for word in text.split(",") if word.strip()]
+
+
+def _item_of(world: World, key: str) -> dict[str, Any]:
+    """Запис листа, як його зараз віддає борда (за ключем у `world.entries`)."""
+    listed = world.client.get("/board/waitlist").json()["items"]
+    item: dict[str, Any] = next(
+        item for item in listed if item["id"] == world.entries[key].hex
+    )
+    assert "version" in item, item
+    assert "conditions" in item, item
+    return item
+
+
+def _version_of(world: World, key: str) -> int:
+    listed = world.client.get("/board/waitlist").json()["items"]
+    item = next(item for item in listed if item["id"] == world.entries[key].hex)
+    return int(item.get("version", 0))
+
+
+def _body(item: dict[str, Any], version: int, **changes: Any) -> dict[str, Any]:
+    conditions = item["conditions"]
+    body = {
+        "version": version,
+        "resolutions": conditions["resolutions"],
+        "ranges": conditions["ranges"],
+        "sources": conditions["sources"],
+        "languages": conditions["languages"],
+        "auto_add": conditions["auto_add"],
+    }
+    return {**body, **changes}
+
+
+@when(parsers.parse('людина "{who}" відкриває запис "{title}"'))
+def person_opens(world: World, who: str, title: str) -> None:
+    world.seen[who, title] = _version_of(world, title)
+
+
+@when(parsers.parse('людина "{who}" відкриває запис "{title}" сезон {season:d}'))
+def person_opens_season(world: World, who: str, title: str, season: int) -> None:
+    key = f"{title} сезон {season}"
+    world.seen[who, key] = _version_of(world, key)
+
+
+def _save_conditions(
+    world: World,
+    who: str,
+    key: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    world.response = world.client.put(
+        f"/board/waitlist/{world.entries[key].hex}/conditions",
+        json={
+            "version": world.seen[who, key],
+            "resolutions": _words(resolutions),
+            "ranges": _words(ranges),
+            "sources": _words(sources),
+            "languages": _words(languages),
+            "auto_add": auto_add == "так",
+        },
+    )
+
+
+@when(
+    parsers.re(
+        r'людина "(?P<who>[^"]*)" зберігає умови "(?P<title>[^"]*)": '
+        r'роздільність "(?P<resolutions>[^"]*)", діапазон "(?P<ranges>[^"]*)", '
+        r'джерело "(?P<sources>[^"]*)", мови "(?P<languages>[^"]*)", '
+        r'автододавання "(?P<auto_add>[^"]*)"'
+    )
+)
+def person_saves(
+    world: World,
+    who: str,
+    title: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    _save_conditions(
+        world, who, title, resolutions, ranges, sources, languages, auto_add
+    )
+
+
+@when(parsers.parse('людина "{who}" вибирає сезон {season:d} для "{title}"'))
+def person_picks_season_of_movie(
+    world: World, who: str, season: int, title: str
+) -> None:
+    _pick_season(world, who, title, season)
+
+
+@when(
+    parsers.parse(
+        'людина "{who}" вибирає сезон {season:d} для "{title}" сезон {current:d}'
+    )
+)
+def person_picks_season(
+    world: World, who: str, season: int, title: str, current: int
+) -> None:
+    _pick_season(world, who, f"{title} сезон {current}", season)
+
+
+def _pick_season(world: World, who: str, key: str, season: int) -> None:
+    item = _item_of(world, key)
+    world.response = world.client.put(
+        f"/board/waitlist/{world.entries[key].hex}/conditions",
+        json=_body(item, world.seen[who, key], season=season),
+    )
+
+
+@when(parsers.parse('людина "{who}" зберігає умови неіснуючого запису'))
+def person_saves_missing(world: World, who: str) -> None:
+    world.response = world.client.put(
+        f"/board/waitlist/{UUID(int=99).hex}/conditions",
+        json={
+            "version": 0,
+            "resolutions": ["4K"],
+            "ranges": ["SDR"],
+            "sources": ["web-dl"],
+            "languages": ["uk"],
+            "auto_add": True,
+        },
+    )
+
+
 # --- Тоді ---
 
 
@@ -557,6 +815,95 @@ def _count(world: World) -> int:
             return len(await tx.waitlist.all())
 
     return int(world.call(read))
+
+
+@then(parsers.parse('"{title}" має стан "{state}"'))
+def entry_state(world: World, title: str, state: str) -> None:
+    assert _listed(world, title).get("state") == state
+
+
+@then(parsers.parse('відповідь 409 з кодом "{code}"'))
+def conflict_code(world: World, code: str) -> None:
+    assert world.response.status_code == 409, world.response.text
+    assert world.response.json()["code"] == code
+
+
+def _has_conditions(
+    world: World,
+    item: dict[str, Any],
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    conditions = item.get("conditions")
+    assert conditions is not None, item
+    assert conditions["resolutions"] == _words(resolutions)
+    assert conditions["ranges"] == _words(ranges)
+    assert conditions["sources"] == _words(sources)
+    assert conditions["languages"] == _words(languages)
+    assert conditions["auto_add"] is (auto_add == "так")
+
+
+_CONDITIONS = (
+    r'роздільність "(?P<resolutions>[^"]*)", діапазон "(?P<ranges>[^"]*)", '
+    r'джерело "(?P<sources>[^"]*)", мови "(?P<languages>[^"]*)", '
+    r'автододавання "(?P<auto_add>[^"]*)"'
+)
+
+
+@then(parsers.re(r'умови "(?P<title>[^"]*)": ' + _CONDITIONS))
+def entry_conditions(
+    world: World,
+    title: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    _has_conditions(
+        world, _listed(world, title), resolutions, ranges, sources, languages, auto_add
+    )
+
+
+@then(parsers.re(r'умови "(?P<title>[^"]*)" лишились: ' + _CONDITIONS))
+def entry_conditions_unchanged(
+    world: World,
+    title: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    world.response = world.client.get("/board/waitlist")
+    entry_conditions(world, title, resolutions, ranges, sources, languages, auto_add)
+
+
+@then(parsers.parse('"{title}" просить вибрати мову'))
+def needs_language(world: World, title: str) -> None:
+    assert _listed(world, title).get("needs_language") is True
+
+
+@then(parsers.parse('"{title}" не просить вибрати мову'))
+def needs_no_language(world: World, title: str) -> None:
+    assert _listed(world, title).get("needs_language") is False
+
+
+@then(parsers.parse('доступні мови: "{languages}"'))
+def available_languages(world: World, languages: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    assert world.response.json().get("languages") == _words(languages)
+
+
+@then(parsers.parse('у листі є сезони "{title}": {seasons}'))
+def listed_seasons(world: World, title: str, seasons: str) -> None:
+    found_seasons = sorted(
+        item["season"] for item in _list(world) if item["title"] == title
+    )
+    assert found_seasons == [int(season) for season in _words(seasons)]
 
 
 @then("у листі очікування нема записів")
@@ -729,3 +1076,32 @@ def job_knows_entry(world: World, kind: str, title: str) -> None:
 def telegram_lacks(world: World, title: str) -> None:
     assert world.channel.sent, "список не надіслано"
     assert all(title not in message.text for message in world.channel.sent)
+
+
+@then(
+    parsers.re(
+        r'"(?P<title>[^"]*)" не перевіряється, остання перевірка "(?P<at>[^"]*)", '
+        r"(?:помилки нема|помилка \"(?P<error>[^\"]*)\")$"
+    )
+)
+def check_shown(world: World, title: str, at: str, error: str | None) -> None:
+    check = _listed(world, title).get("check")
+    assert check is not None, "у записі листа нема check"
+    assert check["state"] == "idle", check
+    if at == "нема":
+        assert check["last_checked_at"] is None, check
+    else:
+        assert datetime.fromisoformat(
+            check["last_checked_at"]
+        ) == datetime.fromisoformat(at), check
+    assert check["error"] == error, check
+
+
+@then(parsers.parse('в черзі одна перевірка листа для "{title}"'))
+def one_wait_check(world: World, title: str) -> None:
+    mine = [
+        job
+        for job in _jobs(world, "wait_check")
+        if job["wait_id"] == world.entries[title].hex
+    ]
+    assert len(mine) == 1, mine

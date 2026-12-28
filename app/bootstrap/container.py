@@ -76,6 +76,8 @@ from application.torrent_file.measure import CleanTorrentFile, MeasureTorrentFil
 from application.torrent_file.start import StartTorrentFile
 from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
+from application.waitlist.auto import AutoAdd
+from application.waitlist.auto_done import AutoDone
 from application.waitlist.check import DeliverWait, ScanWaitlist, WaitSearch
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.desk import WaitDesk
@@ -288,7 +290,6 @@ def build_container(settings: Settings) -> Container:
         remuxes=unit_of_work if settings.downloads_dir else None,
     )
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
-    fulfil_wait = FulfilWait(uow=unit_of_work)
     prowlarr_index = ProwlarrIndex(
         base_url=str(settings.prowlarr_url),
         api_key=settings.prowlarr_api_key.get_secret_value(),
@@ -357,9 +358,19 @@ def build_container(settings: Settings) -> Container:
         messenger=messenger,
         clock=clock,
         ids=UuidGenerator(),
+        settings=settings_desk,
     )
     search_space = SpaceLeft(
         viewing=unit_of_work, downloads=qbittorrent, profile=profile
+    )
+    auto_done = AutoDone(
+        uow=unit_of_work,
+        viewing=unit_of_work,
+        messenger=messenger,
+        clock=clock,
+        downloads=qbittorrent,
+        media_server=jellyfin,
+        files=media_files,
     )
     title_pick = build_title_pick(catalog, unit_of_work, messenger, queue, clock)
     search_clicks = SearchClicks(
@@ -376,7 +387,7 @@ def build_container(settings: Settings) -> Container:
 
     async def added(payload: Mapping[str, JsonValue]) -> None:
         """Роздачу додано: її запис у листі очікування й збережений `.torrent` більше не потрібні."""
-        await fulfil_wait(payload)
+        await FulfilWait(uow=unit_of_work, done=auto_done)(payload)
         await stored_files.forget(payload)
 
     board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
@@ -554,6 +565,7 @@ def build_container(settings: Settings) -> Container:
             fulfilled=added,
             works=link_work,
             one_version=one_version,
+            failed=auto_done.failed,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -572,6 +584,7 @@ def build_container(settings: Settings) -> Container:
             remux=auto_remux,
             fulfilled=added,
             works=link_work,
+            failed=auto_done.failed,
             turn=asyncio.Lock(),
             check_every=check_every,
         ),
@@ -584,6 +597,7 @@ def build_container(settings: Settings) -> Container:
             viewing=unit_of_work,
             remux=auto_remux,
             one_version=one_version,
+            activation=auto_done,
             check_every=check_every,
         ),
         now_list=now_list,
@@ -624,6 +638,9 @@ def build_container(settings: Settings) -> Container:
             ids=UuidGenerator(),
             profile=profile,
             space=search_space,
+            auto=AutoAdd(
+                viewing=unit_of_work, downloads=qbittorrent, clicks=wait_clicks
+            ),
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
@@ -656,6 +673,10 @@ def build_container(settings: Settings) -> Container:
             clicks=wait_clicks,
             listing=waitlist,
             posters=posters,
+            settings=settings_desk,
+            searches=unit_of_work,
+            queue=queue,
+            clock=clock,
         ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,

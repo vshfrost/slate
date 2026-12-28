@@ -3,6 +3,7 @@
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.media import TitleCatalog
+from application.settings.desk import CurrentSettings, FixedSettings
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
@@ -22,6 +23,7 @@ def add_to_waitlist(
     clock: Clock,
     ids: IdGenerator,
     catalog: TitleCatalog | None = None,
+    settings: CurrentSettings | None = None,
 ) -> AddToWaitlist:
     return AddToWaitlist(
         uow=uow,
@@ -29,6 +31,7 @@ def add_to_waitlist(
         messenger=messenger,
         clock=clock,
         ids=ids,
+        settings=FixedSettings() if settings is None else settings,
     )
 
 
