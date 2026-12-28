@@ -12,6 +12,7 @@ from application.ports.viewing import (
     JournalCard,
     JournalEntry,
     PlayedVersion,
+    SeasonProgress,
     UnfinishedDownload,
     UnlinkedView,
     Version,
@@ -310,6 +311,9 @@ class SqlAlchemyViewingRepository:
                 check_verdict=check_verdict,
             )
         )
+
+    async def set_progress(self, info_hash: str, progress: SeasonProgress) -> None:
+        raise NotImplementedError
 
     async def retire_download(self, info_hash: str, *, at: datetime) -> None:
         await self._session.execute(

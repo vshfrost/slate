@@ -22,7 +22,8 @@ from application.now.show import NowList
 from application.ports.media import TitleMatch
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.torrents import TorrentsUnavailable
-from application.ports.viewing import JournalCard, View
+from application.ports.viewing import JournalCard, SeasonProgress, View
+from application.ports.wall import WallSeries
 from application.search.check import CHECK_TITLE
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
@@ -34,6 +35,7 @@ from application.series.check import (
     CheckSeries,
     ScanSeries,
 )
+from application.series.follow import FollowSeries
 from application.series.register import RegisterSeries, StreamedSeries
 from application.settings.desk import AppSettings, FixedSettings, SettingsDesk
 from application.settings.schedule import ConfiguredScheduler
@@ -64,6 +66,7 @@ scenarios(
     "features/series_release_link.feature",
     "features/series_release_probe.feature",
     "features/series_status.feature",
+    "features/series_follow.feature",
 )
 
 BASE = "http://tv.lan:8090"
@@ -87,6 +90,9 @@ class World:
     times: str = "09:00,18:00"
     zone: str = "Europe/Kyiv"
     watched: str = ""  # серіал, поставлений останнім у передумові
+    again: dict[str, tuple[str, str]] = field(
+        default_factory=dict
+    )  # hash і лінк нового стріму
 
 
 @pytest.fixture
@@ -112,6 +118,11 @@ def streamer(clock: FakeClock) -> FakeStreamer:
 @pytest.fixture
 def probe() -> FakeProbe:
     return FakeProbe()
+
+
+@pytest.fixture
+def downloads() -> FakeDownloads:
+    return FakeDownloads()
 
 
 @pytest.fixture
@@ -141,9 +152,12 @@ def _files(season: int, numbers: Sequence[int], name: str) -> list[TorrentFile]:
 
 
 @given(
-    parsers.parse(
-        'поставлено на стрім "{name}" сезон {season:d}: серії 1-{have:d} з {total:d}'
-    )
+    parsers.re(
+        r'поставлено на стрім "(?P<name>[^"]+)" сезон (?P<season>\d+): '
+        r"серії 1-(?P<have>\d+) з (?P<total>\d+)"
+        r"(?P<magnet> за magnet)?(?P<journal>, у журналі вже є додавання)?"
+    ),
+    converters={"season": int, "have": int, "total": int},
 )
 def watched_show(
     portal: BlockingPortal,
@@ -157,25 +171,54 @@ def watched_show(
     season: int,
     have: int,
     total: int,
+    magnet: str | None,
+    journal: str | None,
 ) -> None:
     old = uuid5(NAMESPACE_URL, name).hex.ljust(40, "a")
     url = f"https://prowlarr.test/1/download?link={old}"
+    world.shows[name] = Show(name, season, url, old, old)
+    world.watched = world.watched or name
+    if journal:
+        _add_journal(portal, uow, world, name)
+    _stream(
+        portal, uow, clock, streamer, catalog, root,
+        name=name, season=season, have=have, total=total, info_hash=old, url=url,
+        updatable=not magnet,
+    )  # fmt: skip
+
+
+def _stream(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    streamer: FakeStreamer,
+    catalog: FakeCatalog,
+    root: Path,
+    *,
+    name: str,
+    season: int,
+    have: int,
+    total: int,
+    info_hash: str,
+    url: str,
+    updatable: bool,
+) -> None:
     release = f"{name} S{season:02d} {YEAR} 1080p WEB-DL Ukr"
     files = _files(season, range(1, have + 1), name)
-    streamer.torrents[old] = f"{name} · S{season:02d} · {YEAR}"
-    streamer.files_by_hash[old] = files
-    streamer.topics[url] = old
+    streamer.torrents[info_hash] = f"{name} · S{season:02d} · {YEAR}"
+    streamer.files_by_hash[info_hash] = files
+    streamer.topics[url] = info_hash
     library = FilesystemStrmLibrary(str(root))
     portal.call(
         library.write,
         [
-            (e.path, stream_line(BASE, old, e.file_id))
+            (e.path, stream_line(BASE, info_hash, e.file_id))
             for e in series_entries(name, YEAR, files, release)
         ],
     )
     row = SearchRow(
         title=release,
-        link=f"magnet:?xt=urn:btih:{old}",
+        link=f"magnet:?xt=urn:btih:{info_hash}",
         indexer="Toloka",
         size=1,
         seeders=1,
@@ -184,7 +227,7 @@ def watched_show(
         hdr="SDR",
         ua=True,
         advice="",
-        torrent_url=url,
+        torrent_url=url if updatable else "",
     )
     record = SearchRecord(
         id=uuid5(NAMESPACE_URL, release),
@@ -199,17 +242,14 @@ def watched_show(
     register = RegisterSeries(
         uow=uow, catalog=catalog, clock=clock, settings=FixedSettings()
     )
-
     streamed = StreamedSeries(
-        watch_id=uuid5(NAMESPACE_URL, old),
-        info_hash=old,
+        watch_id=uuid5(NAMESPACE_URL, info_hash),
+        info_hash=info_hash,
         files=files,
         name=name,
         year=YEAR,
     )
     portal.call(register.execute, streamed, record, row)
-    world.shows[name] = Show(name, season, url, old, old)
-    world.watched = world.watched or name
 
 
 @given(parsers.parse('перевірки серіалів о "{times}" за зоною "{zone}"'))
@@ -242,6 +282,7 @@ def check(
     messenger: FakeMessenger,
     catalog: FakeCatalog,
     probe: FakeProbe,
+    downloads: FakeDownloads,
     root: Path,
 ) -> CheckSeries:
     return CheckSeries(
@@ -256,6 +297,7 @@ def check(
         settings=SettingsDesk(uow=uow, clock=clock),
         catalog=catalog,
         probe=probe,
+        downloads=downloads,
     )
 
 
@@ -757,21 +799,18 @@ def _work_id(name: str) -> UUID:
     return uuid5(NAMESPACE_URL, f"work-{name}")
 
 
-@given(
-    parsers.parse(
-        'в журналі є додавання "{name}" від {role}: "{quality}", трекер "{tracker}", '
-        'звідки "{channel}", файл H.264 1080p'
-    )
-)
-def journal_entry(
+def _add_journal(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
     world: World,
     name: str,
-    role: str,
-    quality: str,
-    tracker: str,
-    channel: str,
+    *,
+    role: str = "admin",
+    quality: str = "1080p WEB-DL",
+    tracker: str = "Toloka",
+    channel: str = "telegram",
+    downloaded: bool = False,
+    progress: SeasonProgress | None = None,
 ) -> None:
     async def add() -> None:
         await ProvisionUsers(uow=uow, ids=SequentialIds(start=10)).execute(
@@ -798,10 +837,12 @@ def journal_entry(
                     tracker=tracker,
                     info_hash=world.shows[name].old_hash,
                     watched_at=ADDED_AT,
+                    downloaded=downloaded,
                     series=True,
                     work_id=_work_id(name),
-                    season=world.shows[name].season,
+                    season=None if downloaded else world.shows[name].season,
                     channel=Channel(channel),
+                    progress=progress,
                     file=FileFacts(
                         duration=2700.0,
                         video=VideoFacts(codec="h264", width=1920, height=1080),
@@ -811,6 +852,28 @@ def journal_entry(
             await tx.commit()
 
     portal.call(add)
+
+
+@given(
+    parsers.parse(
+        'в журналі є додавання "{name}" від {role}: "{quality}", трекер "{tracker}", '
+        'звідки "{channel}", файл H.264 1080p'
+    )
+)
+def journal_entry(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    name: str,
+    role: str,
+    quality: str,
+    tracker: str,
+    channel: str,
+) -> None:
+    _add_journal(
+        portal, uow, world, name,
+        role=role, quality=quality, tracker=tracker, channel=channel,
+    )  # fmt: skip
 
 
 @given("ffprobe не читає файли")
@@ -982,3 +1045,294 @@ def old_kept(
     assert card.file == FileFacts(
         duration=2700.0, video=VideoFacts(codec=codec, width=width, height=height)
     )
+
+
+# --- стеження: вимкнути, увімкнути, заміна, скачаний сезон ---
+
+
+@given(parsers.parse('стеження за "{name}" вимкнено'))
+def disabled(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    world: World,
+    name: str,
+) -> None:
+    follow = FollowSeries(uow=uow, clock=clock)
+    portal.call(follow.disable, world.shows[name].current_hash)
+
+
+@given(parsers.parse('стеження за "{name}" ввімкнено'))
+def enabled(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    world: World,
+    name: str,
+) -> None:
+    follow = FollowSeries(uow=uow, clock=clock)
+    portal.call(follow.enable, world.shows[name].current_hash)
+
+
+@then(parsers.parse('стеження за "{name}" лишилось вимкненим'))
+def stays_disabled(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str
+) -> None:
+    async def read() -> list[bool]:
+        async with uow() as tx:
+            found = await tx.wall.series([world.shows[name].current_hash])
+            return [w.enabled for w in found]
+
+    assert portal.call(read) == [False]
+
+
+@then(parsers.parse('у /series нема "{fragment}"'))
+def series_hides(portal: BlockingPortal, uow: UnitOfWorkFactory, fragment: str) -> None:
+    messenger = FakeMessenger()
+    portal.call(lambda: series_list(uow, messenger).show(admin=False))
+    assert messenger.sent, "списку нема"
+    assert fragment not in messenger.sent[-1].text
+
+
+@then(
+    parsers.parse(
+        'усі .strm ведуть на стару роздачу "{name}": серії {first:d}-{last:d}'
+    )
+)
+def strm_lead_old(
+    streamer: FakeStreamer,
+    world: World,
+    root: Path,
+    name: str,
+    first: int,
+    last: int,
+) -> None:
+    show = world.shows[name]
+    old = show.old_hash if show.versions else show.current_hash
+    ids = {int(f.path[-6:-4]): f.id for f in streamer.files_by_hash[old]}
+    folder = f"shows/{name} ({YEAR})/Season {show.season:02d}"
+    expected = {
+        f"{folder}/{name} S{show.season:02d}E{n:02d}.strm": stream_line(
+            BASE, old, ids[n]
+        )
+        for n in range(first, last + 1)
+    }
+    found = {
+        p.relative_to(root).as_posix(): p.read_text() for p in root.rglob("*.strm")
+    }
+    assert found == expected
+
+
+@then(
+    parsers.re(
+        r'у журналі "(?P<name>[^"]+)": сезон (?P<season>\d+), є (?P<have>\d+) з '
+        r'(?P<total>\d+) серій, (?P<what>посилання оновлюване|причина "[a-z_]+")'
+    ),
+    converters={"season": int, "have": int, "total": int},
+)
+def journal_progress(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    name: str,
+    season: int,
+    have: int,
+    total: int,
+    what: str,
+) -> None:
+    show = world.shows[name]
+
+    async def read() -> SeasonProgress | None:
+        async with uow() as tx:
+            [release] = await tx.wall.releases([show.old_hash])
+            return release.progress
+
+    update_url, block = (
+        (show.url, "") if what == "посилання оновлюване" else ("", what.split('"')[1])
+    )
+    assert portal.call(read) == SeasonProgress(
+        season=season, have=have, total=total, update_url=update_url, block=block
+    )
+
+
+@when(
+    parsers.re(
+        r'сезон "(?P<name>[^"]+)" (?P<season>\d+) додано стрімом знову: '
+        r"серії 1-(?P<have>\d+) з (?P<total>\d+), "
+        r"(?P<kind>посилання оновлюване|magnet)"
+    ),
+    converters={"season": int, "have": int, "total": int},
+)
+def streamed_again(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    streamer: FakeStreamer,
+    catalog: FakeCatalog,
+    root: Path,
+    world: World,
+    name: str,
+    season: int,
+    have: int,
+    total: int,
+    kind: str,
+) -> None:
+    new = uuid5(NAMESPACE_URL, f"{name}-again").hex.ljust(40, "c")
+    url = f"https://prowlarr.test/1/download?link={new}"
+    world.again[name] = (new, url)
+    _stream(
+        portal, uow, clock, streamer, catalog, root,
+        name=name, season=season, have=have, total=total, info_hash=new, url=url,
+        updatable=kind == "посилання оновлюване",
+    )  # fmt: skip
+
+
+def _season_watches(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, hashes: list[str]
+) -> list[WallSeries]:
+    async def read() -> list[WallSeries]:
+        async with uow() as tx:
+            return list(await tx.wall.series(hashes))
+
+    return portal.call(read)
+
+
+@then(
+    parsers.re(
+        r'за сезоном "(?P<name>[^"]+)" (?P<season>\d+) одне стеження: '
+        r'(?P<state>ввімкнене|вимкнене з причиною "(?P<reason>[a-z_]+)"), нова роздача'
+    ),
+    converters={"season": int},
+)
+def one_watch_of_season(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    name: str,
+    season: int,
+    state: str,
+    reason: str | None,
+) -> None:
+    new, url = world.again[name]
+    found = _season_watches(portal, uow, [new, world.shows[name].old_hash])
+    assert [w.info_hash for w in found] == [new]
+    watch = found[0]
+    assert (watch.info_hash, watch.season) == (new, season)
+    assert watch.enabled is (state == "ввімкнене")
+    assert watch.off_reason == (reason or "")
+    if watch.enabled:
+
+        async def urls() -> list[str]:
+            async with uow() as tx:
+                return [
+                    w.torrent_url for w in await tx.series.all() if w.info_hash == new
+                ]
+
+        assert portal.call(urls) == [url]
+
+
+@then(parsers.parse('за сезоном "{name}" {season:d} стеження нема'))
+def no_watch_of_season(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, name: str, season: int
+) -> None:
+    assert _season_watches(portal, uow, [world.shows[name].current_hash]) == []
+
+
+@given(
+    parsers.parse(
+        'скачано "{name}" сезон {season:d}: серії 1-{have:d} з {total:d}, стеження ввімкнено'
+    )
+)
+def downloaded_show(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    clock: FakeClock,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    catalog: FakeCatalog,
+    tmp_path: Path,
+    world: World,
+    name: str,
+    season: int,
+    have: int,
+    total: int,
+) -> None:
+    old = uuid5(NAMESPACE_URL, name).hex.ljust(40, "a")
+    url = f"https://prowlarr.test/1/download?link={old}"
+    world.shows[name] = Show(name, season, url, old, old)
+    world.watched = world.watched or name
+    streamer.topics[url] = old
+    folder = tmp_path / "downloads" / "shows" / f"{name}.S{season:02d}"
+    folder.mkdir(parents=True)
+    paths = []
+    for n in range(1, have + 1):
+        path = folder / f"{name}.S{season:02d}E{n:02d}.mkv"
+        path.write_bytes(b"x")
+        paths.append(path)
+    downloads.files[old] = paths
+    downloads.put(
+        old,
+        name=f"{name} · S{season:02d} · {YEAR}",
+        progress=1.0,
+        content_path=str(folder),
+    )
+    streamer.files_by_hash[old] = _files(season, range(1, have + 1), name)
+    _add_journal(
+        portal, uow, world, name,
+        downloaded=True,
+        progress=SeasonProgress(
+            season=season, have=have, total=total, update_url=url
+        ),
+    )  # fmt: skip
+    portal.call(FollowSeries(uow=uow, clock=clock).enable, old)
+
+
+@given(parsers.parse('торент "{name}" прибрали з qBittorrent'))
+def download_removed(downloads: FakeDownloads, world: World, name: str) -> None:
+    downloads.items.pop(world.shows[name].current_hash)
+
+
+@then(
+    parsers.parse(
+        'нова роздача "{name}" додана в qBittorrent у ту саму теку "{folder}"'
+    )
+)
+def download_added(
+    downloads: FakeDownloads, world: World, name: str, folder: str
+) -> None:
+    new = world.shows[name].current_hash
+    assert [h for h, _, _ in downloads.added] == [new]
+    assert downloads.folders[new] == folder
+    assert downloads.added[0][2] == "slate"
+
+
+@then(parsers.parse('стару роздачу "{name}" прибрано з qBittorrent без файлів'))
+def download_old_removed(downloads: FakeDownloads, world: World, name: str) -> None:
+    assert downloads.removed == [(world.shows[name].old_hash, False)]
+
+
+@then(parsers.parse('файли серій 1-{last:d} "{name}" лишились на диску'))
+def download_files_stay(
+    downloads: FakeDownloads, world: World, last: int, name: str
+) -> None:
+    paths = downloads.files[world.shows[name].old_hash]
+    assert len(paths) == last
+    assert all(p.exists() for p in paths)
+
+
+@then(parsers.parse('журнал скачування "{name}" веде на нову роздачу'))
+def download_journal_moved(
+    portal: BlockingPortal, engine: AsyncEngine, world: World, name: str
+) -> None:
+    async def read() -> list[tuple[str, bool]]:
+        async with engine.connect() as conn:
+            rows = await conn.execute(text("SELECT info_hash, downloaded FROM views"))
+            return [(r[0], r[1]) for r in rows]
+
+    assert portal.call(read) == [(world.shows[name].current_hash, True)]
+
+
+@then("в qBittorrent нічого не додавали й не прибирали")
+def downloads_untouched(downloads: FakeDownloads) -> None:
+    assert downloads.added == []
+    assert downloads.removed == []

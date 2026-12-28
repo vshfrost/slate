@@ -15,6 +15,17 @@ from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 
 
+@dataclass(frozen=True, slots=True)
+class SeasonProgress:
+    """Скільки серій сезону є в роздачі й чи її можна оновлювати за посиланням трекера."""
+
+    season: int
+    have: int
+    total: int | None  # `None` — скільки всього, невідомо
+    update_url: str = ""  # без apikey; порожньо — оновити не можна
+    block: str = ""  # чому не можна: `magnet` чи `own_torrent`
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class View:
     """Хто, що, в якій якості, з якого трекера й коли поставив на стрім чи скачування."""
@@ -42,6 +53,7 @@ class View:
     work_id: UUID | None = None  # твір, до якого належить додавання
     channel: Channel | None = None  # звідки додали; None — невідомо (старі записи)
     season: int | None = None  # сезон стріму серіалу; None — фільм чи кілька сезонів
+    progress: SeasonProgress | None = None  # серії сезону; None — не серіал чи невідомо
 
 
 @dataclass(frozen=True, slots=True)
@@ -246,6 +258,10 @@ class ViewingRepository(Protocol):
 
     async def set_remux_result(self, info_hash: str, result: str) -> None:
         """Результат авторемуксу в усіх записах скачування цього торента."""
+        ...
+
+    async def set_progress(self, info_hash: str, progress: SeasonProgress) -> None:
+        """Серії сезону в активних записах цього hash (не замінених і не прибраних)."""
         ...
 
 

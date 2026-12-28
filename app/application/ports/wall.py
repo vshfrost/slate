@@ -6,6 +6,7 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
+from application.ports.viewing import SeasonProgress
 from application.ports.waitlist import WaitlistUnitOfWork
 from domain.releases.file_facts import FileFacts
 
@@ -79,6 +80,12 @@ class WallSeries:
     total: int
     new: int
     stale: bool  # роздача не оновлюється (мертва)
+    enabled: bool = (
+        True  # стеження ввімкнене; вимкнене лишає запис, щоб увімкнути знову
+    )
+    off_reason: str = ""  # чому вимкнено без людини: `replaced`
+    tracker: str = ""  # трекер роздачі; порожньо — записано до появи поля
+    downloaded: bool = False  # скачаний сезон (qBittorrent), а не стрім
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -106,6 +113,9 @@ class WallRelease:
     download_complete: bool | None
     remux_result: str | None
     replaced: bool = False  # стрім замінено новішою роздачею
+    progress: SeasonProgress | None = (
+        None  # серії сезону; `None` — невідомо чи не серіал
+    )
 
 
 class WallRepository(Protocol):

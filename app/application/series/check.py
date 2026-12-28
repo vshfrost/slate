@@ -26,6 +26,7 @@ from application.ports.messenger import (
 from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
+    Downloads,
     TorrentSource,
     TorrentStreamer,
     TorrentsUnavailable,
@@ -96,6 +97,7 @@ class CheckSeries:
     settings: CurrentSettings
     catalog: TitleCatalog
     probe: FileProbe | None = None  # None — дані файлу не читаємо
+    downloads: Downloads | None = None  # None — скачані сезони не оновлюємо
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:
