@@ -1,19 +1,19 @@
 import { useState } from "react";
 import { useNavigate } from "react-router";
 
-import { startSearch } from "./api";
+import { startSearch, type Pick } from "./api";
 
-// «Знайти в мережі»: запускає пошук і веде на його адресу. Саме введення тексту сюди не потрапляє.
+// Запускає пошук (за вибраним тайтлом чи за текстом) і веде на його адресу. Саме введення тексту сюди не потрапляє.
 export function useStartSearch(onStarted: () => void) {
   const navigate = useNavigate();
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
 
-  const start = (query: string) => {
+  const start = (query: string, pick?: Pick) => {
     if (busy) return;
     setBusy(true);
     setError(undefined);
-    startSearch(query).then(
+    startSearch(query, pick).then(
       (id) => {
         onStarted();
         void navigate(`/search/${encodeURIComponent(id)}`);

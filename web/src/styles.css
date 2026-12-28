@@ -445,3 +445,52 @@ html::-webkit-scrollbar {
 .wall-card:focus-visible .wall-badges {
   opacity: 0;
 }
+
+/* Тайтл у виборі: постер, назва, рік і тип, позначки колекції й очікування. Виділений — стрілками з поля. */
+.title-option {
+  display: block;
+  cursor: pointer;
+  padding: 8px;
+  border-radius: var(--radius-card);
+  border: 1px solid transparent;
+}
+.title-option:hover {
+  background: #ffffff0f;
+}
+.title-option[aria-selected="true"] {
+  border-color: var(--color-accent);
+  background: #c6a6ff1f;
+}
+.mark {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  margin-top: 4px;
+  font-size: 13px;
+  color: var(--color-accent-light);
+}
+
+/* Видача пошуку роздач: на весь екран, вміст прокручується під меню, заголовок починається нижче нього. */
+.sheet {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+  padding: var(--nav-space) var(--edge) 48px;
+  background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
+  outline: none;
+}
+.sheet-inner {
+  display: grid;
+  gap: 24px;
+  width: min(100%, 64rem);
+  margin: 0 auto;
+}
+.sheet-head {
+  display: grid;
+  grid-template-columns: 9rem minmax(0, 1fr);
+  gap: 24px;
+  align-items: start;
+}

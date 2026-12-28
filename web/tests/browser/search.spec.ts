@@ -30,7 +30,6 @@ const READY = searchView({ groups: GROUPS, best_download: download });
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
 const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "Що шукати" });
-const find = (page: Page) => page.getByRole("button", { name: "Знайти в мережі" });
 const results = (page: Page) => page.getByRole("dialog", { name: /Дюна/ });
 const line = (page: Page, name: string) => page.getByRole("listitem", { name, exact: true });
 
@@ -47,10 +46,10 @@ async function openSearch(page: Page, view = READY): Promise<void> {
 }
 
 test.describe("поле пошуку", () => {
-  test("лупа в меню відкриває поле з підписом і кнопку «Знайти в мережі»", async ({ page }) => {
+  test("лупа в меню відкриває поле з підписом; кнопки «Знайти в мережі» нема, поки не введено текст", async ({ page }) => {
     await openPanel(page);
     await expect(panel(page).getByRole("textbox", { name: "Що шукати" })).toBeFocused();
-    await expect(panel(page).getByRole("button", { name: "Знайти в мережі" })).toBeVisible();
+    await expect(panel(page).getByRole("button", { name: "Знайти в мережі" })).toHaveCount(0);
   });
 
   test("саме введення тексту не запускає пошук у мережі: іде лише читання стіни й листа очікування", async ({ page }) => {
@@ -65,43 +64,11 @@ test.describe("поле пошуку", () => {
     expect(asked.filter((call) => call.path.startsWith("/board/searches"))).toEqual([]);
   });
 
-  test("кнопка «Знайти в мережі» запускає пошук і веде на його адресу", async ({ page }) => {
-    const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
-    await mockGet(page, SEARCH, { json: searchView() });
-    await openPanel(page);
-    await field(page).fill("Дюна");
-    await find(page).click();
-    await expect(page).toHaveURL("/search/abc");
-    expect(bodies(sent)).toEqual([{ query: "Дюна" }]);
-  });
-
-  test("Enter у полі теж запускає пошук", async ({ page }) => {
-    const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
-    await mockGet(page, SEARCH, { json: searchView() });
-    await openPanel(page);
-    await field(page).fill("Дюна");
-    await field(page).press("Enter");
-    await expect(page).toHaveURL("/search/abc");
-    expect(sent).toHaveLength(1);
-  });
-
-  test("порожнє поле: Enter і кнопка нічого не шлють", async ({ page }) => {
-    await stopClock(page);
-    const calls = await spyFetch(page);
-    await openPanel(page);
-    const before = (await calls()).length;
-    await field(page).fill("   ");
-    await field(page).press("Enter");
-    await expect(find(page)).toBeDisabled();
-    await page.clock.runFor(POLL_MS);
-    expect(await calls()).toHaveLength(before);
-  });
-
-  test("сервер відмовив — текст помилки біля поля, вікно лишається", async ({ page }) => {
+  test("сервер відмовив у пошуку за текстом — текст помилки біля поля, вікно лишається", async ({ page }) => {
     await mockSend(page, "POST", "/board/searches", { status: 422, json: { code: "invalid_value", message: "Напиши, що шукати" } });
     await openPanel(page);
     await field(page).fill("Дюна");
-    await field(page).press("Enter");
+    await panel(page).getByRole("button", { name: "Шукати за текстом" }).click();
     await expect(panel(page).getByRole("alert")).toContainText("Напиши, що шукати");
     await expect(panel(page)).toBeVisible();
   });
@@ -183,7 +150,7 @@ test.describe("пошук у мережі: стан", () => {
     await mockGet(page, SEARCH, { status: 404, json: { code: "not_found" } });
     await page.goto("/search/abc");
     await expect(page.getByText("Пошук застарів або не знайдений. Повтори пошук.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Чекати", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Додати до листа очікування", exact: true })).toHaveCount(0);
   });
 
   test("збій пошуку — текст помилки", async ({ page }) => {
@@ -193,10 +160,10 @@ test.describe("пошук у мережі: стан", () => {
     await expect(page.getByRole("alert")).toContainText(message);
   });
 
-  test("нічого не знайдено — текст сервера й «Чекати»", async ({ page }) => {
+  test("нічого не знайдено — текст сервера й «Додати до листа очікування»", async ({ page }) => {
     await openSearch(page, searchView({ total: 0, checked: 0, message: "Нічого не знайдено." }));
     await expect(page.getByText("Нічого не знайдено.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Чекати", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Додати до листа очікування", exact: true })).toBeVisible();
   });
 
   test("пошук старший за добу — текст сервера, дій нема", async ({ page }) => {
@@ -276,7 +243,7 @@ test.describe("пошук у мережі: результати", () => {
     const added = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", added: "✅ вже на стрімі" });
     await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [added] }] }));
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await expect(item.getByText("✅ вже на стрімі")).toBeVisible();
+    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
     await expect(item.getByRole("button", { name: "Стрімити" })).toHaveCount(0);
   });
 });
@@ -303,7 +270,7 @@ test.describe("пошук у мережі: дії", () => {
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
     await item.getByRole("button", { name: "Стрімити" }).click();
-    await expect(item.getByText("✅ вже на стрімі")).toBeVisible();
+    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
   });
 
   test("стрім видалить скачане — рядок питає, «Замінити» шле запит із підтвердженням заміни", async ({ page }) => {
@@ -345,12 +312,12 @@ test.describe("пошук у мережі: дії", () => {
   });
 });
 
-test.describe("пошук у мережі: «Чекати»", () => {
+test.describe("пошук у мережі: лист очікування", () => {
   const work: Work = { tmdb_id: 1, kind: "movie", title: "Дюна: Частина друга", year: 2024 };
-  const question = (page: Page) => page.getByRole("dialog", { name: "Чекати", exact: true });
-  const wait = (page: Page) => page.getByRole("button", { name: "Чекати", exact: true }).click();
+  const question = (page: Page) => page.getByRole("dialog", { name: "Додати до листа очікування", exact: true });
+  const wait = (page: Page) => page.getByRole("button", { name: "Додати до листа очікування", exact: true }).click();
 
-  test("«Чекати» питає, чи це той твір, і «Так» додає в лист очікування", async ({ page }) => {
+  test("«Додати до листа очікування» питає, чи це той твір, і «Так» додає в лист очікування", async ({ page }) => {
     await mockGet(page, WAIT, { json: { status: "confirm", work, season: null } });
     const sent = await mockSend(page, "POST", WAIT, { json: { status: "added" } });
     await openSearch(page);
