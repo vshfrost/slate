@@ -488,6 +488,7 @@ html::-webkit-scrollbar {
   position: fixed;
   inset: 0;
   z-index: 20;
+  overflow-x: hidden;
   overflow-y: auto;
   overscroll-behavior: contain;
   background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
@@ -498,24 +499,70 @@ html::-webkit-scrollbar {
   top: var(--edge);
   left: var(--edge);
   z-index: 1;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
 }
+/* Картка фільму: постер ліворуч, праворуч угорі (2/3) дані й дії, унизу (1/3) вкладки. Вертикально вкладки йдуть під постером
+   на всю ширину (docs/web-board, «Картка фільму»). */
 .title-grid {
+  --poster: min(48vw, calc((100dvh - 10px) * 2 / 3));
   display: grid;
-  grid-template-columns: 38% minmax(0, 1fr);
-  column-gap: 6%;
-  align-items: start;
-  width: min(100%, 1150px);
-  margin: 0 auto;
-  padding: 48px 32px;
+  grid-template-columns: var(--poster) minmax(0, 1fr);
+  grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
+  column-gap: 32px;
+  height: 100dvh;
+  padding: 5px;
 }
 .title-poster {
   display: block;
-  width: 100%;
+  grid-row: 1 / span 2;
+  width: var(--poster);
   aspect-ratio: 2 / 3;
   object-fit: cover;
   border-radius: var(--radius-panel);
-  position: sticky;
-  top: 48px;
+}
+.title-main {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 56px 32px 12px 0;
+}
+.title-tabs {
+  min-width: 0;
+  min-height: 0;
+  overflow-y: auto;
+  padding-right: 32px;
+}
+.title-name {
+  display: -webkit-box;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 3;
+  overflow: hidden;
+  margin-top: 8px;
+  font-size: clamp(1.75rem, 3vw, 2.5rem);
+  line-height: 1.15;
+  overflow-wrap: anywhere;
+}
+@media (orientation: portrait) {
+  .title-grid {
+    grid-template-rows: auto auto;
+    height: auto;
+    min-height: 100dvh;
+    align-items: start;
+  }
+  .title-poster {
+    grid-row: 1;
+  }
+  .title-main {
+    overflow: visible;
+    padding-right: 24px;
+  }
+  .title-tabs {
+    grid-column: 1 / -1;
+    overflow: visible;
+    padding: 16px 24px 32px 16px;
+  }
 }
 
 /* Спільний елемент переходу: постер стіни ↔ постер картки. Ім'я ставить transition.ts. */
