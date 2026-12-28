@@ -1,6 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { mockAccount, mockSettings, settingsForm } from "./support/account";
+import { mockAccount, openCabinet, openSettings } from "./support/account";
 import { rendered, spyFetch } from "./support/page";
 import { GB, openBoard } from "./support/search";
 import { bodies, expect, mockGet, mockSend, test } from "./support/test";
@@ -59,49 +59,57 @@ test.describe("файл приймає будь-яка сторінка, кол�
 });
 
 test.describe("незбережені налаштування", () => {
+  const limit = (page: Page) => page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" });
+  const question = (page: Page) => page.getByRole("dialog", { name: "Незбережені зміни" });
+
   async function editing(page: Page) {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
-    await mockSettings(page, { reads: [{ json: settingsForm() }] });
-    await mockAccount(page);
-    await mockWall(page, []);
-    await page.goto("/account");
-    await page.getByRole("button", { name: "Редагувати" }).click();
-    const form = page.getByRole("dialog", { name: "Пошук і перегляд" });
-    await form.getByLabel("Ліміт скачувань, ГБ").fill("123");
-    return { form, calls };
+    const { saved } = await openCabinet(page);
+    await openSettings(page, "Завантаження");
+    await limit(page).fill("123");
+    return { calls, saved };
   }
 
-  test("файл, скинутий на форму з незбереженими змінами, спершу питає й нічого не губить", async ({ page }) => {
-    const { form, calls } = await editing(page);
+  test("файл, скинутий на налаштування зі змінами, питає один раз; «Залишитися» нічого не губить", async ({ page }) => {
+    const { calls } = await editing(page);
     await dropOnPage(page, torrentFile());
-    const ask = page.getByRole("dialog", { name: "Є незбережені зміни" });
-    await expect(ask).toBeVisible();
+    await expect(question(page)).toBeVisible();
+    await expect(page.getByRole("dialog")).toHaveCount(1);
     expect(await uploads(calls)).toEqual([]);
-    await ask.getByRole("button", { name: "Лишитися в налаштуваннях" }).click();
-    await expect(ask).toHaveCount(0);
+    await question(page).getByRole("button", { name: "Залишитися" }).click();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
     await expect(page).toHaveURL(/\/account$/);
-    await expect(form.getByLabel("Ліміт скачувань, ГБ")).toHaveValue("123");
+    await expect(limit(page)).toHaveValue("123");
+    expect(await uploads(calls)).toEqual([]);
   });
 
-  test("«Відкрити файл» залишає налаштування й відкриває екран /add", async ({ page }) => {
-    await editing(page);
+  test("«Відкинути» відкриває екран /add і читає скинутий файл", async ({ page }) => {
+    const { saved } = await editing(page);
     await dropOnPage(page, torrentFile());
-    await page.getByRole("dialog", { name: "Є незбережені зміни" }).getByRole("button", { name: "Відкрити файл" }).click();
+    await question(page).getByRole("button", { name: "Відкинути" }).click();
     await expect(page).toHaveURL(/\/add$/);
     await readFile(page);
+    expect(saved).toEqual([]);
   });
 
-  test("форма без змін: файл відкриває екран одразу, без питання", async ({ page }) => {
+  test("«Зберегти» зберігає налаштування, далі відкриває екран /add і читає скинутий файл", async ({ page }) => {
+    const { saved } = await editing(page);
+    await dropOnPage(page, torrentFile());
+    await question(page).getByRole("button", { name: "Зберегти" }).click();
+    await expect(page).toHaveURL(/\/add$/);
+    await readFile(page);
+    expect(saved.map((body) => body.download_limit_gb)).toEqual([123]);
+  });
+
+  test("налаштування без змін: файл відкриває екран одразу, без питання", async ({ page }) => {
     await mockTorrent(page, {});
-    await mockSettings(page, { reads: [{ json: settingsForm() }] });
-    await mockAccount(page);
-    await page.goto("/account");
-    await page.getByRole("button", { name: "Редагувати" }).click();
-    await expect(page.getByRole("dialog", { name: "Пошук і перегляд" })).toBeVisible();
+    await openCabinet(page);
+    await openSettings(page);
     await dropOnPage(page, torrentFile());
     await expect(page).toHaveURL(/\/add$/);
-    await expect(page.getByRole("dialog", { name: "Є незбережені зміни" })).toHaveCount(0);
+    await readFile(page);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 });
 
