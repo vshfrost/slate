@@ -104,6 +104,7 @@ scenarios(
     "features/wait_conditions.feature",
     "features/wait_manual.feature",
     "features/wait_changes.feature",
+    "features/wait_guards.feature",
 )
 
 GB = 1024**3
@@ -1342,6 +1343,7 @@ def run_ready_checks(portal: BlockingPortal, world: World) -> None:
     """Без очікування: лише те, що вже стоїть у черзі на цю мить."""
     jobs = _jobs(portal, world, WAIT_CHECK_JOB)
     assert jobs, "готових перевірок тайтлів нема в черзі"
+    world.check_jobs = jobs
     for job in jobs:
         portal.call(world.check_waiting().execute, job.payload)
     _finish_checks(portal, world)
@@ -1352,6 +1354,7 @@ def start_ready_checks(portal: BlockingPortal, world: World) -> None:
     """Тайтли шукаються, але перевірки роздач ще не йдуть."""
     jobs = _jobs(portal, world, WAIT_CHECK_JOB)
     assert jobs, "готових перевірок тайтлів нема в черзі"
+    world.check_jobs = jobs
     for job in jobs:
         portal.call(world.check_waiting().execute, job.payload)
 
