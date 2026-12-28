@@ -114,3 +114,9 @@ export function lastPlayed(played: { at: string; season: number | null; episode:
   const episode = played.episode === null ? "" : `, серія ${String(played.episode)}`;
   return `${when} · сезон ${String(played.season)}${episode}`;
 }
+
+// Настінний час із відповіді кабінету («2026-03-29T09:00:00+03:00» → «29.03 о 09:00»): пояс уже врахував сервер.
+export function checkTime(iso: string): string {
+  const match = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
+  return match === null ? iso : `${match[2] ?? ""}.${match[1] ?? ""} о ${match[3] ?? ""}`;
+}

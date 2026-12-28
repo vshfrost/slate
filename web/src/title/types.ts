@@ -34,8 +34,21 @@ export type Release = {
   download: Download | null;
 };
 
-// Стеження slate за сезоном: `new` — нових непереглянутих серій, `stale` — роздача не оновлюється.
-export type SeriesState = { season: number; have: number; total: number; new: number; stale: boolean };
+// Сезон активної роздачі й стеження slate за ним (`GET /board/titles/<id>`, `releases[].series`).
+// `total` `null` — скільки серій має бути, невідомо; `new` — нових непереглянутих; `stale` — роздача не оновлюється;
+// `watching` — стежимо; `can_watch` — стеження можна ввімкнути, а `reason` каже, чому ні (`magnet`, `own_torrent`,
+// `complete`, `total_unknown`, `no_link`, `replaced`); `paused` — стежимо, а трекер вимкнено: перевірки стоять.
+export type SeriesState = {
+  season: number;
+  have: number;
+  total: number | null;
+  new: number;
+  stale: boolean;
+  watching: boolean;
+  can_watch: boolean;
+  reason: string | null;
+  paused: boolean;
+};
 
 // Найновіший перегляд; для серіалу ще сезон і остання додивлена серія.
 export type LastPlayed = { at: string; season: number | null; episode: number | null };
