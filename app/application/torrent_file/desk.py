@@ -60,6 +60,9 @@ class TorrentFileView:
     auto: bool
     choice: Choice | None
     note: str
+    short: int | None = None  # скільки байт бракує на диску; `None` — нічого
+    card: str | None = None  # id картки тайтла, коли роздача вже є; `None` — нема
+    replaces: bool = False  # у твору є активна версія, яку нова замінить
 
     @property
     def why(self) -> str:

@@ -18,6 +18,7 @@ from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import NoticeKind
 from application.ports.torrents import TorrentsUnavailable
+from application.ports.viewing import View
 from application.search.owned import OwnedLookup
 from application.series.register import RegisterSeries
 from application.settings.desk import FixedSettings
@@ -39,6 +40,7 @@ from domain.releases.library import TorrentFile
 from domain.releases.ownership import CHECK_TITLE
 from domain.shared.errors import DomainError
 from domain.torrent_file.metainfo import RefusedTorrent
+from domain.works.work import Work
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
 from infrastructure.library.strm import FilesystemStrmLibrary
@@ -295,6 +297,62 @@ def duration(probe: FakeProbe, minutes: int) -> None:
 def already_in_torrserver(streamer: FakeStreamer, world: World, name: str) -> None:
     world.content = _make(name, [(f"{name}/film.mkv", 30720)])
     streamer.torrents[hash_of(world.content)] = name
+
+
+@given(parsers.parse("на диску вільно {gb:d} ГБ"))
+def free_space(downloads: FakeDownloads, gb: int) -> None:
+    downloads.free = gb * GB
+
+
+def _in_collection(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    title: str,
+    tmdb_id: int,
+    info_hash: str,
+) -> None:
+    async def add() -> None:
+        user = await _user(uow)
+        work = Work(id=UUID(int=7), kind="movie", title=title, tmdb_id=tmdb_id)
+        async with uow() as tx:
+            await tx.works.add(work)
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(int=8),
+                    user_id=user,
+                    title=title,
+                    quality="1080p",
+                    tracker="Toloka",
+                    info_hash=info_hash,
+                    watched_at=FakeClock().now(),
+                    work_id=work.id,
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(parsers.parse('твір "{title}" з id {tmdb_id:d} є в колекції з цим торентом'))
+def in_collection(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    title: str,
+    tmdb_id: int,
+) -> None:
+    _in_collection(portal, uow, title, tmdb_id, hash_of(world.content))
+
+
+@given(
+    parsers.parse(
+        'твір "{title}" з id {tmdb_id:d} є в колекції з торентом, якого вже нема'
+    )
+)
+def in_collection_gone(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, title: str, tmdb_id: int
+) -> None:
+    _in_collection(portal, uow, title, tmdb_id, "f" * 40)
 
 
 @given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
@@ -582,6 +640,37 @@ def fits(world: World) -> None:
 @then("файл не влізе на диск")
 def no_fit(world: World) -> None:
     assert _view(world).fits is False
+
+
+@then(parsers.parse("бракує {mb:d} МБ"))
+def short_of(world: World, mb: int) -> None:
+    assert _view(world).short == mb * MB
+
+
+@then("нічого не бракує")
+def nothing_short(world: World) -> None:
+    assert _view(world).short is None
+
+
+@then(parsers.parse('можна відкрити картку тайтла "{title}"'))
+def card_of(world: World, title: str) -> None:
+    assert _view(world).card == str(UUID(int=7))
+    assert (_view(world).work or pytest.fail("твору нема")).title == title
+
+
+@then("картки тайтла нема")
+def no_card(world: World) -> None:
+    assert _view(world).card is None
+
+
+@then("нова роздача замінить активну версію")
+def replaces(world: World) -> None:
+    assert _view(world).replaces is True
+
+
+@then("активної версії нема")
+def no_replace(world: World) -> None:
+    assert _view(world).replaces is False
 
 
 @then("файл ще не додано")
