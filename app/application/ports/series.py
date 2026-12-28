@@ -36,6 +36,10 @@ class SeriesWatch:
     )
     downloaded: bool = False  # скачаний сезон (qBittorrent), а не стрім
     off_reason: str = ""  # чому вимкнено без людини: `replaced`
+    # Питання «що робити» про застарілу роздачу: id відкритого (чи вже закритого відповіддю «Знайти іншу
+    # роздачу») питання; `None` — не питали. Нова роздача чи «Стежити далі» скидають обидва поля.
+    question_id: UUID | None = None
+    answered: bool = False
 
 
 class SeriesRepository(Protocol):

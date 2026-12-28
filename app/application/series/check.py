@@ -3,7 +3,8 @@
 import contextlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field, replace
-from uuid import UUID
+from datetime import datetime
+from uuid import UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from application.download.add import SHOWS_FOLDER
@@ -36,6 +37,7 @@ from application.ports.viewing import SeasonProgress
 from application.search.replies import short_verdict
 from application.search.trackers import is_disabled
 from application.series import replies
+from application.series.stale import SERIES_ASK_JOB
 from application.series.status import refresh_running
 from application.settings.desk import CurrentSettings
 from application.temporary_torrents import TemporaryTorrents
@@ -48,7 +50,6 @@ from domain.series.updates import (
     episodes_of,
     marked_title,
     season_entries,
-    to_delete,
 )
 
 SERIES_SCAN_JOB = "series_scan"
@@ -140,6 +141,8 @@ class CheckSeries:
                         changed_at=now,
                         checked_at=now,
                         dead_at=None,
+                        question_id=None,
+                        answered=False,
                     )
                 )
                 return
@@ -258,6 +261,8 @@ class CheckSeries:
                 changed_at=now,
                 checked_at=now,
                 dead_at=None,
+                question_id=None,
+                answered=False,
             )
         )
 
@@ -296,11 +301,9 @@ class CheckSeries:
     async def _unchanged(self, watch: SeriesWatch, title: str, *, loaded: bool) -> None:
         """Топік той самий (чи не відповідає): переглянуті нові серії й вік роздачі."""
         now = self.clock.now()
-        if to_delete(watch.dead_at, now):
-            await self._delete(watch)
-            return
         fresh = await self._unseen(watch)
         dead_at = dead_since(watch.changed_at, watch.dead_at, now)
+        question = await self._question(watch, dead_at)
         wanted = marked_title(title, fresh=len(fresh), dead=dead_at is not None)
         if wanted != title:
             await self.streamer.rename(watch.info_hash, wanted)
@@ -309,6 +312,7 @@ class CheckSeries:
                 watch,
                 fresh=fresh,
                 dead_at=dead_at,
+                question_id=question,
                 checked_at=now if loaded else watch.checked_at,
             )
         )
@@ -322,12 +326,25 @@ class CheckSeries:
             e for e in watch.fresh if e in episodes and episodes[e] not in marks
         )
 
-    async def _delete(self, watch: SeriesWatch) -> None:
-        # Спершу `.strm`, потім торент: без доступу до теки торент лишається.
-        await self._library().remove(watch.info_hash)
-        await self.streamer.remove(watch.info_hash)
-        await self._refresh()
-        await self._forget(watch)
+    async def _question(
+        self, watch: SeriesWatch, dead_at: datetime | None
+    ) -> UUID | None:
+        """Питання про застарілу роздачу ставиться один раз; нічого не видаляється, відповіді ніхто не чекає.
+
+        Id виводиться з запису й часу позначки, а задача кладеться до збереження: повтор після збою
+        не питає вдруге і не губить питання.
+        """
+        if dead_at is None:
+            return None
+        if watch.question_id is not None:
+            return watch.question_id
+        question = uuid5(watch.id, dead_at.isoformat())
+        await self.queue.enqueue(
+            SERIES_ASK_JOB,
+            {"watch_id": watch.id.hex, "question": question.hex},
+            unique_key=f"{SERIES_ASK_JOB}:{watch.id.hex}:{question.hex}",
+        )
+        return question
 
     def _library(self) -> StrmLibrary:
         if self.library is None or not self.stream_base:
@@ -391,10 +408,12 @@ class CheckSeries:
             await self._forget(watch)
             return
         now = self.clock.now()
+        dead_at = dead_since(watch.changed_at, watch.dead_at, now)
         await self._save(
             replace(
                 watch,
-                dead_at=dead_since(watch.changed_at, watch.dead_at, now),
+                dead_at=dead_at,
+                question_id=await self._question(watch, dead_at),
                 checked_at=now if source is not None else watch.checked_at,
             )
         )
@@ -458,6 +477,8 @@ class CheckSeries:
                         changed_at=now,
                         checked_at=now,
                         dead_at=None,
+                        question_id=None,
+                        answered=False,
                     )
                 )
             await tx.commit()
