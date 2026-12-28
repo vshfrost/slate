@@ -58,6 +58,7 @@ scenarios(
     "features/board_play.feature",
     "features/board_title_series.feature",
     "features/board_series_follow.feature",
+    "features/board_series_follow_held.feature",
     "features/board_progress.feature",
     "features/board_remove.feature",
 )

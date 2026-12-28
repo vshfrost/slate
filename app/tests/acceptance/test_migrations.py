@@ -750,3 +750,47 @@ def all_views_opened(portal: BlockingPortal, scratch_url: str) -> None:
         portal, scratch_url, "SELECT count(*) FROM views WHERE opened_at IS NULL"
     ) == [(0,)]
     assert _rows(portal, scratch_url, "SELECT count(*) FROM views") == [(1,)]
+
+
+@given('в старій схемі є стеження за сезоном "Дюна"')
+def old_watch(portal: BlockingPortal, scratch_url: str) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO series_watches (id, info_hash, release_title, torrent_url, name, "
+        "year, season, have, total, added_at, changed_at, fresh, indexer) VALUES "
+        "(gen_random_uuid(), 'abc', 'Дюна S01', 'https://t/1.torrent', 'Дюна', "
+        "2024, 1, 2, 10, now(), now(), '[]', 'Toloka')",
+    )
+
+
+@then('стеження за сезоном "Дюна" ввімкнене стрім без причини вимкнення')
+def watch_stays_enabled(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT enabled, downloaded, off_reason FROM series_watches",
+    ) == [(True, False, "")]
+
+
+@then("у журналі нема даних про серії роздач")
+def no_series_data(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT count(*) FROM views WHERE series_season IS NOT NULL "
+        "OR update_url IS NOT NULL OR watch_block IS NOT NULL",
+    ) == [(0,)]
+
+
+@then("таблиця series_watches не має колонки enabled")
+def no_enabled_column(portal: BlockingPortal, scratch_url: str) -> None:
+    assert (
+        _rows(
+            portal,
+            scratch_url,
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'series_watches' AND column_name = 'enabled'",
+        )
+        == []
+    )

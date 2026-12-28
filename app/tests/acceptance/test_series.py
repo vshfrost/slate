@@ -67,6 +67,7 @@ scenarios(
     "features/series_release_probe.feature",
     "features/series_status.feature",
     "features/series_follow.feature",
+    "features/series_follow_held.feature",
 )
 
 BASE = "http://tv.lan:8090"
@@ -1080,7 +1081,11 @@ def stays_disabled(
 ) -> None:
     async def read() -> list[bool]:
         async with uow() as tx:
-            found = await tx.wall.series([world.shows[name].current_hash])
+            show = world.shows[name]
+            # Нова роздача в топіку: стеження лишилось на тій, за якою його вимкнули.
+            found = await tx.wall.series(
+                [show.old_hash if show.versions else show.current_hash]
+            )
             return [w.enabled for w in found]
 
     assert portal.call(read) == [False]
