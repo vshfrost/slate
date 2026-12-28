@@ -64,6 +64,7 @@ from application.series.check import CheckSeries, ScanSeries
 from application.series.follow import FollowSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
+from application.series.stale import StaleQuestion
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.settings.profile import LiveProfile
@@ -165,6 +166,7 @@ class Container:
     deliver_wait: DeliverWait
     scan_series: ScanSeries
     check_series: CheckSeries
+    stale_question: StaleQuestion
     follow_series: FollowSeries
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
@@ -333,8 +335,12 @@ def build_container(settings: Settings) -> Container:
     log_list = LogList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
-    zone = ZoneInfo(settings.timezone)
-    series_list = SeriesList(uow=unit_of_work, messenger=messenger, zone=zone)
+    series_list = SeriesList(
+        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+    )
+    stale_question = StaleQuestion(
+        uow=unit_of_work, messenger=messenger, streamer=torrserver, clock=clock
+    )
     stream_base = str(settings.stream_base_url or "").rstrip("/")
     start_torrent_file = StartTorrentFile(
         uow=unit_of_work,
@@ -480,6 +486,7 @@ def build_container(settings: Settings) -> Container:
                 listing=watched_list, notes=watched_notes, journal=log_list
             ),
             series_list=series_list,
+            series_stale=stale_question,
             title_pick=title_pick,
             uow=unit_of_work,
             messenger=messenger,
@@ -680,6 +687,7 @@ def build_container(settings: Settings) -> Container:
             temporary=temporary_torrents,
             warn=logger.warning,
         ),
+        stale_question=stale_question,
         scan_series=ScanSeries(
             uow=unit_of_work, queue=queue, clock=clock, settings=settings_desk
         ),

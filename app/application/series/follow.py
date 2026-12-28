@@ -40,6 +40,8 @@ class FollowSeries:
                         off_reason="",
                         changed_at=now,
                         dead_at=None,
+                        question_id=None,
+                        answered=False,
                     )
                 )
                 await tx.commit()

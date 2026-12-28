@@ -27,6 +27,7 @@ from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
 from application.search.title_pick import TitlePick
 from application.series.show import SeriesList
+from application.series.stale import StaleQuestion
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
@@ -236,6 +237,7 @@ class HandleChatClick(_ChatUseCase):
     watched_clicks: WatchedClicks
     series_list: SeriesList
     title_pick: TitlePick | None = None
+    series_stale: StaleQuestion | None = None
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         with acting_from(self.channel):
@@ -278,6 +280,10 @@ class HandleChatClick(_ChatUseCase):
             return await self.wait_clicks.execute(action, data, user.id)
         if action is Action.UNWATCH:
             return await self.series_list.unwatch(data)
+        if action in _STALE_BUTTONS:
+            return self.series_stale is not None and await self.series_stale.press(
+                action, data
+            )
         return await self.watched_clicks.execute(action, data, user_id=user.id)
 
 
@@ -307,6 +313,8 @@ _WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE, Action.LOG})
 
 _TITLE_BUTTONS = frozenset({Action.TITLE})
 
+_STALE_BUTTONS = frozenset({Action.STALE_KEEP, Action.STALE_STOP, Action.STALE_FIND})
+
 _BUTTONS = (
     _SEARCH_BUTTONS
     | _DOWNLOAD_BUTTONS
@@ -314,6 +322,7 @@ _BUTTONS = (
     | _WAIT_BUTTONS
     | _WATCHED_BUTTONS
     | _TITLE_BUTTONS
+    | _STALE_BUTTONS
     | {Action.UNWATCH}
 )
 

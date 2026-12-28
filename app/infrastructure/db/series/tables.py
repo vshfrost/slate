@@ -34,3 +34,5 @@ class SeriesWatchRow(Base):
     enabled: Mapped[bool] = mapped_column(server_default=true())
     downloaded: Mapped[bool] = mapped_column(server_default=false())
     off_reason: Mapped[str] = mapped_column(Text, server_default="")
+    question_id: Mapped[UUID | None]
+    answered: Mapped[bool] = mapped_column(server_default=false())
