@@ -123,7 +123,7 @@ test.describe("відлік до перевірки", () => {
 
 test.describe("хвилі", () => {
   const waves = (page: Page) => page.locator("[data-waves]");
-  const motion = (page: Page) => waves(page).locator("path").first().evaluate((node) => getComputedStyle(node).animationName);
+  const motion = (page: Page) => waves(page).locator("span").first().evaluate((node) => getComputedStyle(node).animationName);
 
   test("рухаються, поки рух не зменшено", async ({ page }) => {
     await openWaitlist(page, [entry()]);

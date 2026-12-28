@@ -16,7 +16,7 @@ const question = (page: Page) => page.getByRole("dialog", { name: "Незбер�
 
 const saved = (patch: Partial<WaitConditions>, version = 4): WaitItem => entry({ version, conditions: { ...CONDITIONS, ...patch } });
 
-const TV = entry({ id: "w1", title: "Дюна: Пророцтво", kind: "tv", season: 2 });
+const TV = entry({ id: "w1", kind: "tv", season: 2 });
 
 test.describe("категорії умов", () => {
   test("показують значення запису: роздільність, діапазон, джерело, мови, автододавання", async ({ page }) => {
@@ -42,8 +42,8 @@ test.describe("категорії умов", () => {
   });
 
   test("серіал показує сезон, фільм — ні", async ({ page }) => {
-    await openBuilder(page, [TV], "Дюна: Пророцтво");
-    await expect(SHOW(page, "Дюна: Пророцтво").getByText("Сезон 2", { exact: true })).toBeVisible();
+    await openBuilder(page, [TV]);
+    await expect(SHOW(page).getByText("Сезон 2", { exact: true })).toBeVisible();
   });
 
   test("фільм без сезону", async ({ page }) => {
@@ -59,13 +59,14 @@ test.describe("категорії умов", () => {
       ["Діапазон", ["SDR", "HDR", "Dolby Vision"]],
       ["Джерело", ["WEB-DL", "Blu-ray", "REMUX"]],
     ] as const) {
-      for (const value of values) await box(page, name, value).click();
+      // Останнє значення не знімається: aria-disabled, тож клік по ньому примусовий.
+      for (const [at, value] of values.entries()) await box(page, name, value).click({ force: at === values.length - 1 });
       const left = await category(page, name).getByRole("checkbox").evaluateAll((nodes) => nodes.filter((node) => (node as HTMLInputElement).checked).length);
       expect(left, name).toBe(1);
       await expect(category(page, name).locator('[aria-disabled="true"]'), name).toHaveCount(1);
     }
     await expect(box(page, "Мови аудіо", "Українська")).toHaveAttribute("aria-disabled", "true");
-    await box(page, "Мови аудіо", "Українська").click();
+    await box(page, "Мови аудіо", "Українська").click({ force: true });
     await expect(box(page, "Мови аудіо", "Українська")).toBeChecked();
   });
 
@@ -230,9 +231,9 @@ test.describe("незбережені зміни", () => {
   test("зміна сезону без змін умов — одразу", async ({ page }) => {
     const sent = await spyWrites(page);
     await mockSend(page, "PUT", CONDITIONS_PATH, { json: { ...TV, version: 4, season: 3 } });
-    await openBuilder(page, [TV], "Дюна: Пророцтво");
-    await SHOW(page, "Дюна: Пророцтво").getByRole("button", { name: "Наступний сезон" }).click();
-    await expect(SHOW(page, "Дюна: Пророцтво").getByText("Сезон 3", { exact: true })).toBeVisible();
+    await openBuilder(page, [TV]);
+    await SHOW(page).getByRole("button", { name: "Наступний сезон" }).click();
+    await expect(SHOW(page).getByText("Сезон 3", { exact: true })).toBeVisible();
     expect(((await sent())[0]?.body as { season: number }).season).toBe(3);
     await expect(question(page)).toHaveCount(0);
   });
@@ -240,13 +241,13 @@ test.describe("незбережені зміни", () => {
   test("зміна сезону зі змінами питає; «Відкинути» міняє сезон з умовами сервера", async ({ page }) => {
     const sent = await spyWrites(page);
     await mockSend(page, "PUT", CONDITIONS_PATH, { json: { ...TV, version: 4, season: 3 } });
-    await openBuilder(page, [TV], "Дюна: Пророцтво");
+    await openBuilder(page, [TV]);
     await box(page, "Роздільність", "720p").click();
-    await SHOW(page, "Дюна: Пророцтво").getByRole("button", { name: "Наступний сезон" }).click();
+    await SHOW(page).getByRole("button", { name: "Наступний сезон" }).click();
     await expect(question(page)).toBeVisible();
     expect(await sent()).toEqual([]);
     await question(page).getByRole("button", { name: "Відкинути", exact: true }).click();
-    await expect(SHOW(page, "Дюна: Пророцтво").getByText("Сезон 3", { exact: true })).toBeVisible();
+    await expect(SHOW(page).getByText("Сезон 3", { exact: true })).toBeVisible();
     const body = (await sent())[0]?.body as WaitConditions & { season: number };
     expect(body.season).toBe(3);
     expect(body.resolutions).toEqual(["1080p", "4K"]);
@@ -256,9 +257,9 @@ test.describe("незбережені зміни", () => {
   test("зміна сезону зі змінами: «Зберегти» шле і умови, і сезон", async ({ page }) => {
     const sent = await spyWrites(page);
     await mockSend(page, "PUT", CONDITIONS_PATH, { json: { ...TV, version: 4, season: 3, conditions: { ...CONDITIONS, resolutions: ["720p", "1080p", "4K"] } } });
-    await openBuilder(page, [TV], "Дюна: Пророцтво");
+    await openBuilder(page, [TV]);
     await box(page, "Роздільність", "720p").click();
-    await SHOW(page, "Дюна: Пророцтво").getByRole("button", { name: "Наступний сезон" }).click();
+    await SHOW(page).getByRole("button", { name: "Наступний сезон" }).click();
     await question(page).getByRole("button", { name: "Зберегти", exact: true }).click();
     const body = (await sent())[0]?.body as WaitConditions & { season: number };
     expect(body.season).toBe(3);
@@ -267,9 +268,9 @@ test.describe("незбережені зміни", () => {
 
   test("сезон-дубль (409) — пояснення сервера, сезон не міняється", async ({ page }) => {
     await mockSend(page, "PUT", CONDITIONS_PATH, { status: 409, json: { code: "conflict", message: "Сезон 3 уже в листі" } });
-    await openBuilder(page, [TV], "Дюна: Пророцтво");
-    await SHOW(page, "Дюна: Пророцтво").getByRole("button", { name: "Наступний сезон" }).click();
-    await expect(SHOW(page, "Дюна: Пророцтво").getByRole("alert")).toHaveText("Сезон 3 уже в листі");
-    await expect(SHOW(page, "Дюна: Пророцтво").getByText("Сезон 2", { exact: true })).toBeVisible();
+    await openBuilder(page, [TV]);
+    await SHOW(page).getByRole("button", { name: "Наступний сезон" }).click();
+    await expect(SHOW(page).getByRole("alert")).toHaveText("Сезон 3 уже в листі");
+    await expect(SHOW(page).getByText("Сезон 2", { exact: true })).toBeVisible();
   });
 });

@@ -151,6 +151,8 @@ test.describe("«Припинити стеження»", () => {
   test("питає підтвердження на тому самому місці, нічого не зсуваючи", async ({ page }) => {
     const sent = await spyWrites(page);
     await openBuilder(page, [entry()]);
+    // Вікно з'являється з анімацією (масштаб): міряємо, коли вона скінчилась.
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity).map((animation) => animation.finished)));
     const checkBefore = await box(check(page));
     const stopBefore = await box(stop(page));
     const panelBefore = await box(builder(page).getByRole("group", { name: "Дії" }));
@@ -273,7 +275,7 @@ test.describe("розміри без горизонтального прокру
       expect(dialog?.x).toBeGreaterThanOrEqual(0);
       expect((dialog?.x ?? 0) + (dialog?.width ?? 0)).toBeLessThanOrEqual(size.width);
       // Кнопки дій видно без горизонтальної прокрутки.
-      const actions = await stop(page).boundingBox();
+      const actions = await page.getByRole("dialog").getByRole("button", { name: "Припинити стеження", exact: true }).boundingBox();
       expect((actions?.x ?? 0) + (actions?.width ?? 0)).toBeLessThanOrEqual(size.width);
     });
   }
