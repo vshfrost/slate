@@ -20,6 +20,8 @@ TorrServer — `.strm` і hash у записі історії ([живі стр�
      python -m bootstrap.import_legacy /legacy --user <старе імʼя>=<id в чаті> --waitlist-owner <імʼя>
    ```
    Саме `worker`: лише він має теку `.strm`; в `app` стріми не переносяться.
+   Без Telegram, але з `SLATE_BOOTSTRAP_USERS`, додай `-e SLATE_BOOTSTRAP_USERS=<те саме значення>`: у `worker`
+   цієї змінної нема, а за нею обирається [автор записів](#без-telegram).
 
 `--user` потрібен для кожного імені старого агента, що не збігається (без регістру) з імʼям у чаті; без
 нього команда називає такі імена й нічого не пише. Для листа очікування потрібні `SLATE_JELLYFIN_URL` і `SLATE_JELLYFIN_API_KEY`:
