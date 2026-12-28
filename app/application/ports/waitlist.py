@@ -29,11 +29,14 @@ class Offer:
     record: SearchRecord | None = None
 
 
+AutoState = Literal["waiting", "adding", "better", "error"]
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class Auto:
     """Автододавання запису: що додається чи додано й чому не вдалося; роздачі, яких автоматично більше не беруть."""
 
-    state: Literal["adding", "better", "error"]
+    state: AutoState  # `waiting` — нічого не додається, лише пам'ятаємо відмови
     method: Literal["stream", "download"] = "stream"
     quality: str = ""  # як на екрані: «4K HDR10»
     others: int = 0  # скільки ще підхожих варіантів було
@@ -72,9 +75,9 @@ class WaitEntry:
     auto: Auto | None = None
 
     @property
-    def stage(self) -> Literal["waiting", "adding", "better", "error"]:
+    def stage(self) -> AutoState:
         """Де запис у листі: чекає, додається, шукає краще чи не вдалося додати."""
-        raise NotImplementedError
+        return "waiting" if self.auto is None else self.auto.state
 
     @property
     def name(self) -> str:
@@ -111,11 +114,11 @@ class WaitlistRepository(Protocol):
         ...
 
     async def save(self, entry: WaitEntry) -> None:
-        """Міняє `qualities`, `checking`, `offer`, `checked_at`, `check_error`; прибраний запис не відновлює."""
+        """Міняє `qualities`, `checking`, `offer`, `checked_at`, `check_error`, `auto`; прибраний запис не відновлює."""
         ...
 
     async def change(self, entry: WaitEntry) -> None:
-        """Записує умови, сезон і версію запису, а при зміні сезону чи умов — і скинуті якості, перевірку й пропозицію."""
+        """Записує умови, сезон і версію запису, а при зміні сезону чи умов — і скинуті якості, перевірку, пропозицію й автододавання."""
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...

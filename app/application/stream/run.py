@@ -79,6 +79,15 @@ class _Failed(Exception):
     """Стрім не додано; текст іде людині."""
 
 
+@dataclass(frozen=True, slots=True)
+class _Refused:
+    """Чому стрім не додано: текст для людини, чи лишився торент і чи роздача не читається."""
+
+    reason: str
+    left_behind: bool
+    unreadable: bool  # роздача не читається, а не сервіс недоступний
+
+
 @dataclass(slots=True)
 class _Published:
     written: bool = False  # `.strm` записано: торент без нього більше не лишається
@@ -125,6 +134,7 @@ class StreamRelease:
             return
         if self.library is None or not self.stream_base:
             await self._fail(sent, replies.NOT_CONFIGURED)
+            await self._report(payload, replies.NOT_CONFIGURED, refuse=False)
             return
 
         row = record.rows[int(str(payload["number"])) - 1]
@@ -140,8 +150,12 @@ class StreamRelease:
             channel=Channel.parse(payload.get("channel")),
             **release_facts(row),
         )
-        added = await self._add(sent, record, row, self.library, view)
-        if added is None:
+        added = await self._add(record, row, self.library, view)
+        if isinstance(added, _Refused):
+            await self._fail(
+                sent, replies.failed(added.reason, left_behind=added.left_behind)
+            )
+            await self._report(payload, added.reason, refuse=added.unreadable)
             return
 
         if self.fulfilled is not None:
@@ -205,12 +219,11 @@ class StreamRelease:
 
     async def _add(
         self,
-        sent: SentMessage,
         record: SearchRecord,
         row: SearchRow,
         library: StrmLibrary,
         view: View,
-    ) -> _Added | None:
+    ) -> _Added | _Refused:
         """Торент, `.strm` і запис журналу разом.
 
         Без файлів торент, доданий цим викликом, прибирається. Попередня роздача того самого фільму чи сезону
@@ -219,6 +232,7 @@ class StreamRelease:
         ours = ""  # hash, який прибираємо, якщо `.strm` не записано
         state = _Published()
         reason = ""
+        unreadable = False  # роздача не читається, а не сервіс недоступний
         result: _Added | None = None
         try:
             # Без списку не знаємо, чи був торент: тоді нічого не додаємо.
@@ -265,6 +279,7 @@ class StreamRelease:
             )
         except (TorrentsUnavailable, LibraryUnavailable, _Failed) as error:
             reason = str(error)
+            unreadable = isinstance(error, _Failed)
         finally:
             # Також після несподіваного збою: торента без `.strm` не лишаємо.
             left_behind = False
@@ -274,8 +289,15 @@ class StreamRelease:
                 except TorrentsUnavailable:
                     left_behind = True
         if result is None:
-            await self._fail(sent, replies.failed(reason, left_behind=left_behind))
+            return _Refused(reason, left_behind, unreadable)
         return result
+
+    async def _report(
+        self, payload: Mapping[str, JsonValue], reason: str, *, refuse: bool
+    ) -> None:
+        """Лист очікування дізнається, чому роздачу не додано."""
+        if self.failed is not None:
+            await self.failed(payload, reason, refuse)
 
     async def _publish(
         self,

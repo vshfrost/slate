@@ -19,7 +19,7 @@ from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from application.waitlist.add import AddToWaitlist, Proposal
 from application.waitlist.check import WAIT_CHECK_JOB, check_payload
-from application.waitlist.clicks import WaitClicks
+from application.waitlist.clicks import Origin, WaitClicks
 from application.waitlist.now import NO_ENTRY, CheckWaitNow
 from application.waitlist.show import WaitList
 from domain.identity.access import Action
@@ -130,6 +130,7 @@ class WaitDesk:
                     offer=None,
                     checked_at=None,
                     check_error="",
+                    auto=None,
                 )
                 fresh = True
             elif fresh:
@@ -195,7 +196,7 @@ class WaitDesk:
         if not 1 <= number <= len(rows):
             raise NotFound(NO_ROW)
         chosen = replace(entry, offer=replace(entry.offer, rows=rows))
-        await self.clicks.order(action, chosen, number, user_id, channel=Channel.BOARD)
+        await self.clicks.order(action, chosen, number, user_id, Origin(Channel.BOARD))
 
     async def poster(self, entry_id: UUID) -> bytes:
         async with self.uow() as tx:

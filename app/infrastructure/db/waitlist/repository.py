@@ -10,7 +10,7 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.searches import SearchRecord, SearchRow
-from application.ports.waitlist import Offer, WaitEntry
+from application.ports.waitlist import Auto, Offer, WaitEntry
 from domain.identity.ids import UserId
 from domain.waitlist.conditions import Conditions
 from infrastructure.db.search.codec import RecordHead, record_data, restore_record
@@ -43,6 +43,7 @@ class SqlAlchemyWaitlistRepository:
                 version=entry.version,
                 checked_at=entry.checked_at,
                 check_error=entry.check_error,
+                auto=_auto(entry),
             )
             .on_conflict_do_nothing()
             .returning(WaitlistRow.id)
@@ -73,6 +74,7 @@ class SqlAlchemyWaitlistRepository:
                 offer=_offer(entry),
                 checked_at=entry.checked_at,
                 check_error=entry.check_error,
+                auto=_auto(entry),
             )
         )
 
@@ -89,6 +91,7 @@ class SqlAlchemyWaitlistRepository:
                 offer=_offer(entry),
                 checked_at=entry.checked_at,
                 check_error=entry.check_error,
+                auto=_auto(entry),
             )
         )
 
@@ -131,6 +134,33 @@ def _notified(entry: WaitEntry) -> list[int] | None:
 
 def _qualities(entry: WaitEntry) -> dict[str, list[int]]:
     return {language: list(key) for language, key in entry.qualities.items()}
+
+
+def _auto(entry: WaitEntry) -> dict[str, Any] | None:
+    auto = entry.auto
+    if auto is None:
+        return None
+    return {
+        "state": auto.state,
+        "method": auto.method,
+        "quality": auto.quality,
+        "others": auto.others,
+        "error": auto.error,
+        "refused": list(auto.refused),
+    }
+
+
+def _restored_auto(data: dict[str, Any] | None) -> Auto | None:
+    if data is None:
+        return None
+    return Auto(
+        state=data["state"],
+        method=data["method"],
+        quality=data["quality"],
+        others=data["others"],
+        error=data["error"],
+        refused=tuple(data["refused"]),
+    )
 
 
 def _offer(entry: WaitEntry) -> dict[str, object] | None:
@@ -186,6 +216,7 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         version=row.version,
         checked_at=row.checked_at,
         check_error=row.check_error,
+        auto=_restored_auto(row.auto),
         notified=None if row.notified is None else tuple(row.notified),
         qualities={
             language: tuple(key) for language, key in (row.qualities or {}).items()
