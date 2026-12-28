@@ -88,9 +88,9 @@ test.describe("картка: «Історія» — роздача кожног�
     const items = additions(page);
     await expect(items).toHaveCount(2);
     await expect(items.nth(0)).toContainText("Dune.2021.2160p.UHD.BluRay");
-    await expect(items.nth(0)).toContainText("2160p · 58 ГБ · Toloka · сіди: 12 · мови: UA, EN");
+    await expect(items.nth(0)).toContainText("2160p · 54 ГБ · Toloka · сіди: 12 · мови: UA, EN");
     await expect(items.nth(1)).toContainText("Dune.2021.1080p.WEB-DL");
-    await expect(items.nth(1)).toContainText("1080p · 9 ГБ · Мазепа · сіди: 0 · мови: EN");
+    await expect(items.nth(1)).toContainText("1080p · 8,4 ГБ · Мазепа · сіди: 0 · мови: EN");
   });
 
   test("невідомі дані не показуються: ні порожніх місць, ні «null»", async ({ page }) => {
