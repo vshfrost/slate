@@ -77,7 +77,7 @@ export function FoundActions({ found }: { found: Found }) {
       <div className="flex flex-wrap items-center gap-2">
         <Button variant="ghost" disabled={adding} onClick={keep}>Ще чекаємо</Button>
         {/* Умови запису відкриваються поверх листа; закриття вертає на цю картку. */}
-        <Link to={{ pathname: "/wait", search: `?entry=${encodeURIComponent(found.id)}` }} state={{ from: location.pathname }} className="btn btn-ghost">Умови очікування</Link>
+        <Link to={{ pathname: "/wait", search: `?entry=${encodeURIComponent(found.id)}` }} state={{ from: location.pathname }} className="btn">Умови очікування</Link>
       </div>
       {adding && <p role="status">Додаємо. Хід видно на стіні.</p>}
       {status.kind === "error" && <p role="alert" className="text-danger">{status.text}</p>}
