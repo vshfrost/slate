@@ -1,6 +1,7 @@
 """Твір (фільм чи серіал), до якого належать додавання й перегляди."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal
 from uuid import UUID
 
@@ -31,3 +32,8 @@ class Work:
     overview: str = ""
     poster_url: str | None = None
     has_poster: bool = False  # копію постера вже збережено
+    # Дані картки з каталогу; `None` — невідомо. Жанри англійською.
+    genres: tuple[str, ...] | None = None
+    runtime_min: int | None = None  # фільм
+    seasons: int | None = None  # серіал
+    card_details_at: datetime | None = None  # коли питали каталог; `None` — ще ні

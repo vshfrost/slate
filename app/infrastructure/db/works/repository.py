@@ -1,11 +1,13 @@
 """Твори журналу на AsyncSession того ж unit of work."""
 
+from datetime import datetime
 from typing import Any, Literal, cast
 from uuid import UUID
 
 from sqlalchemy import Select, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from application.ports.media import CardDetails
 from domain.viewing.authorship import plain_name
 from domain.works.work import Work
 from infrastructure.db.notes.repository import SqlAlchemyNotesRepository
@@ -27,6 +29,10 @@ def _select() -> Select[tuple[Any, ...]]:
         WorkRow.overview,
         WorkRow.poster_url,
         WorkRow.poster.is_not(None),
+        WorkRow.genres,
+        WorkRow.runtime_min,
+        WorkRow.seasons,
+        WorkRow.card_details_at,
     )
     return cast("Select[tuple[Any, ...]]", columns)
 
@@ -43,6 +49,10 @@ def _work(row: tuple[object, ...]) -> Work:
         overview=cast(str, row[7]),
         poster_url=cast(str | None, row[8]),
         has_poster=cast(bool, row[9]),
+        genres=None if row[10] is None else tuple(cast(list[str], row[10])),
+        runtime_min=cast(int | None, row[11]),
+        seasons=cast(int | None, row[12]),
+        card_details_at=cast(datetime | None, row[13]),
     )
 
 
@@ -111,6 +121,21 @@ class SqlAlchemyWorksRepository:
             update(WorkRow)
             .where(WorkRow.kind == "tv", WorkRow.tmdb_id == tmdb_id)
             .values(running=running)
+        )
+
+    async def set_card_details(
+        self, work_id: UUID, details: CardDetails, at: datetime
+    ) -> None:
+        values: dict[str, object] = {
+            "genres": details.genres,
+            "runtime_min": details.runtime_min,
+            "seasons": details.seasons,
+            "card_details_at": at,
+        }
+        if details.overview:
+            values["overview"] = details.overview
+        await self._session.execute(
+            update(WorkRow).where(WorkRow.id == work_id).values(**values)
         )
 
     async def listing(self) -> list[Work]:

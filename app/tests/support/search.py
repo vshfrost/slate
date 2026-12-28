@@ -1,6 +1,9 @@
 """Фейки Prowlarr і каталогу назв для BDD: віддають задане й запамʼятовують запити (мережі нема)."""
 
+from typing import Literal
+
 from application.ports.media import (
+    CardDetails,
     CatalogUnavailable,
     IndexUnavailable,
     TitleCatalog,
@@ -50,6 +53,9 @@ class FakeCatalog:
         # Чи серіал ще виходить за TVmaze: `None` — TVmaze серіалу не знає.
         self.running: bool | None = None
         self.work = WorkDetails()
+        self.card: CardDetails | None = (
+            None  # що `card_details` віддає, доки нема `real`
+        )
         self.season = 1  # найновіший сезон серіалу
         self.seasons: set[int] = set()  # сезони серіалу; порожньо — невідомо
         self.down = False
@@ -111,6 +117,15 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.works.get(match.tmdb_id, self.work)
+
+    async def card_details(
+        self, tmdb_id: int, kind: Literal["movie", "tv"]
+    ) -> CardDetails | None:
+        if self.real is not None:
+            return await self.real.card_details(tmdb_id, kind)
+        if self.down:
+            raise CatalogUnavailable("Каталог не відповідає")
+        return self.card
 
     async def season_episodes(self, tmdb_id: int, season: int) -> int | None:
         if self.real is not None:

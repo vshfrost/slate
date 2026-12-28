@@ -227,6 +227,13 @@ class TitleBody(BaseModel):
     history: list[HistoryBody]
     info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
     running: bool  # серіал ще виходить; завершений чи невідомо — `false`
+    kind: Literal["movie", "tv"] | None  # тип; `null` — тайтл без твору
+    overview: str | None  # український опис, а де його нема, англійський; `null` — нема
+    genres: list[str] | None  # англійською, без перекладу; `null` — джерело не знає
+    runtime_min: int | None  # фільм: хвилини; `null` — невідомо, для серіалу завжди
+    seasons: (
+        int | None
+    )  # серіал: кількість сезонів; `null` — невідомо, для фільму завжди
     last_played: LastPlayedBody | None  # найновіший перегляд; `null` — не переглядали
     plays: list[
         PlayGroupBody
@@ -313,6 +320,11 @@ def _title(card: TitleCard) -> TitleBody:
         history=[_history(h) for h in card.history],
         info_url=card.info_url,
         running=card.running,
+        kind=card.kind,
+        overview=card.overview,
+        genres=card.genres,
+        runtime_min=card.runtime_min,
+        seasons=card.seasons,
         last_played=None
         if card.last_played is None
         else LastPlayedBody(**asdict(card.last_played)),

@@ -310,6 +310,8 @@
    повторний пошук цього фільму, і після перезапуску служб, Wikidata не питає. Збій чи «не знаю» нічого не пишуть —
    наступний пошук питає знову. `slate doctor` називає повільну Wikidata попередженням ([doctor.md](doctor.md)).
 
+Жанри для картки борди (`WikidataRuntimes.genres`) — той самий запит за IMDb-id, але `wdt:P136` з підписом англійською (`rdfs:label`, `lang = "en"`); не знає чи збій — `null`. Їх не кешує `StoredMovieRuntimes`: картка зберігає їх у `works` ([web.md](web.md#повна-картка)).
+
 ## Мова оригіналу (Wikidata)
 
 `WikidataRuntimes.original_language` (порт `MovieRuntimes`; `JellyfinCatalog.original_language`) бере мову, якою знято фільм, з Wikidata; ключ не потрібен.

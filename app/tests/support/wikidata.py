@@ -22,6 +22,9 @@ class FakeWikidata:
     # IMDb-id → коди мов оригіналу (ISO 639-3); кого нема, того Wikidata не знає.
     languages: dict[str, list[str]] = field(default_factory=dict)
     language_asked: list[str] = field(default_factory=list)
+    # IMDb-id → жанри англійською; кого нема, того Wikidata не знає.
+    genres: dict[str, list[str]] = field(default_factory=dict)
+    genre_asked: list[str] = field(default_factory=list)
 
     def urlopen(
         self, request: urllib.request.Request, timeout: float | None = None
@@ -30,10 +33,13 @@ class FakeWikidata:
         query = urllib.parse.parse_qs(urllib.parse.urlsplit(request.full_url).query)
         sparql = query["query"][0]
         about_language = "wdt:P364" in sparql
-        if not about_language:
+        about_genres = "wdt:P136" in sparql
+        if not about_language and not about_genres:
             # Запити про мову окремо: `user_agents` і `timeouts` — про тривалість.
             self.timeouts.append(timeout)
             self.user_agents.append(request.get_header("User-agent") or "")
+        if about_genres:
+            self.genre_asked.append(self._imdb(sparql))
         if about_language:
             self.language_asked.append(self._imdb(sparql))
         if self.silent:
@@ -41,6 +47,19 @@ class FakeWikidata:
         found = re.search(r'wdt:P345\s+"(tt\d+)"', sparql)
         assert found, "у запиті нема IMDb-id"
         imdb = found.group(1)
+        if about_genres:
+            return io.BytesIO(
+                json.dumps(
+                    {
+                        "results": {
+                            "bindings": [
+                                {"g": {"type": "literal", "value": name}}
+                                for name in self.genres.get(imdb, [])
+                            ]
+                        }
+                    }
+                ).encode("utf-8")
+            )
         if about_language:
             codes = self.languages.get(imdb, [])
             return io.BytesIO(

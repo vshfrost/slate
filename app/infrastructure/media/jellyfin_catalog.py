@@ -9,6 +9,7 @@ from contextlib import suppress
 from typing import Any, Literal
 
 from application.ports.media import (
+    CardDetails,
     CatalogUnavailable,
     MovieRuntimes,
     TitleMatch,
@@ -139,6 +140,35 @@ class JellyfinCatalog:
             else release_year(dated.production_year, dated.premiere_date),
             overview=(ukrainian.overview if ukrainian else "")
             or (english.overview if english else ""),
+        )
+
+    async def card_details(self, tmdb_id: int, kind: Kind) -> CardDetails | None:
+        """Опис (український, а де його нема, англійський), жанри англійською, тривалість фільму чи сезони серіалу.
+
+        Фільм: жанри й тривалість з Wikidata за IMDb-id. Серіал: жанри й сезони з TVmaze.
+        """
+        ukrainian = await self._by_id(kind, tmdb_id, "uk")
+        english = await self._by_id(kind, tmdb_id, "en")
+        known = english or ukrainian
+        if known is None:
+            return None
+        overview = (ukrainian.overview if ukrainian else "") or (
+            english.overview if english else ""
+        )
+        if kind == "movie":
+            if known.imdb_id is None:
+                return CardDetails(overview=overview)
+            genres, runtime_min = await self._wikidata.card_facts(known.imdb_id)
+            return CardDetails(
+                overview=overview, genres=genres, runtime_min=runtime_min
+            )
+        self._ids[tmdb_id] = (known.imdb_id, known.tvdb_id)
+        show = await self._show(tmdb_id)
+        if show is None:
+            return CardDetails(overview=overview)
+        seasons = await self._tvmaze.seasons(show.id)
+        return CardDetails(
+            overview=overview, genres=show.genres, seasons=len(seasons) or None
         )
 
     async def facts(self, match: TitleMatch) -> Work:

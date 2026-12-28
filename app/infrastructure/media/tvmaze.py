@@ -18,6 +18,7 @@ class TvmazeShow:
     id: int
     runtime_min: int | None
     running: bool | None  # `status` TVmaze «Running»; `None` — відповідь без статусу
+    genres: list[str] | None = None  # англійською, як віддає TVmaze; `None` — без поля
 
 
 class TvmazeShows:
@@ -38,10 +39,14 @@ class TvmazeShows:
             return None
         runtime = show.get("averageRuntime") or show.get("runtime")
         status = show.get("status")
+        genres = show.get("genres")
         return TvmazeShow(
             id=show["id"],
             runtime_min=runtime if isinstance(runtime, int) else None,
             running=status == RUNNING if isinstance(status, str) else None,
+            genres=[g for g in genres if isinstance(g, str)]
+            if isinstance(genres, list)
+            else None,
         )
 
     async def seasons(self, show_id: int) -> dict[int, int | None]:
