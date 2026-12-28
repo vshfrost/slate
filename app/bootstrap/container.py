@@ -658,6 +658,9 @@ def build_container(settings: Settings) -> Container:
             listing=waitlist,
             posters=posters,
             settings=settings_desk,
+            searches=unit_of_work,
+            queue=queue,
+            clock=clock,
         ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,

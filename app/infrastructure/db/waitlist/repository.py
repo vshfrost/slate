@@ -41,6 +41,8 @@ class SqlAlchemyWaitlistRepository:
                 poster=entry.poster,
                 conditions=_conditions_json(entry.conditions),
                 version=entry.version,
+                checked_at=entry.checked_at,
+                check_error=entry.check_error,
             )
             .on_conflict_do_nothing()
             .returning(WaitlistRow.id)
@@ -69,6 +71,8 @@ class SqlAlchemyWaitlistRepository:
                 qualities=_qualities(entry),
                 checking=entry.checking,
                 offer=_offer(entry),
+                checked_at=entry.checked_at,
+                check_error=entry.check_error,
             )
         )
 
@@ -83,6 +87,8 @@ class SqlAlchemyWaitlistRepository:
                 qualities=_qualities(entry),
                 checking=entry.checking,
                 offer=_offer(entry),
+                checked_at=entry.checked_at,
+                check_error=entry.check_error,
             )
         )
 
@@ -178,6 +184,8 @@ def _entry(row: WaitlistRow) -> WaitEntry:
         poster=row.poster,
         conditions=_conditions(row.conditions),
         version=row.version,
+        checked_at=row.checked_at,
+        check_error=row.check_error,
         notified=None if row.notified is None else tuple(row.notified),
         qualities={
             language: tuple(key) for language, key in (row.qualities or {}).items()

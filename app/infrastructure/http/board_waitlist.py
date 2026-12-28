@@ -12,7 +12,7 @@ from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
 from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
-from application.ports.waitlist import WaitEntry
+from application.ports.waitlist import CheckState, WaitEntry
 from application.waitlist import replies
 from application.waitlist.desk import WaitDesk
 from domain.identity.access import Action
@@ -30,6 +30,16 @@ class ConditionsView(BaseModel):
     auto_add: bool
 
 
+class CheckBody(BaseModel):
+    state: Literal["idle", "checking"]
+    checked: int  # скільки роздач перевірено, поки перевірка йде
+    total: int
+    last_checked_at: (
+        datetime | None
+    )  # коли остання перевірка завершилась; `None` — ще не перевіряли
+    error: str | None  # чому остання перевірка не вдалася; `None` — вдалася
+
+
 class WaitItemBody(BaseModel):
     id: str
     title: str
@@ -42,6 +52,7 @@ class WaitItemBody(BaseModel):
     version: int  # версія для правки умов
     needs_language: bool  # жодної мови запису в налаштуваннях: потрібно вибрати мову
     conditions: ConditionsView
+    check: CheckBody
 
 
 class WaitListBody(BaseModel):
@@ -69,7 +80,19 @@ class ConditionsBody(BaseModel):
     season: StrictInt | None = None  # лише серіал; не вказано — сезон не змінюється
 
 
-def _item(entry: WaitEntry, languages: tuple[str, ...]) -> WaitItemBody:
+def _check(state: CheckState) -> CheckBody:
+    return CheckBody(
+        state="checking" if state.checking else "idle",
+        checked=state.checked,
+        total=state.total,
+        last_checked_at=state.at,
+        error=state.error or None,
+    )
+
+
+def _item(
+    entry: WaitEntry, languages: tuple[str, ...], state: CheckState
+) -> WaitItemBody:
     return WaitItemBody(
         id=entry.id.hex,
         title=entry.name,
@@ -88,6 +111,7 @@ def _item(entry: WaitEntry, languages: tuple[str, ...]) -> WaitItemBody:
             languages=list(searchable(entry.conditions, languages)),
             auto_add=entry.conditions.auto_add,
         ),
+        check=_check(state),
     )
 
 
@@ -109,8 +133,10 @@ def install_board_waitlist(
     @router.get("", response_model=WaitListBody)
     async def items() -> WaitListBody:
         languages = await desk.languages()
+        entries = await desk.items()
+        states = await desk.check_states(entries)
         return WaitListBody(
-            items=[_item(entry, languages) for entry in await desk.items()],
+            items=[_item(entry, languages, states[entry.id]) for entry in entries],
             languages=list(languages),
         )
 
@@ -155,7 +181,13 @@ def install_board_waitlist(
             ),
             season=body.season,
         )
-        return _item(entry, await desk.languages())
+        states = await desk.check_states([entry])
+        return _item(entry, await desk.languages(), states[entry.id])
+
+    @router.post("/{entry_id}/check", status_code=202)
+    async def check_now(entry_id: UUID) -> dict[str, str]:
+        await desk.check_now(entry_id)
+        return {"status": "checking"}
 
     @router.delete("/{entry_id}", status_code=204)
     async def remove(entry_id: UUID) -> Response:

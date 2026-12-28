@@ -239,6 +239,16 @@ def _can_stream(row: SearchRow) -> bool:
     )
 
 
+def usable(record: SearchRecord, row: SearchRow) -> tuple[bool, bool]:
+    """(для стріму, для скачування): чи годиться перевірений рядок для кожного з двох.
+
+    Найнижчу якість не рахує (її лист бере з умов запису); відсіяний рядок не годиться ні для чого.
+    """
+    if row.unwanted:
+        return False, False
+    return _can_stream(row), can_download(row, record.space_left)
+
+
 def left_text(size: int) -> str:
     """Залишок місця: від'ємний і нуль — «0 ГБ»."""
     return size_text(size) if size > 0 else "0 ГБ"
@@ -282,7 +292,7 @@ def recommended(row: SearchRow) -> Action | None:
 
 def _candidate(record: SearchRecord, row: SearchRow) -> Candidate:
     """Лише перевірені, не нижчі за найнижчу якість; екранка — коли їх дозволено, і лише запасною."""
-    wanted = is_wanted(row, record.min_quality, record.screeners)
+    wanted = is_wanted(row, record.min_quality, record.screeners) and not row.unwanted
     left = record.space_left
     return Candidate(
         languages=tuple(row.langs.split()),

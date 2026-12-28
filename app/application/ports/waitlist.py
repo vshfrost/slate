@@ -88,11 +88,11 @@ class WaitlistRepository(Protocol):
         ...
 
     async def save(self, entry: WaitEntry) -> None:
-        """Міняє `qualities`, `checking`, `offer`; прибраний запис не відновлює."""
+        """Міняє `qualities`, `checking`, `offer`, `checked_at`, `check_error`; прибраний запис не відновлює."""
         ...
 
     async def change(self, entry: WaitEntry) -> None:
-        """Записує умови, сезон і версію запису, а при зміні сезону — і скинуті якості, перевірку й пропозицію."""
+        """Записує умови, сезон і версію запису, а при зміні сезону чи умов — і скинуті якості, перевірку й пропозицію."""
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...
