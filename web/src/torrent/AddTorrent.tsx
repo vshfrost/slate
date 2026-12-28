@@ -1,21 +1,16 @@
 import { useCallback, useEffect, useState } from "react";
-import { createPortal } from "react-dom";
 import { useLocation, useNavigate } from "react-router";
 
-import { Button } from "../ui/Button";
-import { Window } from "../ui/Window";
 import { Edge } from "./Edge";
-import { openForm } from "./unsaved";
 
 const hasFiles = (event: DragEvent) => Array.from(event.dataTransfer?.types ?? []).includes("Files");
 
-// Вікно, що вже відкрите, файл не приймає; виняток — форма налаштувань: про її зміни питаємо.
-const blocked = () => document.querySelector('[aria-modal="true"]') !== null && openForm() === null;
+// Вікно, що вже відкрите, файл не приймає.
+const blocked = () => document.querySelector('[aria-modal="true"]') !== null;
 
 // Файл, скинутий будь-де, відкриває екран «Додати роздачу»; поки його тягнуть — накладка й контур по краю.
 export function AddTorrent() {
   const [dragging, setDragging] = useState(false);
-  const [asking, setAsking] = useState<File[] | null>(null);
   const navigate = useNavigate();
   const { pathname } = useLocation();
 
@@ -38,8 +33,7 @@ export function AddTorrent() {
       setDragging(false);
       const files = Array.from(event.dataTransfer?.files ?? []);
       if (files.length === 0 || blocked()) return;
-      if (openForm()?.dirty === true) setAsking(files);
-      else open(files);
+      open(files);
     };
     window.addEventListener("dragenter", enter);
     window.addEventListener("dragover", enter);
@@ -73,16 +67,6 @@ export function AddTorrent() {
             </div>
           </div>
         </>
-      )}
-      {asking !== null && createPortal(
-        <Window title="Є незбережені зміни" onClose={() => { setAsking(null); }}>
-          <p>У налаштуваннях є зміни, які ще не збережено. Якщо відкрити файл, їх буде втрачено.</p>
-          <div className="mt-4 flex flex-wrap gap-2">
-            <Button variant="primary" onClick={() => { open(asking); setAsking(null); }}>Відкрити файл</Button>
-            <Button onClick={() => { setAsking(null); }}>Лишитися в налаштуваннях</Button>
-          </div>
-        </Window>,
-        document.body,
       )}
     </>
   );
