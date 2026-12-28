@@ -57,7 +57,7 @@ export function RemoveActions({ release, reload }: { release: Release; reload: (
   return (
     <>
       {modes.length > 0 && (
-        <Button variant="danger" aria-label="Видалити роздачу" title="Видалити роздачу" className="!px-0 w-11" onClick={() => { setChoosing(true); }}>
+        <Button variant="danger" aria-label="Видалити роздачу" title="Видалити роздачу" className="title-key ml-auto" onClick={() => { setChoosing(true); }}>
           <Icon name="trash" size={21} />
         </Button>
       )}

@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { loadSection, type Loaded } from "../api";
 import { Icon } from "../icons/Icon";
@@ -112,6 +112,28 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
   );
 }
 
+// Активна версія одним рядком над діями: якість, джерело, розмір.
+function VersionLine({ release }: { release: Release }) {
+  return (
+    <div role="group" aria-label="Активна версія" className="title-version">
+      <span>{release.quality ?? fmt.UNKNOWN}</span>
+      <span>{release.tracker ?? fmt.UNKNOWN}</span>
+      <span>{release.size === null ? fmt.UNKNOWN : fmt.size(release.size)}</span>
+    </div>
+  );
+}
+
+// «Очікування» у рядку вкладок: для знайденого з листа — одразу його умови, інакше сам лист.
+function WaitLink({ card }: { card: TitleCard }) {
+  const { pathname } = useLocation();
+  const search = card.found === null ? "" : `?entry=${encodeURIComponent(card.found.id)}`;
+  return (
+    <Link to={{ pathname: "/wait", search }} state={{ from: pathname }} className="btn">
+      <span className="inline-flex items-center gap-2"><Icon name="clock" size={21} />Очікування</span>
+    </Link>
+  );
+}
+
 const KIND = { movie: "Фільм", tv: "Серіал" } as const;
 
 function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
@@ -131,44 +153,51 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
         <img src={card.poster} alt="" className="title-poster" data-vt="poster" />
       )}
       <div className="title-main">
-        {card.unavailable.map((source) => (
-          <p key={source} className="mb-2 text-muted">{OUTAGES[source] ?? `${source} не відповідає.`}</p>
-        ))}
-        <p className="flex flex-wrap gap-x-4 gap-y-1 text-muted">
-          {card.kind !== null && <span>{KIND[card.kind]}</span>}
-          <span>{card.year === null ? `Рік: ${fmt.UNKNOWN}` : card.year}</span>
-          <span>{card.genres === null ? `Жанр: ${fmt.UNKNOWN}` : card.genres.join(", ")}</span>
-          {card.kind !== "tv" && <span>{card.runtime_min === null ? `Тривалість: ${fmt.UNKNOWN}` : fmt.runtime(card.runtime_min)}</span>}
-        </p>
-        <h1 id="title-name" title={card.title} className="title-name">{card.title}</h1>
-        <div role="group" aria-label="Стан" className="mt-3 flex flex-wrap items-center gap-2">
-          {card.available && <Badge state="available" />}
-          {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
-          {card.watched && <Badge state="watched" />}
-          {card.found !== null && <Badge state="found" />}
-          {card.wishlist && <Badge state="wishlist" />}
-          {card.running && <span className="rounded-full bg-secondary px-2 text-sm">Ще виходить</span>}
-          {!hasState && <span className="text-muted">Поки не на телевізорі</span>}
+        <div className="title-top">
+          {card.unavailable.map((source) => (
+            <p key={source} className="mb-2 text-muted">{OUTAGES[source] ?? `${source} не відповідає.`}</p>
+          ))}
+          <div className="title-kind">
+            {card.kind !== null && <span>{KIND[card.kind]}</span>}
+            <div role="group" aria-label="Стан" className="flex flex-wrap items-center gap-2">
+              {card.available && <Badge state="available" />}
+              {card.downloading !== null && <Badge state="downloading" percent={card.downloading} />}
+              {card.watched && <Badge state="watched" />}
+              {card.found !== null && <Badge state="found" />}
+              {card.wishlist && <Badge state="wishlist" />}
+              {card.running && <span className="rounded-full bg-secondary px-2 text-sm">Ще виходить</span>}
+              {!hasState && <span>Поки не на телевізорі</span>}
+            </div>
+          </div>
+          <p className="title-meta">
+            <span>{card.year === null ? `Рік: ${fmt.UNKNOWN}` : card.year}</span>
+            <span>{card.genres === null ? `Жанр: ${fmt.UNKNOWN}` : card.genres.join(", ")}</span>
+            {card.kind !== "tv" && <span>{card.runtime_min === null ? `Тривалість: ${fmt.UNKNOWN}` : fmt.runtime(card.runtime_min)}</span>}
+          </p>
+          <h1 id="title-name" title={card.title} className="title-name">{card.title}</h1>
+          {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
+          <p className="title-story">{card.overview ?? "Опису нема"}</p>
         </div>
-        {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
-        <p className="mt-4">{card.overview ?? "Опису нема"}</p>
-        {card.found !== null && <FoundActions found={card.found} />}
-        {season !== undefined && <SeasonKeys seasons={seasons} current={season.number} onPick={setPicked} />}
-        {/* key: відкрите питання «Припинити стеження» не переходить на інший сезон. */}
-        {release !== undefined && <SeasonStatus key={release.id} release={release} onChanged={reload} />}
-        <div className="mt-5 flex flex-wrap items-center gap-2">
-          <a className="btn" href={card.info_url} {...NEW_TAB}>
-            <span className="inline-flex items-center gap-2">TMDB<Icon name="arrow-up-right" size={18} /></span>
-          </a>
-          <PlayActions card={card} release={release} />
-          <OtherRelease card={card} release={release} />
-          {release !== undefined && <RemoveActions release={release} reload={reload} />}
+        <div className="title-bottom">
+          {card.found !== null && <FoundActions found={card.found} />}
+          {season !== undefined && <SeasonKeys seasons={seasons} current={season.number} onPick={setPicked} />}
+          {release !== undefined && <VersionLine release={release} />}
+          {/* key: відкрите питання «Припинити стеження» не переходить на інший сезон. */}
+          {release !== undefined && <SeasonStatus key={release.id} release={release} onChanged={reload} />}
+          {/* Клавіша «TMDB» лежить угорі праворуч ліворуч від «esc» (CloseKey), а в порядку Tab іде перед діями. */}
+          <a className="btn title-tmdb" href={card.info_url} {...NEW_TAB}>TMDB</a>
+          <div className="title-actions">
+            <PlayActions card={card} release={release} />
+            <OtherRelease card={card} release={release} />
+            {release !== undefined && <RemoveActions release={release} reload={reload} />}
+          </div>
+          {release?.download != null && <DownloadBlock download={release.download} />}
         </div>
-        {release?.download != null && <div className="mt-4"><DownloadBlock download={release.download} /></div>}
       </div>
       <div className="title-tabs">
         <Tabs
           label="Дані тайтла"
+          trailing={<WaitLink card={card} />}
           tabs={[
             { id: "note", label: "Нотатка", content: <NoteTab id={card.id} note={card.note} /> },
             { id: "file", label: "Файл", content: release === undefined ? <p>Роздач немає</p> : <FileTab release={release} /> },
