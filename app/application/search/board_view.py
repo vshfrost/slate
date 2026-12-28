@@ -63,6 +63,15 @@ class SearchView:
     title: str
     year: int | None
     poster: str | None
+    chosen: bool  # твір вибрала людина; інакше пошук за текстом, і нижчі поля порожні
+    tmdb_id: int | None
+    kind: Literal["movie", "tv"] | None
+    season: (
+        int | None
+    )  # сезон вибраного серіалу; None — фільм, текст чи воркер ще не визначив
+    space_left: (
+        int | None
+    )  # скільки байтів ще вміщається в ліміт скачувань; None — не рахували
     status: Status
     checked: int
     total: int
@@ -169,6 +178,11 @@ def view_of(
         title=record.title or record.query,
         year=record.year,
         poster=None if record.match is None else record.match.poster,
+        chosen=record.chosen and record.match is not None,
+        tmdb_id=record.match.tmdb_id if record.chosen and record.match else None,
+        kind=record.match.kind if record.chosen and record.match else None,
+        season=record.season if record.chosen else None,
+        space_left=None if status == "expired" else record.space_left,
         status=status,
         checked=sum(bool(row.check) for row in rows),
         total=len(rows),
