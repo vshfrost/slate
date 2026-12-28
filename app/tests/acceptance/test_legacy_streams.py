@@ -1,5 +1,6 @@
 """Кроки для features/legacy_streams*.feature: стріми в `python -m bootstrap.import_legacy`."""
 
+import json
 import os
 import shutil
 from dataclasses import dataclass
@@ -23,12 +24,15 @@ from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_facto
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
 from tests.support.legacy_catalog import LegacyJellyfin
-from tests.support.legacy_torrserver import LegacyTorrServer, hash_of
+from tests.support.legacy_torrserver import GB, LegacyTorrServer, hash_of
 from tests.support.posters import FakePosters
 from tests.support.telegram import register_person
 from tests.support.torrents import FakeDownloads, FakeStreamer
 
-scenarios("features/legacy_streams.feature")
+scenarios(
+    "features/legacy_streams.feature",
+    "features/legacy_streams_series.feature",
+)
 
 STREAM_BASE = "http://tv.test:8090"
 JELLYFIN_URL = "http://jellyfin.test:8096"
@@ -367,3 +371,119 @@ def handed_over(
         if (user, group) == (root.st_uid, root.st_gid)
     }
     assert {first, second, third} <= given_away, owners.changed
+
+
+# --- Серіали (features/legacy_streams_series.feature) ---
+
+
+@given(
+    parsers.parse(
+        'каталог знає серіал "{title}" з id {tmdb:d}, українською "{ua}", {year:d} року'
+    )
+)
+def knows_series(
+    jellyfin: LegacyJellyfin, title: str, tmdb: int, ua: str, year: int
+) -> None:
+    jellyfin.add(title, "tv", tmdb, year, ua)
+
+
+@given(
+    parsers.parse(
+        'стеження старого агента за торентом "{alias}" "{title}", серій {have:d} з {total:d}'
+    )
+)
+def old_watch(folder: Path, alias: str, title: str, have: int, total: int) -> None:
+    entry = {
+        "hash": hash_of(alias),
+        "title": title,
+        "download_url": "http://prowlarr.example/1/download?link=abc",
+        "have": have,
+        "total": total,
+        "added": "2026-03-01",
+    }
+    (folder / "series_watch.json").write_text(json.dumps([entry]), encoding="utf-8")
+
+
+@given(parsers.parse('торент "{alias}" має файли:'))
+def torrent_files(
+    torrserver: LegacyTorrServer, alias: str, datatable: list[list[str]]
+) -> None:
+    torrserver.files[hash_of(alias)] = [
+        {"id": int(file_id), "path": path, "length": 2 * GB}
+        for file_id, path in datatable[1:]
+    ]
+
+
+@given("перенесення стрімів уже запускали")
+def transferred_before(capsys: pytest.CaptureFixture[str], folder: Path) -> None:
+    first = transferred(capsys, folder)
+    assert first.code == 0, first.err
+
+
+def _sql(portal: BlockingPortal, engine: AsyncEngine, statement: str) -> None:
+    async def run() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(text(statement))
+
+    portal.call(run)
+
+
+@given(parsers.parse('у slate прибрали стрім і стеження торента "{alias}"'))
+def removed_in_slate(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    torrserver: LegacyTorrServer,
+    library: Path,
+    alias: str,
+) -> None:
+    for path in library.rglob("*.strm"):
+        if hash_of(alias) in path.read_text(encoding="utf-8"):
+            path.unlink()
+    torrserver.torrents = [t for t in torrserver.torrents if t.hash != hash_of(alias)]
+    _sql(portal, engine, "DELETE FROM series_watches")
+
+
+@then(
+    parsers.parse(
+        'увімкнене стеження за торентом "{alias}": тека "{name}" {year:d} року, '
+        "сезон {season:d}, серій {have:d} з {total:d}"
+    )
+)
+def watched_series(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    alias: str,
+    name: str,
+    year: int,
+    season: int,
+    have: int,
+    total: int,
+) -> None:
+    [row] = rows(portal, engine, "SELECT * FROM series_watches")
+    assert (row.info_hash, row.enabled) == (hash_of(alias), True)
+    assert (row.name, row.year, row.season) == (name, year, season)
+    assert (row.have, row.total) == (have, total)
+
+
+@then(parsers.parse("запис історії за {day} — серіал, сезон {season:d}"))
+def record_is_series(
+    portal: BlockingPortal, engine: AsyncEngine, day: str, season: int
+) -> None:
+    zone = ZoneInfo("Europe/Kyiv")
+    found = [
+        (row.series, row.season)
+        for row in rows(portal, engine, "SELECT series, season, watched_at FROM views")
+        if row.watched_at.astimezone(zone).date().isoformat() == day
+    ]
+    assert found == [(True, season)]
+
+
+@then(parsers.parse("стежень за серіалами: {count:d}"))
+def watches_count(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
+    [found] = rows(portal, engine, "SELECT count(*) AS n FROM series_watches")
+    assert found.n == count
+
+
+@then("у бібліотеці нема .strm")
+def no_strm(library: Path) -> None:
+    assert list(library.rglob("*.strm")) == []
