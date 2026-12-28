@@ -72,6 +72,7 @@ export const catalogTitle = (tmdb_id: number, kind: Kind, title: string, year: n
 
 // Каталог тайтлів: список (той самий на кожен запит) чи свій відповідач.
 export async function mockCatalog(page: Page, reply: CatalogTitle[] | Responder): Promise<void> {
+  await mockCatalogPosters(page);
   await mockGet(page, CATALOG, (url) => (Array.isArray(reply) ? { json: { items: reply } } : reply(url)));
 }
 

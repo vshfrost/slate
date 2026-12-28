@@ -15,7 +15,7 @@ const download = row(4, "1080p", "BDRip", { action: "download", reason: "ска�
 const READY = searchView({ groups: [{ heading: "Українською", rows: [stream] }], best_download: download });
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const results = (page: Page) => page.getByRole("dialog", { name: /Дюна/ });
+const results = (page: Page) => page.getByRole("dialog", { name: /Дюна|Слово пацана/ });
 const line = (page: Page, name: string) => page.getByRole("listitem", { name, exact: true });
 
 async function openSearch(page: Page, view = READY): Promise<void> {
@@ -285,7 +285,7 @@ test.describe("на всю висоту екрана", () => {
     expect(await dialog.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     const first = line(page, "4K Dolby Vision · WEB-DL").first();
     const before = await box(first);
-    await dialog.evaluate((node) => { node.scrollTop = before.y; });
+    await dialog.evaluate((node, top) => { node.scrollTop = top; }, before.y);
     await expect.poll(async () => (await box(first)).y).toBeLessThan(menuBottom);
     // Меню лишається на місці над вмістом.
     expect(await box(menu(page).getByRole("button", { name: "Пошук" }))).toEqual(keys[0]);

@@ -156,6 +156,7 @@ test.describe("вибір тайтла з клавіатури й мишею", (
     const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
     await openPicker(page);
     await field(page).fill("Дюна");
+    await expect(option(page, /Пророцтво/)).toBeVisible();
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("ArrowDown");
     await page.keyboard.press("Enter");
@@ -198,6 +199,7 @@ test.describe("трекери до вибору тайтла", () => {
   test("поки тайтл не вибрано, пошуку роздач нема: лише читання каталогу, навіть коли збіг один", async ({ page }) => {
     await stopClock(page);
     const calls = await spyFetch(page);
+    await mockCatalogPosters(page);
     await mockCatalog(page, [DUNE_2021]);
     await openBoard(page);
     await page.keyboard.press("Control+K");
