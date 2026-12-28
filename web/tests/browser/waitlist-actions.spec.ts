@@ -158,6 +158,9 @@ test.describe("«Припинити стеження»", () => {
     const panelBefore = await box(builder(page).getByRole("group", { name: "Дії" }));
     await stop(page).click();
     await expect(builder(page).getByText("Припинити стеження за «Початок»? Додана роздача лишиться.")).toBeVisible();
+    // Клавіша під курсором піднімається на 1 px за 200 мс: відводимо курсор і чекаємо кінця переходу, щоб міряти спокійне місце.
+    await page.mouse.move(0, 0);
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((animation) => animation.effect?.getComputedTiming().iterations !== Infinity).map((animation) => animation.finished)));
     // «Припинити стеження» стоїть, де стояло; «Скасувати» — на місці «Перевірити зараз».
     expect(await box(stop(page))).toEqual(stopBefore);
     expect(await box(builder(page).getByRole("button", { name: "Скасувати", exact: true }))).toEqual(checkBefore);

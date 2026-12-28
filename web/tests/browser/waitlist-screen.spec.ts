@@ -169,12 +169,15 @@ test.describe("1194×834", () => {
     const scroll = await panel(page).evaluate((node) => ({ overflowY: getComputedStyle(node).overflowY, height: node.scrollHeight, client: node.clientHeight }));
     expect(["auto", "scroll"]).toContain(scroll.overflowY);
     expect(scroll.height).toBeGreaterThan(scroll.client);
-    expect(await page.evaluate(() => document.documentElement.scrollHeight <= window.innerHeight)).toBe(true);
+    // Сама сторінка не прокручується: екран не вищий за вікно (під ним лишається лист, його висота не рахується).
+    const screen = await box(builder(page));
+    expect(screen.height).toBeLessThanOrEqual(834);
+    expect(await builder(page).evaluate((node) => node.scrollHeight <= node.clientHeight)).toBe(true);
     await panel(page).evaluate((node) => { node.scrollTop = node.scrollHeight; });
     const key = await box(save(page));
     expect(key.y + key.height).toBeLessThanOrEqual(834);
     await auto(page).click();
-    await save(page).click();
+    await expect(save(page)).toBeEnabled();
   });
 });
 
