@@ -5,7 +5,7 @@ from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal, cast
 from uuid import UUID
 
 import pytest
@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
-from application.ports.waitlist import Offer, WaitEntry
+from application.ports.waitlist import Auto, AutoState, Offer, WaitEntry
 from application.waitlist.fulfil import FulfilWait
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
@@ -373,6 +373,59 @@ def last_check(world: World, title: str, at: str) -> None:
 @given(parsers.parse('перевірка "{title}" не вдалася: "{reason}"'))
 def failed_check(world: World, title: str, reason: str) -> None:
     _mark_check(world, title, check_error=reason)
+
+
+_AUTO = (
+    r'(?P<stage>\w+), (?P<method>\w+), якість "(?P<quality>[^"]*)", '
+    r'інших (?P<others>\d+), помилка "(?P<error>[^"]*)"'
+)
+
+
+@given(parsers.re(r'автододавання "(?P<title>[^"]*)": ' + _AUTO))
+def auto_state(
+    world: World,
+    title: str,
+    stage: str,
+    method: str,
+    quality: str,
+    others: str,
+    error: str,
+) -> None:
+    auto = Auto(
+        state=cast(AutoState, stage),
+        method=cast(Literal["stream", "download"], method),
+        quality=quality,
+        others=int(others),
+        error=error,
+    )
+    _mark_check(world, title, auto=auto)
+
+
+@then(parsers.re(r'у списку "(?P<title>[^"]*)" на етапі ' + _AUTO))
+def listed_auto(
+    world: World,
+    title: str,
+    stage: str,
+    method: str,
+    quality: str,
+    others: str,
+    error: str,
+) -> None:
+    item = _listed(world, title)
+    assert item["stage"] == stage
+    assert item["auto"] == {
+        "method": method,
+        "quality": quality,
+        "others": int(others),
+        "error": error or None,
+    }
+
+
+@then(parsers.parse('у списку "{title}" на етапі {stage} без автододавання'))
+def listed_without_auto(world: World, title: str, stage: str) -> None:
+    item = _listed(world, title)
+    assert item["stage"] == stage
+    assert item["auto"] is None
 
 
 def _mark_check(world: World, title: str, **changes: Any) -> None:
