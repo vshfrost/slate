@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import type { PlayGroup, TitleCard } from "../../src/title/types";
+import type { HistoryRelease, PlayGroup, TitleCard } from "../../src/title/types";
 import { spyWrites } from "./support/page";
 import { expect, test } from "./support/test";
 import { cardOf, full, openTitle } from "./support/title";
@@ -62,6 +62,66 @@ test.describe("картка: «Історія» — додавання", () => {
     await open(page, cardOf({ origin: "watched", releases: [], history: [] }));
     await expect(exact(page, "Лише переглянуто: тайтл не додавали через slate.")).toBeVisible();
   });
+});
+
+const LONG = `Дюна.Частина.Перша.Dune.Part.One.2021.${"2160p.UHD.BluRay.REMUX.HDR.DV.TrueHD.Atmos.".repeat(3)}mkv`;
+
+const release = (patch: Partial<HistoryRelease> = {}): HistoryRelease => ({
+  name: "Dune.2021.2160p.UHD.BluRay",
+  quality: "2160p",
+  size: 58_000_000_000,
+  tracker: "Toloka",
+  seeders: 12,
+  audio_languages: ["UA", "EN"],
+  ...patch,
+});
+
+const added = (of?: HistoryRelease | null) => ({ at: "2026-01-01T12:00:00Z", who: "Олена", channel: "board", method: "stream" as const, release: of });
+
+// Кожне додавання — своя група рядків таблиці: сам запис і його роздача.
+const additions = (page: Page) => page.getByRole("table", { name: "Додавання" }).locator("tbody");
+
+test.describe("картка: «Історія» — роздача кожного додавання", () => {
+  test("назва на трекері, якість, розмір, трекер, сіди й мови біля свого додавання", async ({ page }) => {
+    const second = release({ name: "Dune.2021.1080p.WEB-DL", quality: "1080p", size: 9_000_000_000, tracker: "Мазепа", seeders: 0, audio_languages: ["EN"] });
+    await open(page, cardOf({ history: [added(release()), added(second)] }));
+    const items = additions(page);
+    await expect(items).toHaveCount(2);
+    await expect(items.nth(0)).toContainText("Dune.2021.2160p.UHD.BluRay");
+    await expect(items.nth(0)).toContainText("2160p · 54 ГБ · Toloka · сіди: 12 · мови: UA, EN");
+    await expect(items.nth(1)).toContainText("Dune.2021.1080p.WEB-DL");
+    await expect(items.nth(1)).toContainText("1080p · 8,4 ГБ · Мазепа · сіди: 0 · мови: EN");
+  });
+
+  test("невідомі дані не показуються: ні порожніх місць, ні «null»", async ({ page }) => {
+    const partial = release({ name: null, size: null, seeders: null, audio_languages: null });
+    await open(page, cardOf({ history: [added(partial)] }));
+    const rows = historyRows(page);
+    await expect(rows).toHaveCount(3);
+    await expect(rows.nth(2)).toHaveText("2160p · Toloka");
+  });
+
+  test("про роздачу не відомо нічого → запис без додаткового рядка", async ({ page }) => {
+    await open(page, cardOf({ history: [added(release()), added(null)] }));
+    await expect(historyRows(page)).toHaveCount(4);
+    await expect(additions(page).nth(1).getByRole("row")).toHaveCount(1);
+  });
+
+  for (const size of [{ width: 375, height: 812 }, { width: 1440, height: 900 }]) {
+    test(`${String(size.width)} px: довга назва переноситься, горизонтального прокручування нема`, async ({ page }) => {
+      await page.setViewportSize(size);
+      await open(page, cardOf({ history: [added(release({ name: LONG }))] }));
+      const name = page.getByText(LONG, { exact: true });
+      await expect(name).toBeVisible();
+      const overflow = await page.evaluate(() =>
+        [document.documentElement, ...document.querySelectorAll(".title-card, .title-tabs")].map((e) => e.scrollWidth - e.clientWidth),
+      );
+      for (const extra of overflow) expect(extra).toBeLessThanOrEqual(0);
+      const box = await name.boundingBox();
+      expect((box?.x ?? 0) + (box?.width ?? 0)).toBeLessThanOrEqual(size.width);
+      expect(await name.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+    });
+  }
 });
 
 test.describe("картка: «Історія» — перегляди за версіями", () => {

@@ -233,21 +233,32 @@ def _view(
     channel = next(
         (Channel(o.split()[1]) for o in options if o.startswith("канал ")), None
     )
+    nothing = "без даних про роздачу" in options
+
+    def option(prefix: str) -> str | None:
+        found = (o for o in options if o.startswith(prefix + " "))
+        return next((o.removeprefix(prefix + " ").strip('"') for o in found), None)
+
+    name = option("назва на трекері")
+    size = option("розмір")
+    seeders = option("сіди")
+    languages = option("мови")
     return View(
         id=world.next_id(),
         user_id=user,
         title=title,
-        quality="2160p" if full else "1080p",
-        tracker="Toloka",
-        info_hash=info_hash_of(link),
+        quality="" if nothing else "2160p" if full else "1080p",
+        tracker="" if nothing else "Toloka",
+        info_hash="" if "без hash" in options else info_hash_of(link),
         watched_at=_at(at),
         series=series,
         work_id=work_id,
         downloaded=full or "скачування" in options,
         channel=channel,
-        original_title="Dune.2021.2160p.UHD.BluRay" if full else None,
-        release_size=58_000_000_000 if full else None,
-        seeders=12 if full else None,
+        original_title="Dune.2021.2160p.UHD.BluRay" if full else name,
+        release_size=58_000_000_000 if full else int(size) if size else None,
+        seeders=12 if full else int(seeders) if seeders else None,
+        audio_languages=None if languages is None else tuple(languages.split("+")),
         leechers=3 if full else None,
         advice="брати" if full else None,
         check_verdict="файл у порядку" if full else None,
@@ -1638,3 +1649,25 @@ def checks_paused(world: World, number: int) -> None:
 @then(parsers.parse("у роздачі {number:d} перевірки не призупинено"))
 def checks_not_paused(world: World, number: int) -> None:
     assert _series_of(world, number).get("paused") is False
+
+
+@then("роздачі в записах історії по порядку:")
+def history_releases(world: World, datatable: list[list[str]]) -> None:
+    def cell(value: Any) -> str:
+        if value is None:
+            return "—"
+        return ", ".join(value) if isinstance(value, list) else str(value)
+
+    fields = ("name", "quality", "size", "tracker", "seeders", "audio_languages")
+    found = [
+        [cell((item.get("release") or {}).get(name)) for name in fields]
+        for item in _card(world)["history"]
+    ]
+    assert found == datatable[1:]
+
+
+@then("у записі історії роздачі нема")
+def history_without_release(world: World) -> None:
+    (item,) = _card(world)["history"]
+    assert "release" in item, item
+    assert item["release"] is None
