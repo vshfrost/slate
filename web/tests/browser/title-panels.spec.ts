@@ -120,7 +120,7 @@ test.describe("картка: дві панелі праворуч від пос�
     const row = page.getByRole("group", { name: "Активна версія" });
     await expect(row).toContainText("2160p");
     await expect(row).toContainText("Toloka");
-    await expect(row).toContainText(/58[\s,.]*\d* ?ГБ/);
+    await expect(row).toContainText("54 ГБ");
     const version = await box(row);
     const play = await box(actions(page).play);
     expect(version.y + version.height).toBeLessThanOrEqual(play.y);

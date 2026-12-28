@@ -71,7 +71,7 @@ test.describe("картка: вкладки", () => {
       near(rect.y, list.y, 2);
       last = Math.max(last, rect.x + rect.width);
     }
-    const wait = await box(page.getByRole("link", { name: "Очікування" }));
+    const wait = await box(page.getByRole("link", { name: "Очікування", exact: true }));
     near(wait.y, list.y, 2);
     near(wait.height, 52);
     expect(wait.x).toBeGreaterThanOrEqual(last);

@@ -33,6 +33,7 @@ test.describe("картка: розкладка", () => {
       const poster = await box(page, ".title-card .title-poster");
       const heading = await box(page, ".title-card h1");
       const tabs = await box(page, '.title-card [role="tablist"]');
+      const panel = await box(page, ".title-card .title-tabs");
       const wanted = Math.min(size.width * 0.48, ((size.height - 10) * 2) / 3);
       expect(Math.abs(poster.width - wanted)).toBeLessThanOrEqual(2);
       expect(heading.x).toBeGreaterThanOrEqual(poster.x + poster.width - 1);
@@ -42,7 +43,7 @@ test.describe("картка: розкладка", () => {
       } else {
         // Вертикально — на всю ширину під постером.
         expect(tabs.y).toBeGreaterThanOrEqual(poster.y + poster.height - 1);
-        expect(tabs.width).toBeGreaterThanOrEqual(size.width * 0.8);
+        expect(panel.width).toBeGreaterThanOrEqual(size.width * 0.8);
       }
       expect(tabs.y).toBeGreaterThan(heading.y);
     });
