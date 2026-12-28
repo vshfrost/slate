@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { useBlocker, useNavigate } from "react-router";
+import { useBlocker } from "react-router";
 
 import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
@@ -92,7 +92,6 @@ function Editor({ account, first, close, saved }: { account: Account; first: Set
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const busy = useRef(false);
-  const navigate = useNavigate();
 
   const dirty = isDirty(draft, data);
   const mine = mistakes(draft, data.trackers !== null);
@@ -165,12 +164,12 @@ function Editor({ account, first, close, saved }: { account: Account; first: Set
     else close();
   };
   const saveAndLeave = async () => {
-    const target = blocker.state === "blocked" ? blocker.location : null;
+    const blocked = blocker.state === "blocked";
     if (!(await save())) {
       stay();
       return;
     }
-    if (target !== null) void navigate(target);
+    if (blocked) blocker.proceed();
     else close();
   };
 
