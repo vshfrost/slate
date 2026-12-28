@@ -278,6 +278,11 @@ def tvmaze_down(tvmaze: FakeTvmaze) -> None:
     tvmaze.down = True
 
 
+@given("Wikidata не відповідає")
+def wikidata_down(wikidata: FakeWikidata) -> None:
+    wikidata.silent = True
+
+
 @given("минуло дві доби")
 def two_days(clock: FakeClock) -> None:
     clock.advance(timedelta(days=2))
