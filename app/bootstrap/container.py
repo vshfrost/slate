@@ -61,9 +61,9 @@ from application.search.start import StartSearch
 from application.search.title_pick import TitlePick
 from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
+from application.series.follow import FollowSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
-from application.series.unwatch import UnwatchRelease
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.settings.profile import LiveProfile
@@ -165,7 +165,7 @@ class Container:
     deliver_wait: DeliverWait
     scan_series: ScanSeries
     check_series: CheckSeries
-    unwatch_release: UnwatchRelease
+    follow_series: FollowSeries
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
@@ -378,6 +378,7 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work,
         wall=board_wall,
         remuxes=unit_of_work,
+        settings=settings_desk,
     )
     wait_clicks = WaitClicks(
         uow=unit_of_work,
@@ -640,7 +641,7 @@ def build_container(settings: Settings) -> Container:
             viewing=unit_of_work,
         ),
         board_notices=BoardNotices(uow=unit_of_work, clock=clock),
-        unwatch_release=UnwatchRelease(uow=unit_of_work),
+        follow_series=FollowSeries(uow=unit_of_work, clock=clock),
         catalog_search=SearchCatalog(uow=unit_of_work, catalog=catalog, clock=clock),
         wait_desk=WaitDesk(
             uow=unit_of_work,
@@ -692,6 +693,8 @@ def build_container(settings: Settings) -> Container:
             settings=settings_desk,
             catalog=catalog,
             probe=Ffprobe(),
+            downloads=qbittorrent,
+            temporary=temporary_torrents,
         ),
         collect_metrics=CollectMetrics(
             system_metrics(),

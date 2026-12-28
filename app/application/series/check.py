@@ -2,10 +2,11 @@
 
 import contextlib
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
+from application.download.add import SHOWS_FOLDER
 from application.keep_torrent import keep_torrent
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
@@ -26,19 +27,22 @@ from application.ports.messenger import (
 from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.series import SeriesUnitOfWork, SeriesWatch
 from application.ports.torrents import (
+    Downloads,
     TorrentSource,
     TorrentStreamer,
     TorrentsUnavailable,
 )
+from application.ports.viewing import SeasonProgress
 from application.search.replies import short_verdict
 from application.search.trackers import is_disabled
 from application.series import replies
 from application.series.status import refresh_running
 from application.settings.desk import CurrentSettings
+from application.temporary_torrents import TemporaryTorrents
 from domain.jobs.cron import daily
 from domain.releases.file_check import FileAnalysis, analyze
 from domain.releases.library import StrmEntry, series_entries, stream_line
-from domain.releases.ownership import CHECK_TITLE
+from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.series.updates import (
     dead_since,
     episodes_of,
@@ -96,11 +100,13 @@ class CheckSeries:
     settings: CurrentSettings
     catalog: TitleCatalog
     probe: FileProbe | None = None  # None — дані файлу не читаємо
+    downloads: Downloads | None = None  # None — скачані сезони не оновлюємо
+    temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         async with self.uow() as tx:
             watch = await tx.series.get(UUID(hex=str(payload["watch_id"])))
-        if watch is None:
+        if watch is None or not watch.enabled:
             return
         # Вимкнений трекер: роздачу не питаємо, мертвою не рахуємо — вона чекає, доки його ввімкнуть.
         if is_disabled(
@@ -108,6 +114,9 @@ class CheckSeries:
         ):
             return
         await refresh_running(self.uow, self.catalog, watch.tmdb_id)
+        if watch.downloaded:
+            await self._check_download(watch)
+            return
         listed = await self.streamer.listed()
         source = await self._load(watch)
         present = watch.info_hash in listed
@@ -217,6 +226,7 @@ class CheckSeries:
             if (episode in added or episode in watch.fresh) and file_id not in marks
         )
         have = len(season_entries(entries, watch.season))
+        await self._record(watch, new, have)
         await self.streamer.rename(
             new, marked_title(title, fresh=len(fresh), dead=False)
         )
@@ -337,4 +347,117 @@ class CheckSeries:
     async def _forget(self, watch: SeriesWatch) -> None:
         async with self.uow() as tx:
             await tx.series.remove(watch.id)
+            await tx.commit()
+
+    async def _record(self, watch: SeriesWatch, info_hash: str, have: int) -> None:
+        """Серії оновленої роздачі лягають і в журнал: картка показує «є X із Y» без стеження теж."""
+        async with self.uow() as tx:
+            await tx.viewing.set_progress(
+                info_hash,
+                SeasonProgress(
+                    season=watch.season,
+                    have=have,
+                    total=watch.total,
+                    update_url=watch.torrent_url,
+                ),
+            )
+            await tx.commit()
+
+    async def _check_download(self, watch: SeriesWatch) -> None:
+        """Скачаний сезон: нова роздача іде в qBittorrent у ту саму теку, стара прибирається без файлів.
+
+        qBittorrent звіряє файли, що вже лежать у теці: докачуються лише відсутні серії, а наявні доступні весь час.
+        """
+        if self.downloads is None:
+            return
+        try:
+            torrents = {t.info_hash.lower() for t in await self.downloads.torrents()}
+        except TorrentsUnavailable:
+            return  # qBittorrent мовчить: скачане не чіпаємо
+        source = await self._load(watch)
+        updated = (
+            source is not None
+            and source.content is not None
+            and source.info_hash != watch.info_hash
+        )
+        present = watch.info_hash.lower() in torrents
+        if updated and source is not None:
+            interrupted = not present and source.info_hash.lower() in torrents
+            if present or interrupted:
+                await self._swap_download(watch, source, add=not interrupted)
+                return
+        if not present:
+            # Скачане прибрали з qBittorrent: стежити нема за чим.
+            await self._forget(watch)
+            return
+        now = self.clock.now()
+        await self._save(
+            replace(
+                watch,
+                dead_at=dead_since(watch.changed_at, watch.dead_at, now),
+                checked_at=now if source is not None else watch.checked_at,
+            )
+        )
+
+    async def _swap_download(
+        self, watch: SeriesWatch, source: TorrentSource, *, add: bool
+    ) -> None:
+        downloads = self.downloads
+        if downloads is None:
+            return
+        files = await self.temporary.files(self.streamer, source, FILES_SECONDS)
+        entries = season_entries(
+            series_entries(watch.name, watch.year, files, watch.release_title),
+            watch.season,
+        )
+        # Без списку файлів, без серій чи з меншою кількістю серій стару роздачу не чіпаємо.
+        if not entries or len(entries) < watch.have:
+            return
+        have = len(entries)
+        old, new = watch.info_hash, source.info_hash
+        if have > watch.have:
+            await self.queue.enqueue(
+                SERIES_NOTIFY_JOB,
+                {
+                    "title": f"{watch.name} · S{watch.season:02d}",
+                    "text": replies.new_episodes(have - watch.have, have, watch.total),
+                    "tmdb_id": watch.tmdb_id,
+                },
+                unique_key=f"{SERIES_NOTIFY_JOB}:{watch.id.hex}:{new}",
+            )
+        if add:
+            current = next(
+                t
+                for t in await downloads.torrents()
+                if t.info_hash.lower() == old.lower()
+            )
+            await downloads.add(source, current.name, DOWNLOAD_CATEGORY, SHOWS_FOLDER)
+            await downloads.remove(old, with_files=False)
+        now = self.clock.now()
+        async with self.uow() as tx:
+            await tx.viewing.switch_release(
+                old, new, file=None, check_verdict=None, downloaded=True
+            )
+            await tx.viewing.set_progress(
+                new,
+                SeasonProgress(
+                    season=watch.season,
+                    have=have,
+                    total=watch.total,
+                    update_url=watch.torrent_url,
+                ),
+            )
+            if have >= watch.total:
+                await tx.series.remove(watch.id)
+            else:
+                await tx.series.update(
+                    replace(
+                        watch,
+                        info_hash=new,
+                        have=have,
+                        changed_at=now,
+                        checked_at=now,
+                        dead_at=None,
+                    )
+                )
             await tx.commit()

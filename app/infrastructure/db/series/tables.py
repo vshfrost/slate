@@ -3,7 +3,7 @@
 from datetime import datetime
 from uuid import UUID
 
-from sqlalchemy import DateTime, String, Text
+from sqlalchemy import DateTime, String, Text, false, true
 from sqlalchemy.dialects.postgresql import JSONB
 from sqlalchemy.orm import Mapped, mapped_column
 
@@ -30,3 +30,7 @@ class SeriesWatchRow(Base):
     # Трекер роздачі: вимкнений трекер не оновлює серіал. Порожньо — записано до появи поля.
     indexer: Mapped[str] = mapped_column(Text, server_default="")
     tmdb_id: Mapped[int | None]  # id TMDB серіалу: за ним оновлюється статус
+    # Вимкнене стеження не перевіряється, але лишає посилання й дані для повторного вмикання.
+    enabled: Mapped[bool] = mapped_column(server_default=true())
+    downloaded: Mapped[bool] = mapped_column(server_default=false())
+    off_reason: Mapped[str] = mapped_column(Text, server_default="")

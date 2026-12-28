@@ -19,6 +19,7 @@ from domain.releases.file_facts import facts_from_json
 from infrastructure.db.identity.tables import TelegramUserRow
 from infrastructure.db.played.tables import PlayedRow, PlayedVersionRow
 from infrastructure.db.series.tables import SeriesWatchRow
+from infrastructure.db.viewing.progress import progress_of
 from infrastructure.db.viewing.tables import ViewRow
 from infrastructure.db.waitlist.tables import WaitlistAddedRow
 from infrastructure.db.works.tables import WorkRow
@@ -180,6 +181,11 @@ class SqlAlchemyWallRepository:
                 total=row.total,
                 new=len(row.fresh),
                 stale=row.dead_at is not None,
+                enabled=row.enabled,
+                off_reason=row.off_reason,
+                tracker=row.indexer,
+                downloaded=row.downloaded,
+                updatable=bool(row.torrent_url),
             )
             for row in rows
         ]
@@ -242,6 +248,7 @@ class SqlAlchemyWallRepository:
                 download_complete=view.download_complete,
                 remux_result=view.remux_result,
                 replaced=view.replaced_at is not None,
+                progress=progress_of(view),
             )
             for view, name in rows
         ]

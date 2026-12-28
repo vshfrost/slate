@@ -50,6 +50,7 @@ from application.ports.messenger import (
 from application.ports.probe import ProbeData, ProbeFailed
 from application.ports.searches import SearchRow
 from application.ports.torrents import DownloadTorrent, TorrentSource
+from application.ports.viewing import SeasonProgress
 from application.search import replies
 from application.search.check import (
     CHECK_TITLE,
@@ -4430,3 +4431,40 @@ def stream_job_from_torrent_file(portal: BlockingPortal, engine: AsyncEngine) ->
         " WHERE kind = 'stream' AND state = 'queued'",
         "file",
     )
+
+
+@then(
+    parsers.re(
+        r"у журналі сезон (?P<season>\d+): є (?P<have>\d+)"
+        r"(?: з (?P<total>\d+) серій| серій, скільки всього невідомо)"
+        r', (?P<what>посилання оновлюване|причина "[a-z_]+")'
+    ),
+    converters={"season": int, "have": int},
+)
+def journal_progress(
+    portal: BlockingPortal,
+    engine: AsyncEngine,
+    season: int,
+    have: int,
+    total: str | None,
+    what: str,
+) -> None:
+    async def read() -> list[SeasonProgress | None]:
+        async with unit_of_work_factory(engine)() as tx:
+            found = await tx.wall.releases([info_hash_of("series")])
+            return [release.progress for release in found]
+
+    url, block = (
+        (topic_url("series"), "")
+        if what == "посилання оновлюване"
+        else ("", what.split('"')[1])
+    )
+    assert portal.call(read) == [
+        SeasonProgress(
+            season=season,
+            have=have,
+            total=None if total is None else int(total),
+            update_url=url,
+            block=block,
+        )
+    ]

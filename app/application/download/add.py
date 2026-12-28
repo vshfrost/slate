@@ -27,6 +27,7 @@ from application.ports.searches import (
 from application.ports.torrents import (
     Downloads,
     DownloadTorrent,
+    TorrentFile,
     TorrentSource,
     TorrentStreamer,
     TorrentsUnavailable,
@@ -34,6 +35,7 @@ from application.ports.torrents import (
 from application.ports.viewing import View, ViewingUnitOfWork
 from application.remux.run import AutoRemux
 from application.search import replies as search_replies
+from application.series.progress import Placed, analyze_season
 from application.settings.profile import CurrentProfile
 from application.stream import replies as stream_replies
 from application.stream.naming import (
@@ -51,7 +53,7 @@ from application.temporary_torrents import TemporaryTorrents
 from application.works.link import LinkWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.releases.library import feature_files
+from domain.releases.library import feature_files, library_name, safe_segment
 from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 DOWNLOAD_JOB = "download"
@@ -122,10 +124,10 @@ class DownloadRelease:
 
     async def _verify(
         self, sent: SentMessage, record: SearchRecord, row: SearchRow
-    ) -> tuple[TorrentSource, SearchRow] | None:
-        """Роздача й рядок, з якого будувати назву; `None` — відмова.
+    ) -> tuple[TorrentSource, SearchRow, list[TorrentFile]] | None:
+        """Роздача, рядок для назви й файли роздачі; `None` — відмова.
 
-        Торент, що вже є в qBittorrent, додано раніше: його файли не звіряються.
+        Торент, що вже є в qBittorrent, додано раніше: його файли не звіряються, список порожній.
         """
         try:
             source = await self.streamer.load(row.link, LOAD_SECONDS)
@@ -135,7 +137,7 @@ class DownloadRelease:
                     named = replace(row, doubt=True)
                     names, year = await release_names(self.catalog, record, named)
                     same = torrent.name == release_title(named, names, year)
-                    return source, named if same else row
+                    return source, named if same else row, []
             files = await self.temporary.files(self.streamer, source, FILES_SECONDS)
         except TorrentsUnavailable as error:
             await self._fail(sent, replies.failed(str(error)))
@@ -153,17 +155,17 @@ class DownloadRelease:
         if refusal := files_refusal(verdict):
             await self._fail(sent, replies.failed(refusal))
             return None
-        return source, named_by_files(row, verdict)
+        return source, named_by_files(row, verdict), files
 
     async def _add(
         self,
         sent: SentMessage,
         record: SearchRecord,
-        checked: tuple[TorrentSource, SearchRow],
+        checked: tuple[TorrentSource, SearchRow, list[TorrentFile]],
         payload: Mapping[str, JsonValue],
     ) -> tuple[str, bool] | None:
         """Торент у qBittorrent і запис в історії: назва й чи він уже був; `None` — відмова."""
-        source, row = checked
+        source, row, files = checked
         view_id = UUID(str(payload["view_id"]))
         try:
             torrents = await self.downloads.torrents()
@@ -204,6 +206,14 @@ class DownloadRelease:
         work_id = (
             None if self.works is None else await self.works.execute(resolved.work)
         )
+        series = _is_tv(record.match) or is_series(row.title)
+        progress = None
+        if series and files:
+            name = safe_segment(library_name(resolved.names, row.title))
+            placed = Placed(files, name, resolved.year)
+            progress = (
+                await analyze_season(self.catalog, record, row, placed)
+            ).progress(row)
         async with self.viewing() as tx:
             await tx.viewing.add_view(
                 View(
@@ -216,7 +226,8 @@ class DownloadRelease:
                     watched_at=self.clock.now(),
                     downloaded=True,
                     size=row.size,
-                    series=_is_tv(record.match) or is_series(row.title),
+                    series=series,
+                    progress=progress,
                     work_id=work_id,
                     channel=Channel.parse(payload.get("channel")),
                     **release_facts(row),

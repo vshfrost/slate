@@ -15,6 +15,30 @@ from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 
 
+@dataclass(frozen=True, slots=True)
+class SeasonProgress:
+    """Скільки серій сезону є в роздачі й чи її можна оновлювати за посиланням трекера."""
+
+    season: int
+    have: int
+    total: int | None  # `None` — скільки всього, невідомо
+    update_url: str = ""  # без apikey; порожньо — оновити не можна
+    block: str = ""  # чому не можна: `magnet` чи `own_torrent`
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class ActiveRelease:
+    """Активне додавання роздачі (не замінене й не прибране): з нього вмикається стеження."""
+
+    view_id: UUID
+    title: str
+    release_title: str  # назва роздачі на трекері
+    tracker: str
+    downloaded: bool
+    work_id: UUID | None
+    progress: SeasonProgress | None
+
+
 @dataclass(frozen=True, slots=True, kw_only=True)
 class View:
     """Хто, що, в якій якості, з якого трекера й коли поставив на стрім чи скачування."""
@@ -42,6 +66,7 @@ class View:
     work_id: UUID | None = None  # твір, до якого належить додавання
     channel: Channel | None = None  # звідки додали; None — невідомо (старі записи)
     season: int | None = None  # сезон стріму серіалу; None — фільм чи кілька сезонів
+    progress: SeasonProgress | None = None  # серії сезону; None — не серіал чи невідомо
 
 
 @dataclass(frozen=True, slots=True)
@@ -215,10 +240,12 @@ class ViewingRepository(Protocol):
         *,
         file: FileFacts | None,
         check_verdict: str | None,
+        downloaded: bool = False,
     ) -> None:
         """Роздачу оновив трекер: активний стрім із hash `old_hash` стає цією роздачею.
 
         Хто, коли, звідки й якість лишаються; дані файлу — нові, `None` — невідомо. Повтор нічого не міняє.
+        `downloaded` — те саме для скачаного сезону: файли ті самі, тож їхні дані лишаються.
         """
         ...
 
@@ -246,6 +273,14 @@ class ViewingRepository(Protocol):
 
     async def set_remux_result(self, info_hash: str, result: str) -> None:
         """Результат авторемуксу в усіх записах скачування цього торента."""
+        ...
+
+    async def set_progress(self, info_hash: str, progress: SeasonProgress) -> None:
+        """Серії сезону в активних записах цього hash (не замінених і не прибраних)."""
+        ...
+
+    async def active_release(self, info_hash: str) -> ActiveRelease | None:
+        """Найновіше активне додавання цього hash; `None` — нема, замінене чи прибране."""
         ...
 
 

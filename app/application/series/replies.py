@@ -29,6 +29,9 @@ def not_updatable(have: int, total: int) -> str:
     )
 
 
+REPLACED_OFF = " Стеження за сезоном вимкнено: нова роздача не оновлюється."
+
+
 def complete(have: int, total: int) -> str:
     return f"📺 серіал повний ({have} з {total}), оновлювати нічого."
 

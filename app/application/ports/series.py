@@ -31,6 +31,11 @@ class SeriesWatch:
     dead_at: datetime | None = None  # коли поставлено ❗
     indexer: str = ""  # трекер роздачі; порожньо — записано до появи поля
     tmdb_id: int | None = None  # серіал в TMDB; `None` — невідомо
+    enabled: bool = (
+        True  # вимкнене стеження не перевіряється, але лишає посилання й дані
+    )
+    downloaded: bool = False  # скачаний сезон (qBittorrent), а не стрім
+    off_reason: str = ""  # чому вимкнено без людини: `replaced`
 
 
 class SeriesRepository(Protocol):
@@ -39,7 +44,11 @@ class SeriesRepository(Protocol):
     async def get(self, watch_id: UUID) -> SeriesWatch | None: ...
 
     async def all(self) -> Sequence[SeriesWatch]:
-        """За назвою й сезоном."""
+        """Лише ввімкнені, за назвою й сезоном."""
+        ...
+
+    async def everything(self) -> Sequence[SeriesWatch]:
+        """Усі, вимкнені теж."""
         ...
 
     async def update(self, watch: SeriesWatch) -> None:
