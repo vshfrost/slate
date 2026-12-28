@@ -113,10 +113,11 @@ test.describe("вкладки", () => {
 });
 
 test.describe("значок, смуга прогресу й заглушка", () => {
-  test("скачується → відсоток і в назві, і на значку", async ({ page }) => {
+  test("скачується → відсоток у назві значка, а на постері його показує смуга", async ({ page }) => {
     await mockWall(page, [item(1, { downloading: 42 })]);
     await page.goto("/");
-    await expect(wallLinks(page).getByRole("img", { name: "Скачується, 42%" })).toHaveText("42%");
+    await expect(wallLinks(page).getByRole("img", { name: "Скачується, 42%" })).toBeVisible();
+    await expect(wallLinks(page).locator(".wall-meter-fill")).toHaveCSS("width", /^\d/);
   });
 
   test("смуга прогресу має назву, значення й межі", async ({ page }) => {
@@ -136,7 +137,7 @@ test.describe("значок, смуга прогресу й заглушка", (
   test("«Без постера» — свій файл борди з назвою, окремого тексту нема", async ({ page }) => {
     await mockWall(page, [item(1, { title: "Дюна", poster: null })]);
     await page.goto("/");
-    const image = page.getByRole("img", { name: "Без постера" });
+    const image = page.getByRole("img", { name: "Дюна" });
     await expect(image).toBeVisible();
     await expect(image).toHaveAttribute("src", /^(?!https?:).+/);
     await expect(page.getByText("Без постера")).toHaveCount(0);

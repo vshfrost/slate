@@ -5,7 +5,7 @@ import type { Download, Release } from "../../src/title/types";
 import { stopClock } from "./support/page";
 import { expect, test } from "./support/test";
 import { cardOf, full, nextPoll, openTitle } from "./support/title";
-import { item, mockWall } from "./support/wall";
+import { item, mockWall, wallLinks } from "./support/wall";
 
 const downloading = (percent: number, patch: Partial<Download> = {}): Release =>
   full({ download: { percent, speed: 4_800_000, eta: 600, remux: null, ...patch } });
@@ -38,7 +38,7 @@ test.describe("стіна: живий відсоток", () => {
     await expect(badge(page, "Скачується, 99%")).toBeVisible();
     all[0] = dune({ available: true });
     await nextPoll(page);
-    await expect(badge(page, "Доступно")).toBeVisible();
+    await expect(wallLinks(page)).toHaveAccessibleName(/Доступно/);
     await expect(page.getByRole("img", { name: /Скачується/ })).toHaveCount(0);
   });
 });
