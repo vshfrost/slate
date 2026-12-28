@@ -31,6 +31,8 @@ class WallAddition:
     info_hash: str
     added_at: datetime
     replaced: bool = False  # стрім замінено новішою роздачею
+    channel: str | None = None  # звідки додали: board, telegram; `None` — невідомо
+    opened: bool = True  # картку тайтла після цього додавання відкривали
 
 
 @dataclass(frozen=True, slots=True)
@@ -123,6 +125,14 @@ class WallRepository(Protocol):
 
     async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
         """Стеження за цими роздачами (hash у нижньому регістрі)."""
+        ...
+
+    async def with_new_episodes(self) -> set[str]:
+        """Hash (нижній регістр) роздач, за якими стежимо й чиї нові серії ще не переглянуто."""
+        ...
+
+    async def open(self, info_hashes: Collection[str]) -> None:
+        """Картку тайтла з цими роздачами (hash у нижньому регістрі) відкрито: «ще не відкрито» знято."""
         ...
 
     async def kept(self) -> set[str]:

@@ -11,14 +11,20 @@ import pytest
 from anyio.from_thread import BlockingPortal
 from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy import text
 from starlette.testclient import TestClient
 
+from application.ports.board import BoardEvent
+from application.ports.messenger import NoticeKind
 from application.ports.played import Played
+from application.ports.series import SeriesWatch
 from application.ports.viewing import View
 from application.ports.waitlist import WaitEntry
 from bootstrap.api import create_app
 from bootstrap.settings import Settings
+from domain.identity.channel import Channel
 from domain.identity.ids import UserId
+from domain.releases.download_problem import TorrentState
 from domain.works.work import Work
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from tests.support.clock import FakeClock
@@ -33,6 +39,7 @@ _USER = UserId(UUID(int=1))
 @dataclass
 class World:
     response: Any = None
+    pages: list[list[str]] = field(default_factory=list)
     works: dict[str, UUID] = field(default_factory=dict)
     counter: int = 0
 
@@ -129,6 +136,7 @@ def _add_view(
     at: str,
     work_id: UUID | None,
     series: bool = False,
+    channel: Channel | None = None,
 ) -> None:
     async def add() -> None:
         async with uow() as tx:
@@ -143,6 +151,7 @@ def _add_view(
                     watched_at=_at(at),
                     series=series,
                     work_id=work_id,
+                    channel=channel,
                 )
             )
             await tx.commit()
@@ -162,6 +171,57 @@ def movie_added(
 ) -> None:
     work_id = _add_work(portal, uow, world, title, year, "movie")
     _add_view(portal, uow, world, link=link, title=title, at=at, work_id=work_id)
+
+
+@given(parsers.parse('роздача "{link}" додана як "{title}" {year:d} "{at}" з Telegram'))
+def movie_added_from_telegram(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    title: str,
+    year: int,
+    at: str,
+) -> None:
+    work_id = _add_work(portal, uow, world, title, year, "movie")
+    _add_view(
+        portal,
+        uow,
+        world,
+        link=link,
+        title=title,
+        at=at,
+        work_id=work_id,
+        channel=Channel.TELEGRAM,
+    )
+
+
+@given(
+    parsers.parse(
+        'роздача "{link}" додана як серіал "{title}" {year:d} "{at}" з Telegram'
+    )
+)
+def series_added_from_telegram(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    title: str,
+    year: int,
+    at: str,
+) -> None:
+    work_id = _add_work(portal, uow, world, title, year, "tv")
+    _add_view(
+        portal,
+        uow,
+        world,
+        link=link,
+        title=title,
+        at=at,
+        work_id=work_id,
+        series=True,
+        channel=Channel.TELEGRAM,
+    )
 
 
 @given(
@@ -259,6 +319,178 @@ def qbittorrent_has(
 ) -> None:
     downloads.put(
         info_hash_of(name), name=name, category=category, progress=percent / 100
+    )
+
+
+@given(parsers.parse('твір "{title}" додано з листа очікування'))
+def from_waitlist(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str
+) -> None:
+    _add_work(portal, uow, world, title, 2000, "movie")
+
+    async def mark() -> None:
+        async with uow() as tx:
+            await tx.waitlist.mark_added(
+                WaitEntry(
+                    id=world.next_id(),
+                    kind="movie",
+                    tmdb_id=777,
+                    ua=title,
+                    en=title,
+                    year=2000,
+                    season=None,
+                    added_at=_at("2026-01-01 10:00"),
+                )
+            )
+            await tx.commit()
+
+    portal.call(mark)
+
+    # Твір має tmdb_id, за яким стіна впізнає «з листа».
+    async def link_tmdb() -> None:
+        async with uow() as tx:
+            await tx.session.execute(
+                text("UPDATE works SET tmdb_id = 777 WHERE id = :id"),
+                {"id": world.works[title]},
+            )
+            await tx.commit()
+
+    portal.call(link_tmdb)
+
+
+@given(
+    parsers.parse(
+        "додано {count:d} тайтлів: кожен третій на телевізорі, деякі з однаковим часом"
+    )
+)
+def many_mixed(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    world: World,
+    count: int,
+) -> None:
+    for number in range(count):
+        title = f"Тайтл {number:02d}"
+        work_id = _add_work(portal, uow, world, title, 2000, "movie")
+        # Кожні чотири тайтли мають один час: порядок мусить бути однозначним і за рівної дати.
+        _add_view(
+            portal,
+            uow,
+            world,
+            link=f"mixed-{number}",
+            title=title,
+            at=f"2026-01-01 10:{number // 4:02d}",
+            work_id=work_id,
+        )
+        if number % 3 == 0:
+            streamer.torrents[info_hash_of(f"mixed-{number}")] = title
+
+
+@given(
+    parsers.parse(
+        'стежимо за роздачею "{link}": сезон {season:d}, серій {have:d} з {total:d}, нових {fresh:d}'
+    )
+)
+def watching(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    season: int,
+    have: int,
+    total: int,
+    fresh: int,
+) -> None:
+    now = _at("2026-03-01 10:00")
+    watch = SeriesWatch(
+        id=world.next_id(),
+        info_hash=info_hash_of(link),
+        release_title=f"Рік S{season:02d} 2024 1080p",
+        torrent_url="https://prowlarr.test/1/download?link=x",
+        name="Рік",
+        year=2024,
+        season=season,
+        have=have,
+        total=total,
+        added_at=now,
+        changed_at=now,
+        fresh=tuple(
+            f"shows/Рік/Season {season:02d}/E{n:02d}.strm" for n in range(fresh)
+        ),
+    )
+
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.series.add(watch)
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(parsers.parse('роздача "{link}" замінена новішою'))
+def replaced(portal: BlockingPortal, uow: UnitOfWorkFactory, link: str) -> None:
+    async def mark() -> None:
+        async with uow() as tx:
+            await tx.session.execute(
+                text("UPDATE views SET replaced_at = now() WHERE info_hash = :hash"),
+                {"hash": info_hash_of(link)},
+            )
+            await tx.commit()
+
+    portal.call(mark)
+
+
+@given("у дзвіночку є непрочитане сповіщення")
+def unread_notice(portal: BlockingPortal, uow: UnitOfWorkFactory, world: World) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            await tx.board.add(
+                BoardEvent(
+                    id=world.next_id(),
+                    created_at=datetime.now(UTC),
+                    title="⬇️ готово в Jellyfin",
+                    text="Дюна",
+                    notice=NoticeKind.DOWNLOADED,
+                ),
+                channels=[],
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent є торент "{name}" у категорії "{category}" на {percent:d}% з помилкою'
+    )
+)
+def qbittorrent_error(
+    downloads: FakeDownloads, name: str, category: str, percent: int
+) -> None:
+    downloads.put(
+        info_hash_of(name),
+        name=name,
+        category=category,
+        progress=percent / 100,
+        state=TorrentState.ERROR,
+    )
+
+
+@given(
+    parsers.parse(
+        'у qBittorrent є торент "{name}" у категорії "{category}" на {percent:d}% без даних {minutes:d} хвилин'
+    )
+)
+def qbittorrent_stalled(
+    downloads: FakeDownloads, name: str, category: str, percent: int, minutes: int
+) -> None:
+    downloads.put(
+        info_hash_of(name),
+        name=name,
+        category=category,
+        progress=percent / 100,
+        idle_seconds=minutes * 60,
     )
 
 
@@ -433,6 +665,39 @@ def open_wall_filtered(client: TestClient, world: World, name: str) -> None:
     world.response = client.get("/board/titles", params={"filter": FILTERS[name]})
 
 
+@when("стіну читають порціями по 24")
+def read_in_portions(client: TestClient, world: World) -> None:
+    world.pages = []
+    offset = 0
+    while True:
+        response = client.get("/board/titles", params={"limit": 24, "offset": offset})
+        assert response.status_code == 200, response.text
+        items = response.json()["items"]
+        if not items:
+            break
+        world.pages.append([item["id"] for item in items])
+        offset += 24
+    world.response = client.get("/board/titles", params={"limit": 200})
+
+
+@when(parsers.parse('відкривають картку "{title}"'))
+def open_card(client: TestClient, world: World, title: str) -> None:
+    response = client.get(f"/board/titles/{world.works[title]}")
+    assert response.status_code == 200, response.text
+
+
+@when("стіну відкриває інший пристрій")
+def other_device_opens_wall(client: TestClient, world: World) -> None:
+    # Стан лежить на сервері: другий пристрій не має нічого спільного з першим, крім адреси.
+    client.cookies.clear()
+    world.response = client.get("/board/titles", headers={"User-Agent": "other-device"})
+
+
+@when("сповіщення прочитано")
+def read_notices(client: TestClient) -> None:
+    assert client.post("/board/notifications/read").status_code == 204
+
+
 @then(parsers.parse("відповідь {status:d}"))
 def status_is(world: World, status: int) -> None:
     assert world.response.status_code == status, world.response.text
@@ -511,3 +776,102 @@ def unavailable(world: World, names: str) -> None:
 def nothing_unavailable(world: World) -> None:
     assert world.response.status_code == 200, world.response.text
     assert world.response.json()["unavailable"] == []
+
+
+@then(parsers.parse("порцій {count:d}"))
+def portions_count(world: World, count: int) -> None:
+    assert len(world.pages) == count, [len(page) for page in world.pages]
+
+
+@then(parsers.parse("порції разом без дублів і пропусків дають усі {total:d} тайтлів"))
+def portions_complete(world: World, total: int) -> None:
+    ids = [item_id for page in world.pages for item_id in page]
+    assert len(ids) == total, len(ids)
+    assert len(set(ids)) == total, "є дублі"
+    assert [len(page) for page in world.pages[:-1]] == [24] * (len(world.pages) - 1)
+
+
+@then("порції разом дають той самий порядок, що й один запит")
+def portions_in_order(world: World) -> None:
+    ids = [item_id for page in world.pages for item_id in page]
+    assert ids == [item["id"] for item in _items(world)]
+
+
+@then(parsers.parse("стіна без тайтлів, а всього {total:d}"))
+def empty_page(world: World, total: int) -> None:
+    assert _items(world) == []
+    assert world.response.json()["total"] == total
+
+
+@then(parsers.parse('"{title}" ще не відкрито'))
+def unopened(world: World, title: str) -> None:
+    assert _item(world, title).get("unopened") is True
+
+
+@then(parsers.parse('"{title}" вже відкрито'))
+def opened(world: World, title: str) -> None:
+    assert _item(world, title).get("unopened") is False
+
+
+@then(parsers.parse('"{title}" недоступний і без станів'))
+def unavailable_without_states(world: World, title: str) -> None:
+    item = _item(world, title)
+    assert item["available"] is False
+    assert item.get("unopened") is False
+    assert item.get("new_episodes") is False
+    assert item.get("problem") is None
+    assert item["downloading"] is None
+
+
+@then(parsers.parse('"{title}" має нові серії'))
+def has_new_episodes(world: World, title: str) -> None:
+    assert _item(world, title).get("new_episodes") is True
+
+
+@then(parsers.parse('"{title}" без нових серій'))
+def no_new_episodes(world: World, title: str) -> None:
+    assert _item(world, title).get("new_episodes") is False
+
+
+@then(parsers.parse('у відповіді для "{title}" нема кількості нових серій'))
+def no_episode_count(world: World, title: str) -> None:
+    item = _item(world, title)
+    assert item.get("new_episodes") is True
+    assert set(item) == {
+        "id",
+        "title",
+        "year",
+        "poster",
+        "available",
+        "downloading",
+        "watched",
+        "found",
+        "wishlist",
+        "unopened",
+        "new_episodes",
+        "problem",
+    }
+
+
+@then(parsers.parse('у "{title}" помилка "{kind}": "{reason}"'))
+def has_problem(world: World, title: str, kind: str, reason: str) -> None:
+    item = _item(world, title)
+    assert item.get("problem") == {"kind": kind, "reason": reason}
+
+
+@then(parsers.parse('у "{title}" помилки нема'))
+def no_problem(world: World, title: str) -> None:
+    assert _item(world, title).get("problem") is None
+
+
+@then(parsers.parse("у дзвіночку непрочитаних {count:d}"))
+def unread_notices(client: TestClient, count: int) -> None:
+    response = client.get("/board/notifications")
+    assert response.status_code == 200, response.text
+    assert response.json()["unread"] == count
+
+
+@then(parsers.parse("у цьому порядку спершу {count:d} доступних, потім решта"))
+def available_first(world: World, count: int) -> None:
+    flags = [item["available"] for item in _items(world)]
+    assert flags == [True] * count + [False] * (len(flags) - count)
