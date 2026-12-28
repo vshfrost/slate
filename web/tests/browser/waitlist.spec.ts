@@ -31,35 +31,6 @@ async function ask(page: Page, query: string): Promise<void> {
   await button(page, "Знайти").click();
 }
 
-test.describe("лист очікування: список", () => {
-  test("рядок має постер, назву, рік і дату додавання", async ({ page }) => {
-    await openWaitlist(page, [entry()]);
-    const line = row(page, "Початок");
-    await expect(line.getByRole("img", { name: "Початок" })).toHaveAttribute("src", "/board/waitlist/w1/poster");
-    await expect(line.getByText("2010", { exact: true })).toBeVisible();
-    await expect(line.getByText(/2 січня 2026/)).toBeVisible();
-  });
-
-  test("серіал показує сезон, фільм — ні", async ({ page }) => {
-    await openWaitlist(page, [entry(), entry({ id: "w2", title: "Дюна: Пророцтво", year: 2024, season: 2, kind: "tv", poster: null })]);
-    await expect(row(page, "Дюна: Пророцтво").getByText("Сезон 2", { exact: true })).toBeVisible();
-    await expect(row(page, "Початок")).toBeVisible();
-    await expect(row(page, "Початок").getByText(/Сезон/)).toHaveCount(0);
-    await expect(page.getByText(/Сезон 1/)).toHaveCount(0);
-  });
-
-  test("нема постера → заглушка «Без постера»", async ({ page }) => {
-    await openWaitlist(page, [entry({ poster: null })]);
-    await expect(page.getByRole("img", { name: "Без постера" })).toBeVisible();
-  });
-
-  test("порожній лист: «Лист очікування порожній», а форма додавання лишається", async ({ page }) => {
-    await openWaitlist(page, []);
-    await expect(page.getByRole("status")).toHaveText("Лист очікування порожній");
-    await expect(page.getByRole("textbox", { name: "Назва" })).toBeVisible();
-  });
-});
-
 test.describe("лист очікування: додати за назвою", () => {
   test("питає, чи це той твір, і лише після «Так» додає", async ({ page }) => {
     const sent = await spyWrites(page);
@@ -154,43 +125,6 @@ test.describe("лист очікування: додати за назвою", (
     await ask(page, "Inception");
     await button(page, "Так").click();
     await expect(row(page, "Inception")).toBeVisible();
-  });
-});
-
-test.describe("лист очікування: прибрати", () => {
-  const remove = (page: Page) => button(page, "Прибрати «Початок»");
-  const question = (page: Page) => page.getByRole("dialog", { name: "Прибрати з листа" });
-
-  test("питає підтвердження і нічого не робить до «Прибрати»", async ({ page }) => {
-    const sent = await spyWrites(page);
-    await openWaitlist(page, [entry()]);
-    await remove(page).click();
-    await expect(question(page).getByText("Прибрати «Початок» з листа очікування?")).toBeVisible();
-    expect(await sent()).toEqual([]);
-  });
-
-  test("підтвердження → запит і запис зникає зі списку", async ({ page }) => {
-    const list = [entry()];
-    const sent = await spyWrites(page);
-    await mockSend(page, "DELETE", `${WAITLIST}/w1`, () => {
-      list.length = 0;
-      return { status: 204 };
-    });
-    await openWaitlist(page, list);
-    await remove(page).click();
-    await question(page).getByRole("button", { name: "Прибрати", exact: true }).click();
-    await expect(page.getByRole("status")).toHaveText("Лист очікування порожній");
-    expect(await sent()).toEqual([{ method: "DELETE", path: `${WAITLIST}/w1`, body: null }]);
-  });
-
-  test("«Скасувати» лишає запис і нічого не шле", async ({ page }) => {
-    const sent = await spyWrites(page);
-    await openWaitlist(page, [entry()]);
-    await remove(page).click();
-    await question(page).getByRole("button", { name: "Скасувати" }).click();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(row(page, "Початок")).toBeVisible();
-    expect(await sent()).toEqual([]);
   });
 });
 

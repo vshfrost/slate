@@ -26,12 +26,12 @@ test.describe("кнопка", () => {
 
   test("Enter і пробіл натискають кнопку", async ({ page }) => {
     await openWaitlist(page, [entry()]);
-    const dialog = page.getByRole("dialog", { name: "Прибрати з листа" });
+    const dialog = page.getByRole("dialog", { name: "Початок", exact: true });
     for (const key of ["Enter", "Space"]) {
-      await button(page, "Прибрати «Початок»").focus();
+      await page.getByRole("list", { name: "Постери" }).getByRole("button", { name: "Початок" }).focus();
       await page.keyboard.press(key);
       await expect(dialog).toBeVisible();
-      await dialog.getByRole("button", { name: "Скасувати" }).click();
+      await dialog.getByRole("button", { name: "Закрити" }).click();
       await expect(dialog).toHaveCount(0);
     }
   });

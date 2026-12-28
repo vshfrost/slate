@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { openBoard, searchView } from "./support/search";
 import { expect, mockGet, test } from "./support/test";
-import { entry, openWaitlist } from "./support/waitlist";
+import { builder, entry, openBuilder } from "./support/waitlist";
 import { mockWall } from "./support/wall";
 
 // Скляне вікно (src/ui/Window.tsx) там, де його бачить людина: пошук із меню, пошук у мережі, лист очікування.
@@ -14,13 +14,14 @@ const lens = (page: Page) => menu(page).getByRole("button", { name: "Пошук"
 const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
 
 test.describe("вікно", () => {
-  // Питання «Прибрати з листа»: кнопки «Закрити» (у заголовку), «Прибрати» і «Скасувати».
+  // Питання «Незбережені зміни» над конструктором умов: «Закрити» (у заголовку), «Залишитися» першою, «Зберегти» останньою.
   async function openQuestion(page: Page) {
-    await openWaitlist(page, [entry()]);
-    await page.getByRole("button", { name: "Прибрати «Початок»" }).click();
-    const dialog = page.getByRole("dialog", { name: "Прибрати з листа" });
+    await openBuilder(page, [entry()]);
+    await builder(page).getByRole("checkbox", { name: "720p", exact: true }).check();
+    await builder(page).getByRole("button", { name: "Закрити", exact: true }).click();
+    const dialog = page.getByRole("dialog", { name: "Незбережені зміни" });
     const control = (name: string) => dialog.getByRole("button", { name, exact: true });
-    return { close: control("Закрити"), remove: control("Прибрати"), cancel: control("Скасувати") };
+    return { close: control("Закрити"), first: control("Залишитися"), last: control("Зберегти") };
   }
 
   test("має назву, заголовок і кнопку «Закрити»", async ({ page }) => {
@@ -42,8 +43,8 @@ test.describe("вікно", () => {
   });
 
   test("після відкриття фокус на першому елементі вмісту", async ({ page }) => {
-    const { remove } = await openQuestion(page);
-    await expect(remove).toBeFocused();
+    const { first } = await openQuestion(page);
+    await expect(first).toBeFocused();
   });
 
   test("у вікні без елементів у вмісті фокус на «Закрити»", async ({ page }) => {
@@ -55,17 +56,17 @@ test.describe("вікно", () => {
   });
 
   test("Tab з останнього елемента вікна йде на перший, а не за вікно", async ({ page }) => {
-    const { close, cancel } = await openQuestion(page);
-    await cancel.focus();
+    const { close, last } = await openQuestion(page);
+    await last.focus();
     await page.keyboard.press("Tab");
     await expect(close).toBeFocused();
   });
 
   test("Shift+Tab з першого елемента вікна йде на останній", async ({ page }) => {
-    const { close, cancel } = await openQuestion(page);
+    const { close, last } = await openQuestion(page);
     await close.focus();
     await page.keyboard.press("Shift+Tab");
-    await expect(cancel).toBeFocused();
+    await expect(last).toBeFocused();
   });
 });
 
