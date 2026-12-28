@@ -46,12 +46,34 @@ test.describe("картка: дані тайтла", () => {
     await expect(exact(page, "Опису нема")).toBeVisible();
   });
 
+  test("стан: доступно, скачується, переглянуто", async ({ page }) => {
+    await openTitle(page, cardOf({ available: true, downloading: 42, watched: true }));
+    await expect(page.getByRole("img", { name: "Доступно" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Скачується, 42%" })).toBeVisible();
+    await expect(page.getByRole("img", { name: "Переглянуто" })).toBeVisible();
+  });
+
   test("«esc» видно на кнопці закриття, яка має назву", async ({ page }) => {
     await openTitle(page, cardOf());
     const close = page.getByRole("button", { name: "Закрити", exact: true });
     await expect(close).toContainText("esc");
   });
 
+  test("постера нема → заглушка «Без постера»", async ({ page }) => {
+    await openTitle(page, cardOf({ poster: null }));
+    await expect(page.getByRole("img", { name: "Без постера" })).toBeVisible();
+  });
+
+  test("недоступний TorrServer названо над даними", async ({ page }) => {
+    await openTitle(page, cardOf({ unavailable: ["torrserver"] }));
+    await expect(page.getByText(/TorrServer не відповідає/)).toBeVisible();
+  });
+
+  test("вкладки «Нотатка», «Файл» та «Історія»", async ({ page }) => {
+    await openTitle(page, cardOf());
+    await expect(page.getByRole("tab")).toHaveText(["Нотатка", "Файл", "Історія"]);
+    await expect(page.getByRole("tab", { name: "Нотатка" })).toHaveAttribute("aria-selected", "true");
+  });
 });
 
 // Рядки, що видно одразу, і рядки під «Докладніше».
@@ -115,8 +137,19 @@ test.describe("картка: вкладка «Файл»", () => {
     await expect(row(page, "Бітрейт відео")).toHaveText("45 Мбіт/с");
   });
 
+  test("усі аудіодоріжки з кодеком і каналами, Atmos і DTS:X названо", async ({ page }) => {
+    await open(page, cardOf());
+    await page.getByText("Докладніше", { exact: true }).click();
+    await expect(row(page, "Аудіо").getByRole("listitem")).toHaveText([
+      "UA · ac3 · 6 кан. · 640 кбіт/с",
+      "EN · truehd · 8 кан. · Dolby Atmos",
+      "DE · dts · 8 кан. · DTS:X",
+    ]);
+  });
+
   test("формат субтитрів списком", async ({ page }) => {
     await open(page, cardOf());
+    await page.getByText("Докладніше", { exact: true }).click();
     await expect(row(page, "Формат субтитрів").getByRole("listitem")).toHaveText(["UA · srt"]);
   });
 
@@ -174,4 +207,8 @@ test.describe("картка: вкладка «Файл»", () => {
     await expect(row(page, "Трекер")).toHaveText("Toloka");
   });
 
+  test("лише переглянуто: роздач нема → «Роздач немає»", async ({ page }) => {
+    await open(page, cardOf({ origin: "watched", releases: [], history: [], available: false, watched: true }));
+    await expect(exact(page, "Роздач немає")).toBeVisible();
+  });
 });

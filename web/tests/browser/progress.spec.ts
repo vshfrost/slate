@@ -96,4 +96,8 @@ test.describe("картка: прогрес скачування", () => {
     await expect(block(page).getByRole("alert")).toContainText("Понад 30 хвилин нема даних");
   });
 
+  test("без проблеми сповіщення нема", async ({ page }) => {
+    await openTitle(page, cardOf({ releases: [downloading(40)] }));
+    await expect(block(page).getByRole("alert")).toHaveCount(0);
+  });
 });

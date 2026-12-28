@@ -74,6 +74,13 @@ test.describe("картка: «Відтворити»", () => {
     await expect(playLink(page)).toHaveAttribute("href", "http://192.168.1.20:8096/web/#/details?id=n");
   });
 
+  test("кнопки «Трейлер» нема", async ({ page }) => {
+    await open(page, cardOf());
+    await expect(playLink(page)).toBeVisible();
+    await expect(page.getByRole("link", { name: /Трейлер/ })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: /Трейлер/ })).toHaveCount(0);
+  });
+
   test("історичний тайтл без роздачі → «Знайти роздачу» замість «Відтворити»", async ({ page }) => {
     const fetches = await recordFetches(page);
     const asked = await open(page, cardOf({ origin: "watched", available: false, watched: true, releases: [], history: [] }));

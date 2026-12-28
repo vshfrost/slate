@@ -33,6 +33,11 @@ async function open(page: Page, card: TitleCard, hash = "aa11") {
 }
 
 test.describe("кошик", () => {
+  test("без стріму й скачування кошика нема", async ({ page }) => {
+    await openTitle(page, cardOf({ releases: [full()] }));
+    await expect(trash(page)).toHaveCount(0);
+  });
+
   test("стрім → у виборі лише «Прибрати стрім»", async ({ page }) => {
     await openTitle(page, cardOf({ releases: [streaming()] }));
     await trash(page).click();

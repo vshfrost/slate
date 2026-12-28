@@ -52,6 +52,16 @@ test.describe("картка: «Історія» — додавання", () => {
     await expect(cells.nth(2)).toHaveText("невідомо");
   });
 
+  test("додано поза slate → історія каже про це", async ({ page }) => {
+    await open(page, cardOf({ origin: "outside", history: [] }));
+    await expect(exact(page, "Додано поза slate: історії додавань нема.")).toBeVisible();
+    await expect(page.getByRole("table")).toHaveCount(0);
+  });
+
+  test("лише переглянуто → історія каже про це", async ({ page }) => {
+    await open(page, cardOf({ origin: "watched", releases: [], history: [] }));
+    await expect(exact(page, "Лише переглянуто: тайтл не додавали через slate.")).toBeVisible();
+  });
 });
 
 test.describe("картка: «Історія» — перегляди за версіями", () => {

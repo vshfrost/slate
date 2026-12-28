@@ -86,7 +86,7 @@ test.describe("вкладки", () => {
     await page.keyboard.press("ArrowRight");
     await expect(tab(page, "Файл")).toBeFocused();
     await expect(tab(page, "Файл")).toHaveAttribute("aria-selected", "true");
-    await expect(panel(page, "Файл").getByText("Трекер", { exact: true })).toBeVisible();
+    await expect(panel(page, "Файл").getByText("Якість", { exact: true })).toBeVisible();
   });
 
   test("стрілка ліворуч з першої йде на останню, Home і End — на краї", async ({ page }) => {

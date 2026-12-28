@@ -68,6 +68,7 @@ test.describe("картка серіалу: стан сезону", () => {
     await openTitle(
       page,
       cardOf({
+        kind: "tv",
         releases: [
           full({ id: "n", name: "Рік S02", hash: "n2", series: state({ season: 2, have: 3, total: 8 }) }),
           full({ id: "o", name: "Рік S01", hash: "o1", series: state({ season: 1, have: 10, total: 10 }) }),
@@ -122,13 +123,13 @@ test.describe("картка серіалу: «Перестати стежити�
     await stopClock(page);
     const sent = await spyWrites(page);
     const other = full({ id: "n", name: "Рік S02", hash: "n2", series: state({ season: 2, have: 3, total: 8 }) });
-    let card = cardOf({ releases: [other, full({ id: "o", name: "Рік S01", hash: "o1", series: state() })] });
+    let card = cardOf({ kind: "tv", releases: [other, full({ id: "o", name: "Рік S01", hash: "o1", series: state() })] });
     await openTitle(page, card, () => card);
     await button(page, "Рік S01").click();
     await button(page, "Перестати стежити").click();
     await expect(question(page)).toBeVisible();
     // Борда сама перечитує картку: вибраної роздачі вже нема, на її місці інший сезон.
-    card = cardOf({ releases: [other] });
+    card = cardOf({ kind: "tv", releases: [other] });
     await nextPoll(page);
     await expect(exact(page, "3 з 8")).toBeVisible();
     await expect(page.getByRole("dialog")).toHaveCount(0);

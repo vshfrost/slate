@@ -1,7 +1,8 @@
 import type { Page } from "@playwright/test";
 
-import { expect, test } from "./support/test";
+import { expect, mockGet, test } from "./support/test";
 import { cardOf, full, openTitle } from "./support/title";
+import { mockPosters } from "./support/wall";
 
 const SIZES = [
   { name: "834×1194", width: 834, height: 1194 },
@@ -96,6 +97,16 @@ test.describe("картка: клавіатура", () => {
     for (const item of seen.filter((s) => order.some((o) => s.name.startsWith(o)))) expect(item.outline, item.name).toBe("visible");
   });
 
+  test("кнопки й посилання картки мають назви", async ({ page }) => {
+    await openTitle(page, cardOf({ releases: [full({ streaming: true })] }));
+    const unnamed = await page.evaluate(() =>
+      [...document.querySelectorAll(".title-card button, .title-card a")]
+        .filter((element) => (element.getAttribute("aria-label") ?? element.textContent).trim() === "")
+        .map((element) => element.outerHTML),
+    );
+    expect(unnamed).toEqual([]);
+  });
+
   test("Enter на «Інша роздача» відкриває питання, Escape закриває лише його", async ({ page }) => {
     await openTitle(page, cardOf());
     await page.getByRole("button", { name: "Інша роздача", exact: true }).focus();
@@ -106,7 +117,37 @@ test.describe("картка: клавіатура", () => {
     await expect(page.getByRole("region", { name: "Картка тайтла" })).toBeVisible();
   });
 
+  test("вкладки перемикаються стрілками", async ({ page }) => {
+    await openTitle(page, cardOf());
+    await page.getByRole("tab", { name: "Нотатка" }).focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Файл" })).toHaveAttribute("aria-selected", "true");
+    await page.keyboard.press("ArrowRight");
+    await expect(page.getByRole("tab", { name: "Історія" })).toBeFocused();
+  });
 });
 
 test.describe("картка: адреса", () => {
+  test("відкрита за прямою адресою → працює: дані, вкладки й «Закрити»", async ({ page }) => {
+    await openTitle(page, cardOf());
+    await expect(page).toHaveURL(/\/title\/t1$/);
+    await expect(page.getByRole("tab")).toHaveCount(3);
+    await expect(page.getByRole("button", { name: "Закрити", exact: true })).toBeVisible();
+  });
+
+  test("невідомий id → зрозумілий стан, а не порожній екран", async ({ page }) => {
+    await mockPosters(page);
+    await mockGet(page, "/board/titles/nope", { status: 404, json: { code: "not_found", message: "Тайтла нема" } });
+    await page.goto("/title/nope");
+    await expect(page.getByRole("status")).toHaveText("Тайтла вже нема. Його могли прибрати.");
+    await expect(page.getByRole("button", { name: "Закрити", exact: true })).toBeVisible();
+  });
+
+  test("збій завантаження → причина й «Повторити»", async ({ page }) => {
+    await mockPosters(page);
+    await mockGet(page, "/board/titles/t1", { status: 500, json: { code: "x", message: "x" } });
+    await page.goto("/title/t1");
+    await expect(page.getByRole("alert")).toContainText("Не вдалося завантажити");
+    await expect(page.getByRole("button", { name: "Повторити", exact: true })).toBeVisible();
+  });
 });

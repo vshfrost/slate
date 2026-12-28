@@ -106,7 +106,7 @@ test.describe("відкриття: без переходу", () => {
     const asked = fetchedPaths(page);
     await page.goto("/title/t1");
     await expect(heading(page)).toBeVisible();
-    await expect(page.getByText("UA, EN", { exact: true })).toBeVisible();
+    await expect(page.getByText("2021", { exact: true })).toBeVisible();
     expect(await transitions()).toEqual([]);
     // Картка тайтла, що є на телевізорі, питає ще й про відтворення; після відповіді запитів більше нема.
     await expect(page.getByRole("link", { name: "Відтворити", exact: true })).toBeVisible();
