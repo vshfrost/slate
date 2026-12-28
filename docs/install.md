@@ -27,7 +27,7 @@ sudo slate install --channel telegram   # свій бот; без --channel — 
 | 2 | PostgreSQL, роль і база `slate` | пакет `postgresql` | 5432 | пакет є й у `slate.env` є `SLATE_DATABASE_URL` |
 | 3 | FFmpeg | пакет `ffmpeg` | — | пакет є |
 | 4 | MKVToolNix | пакет `mkvtoolnix` | — | пакет є |
-| 5 | qbittorrent-nox + `qbittorrent-nox.service` (`UMask=0002`); користувач `slate` входить до групи `qbittorrent` | пакет `qbittorrent-nox` | 8080 | пакет є, юніт збігається з очікуваним, `slate` у групі |
+| 5 | qbittorrent-nox + `qbittorrent-nox.service` (`UMask=0002`); користувач `slate` входить до групи `qbittorrent` | пакет `qbittorrent-nox` | 8080 або вільний (див. «Порти») | пакет є, юніт збігається з очікуваним, `slate` у групі |
 | 6 | ufw (лише пакет; правила додає `slate setup` без питання, ufw не вмикає) | пакет `ufw` | — | пакет є |
 | 7 | TorrServer + `torrserver.service` | GitHub releases YouROK/TorrServer | 8090 | `/opt/slate/services/torrserver/VERSION` = закріплена версія |
 | 8 | Prowlarr + `prowlarr.service` | GitHub releases Prowlarr/Prowlarr | 9696 | так само |
@@ -52,6 +52,8 @@ sudo slate install --channel telegram   # свій бот; без --channel — 
 ## Порти
 
 Перед першою зміною перевіряються порти кроків, що ще не готові (`ss -ltnp`). Порт слухає чужий процес — установлення зупиняється, нічого не змінивши, і називає порт, сервіс і процес (`nginx`, pid 412). Процес самого сервісу (наприклад, `TorrServer` на 8090 після перерваного кроку) не заважає. Порт кроку, який уже готовий, не перевіряється.
+
+Виняток — веб-інтерфейс qBittorrent. На новому встановленні це 8080, а якщо його слухає чужий процес (не `qbittorrent-nox`) — перший вільний порт від 8081, не зайнятий іншими службами slate (зокрема ще не запущеними й заданими в `slate.env`: `SLATE_API_PORT`, `SLATE_PROWLARR_PROXY_PORT`, `SLATE_QBIT_PROXY_PORT`); `install` каже, який. Чужу програму на 8080 він не чіпає. Порт записується в `SLATE_QBIT_PORT` у `slate.env` і в `--webui-port` юніта, далі не змінюється: повторний `install` бере записаний (без запису — з наявного юніта), а якщо його зайняв чужий процес і крок ще не готовий, зупиняється, як для інших портів.
 
 ## Помилка кроку й повтор
 
