@@ -4,7 +4,7 @@ import type { Notice, NoticeKind } from "../../src/notices/api";
 import { mockNotices, notice, noticesWindow } from "./support/notices";
 import { stopClock } from "./support/page";
 import { openBoard } from "./support/search";
-import { BELL, expect, mockGet, test } from "./support/test";
+import { BELL, expect, mockGet, mockSend, test } from "./support/test";
 import { nextPoll } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
 
@@ -62,8 +62,8 @@ test.describe("центр сповіщень: рядок", () => {
 
   test("постера нема (сервер не віддав) → замість нього значок", async ({ page }) => {
     await mockNotices(page, [notice()]);
-    await page.route((url) => url.pathname === "/works/t1/poster", (route) => route.fulfill(NOT_FOUND));
     await openBoard(page);
+    await page.route((url) => url.pathname === "/works/t1/poster", (route) => route.fulfill(NOT_FOUND)); // після openBoard: той підміняє всі постери
     const panel = await openCenter(page, "Сповіщення, нових: 1");
     await expect(panel.locator('[data-art="icon"]')).toBeVisible();
     await expect(panel.locator('[data-art="poster"]')).toHaveCount(0);
@@ -124,7 +124,7 @@ test.describe("центр сповіщень: куди веде", () => {
     await mockGet(page, "/board/titles/t1", NOT_FOUND);
     await openBoard(page);
     const panel = await openCenter(page, "Сповіщення, нових: 1");
-    await panel.getByRole("button", { name: /готово в Jellyfin/ }).click();
+    await panel.getByRole("button", { name: /^Скачано/ }).click();
     await expect(page).toHaveURL("/title/t1");
     await expect(noticesWindow(page)).toHaveCount(0);
     await expect(page.getByRole("region", { name: "Картка тайтла" }).getByRole("status")).toHaveText("Тайтла вже нема. Його могли прибрати.");
@@ -146,13 +146,14 @@ test.describe("центр сповіщень: стани", () => {
   test("сервер не відповідає → окремий стан із «Повторити», а потім список", async ({ page }) => {
     let answering = false;
     await mockGet(page, BELL, () => (answering ? { json: { unread: 1, items: [notice()] } } : { status: 500 }));
+    await mockSend(page, "POST", `${BELL}/read`, { status: 204 });
     await openBoard(page);
     const panel = await openCenter(page);
     await expect(panel.getByRole("alert")).toContainText("Не вдалося завантажити сповіщення");
     await expect(panel.getByText("Сповіщень поки нема")).toHaveCount(0);
     answering = true;
     await panel.getByRole("button", { name: "Повторити" }).click();
-    await expect(panel.getByRole("button", { name: /готово в Jellyfin/ })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /^Скачано/ })).toBeVisible();
     await expect(panel.getByRole("alert")).toHaveCount(0);
   });
 
@@ -162,11 +163,11 @@ test.describe("центр сповіщень: стани", () => {
     await stopClock(page);
     await openBoard(page);
     const panel = await openCenter(page);
-    await expect(panel.getByRole("button", { name: /готово в Jellyfin/ })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /^Скачано/ })).toBeVisible();
     answering = false;
     await nextPoll(page);
     await expect(panel.getByRole("alert")).toContainText("Сервер не відповідає");
-    await expect(panel.getByRole("button", { name: /готово в Jellyfin/ })).toBeVisible();
+    await expect(panel.getByRole("button", { name: /^Скачано/ })).toBeVisible();
   });
 });
 

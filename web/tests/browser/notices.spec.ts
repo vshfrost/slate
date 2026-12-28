@@ -114,7 +114,7 @@ test.describe("дзвіночок: вікно", () => {
     await page.reload();
     await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
     const dialog = await openBell(page);
-    await expect(dialog.getByRole("button", { name: /готово в Jellyfin/ })).toBeVisible();
+    await expect(dialog.getByRole("button", { name: /^Скачано/ })).toBeVisible();
     await expect(dialog.getByText("Нове", { exact: true })).toHaveCount(0);
     await expect(bell(page)).not.toContainText(/\d/);
     expect(server.writes).toEqual([READ]);
@@ -131,7 +131,7 @@ test.describe("дзвіночок: вікно", () => {
     await expect(first).toHaveCount(0);
     await nextPoll(page);
     const second = await openBell(page);
-    await expect(second.getByRole("button", { name: /готово в Jellyfin/ })).toBeVisible();
+    await expect(second.getByRole("button", { name: /^Скачано/ })).toBeVisible();
     await expect(second.getByText("Нове", { exact: true })).toHaveCount(0);
   });
 });
@@ -139,11 +139,11 @@ test.describe("дзвіночок: вікно", () => {
 test.describe("дзвіночок: куди веде сповіщення", () => {
   // Що натискають, куди це веде й що там просить борда.
   const cases: { where: string; item: Notice; name: RegExp; path: string; api: string; reply: { status?: number; json: unknown } }[] = [
-    { where: "тайтл", item: notice(), name: /готово в Jellyfin/, path: "/title/t1", api: "/board/titles/t1", reply: NOT_FOUND },
+    { where: "тайтл", item: notice(), name: /^Скачано/, path: "/title/t1", api: "/board/titles/t1", reply: NOT_FOUND },
     {
       where: "пошук",
       item: notice({ kind: "add_failed", title: "Роздача 1", link: { kind: "search", id: "s1" } }),
-      name: /Роздача 1/,
+      name: /^Не вдалося додати/,
       path: "/search/s1",
       api: "/board/searches/s1",
       reply: NOT_FOUND,
@@ -151,7 +151,7 @@ test.describe("дзвіночок: куди веде сповіщення", () =
     {
       where: "лист очікування",
       item: notice({ kind: "found", title: "🎬 Dune: зʼявилась роздача", link: { kind: "wait", id: "" } }),
-      name: /зʼявилась роздача/,
+      name: /^Знайшлося/,
       path: "/wait",
       api: "/board/waitlist",
       reply: { json: { items: [] } },
@@ -173,7 +173,7 @@ test.describe("дзвіночок: куди веде сповіщення", () =
     await mockNotices(page, [notice({ kind: "remux", title: "✅ ремукс готовий", link: null })]);
     await openBoard(page);
     const dialog = await openBell(page, "Сповіщення, нових: 1");
-    await expect(dialog.getByRole("button", { name: /ремукс готовий/ })).toHaveCount(0);
+    await expect(dialog.getByRole("button", { name: /^Ремукс/ })).toHaveCount(0);
     await expect(dialog.getByText("✅ ремукс готовий")).toBeVisible();
     await dialog.getByText("✅ ремукс готовий").click();
     await expect(dialog).toBeVisible();

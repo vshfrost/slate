@@ -57,7 +57,7 @@ test.describe("центр сповіщень: прибрати", () => {
   test("прибрано середнє → фокус на «Прибрати» наступного", async ({ page }) => {
     await mockNotices(page, three());
     await openBoard(page);
-    const panel = await openCenter(page);
+    const panel = await openCenter(page, "Сповіщення, нових: 3");
     await dismissOf(panel, "Друге").click();
     await expect(dismissOf(panel, "Трете")).toBeFocused();
   });
@@ -65,7 +65,7 @@ test.describe("центр сповіщень: прибрати", () => {
   test("прибрано останнє → фокус на «Прибрати» попереднього", async ({ page }) => {
     await mockNotices(page, three());
     await openBoard(page);
-    const panel = await openCenter(page);
+    const panel = await openCenter(page, "Сповіщення, нових: 3");
     await dismissOf(panel, "Трете").click();
     await expect(dismissOf(panel, "Друге")).toBeFocused();
   });
@@ -73,7 +73,7 @@ test.describe("центр сповіщень: прибрати", () => {
   test("прибрано єдине → «Сповіщень поки нема», фокус на «Закрити сповіщення»", async ({ page }) => {
     await mockNotices(page, [notice({ link: null })]);
     await openBoard(page);
-    const panel = await openCenter(page);
+    const panel = await openCenter(page, "Сповіщення, нових: 1");
     await panel.getByRole("button", { name: /^Прибрати сповіщення/ }).click();
     await expect(panel.getByRole("status")).toHaveText("Сповіщень поки нема");
     await expect(panel.getByRole("button", { name: "Закрити сповіщення" })).toBeFocused();
@@ -82,7 +82,7 @@ test.describe("центр сповіщень: прибрати", () => {
   test("прибрати з клавіатури: Enter на «Прибрати», фокус переходить на сусіднє", async ({ page }) => {
     const server = await mockNotices(page, three());
     await openBoard(page);
-    const panel = await openCenter(page);
+    const panel = await openCenter(page, "Сповіщення, нових: 3");
     await dismissOf(panel, "Перше").focus();
     await page.keyboard.press("Enter");
     await expect(dismissOf(panel, "Друге")).toBeFocused();
@@ -133,7 +133,7 @@ test.describe("центр сповіщень: клавіатура", () => {
   test("у кожної кнопки панелі є назва, а сфокусована має видиму обводку", async ({ page }) => {
     await mockNotices(page, [found({ unread: false }), notice({ id: "n2", link: null })]);
     await openBoard(page);
-    const panel = await openCenter(page);
+    const panel = await openCenter(page, "Сповіщення, нових: 1");
     const names = await panel.getByRole("button").evaluateAll((nodes) => nodes.map((node) => (node.getAttribute("aria-label") ?? node.textContent).trim()));
     expect(names.length).toBeGreaterThanOrEqual(5);
     expect(names.every((name) => name !== "")).toBe(true);
