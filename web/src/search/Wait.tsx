@@ -7,33 +7,38 @@ import type { WaitProposal, Work } from "./types";
 
 const named = (work: Work) => (work.year === null ? work.title : `${work.title} (${String(work.year)})`);
 
+// Кладе твір у лист очікування й показує, що вийшло.
+function add(searchId: string, work: Work, setState: (state: State) => void): void {
+  confirmWork(searchId, work).then(
+    (result) => {
+      if (result.status === "added") setState({ kind: "done", text: "Додано в лист очікування" });
+      else if (result.status === "already") setState({ kind: "done", text: "Цей твір уже в листі очікування" });
+      else setState({ kind: "error", text: result.message ?? "Каталог не відповідає — у лист не додано." });
+    },
+    (error: unknown) => { setState({ kind: "error", text: error instanceof Error ? error.message : "Не вдалося додати" }); },
+  );
+}
+
 type State = { kind: "loading" } | { kind: "proposal"; proposal: WaitProposal } | { kind: "done"; text: string } | { kind: "error"; text: string };
 
-// «Чекати»: спершу питаємо, чи це той твір; лише потім він лягає в лист очікування.
+// «Додати до листа очікування»: пошук за текстом спершу питає, чи це той твір; вибраний тайтл лягає в лист одразу.
 export function Wait({ searchId, onClose }: { searchId: string; onClose: () => void }) {
   const [state, setState] = useState<State>({ kind: "loading" });
 
   useEffect(() => {
     loadProposal(searchId).then(
-      (proposal) => { setState({ kind: "proposal", proposal }); },
+      (proposal) => {
+        // Тайтл уже вибрано в пошуку (з сезоном): питати нічого, він одразу лягає в лист.
+        if (proposal.status === "chosen") add(searchId, proposal.work, setState);
+        else setState({ kind: "proposal", proposal });
+      },
       (error: unknown) => { setState({ kind: "error", text: error instanceof Error ? error.message : "Не вдалося запитати каталог" }); },
     );
   }, [searchId]);
 
-  const choose = (work: Work) => {
-    confirmWork(searchId, work).then(
-      (result) => {
-        if (result.status === "added") setState({ kind: "done", text: "Додано в лист очікування" });
-        else if (result.status === "already") setState({ kind: "done", text: "Цей твір уже в листі очікування" });
-        else setState({ kind: "error", text: result.message ?? "Каталог не відповідає — у лист не додано." });
-      },
-      (error: unknown) => { setState({ kind: "error", text: error instanceof Error ? error.message : "Не вдалося додати" }); },
-    );
-  };
-
   return (
-    <Window title="Чекати" onClose={onClose}>
-      <Body state={state} onChoose={choose} onClose={onClose} />
+    <Window title="Додати до листа очікування" onClose={onClose}>
+      <Body state={state} onChoose={(work) => { add(searchId, work, setState); }} onClose={onClose} />
     </Window>
   );
 }

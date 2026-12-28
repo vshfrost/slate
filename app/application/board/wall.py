@@ -62,6 +62,7 @@ class Entry:
     played_at: datetime | None = None
     played_season: int | None = None  # сезон і серія найновішого перегляду серіалу
     played_episode: int | None = None
+    played_ids: list[UUID] = field(default_factory=list)  # записи «переглянуто» тайтла
     hashes: set[str] = field(default_factory=set)
     # Роздачі, чиї додавання всі замінені новішими: на телевізорі їх нема, хоч торент ще може бути.
     replaced: set[str] = field(default_factory=set)
@@ -158,6 +159,7 @@ class BuildWall:
         for record in played:
             entry = entries.of(record.work_id, record.title, record.year, release=False)
             entry.watched = True
+            entry.played_ids.append(record.id)
             if entry.played_at is None or record.played_at >= entry.played_at:
                 entry.played_at = record.played_at
                 entry.played_season = record.season

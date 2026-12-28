@@ -234,6 +234,7 @@ class OneVersion:
             raise _Wait from None
         async with self.viewing() as tx:
             await tx.viewing.set_files_kept(old.info_hash, False)
+            await tx.viewing.retire_download(old.info_hash, at=self.clock.now())
             await tx.commit()
         return True
 

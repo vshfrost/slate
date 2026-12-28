@@ -1,6 +1,7 @@
 """Кроки для features/torrent_file_api.feature."""
 
 import socket
+from collections.abc import Iterator
 from typing import Any
 
 import pytest
@@ -35,7 +36,7 @@ def reply() -> Reply:
 @pytest.fixture
 def client(
     monkeypatch: pytest.MonkeyPatch, database_url: str, clock: FakeClock
-) -> TestClient:
+) -> Iterator[TestClient]:
     # Зовнішні сервіси — фейки: мережі в BDD нема.
     streamer, downloads = FakeStreamer(clock), FakeDownloads()
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
@@ -49,7 +50,11 @@ def client(
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
     )
-    return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
+    # `with` запускає lifespan, який закриває пул з'єднань застосунку.
+    with TestClient(
+        create_app(settings), base_url="http://192.168.1.20:8000"
+    ) as client:
+        yield client
 
 
 @given(parsers.parse('в базі є людина чату "{chat_user_id}"'))

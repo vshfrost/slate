@@ -1,10 +1,10 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { useNavigate, useParams } from "react-router";
 
 import { Button } from "../ui/Button";
-import { Window } from "../ui/Window";
 import { loadSearch } from "./api";
 import { Results } from "./Results";
+import { Sheet } from "./Sheet";
 import type { SearchView } from "./types";
 
 const POLL_MS = 2000; // доки пошук іде, питаємо стан раз на 2 с
@@ -12,10 +12,15 @@ const GONE = "Пошук застарів або не знайдений. Пов
 
 type State = { kind: "loading" } | { kind: "error" } | { kind: "gone" } | { kind: "view"; view: SearchView };
 
-// `/search/<id>`: адреса несе пошук, тож оновлення сторінки його не губить.
+// `/search/<id>`: адреса несе пошук, тож оновлення сторінки його не губить. Інший id — новий екран зі своїм станом.
 export function SearchPage() {
   const { id = "" } = useParams();
+  return <Search key={id} id={id} />;
+}
+
+function Search({ id }: { id: string }) {
   const navigate = useNavigate();
+  const labelId = useId();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<State>({ kind: "loading" });
 
@@ -49,21 +54,23 @@ export function SearchPage() {
     };
   }, [id, attempt]);
 
-  const title = state.kind === "view" ? `${state.view.title}${state.view.year === null ? "" : ` (${String(state.view.year)})`}` : "Пошук у мережі";
   return (
-    <section aria-labelledby="section-title" className="page-top px-8 pb-8">
-      <h1 id="section-title" className="font-heading text-3xl">Пошук у мережі</h1>
-      <Window title={title} onClose={() => { void navigate("/"); }}>
-        {state.kind === "loading" && <p role="status" className="text-muted">Завантаження…</p>}
-        {state.kind === "gone" && <p role="status">{GONE}</p>}
-        {state.kind === "error" && (
-          <div role="alert" className="flex items-center gap-4 text-danger">
-            <p>Не вдалося завантажити. Перевір, що slate працює, і спробуй ще раз.</p>
-            <Button onClick={() => { setAttempt(attempt + 1); }}>Повторити</Button>
-          </div>
-        )}
-        {state.kind === "view" && <Results view={state.view} />}
-      </Window>
-    </section>
+    <Sheet labelId={labelId} onClose={() => { void navigate("/"); }}>
+      {state.kind === "view" ? (
+        <Results view={state.view} labelId={labelId} />
+      ) : (
+        <div className="grid gap-4">
+          <h1 id={labelId} className="font-heading text-3xl">Пошук у мережі</h1>
+          {state.kind === "loading" && <p role="status" className="text-muted">Завантаження…</p>}
+          {state.kind === "gone" && <p role="status">{GONE}</p>}
+          {state.kind === "error" && (
+            <div role="alert" className="flex items-center gap-4 text-danger">
+              <p>Не вдалося завантажити. Перевір, що slate працює, і спробуй ще раз.</p>
+              <Button onClick={() => { setAttempt(attempt + 1); }}>Повторити</Button>
+            </div>
+          )}
+        </div>
+      )}
+    </Sheet>
   );
 }

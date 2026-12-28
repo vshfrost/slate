@@ -3,9 +3,11 @@
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 from datetime import datetime
+from uuid import UUID
 
 from application.ports.ids import IdGenerator
-from application.ports.played import Played, WatchedUnitOfWork
+from application.ports.played import Play, Played, WatchedUnitOfWork
+from application.ports.viewing import PlayedVersion
 from domain.shared.errors import InvalidValue
 from domain.viewing.authorship import matching_addition
 
@@ -54,20 +56,21 @@ class RecordPlayback:
                     year=event.year,
                     season=None,
                 )
-                await tx.played.add(
-                    Played(
-                        id=self.ids.new(),
-                        key=key,
-                        kind="movie",
-                        title=title,
-                        year=event.year,
-                        season=None,
-                        last_episode=None,
-                        played_at=at,
-                        added_by=None if added is None else added.user_id,
-                        work_id=None if added is None else added.work_id,
-                    )
+                work_id = None if added is None else added.work_id
+                played = Played(
+                    id=self.ids.new(),
+                    key=key,
+                    kind="movie",
+                    title=title,
+                    year=event.year,
+                    season=None,
+                    last_episode=None,
+                    played_at=at,
+                    added_by=None if added is None else added.user_id,
+                    work_id=work_id,
                 )
+                await tx.played.add(played)
+                await self._add_play(tx, played, episode=None, work_id=work_id, at=at)
                 await tx.commit()
 
     async def _episode(self, event: PlaybackEvent) -> None:
@@ -88,35 +91,67 @@ class RecordPlayback:
             )
             added_by = None if added is None else added.user_id
             work_id = None if added is None else added.work_id
+            if found is not None and await tx.played.has_play(
+                found.id, episode=event.episode, at=at
+            ):
+                return  # повтор тієї самої події
             if found is None:
-                await tx.played.add(
-                    Played(
-                        id=self.ids.new(),
-                        key=key,
-                        kind="season",
-                        title=series,
-                        year=None,
-                        season=event.season,
-                        last_episode=event.episode,
-                        played_at=at,
-                        added_by=added_by,
-                        work_id=work_id,
-                    )
+                found = Played(
+                    id=self.ids.new(),
+                    key=key,
+                    kind="season",
+                    title=series,
+                    year=None,
+                    season=event.season,
+                    last_episode=event.episode,
+                    played_at=at,
+                    added_by=added_by,
+                    work_id=work_id,
                 )
+                await tx.played.add(found)
             elif at > found.played_at:
-                # Повтор тієї самої події й запізніла давніша не міняють нічого.
-                await tx.played.update(
-                    replace(
-                        found,
-                        last_episode=event.episode,
-                        played_at=at,
-                        added_by=added_by,
-                        work_id=work_id or found.work_id,
-                    )
+                # Запізніла давніша подія запис сезону не відкочує, але її перегляд лишається в історії.
+                found = replace(
+                    found,
+                    last_episode=event.episode,
+                    played_at=at,
+                    added_by=added_by,
+                    work_id=work_id or found.work_id,
                 )
-            else:
-                return
+                await tx.played.update(found)
+            await self._add_play(
+                tx,
+                found,
+                episode=event.episode,
+                work_id=work_id or found.work_id,
+                at=at,
+            )
             await tx.commit()
+
+    async def _add_play(
+        self,
+        tx: WatchedUnitOfWork,
+        played: Played,
+        *,
+        episode: int | None,
+        work_id: UUID | None,
+        at: datetime,
+    ) -> None:
+        """Перегляд лишається за роздачею, активною в мить перегляду; не визначити — версія невідома."""
+        version: PlayedVersion | None = None
+        if work_id is not None:
+            version = await tx.viewing.version_at(
+                work_id=work_id, season=played.season, at=at
+            )
+        await tx.played.add_play(
+            Play(
+                id=self.ids.new(),
+                played_id=played.id,
+                episode=episode,
+                played_at=at,
+                version=version,
+            )
+        )
 
 
 def _required(value: str, field: str) -> str:
