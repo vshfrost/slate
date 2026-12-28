@@ -27,6 +27,7 @@ from application.search.clicks import SearchClicks
 from application.search.start import StartSearch
 from application.search.title_pick import TitlePick
 from application.series.show import SeriesList
+from application.series.stale import StaleQuestion
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
@@ -236,6 +237,7 @@ class HandleChatClick(_ChatUseCase):
     watched_clicks: WatchedClicks
     series_list: SeriesList
     title_pick: TitlePick | None = None
+    series_stale: StaleQuestion | None = None
 
     async def execute(self, person: ChatPerson, data: object) -> None:
         with acting_from(self.channel):
