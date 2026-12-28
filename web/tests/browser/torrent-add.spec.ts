@@ -129,6 +129,7 @@ test.describe("тайтл не впізнано", () => {
 test.describe("роздача вже є", () => {
   test("є картка — «Відкрити картку» веде на тайтл, додавання нема", async ({ page }) => {
     await mockTorrent(page, { owned: "✅ вже на стрімі", card: "abc-1" });
+    await mockGet(page, "/board/titles/abc-1", { status: 404, json: { code: "not_found" } });
     await openBoard(page);
     await dropOnPage(page, torrentFile());
     const screen = await readFile(page);
