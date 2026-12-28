@@ -17,14 +17,12 @@ import type { Account, SettingsData } from "./types";
 const CHANGED = "Налаштування вже змінили деінде. Ваші зміни не втрачено: перевірте їх і збережіть ще раз.";
 const LOAD_FAILED = "Не вдалося завантажити налаштування";
 
-// Шестерня під кнопкою кабінету: у налаштуваннях називається «Огляд» і веде назад.
+// Шестерня під кнопкою кабінету в меню: у налаштуваннях називається «Огляд» і веде назад.
 export function Gear({ settings, onClick }: { settings: boolean; onClick: () => void }) {
   return (
-    <div className="flex justify-end">
-      <Button aria-label={settings ? "Огляд" : "Налаштування"} className="!px-3 min-w-[44px]" onClick={onClick}>
-        <Icon name="gear" size={24} />
-      </Button>
-    </div>
+    <Button aria-label={settings ? "Огляд" : "Налаштування"} className="close close-fixed" onClick={onClick}>
+      <Icon name="gear" size={24} />
+    </Button>
   );
 }
 

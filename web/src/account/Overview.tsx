@@ -2,7 +2,7 @@ import type { ReactNode } from "react";
 
 import { Icon, type IconName } from "../icons/Icon";
 import { Progress } from "../ui/Progress";
-import { Facts } from "./Facts";
+import type { Section } from "./draft";
 import type { Account, Disk, ServiceStatus } from "./types";
 
 const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
@@ -16,70 +16,104 @@ const TILES: [string, string, IconName][] = [
   ["qbittorrent", "qBittorrent", "download-simple"],
 ];
 
+type Open = (section: Section) => void;
+
+// Клавіша сервісу заввишки 96–128 px: причина збою лежить у власному блоці, що прокручується, тож висота ряду не росте.
 function Tile({ name, icon, status, problems }: { name: string; icon: IconName; status: ServiceStatus | undefined; problems: string[] }) {
   const trouble = status !== undefined && status.state !== "ok";
+  const advice = trouble ? status.advice : null;
   return (
-    <section aria-label={name} className="glass grid min-h-24 content-start gap-1 rounded-panel p-4">
-      <div className="flex items-center gap-3">
-        <Icon name={icon} size={32} className="shrink-0 text-accent-light" />
-        <h3 className="text-xl">{name}</h3>
+    <section aria-label={name} className="ov-tile">
+      <div className="ov-tile-head">
+        <Icon name={icon} size={28} className="shrink-0 text-accent-light" />
+        <h3>{name}</h3>
       </div>
-      {status !== undefined && <strong className={`font-medium ${trouble ? "text-danger" : ""}`}>{status.label}</strong>}
-      {problems.map((text) => <p key={text} className="text-danger">{text}</p>)}
-      {trouble && status.advice !== null && <p className="text-muted">{status.advice}</p>}
-    </section>
-  );
-}
-
-function Space({ disk }: { disk: Disk | null }) {
-  return (
-    <section aria-label="Місце" className="glass grid content-start gap-3 rounded-panel p-6">
-      <h3 className="text-xl">Місце на диску</h3>
-      {disk === null ? (
-        <p>Місце невідоме</p>
-      ) : (
-        <>
-          <strong className="font-medium">{`Зайнято ${gb(disk.used_bytes)} з ${gb(disk.limit_bytes)}`}</strong>
-          <Progress label="Місце, зайняте slate" value={(disk.used_bytes / disk.limit_bytes) * 100} />
-          <small className="text-muted">{`Ліміт ${gb(disk.limit_bytes)}`}</small>
-          <small className="text-muted">{`Можна скачати ще ${gb(disk.available_bytes)}`}</small>
-          <small className="text-muted">{disk.free_bytes === null ? "Вільне місце невідоме" : `Вільно на диску ${gb(disk.free_bytes)}`}</small>
-        </>
+      {status !== undefined && <strong className={trouble ? "text-danger" : ""}>{status.label}</strong>}
+      {(problems.length > 0 || advice !== null) && (
+        // Прокрутка клавіатурою: без фокуса текст причини, що не вмістився, був би недосяжний.
+        <div className="ov-reason" tabIndex={0}>
+          {problems.map((text) => <p key={text} className="text-danger">{text}</p>)}
+          {advice !== null && <p>{advice}</p>}
+        </div>
       )}
     </section>
   );
 }
 
-// Настінний час із відповіді («2026-03-29T09:00:00+03:00» → «29.03 о 09:00»): пояс уже врахував сервер.
-function when(iso: string): string {
-  const match = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
-  return match === null ? iso : `${match[2] ?? ""}.${match[1] ?? ""} о ${match[3] ?? ""}`;
+function Head({ children }: { children: ReactNode }) {
+  return (
+    <span className="ov-head">
+      {children}
+      <Icon name="arrow-up-right" size={19} className="ov-jump" />
+    </span>
+  );
 }
 
-function Checks({ checks }: { checks: Account["next_checks"] }) {
+function Space({ disk, open }: { disk: Disk | null; open: Open }) {
+  if (disk === null) {
+    return (
+      <section aria-label="Місце" className="ov-space">
+        <button type="button" className="ov-hit" onClick={() => { open("Завантаження"); }}>
+          <Head>Місце на диску</Head>
+          <span className="ov-note">Місце невідоме</span>
+        </button>
+      </section>
+    );
+  }
+  const left = Math.max(0, disk.limit_bytes - disk.used_bytes);
+  const tight = disk.free_bytes !== null && disk.free_bytes < left;
   return (
-    <section aria-label="Наступні перевірки" className="glass grid content-start gap-3 rounded-panel p-6">
-      <h3 className="text-xl">Наступні перевірки</h3>
-      <Facts rows={[["Лист очікування", when(checks.waitlist)], ["Нові серії", when(checks.series)]]} />
+    <section aria-label="Місце" className="ov-space">
+      <button type="button" className="ov-hit" onClick={() => { open("Завантаження"); }}>
+        <Head>Можна скачати ще</Head>
+        <span className="ov-figure"><span>{comma(disk.available_bytes / 1024 ** 3)}</span>{" "}<span className="ov-unit">ГБ</span></span>
+      </button>
+      <Progress label="Місце, зайняте slate" value={(disk.used_bytes / disk.limit_bytes) * 100} className="ov-bar" />
+      <div className="ov-meta">
+        <span>{`Використано ${gb(disk.used_bytes)}`}</span>
+        <span>{`Ліміт ${gb(disk.limit_bytes)}`}</span>
+      </div>
+      {disk.free_bytes === null && <p className="ov-note">Вільне місце невідоме</p>}
+      {disk.free_bytes !== null && !tight && <p className="ov-note">{`Вільно на диску ${gb(disk.free_bytes)}`}</p>}
+      {disk.free_bytes !== null && tight && <p className="ov-note ov-warn">{`Вільно на диску ${gb(disk.free_bytes)} — менше за залишок ліміту ${gb(left)}`}</p>}
     </section>
   );
 }
 
-// Огляд кабінету: сервіси, місце, наступні перевірки. Збій сервісу видно в його плитці, решта працює.
-export function Overview({ account }: { account: Account }): ReactNode {
+// Настінний час із відповіді («2026-03-29T09:00:00+03:00» → «09:00» і «29.03»): пояс уже врахував сервер.
+function when(iso: string): { time: string; date: string | null } {
+  const match = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
+  return match === null ? { time: iso, date: null } : { time: match[3] ?? "", date: `${match[2] ?? ""}.${match[1] ?? ""}` };
+}
+
+function Check({ name, iso, open }: { name: string; iso: string; open: Open }) {
+  const { time, date } = when(iso);
   return (
-    <div className="grid gap-6">
-      <div className="grid grid-cols-2 gap-4 xl:grid-cols-4">
+    <button type="button" className="ov-hit" onClick={() => { open("Розклад"); }}>
+      <Head>{name}</Head>
+      <time dateTime={iso} className="ov-time">{time}</time>
+      {date !== null && <small className="ov-date">{date}</small>}
+    </button>
+  );
+}
+
+// Огляд кабінету: сервіси, місце, наступні перевірки. Збій сервісу видно в його клавіші, решта працює.
+// Місце й час відкривають свій розділ налаштувань.
+export function Overview({ account, open }: { account: Account; open: Open }): ReactNode {
+  return (
+    <div className="ov">
+      <div role="group" aria-label="Сервіси" className="ov-tiles">
         {TILES.map(([id, name, icon]) => (
           <Tile key={id} name={name} icon={icon} status={account.statuses.find((one) => one.id === id)}
             problems={account.problems.filter((one) => one.service.toLowerCase() === name.toLowerCase()).map((one) => one.text)} />
         ))}
       </div>
-      <div className="grid items-start gap-4 lg:grid-cols-2">
-        <Space disk={account.disk} />
-        <Checks checks={account.next_checks} />
-      </div>
-      <small className="text-muted">{`slate ${account.version}`}</small>
+      <Space disk={account.disk} open={open} />
+      <section aria-label="Наступні перевірки" className="ov-checks">
+        <Check name="Лист очікування" iso={account.next_checks.waitlist} open={open} />
+        <Check name="Нові серії" iso={account.next_checks.series} open={open} />
+      </section>
+      <small className="ov-version">{`slate ${account.version}`}</small>
     </div>
   );
 }
