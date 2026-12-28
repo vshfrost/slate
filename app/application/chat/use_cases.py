@@ -306,7 +306,14 @@ _DOWNLOAD_BUTTONS = frozenset({Action.ITEM, Action.REMOVE, Action.REMOVE_YES})
 _NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
 
 _WAIT_BUTTONS = frozenset(
-    {Action.UNWAIT, Action.WAIT_STREAM, Action.WAIT_DOWNLOAD, Action.WAIT_KEEP}
+    {
+        Action.UNWAIT,
+        Action.WAIT_STREAM,
+        Action.WAIT_DOWNLOAD,
+        Action.WAIT_KEEP,
+        Action.WAIT_FOLLOW,
+        Action.WAIT_STOP,
+    }
 )
 
 _WATCHED_BUTTONS = frozenset({Action.WATCHED, Action.NOTE, Action.LOG})

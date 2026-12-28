@@ -48,6 +48,8 @@ class WaitlistRow(Base):
     checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Чому остання перевірка не вдалася; порожньо — вдалася.
     check_error: Mapped[str] = mapped_column(Text, server_default="")
+    # Автододавання: `state`, `method`, `quality`, `others`, `error`, `refused`; NULL — ще нічого не додавали.
+    auto: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class WaitlistAddedRow(Base):

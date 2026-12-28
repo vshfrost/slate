@@ -40,6 +40,13 @@ class CheckBody(BaseModel):
     error: str | None  # чому остання перевірка не вдалася; `None` — вдалася
 
 
+class AutoBody(BaseModel):
+    method: Literal["stream", "download"]
+    quality: str  # що додано чи додається: «4K HDR10»
+    others: int  # скільки ще підхожих варіантів було
+    error: str | None  # чому не вдалося додати; `None` — вдалося
+
+
 class WaitItemBody(BaseModel):
     id: str
     title: str
@@ -49,6 +56,10 @@ class WaitItemBody(BaseModel):
     poster: str | None  # адреса постера на slate; `None` — нема
     added_at: datetime
     state: Literal["waiting", "found"]  # found — уже є роздачі, людина ще не вирішила
+    # Автододавання: `waiting` — ще нічого, `adding` — додається (стрім чи скачування триває),
+    # `better` — додано, шукаємо краще, `error` — додати не вдалося (причина в `auto.error`).
+    stage: Literal["waiting", "adding", "better", "error"]
+    auto: AutoBody | None
     version: int  # версія для правки умов
     needs_language: bool  # жодної мови запису в налаштуваннях: потрібно вибрати мову
     conditions: ConditionsView
@@ -102,6 +113,15 @@ def _item(
         poster=POSTER.format(entry.id.hex) if entry.poster else None,
         added_at=entry.added_at,
         state="found" if entry.found else "waiting",
+        stage=entry.stage,
+        auto=None
+        if entry.auto is None or entry.auto.state == "waiting"
+        else AutoBody(
+            method=entry.auto.method,
+            quality=entry.auto.quality,
+            others=entry.auto.others,
+            error=entry.auto.error or None,
+        ),
         version=entry.version,
         needs_language=needs_language(entry.conditions, languages),
         conditions=ConditionsView(

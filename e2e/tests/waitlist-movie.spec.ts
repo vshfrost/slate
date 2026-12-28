@@ -74,6 +74,12 @@ test("фільм у листі: перевірка знаходить розда
     title: `${id} 2024 1080p WEB-DL Ukr`, indexer: "Toloka", size: 8 * 1024 ** 3, seeders: 120, leechers: 3,
     categories: [{ id: 2000 }], magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
   }]);
+  // Тест про ручну пропозицію: автододавання (умови за замовчуванням) вимикаємо, інакше роздачу додасть сам slate.
+  withEntry(id, `
+        from dataclasses import replace
+        await tx.waitlist.change(replace(entry, conditions=replace(entry.conditions, auto_add=False)))
+        await tx.commit()
+`);
   // Задача перевірки лише свого запису, не чекаючи розкладу.
   withEntry(id, `
         await container.job_queue.enqueue(

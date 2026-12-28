@@ -17,12 +17,13 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, IndexUnavailable, TitleMatch
 from application.ports.messenger import Messenger
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchUnitOfWork
-from application.ports.waitlist import Offer, WaitEntry, WaitlistUnitOfWork
+from application.ports.waitlist import Auto, Offer, WaitEntry, WaitlistUnitOfWork
 from application.search import replies as search_replies
 from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
 from application.settings.profile import CurrentProfile
 from application.waitlist import replies
+from application.waitlist.auto import AutoAdd
 from application.waitlist.choice import narrow, others, ranked
 from domain.identity.ids import UserId
 from domain.jobs.cron import daily
@@ -84,7 +85,8 @@ class WaitSearch:
         author = payload.get("user_id")
         async with self.uow() as tx:
             entry = await tx.waitlist.get(entry_id)
-        if entry is None:
+        if entry is None or entry.stage == "adding":
+            # Роздачу додають: нова перевірка не потрібна, доки вона не додана.
             return
         running = await self._running(entry)
         if running is not None:
@@ -184,6 +186,7 @@ class DeliverWait:
     ids: IdGenerator
     profile: CurrentProfile
     space: SpaceLeft | None = None
+    auto: AutoAdd | None = None  # без нього лист лише пропонує
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Збій відправки в чат — повтор задачі; вдруге про ту саму перевірку не пишемо."""
@@ -225,6 +228,8 @@ class DeliverWait:
                 )
                 for language, place in places.items()
             }
+            if await self._auto_add(tx, entry, checked, record, left):
+                return
             picks = ranked(record, entry.conditions)
             chosen = next((pick for pick in picks if pick.stream), None)
             found_all = found
@@ -280,3 +285,67 @@ class DeliverWait:
                 )
             )
             await tx.commit()
+
+    async def _auto_add(
+        self,
+        tx: WaitlistUnitOfWork,
+        entry: WaitEntry,
+        checked: WaitEntry,
+        record: SearchRecord,
+        left: int | None,
+    ) -> bool:
+        """Автододавання: найкраща роздача, коли активної версії ще нема. `True` — перевірку закрито тут.
+
+        `False` — версія вже є (чи автододавання вимкнене): краща роздача лише пропонується.
+        """
+        if self.auto is None or not entry.conditions.auto_add:
+            return False
+        if entry.user_id is None:
+            return False  # без автора нікому приписати додавання
+        adding = entry.stage == "adding"
+        if not adding and await self.auto.has_version(entry):
+            return False
+        refused = set(entry.auto.refused) if entry.auto is not None else set()
+        # Місце тут не рахуємо: роздачу, що не влізла, треба помітити, а не мовчки обійти.
+        picks = [
+            pick
+            for pick in ranked(replace(record, space_left=None), entry.conditions)
+            if record.rows[pick.index].link not in refused
+        ]
+        chosen = next((pick for pick in picks if pick.stream), None) or next(
+            iter(picks), None
+        )
+        if adding or chosen is None:
+            # Ще йде додавання, поставлене раніше, чи додавати нічого: другої роздачі нема.
+            await tx.waitlist.save(checked)
+            await tx.commit()
+            return True
+        row = record.rows[chosen.index]
+        if not chosen.stream and left is not None and row.size > left:
+            text = (
+                f"Бракує місця: потрібно {search_replies.size_text(row.size)}, "
+                f"доступно {search_replies.left_text(left)}, "
+                f"бракує {search_replies.size_text(row.size - left)}"
+            )
+            if entry.auto is None or entry.auto.error != text:
+                await self.messenger.send(replies.not_added(entry, text))
+            failed = Auto(state="error", error=text, refused=tuple(refused))
+            await tx.waitlist.save(replace(checked, auto=failed))
+            await tx.commit()
+            return True
+        # Задача ставиться до коміту, під замком запису: її результат чекатиме на цей коміт.
+        started = await self.auto.start(
+            entry, record, chosen, entry.user_id, others=len(picks) - 1
+        )
+        quality = quality_of(
+            search_replies.quality_rank(row), screener=row.source == "cam"
+        )
+        await tx.waitlist.save(
+            replace(
+                checked,
+                auto=started,
+                qualities={**entry.qualities, chosen.language: quality},
+            )
+        )
+        await tx.commit()
+        return True

@@ -19,6 +19,8 @@ from application.chat.find_question import FindQuestion
 from application.chat.use_cases import ChatPerson, HandleChatClick, HandleChatMessage
 from application.download.add import DOWNLOAD_JOB, DownloadRelease
 from application.download.remove import DownloadClicks
+from application.download.space import SpaceLeft
+from application.download.watch import READY_JOB, WatchDownload
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
 from application.now.show import NowList
@@ -27,6 +29,7 @@ from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import OutgoingMessage
 from application.ports.searches import SearchRecord
 from application.ports.torrents import TorrentFile
+from application.ports.viewing import View
 from application.ports.waitlist import WaitEntry
 from application.search.check import (
     SEARCH_CHECK_JOB,
@@ -43,6 +46,8 @@ from application.series.register import RegisterSeries
 from application.settings.desk import FixedSettings, SettingsDesk
 from application.settings.schedule import ConfiguredScheduler
 from application.stream.run import STREAM_JOB, StreamRelease
+from application.waitlist.auto import AutoAdd
+from application.waitlist.auto_done import AutoDone
 from application.waitlist.check import (
     WAIT_CHECK_JOB,
     WAIT_SCAN_JOB,
@@ -53,10 +58,12 @@ from application.waitlist.check import (
 from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
 from application.waitlist.now import CheckWaitNow
+from application.works.link import LinkWork
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.search.releases import FoundRelease, other_language
 from domain.waitlist.conditions import Conditions
+from domain.works.work import WorkFacts
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -64,6 +71,7 @@ from infrastructure.library.strm import FilesystemStrmLibrary
 from infrastructure.media.jellyfin_catalog import JellyfinCatalog
 from infrastructure.media.tvmaze import TvmazeShows
 from infrastructure.media.wikidata import WikidataRuntimes
+from infrastructure.remux.ffmpeg import FfmpegFiles
 from tests.support.clock import FakeClock
 from tests.support.concurrency import TaskGroupConcurrently
 from tests.support.ids import SequentialIds
@@ -105,11 +113,16 @@ scenarios(
     "features/wait_manual.feature",
     "features/wait_changes.feature",
     "features/wait_guards.feature",
+    "features/wait_auto_add.feature",
+    "features/wait_auto_state.feature",
+    "features/wait_auto_failures.feature",
+    "features/wait_auto_legacy.feature",
 )
 
 GB = 1024**3
 KYIV = ZoneInfo("Europe/Kyiv")
 OFFER_END = ": зʼявилась роздача"
+ADDED_END = ": додано"
 POSTER = "https://image.tmdb.org/t/p/w500"
 
 
@@ -144,6 +157,9 @@ class World:
     deliveries: list[Job] = field(
         default_factory=list
     )  # виконані задачі надсилання листа
+    media: FakeMediaServer = field(default_factory=FakeMediaServer)
+    # Збирання автододавання: без нього лист лише пропонує, як до SL-187.
+    auto_wired: bool = False
 
     @property
     def desk(self) -> SettingsDesk:
@@ -264,6 +280,41 @@ class World:
             messenger=self.messenger,
             ids=self.ids,
             **chain_profile(self.desk),
+            space=self.space() if self.auto_wired else None,
+            auto=self.auto_add() if self.auto_wired else None,
+        )
+
+    @property
+    def downloads_dir(self) -> Path:
+        path = self.root / "downloads"
+        (path / "movies").mkdir(parents=True, exist_ok=True)
+        (path / "shows").mkdir(exist_ok=True)
+        return path
+
+    def space(self) -> SpaceLeft:
+        return SpaceLeft(
+            viewing=self.uow, downloads=self.downloads, **chain_profile(self.desk)
+        )
+
+    def auto_add(self) -> AutoAdd:
+        return AutoAdd(
+            viewing=self.uow,
+            downloads=self.downloads,
+            clicks=wait_clicks(
+                self.uow, self.messenger, self.queue, self.clock, self.ids
+            ),
+        )
+
+    def auto_done(self) -> AutoDone:
+        root = str(self.downloads_dir)
+        return AutoDone(
+            uow=self.uow,
+            viewing=self.uow,
+            messenger=self.messenger,
+            clock=self.clock,
+            downloads=self.downloads,
+            media_server=self.media,
+            files=FfmpegFiles(downloads_dir=root, save_path=root),
         )
 
     def wait_desk(self) -> WaitDesk:
@@ -780,6 +831,7 @@ def capped(world: World, count: int, tail: str) -> None:
 
 
 @given(parsers.parse('для "{query}" є роздачі:'))
+@when(parsers.parse('для "{query}" є роздачі:'))
 def releases(world: World, query: str, datatable: list[list[str]]) -> None:
     world.index.releases[query] = [
         FoundRelease(
@@ -1095,13 +1147,16 @@ def free_space(world: World, size: int) -> None:
     world.downloads.free = size * GB
 
 
+@given("воркер виконує замовлене з листа")
 @when("воркер виконує замовлене з листа")
 def run_ordered(portal: BlockingPortal, world: World) -> None:
     jobs = _jobs(portal, world, STREAM_JOB, DOWNLOAD_JOB)
     assert len(jobs) == 1, "замовлення нема в черзі"
     root = world.root / "strm"
     root.mkdir(exist_ok=True)
-    fulfilled = FulfilWait(uow=world.uow)
+    done = world.auto_done()
+    fulfilled = FulfilWait(uow=world.uow, done=done)
+    works = LinkWork(uow=world.uow, ids=world.ids, queue=world.queue)
     run: Callable[..., object]
     if jobs[0].kind == STREAM_JOB:
         run = StreamRelease(
@@ -1114,7 +1169,7 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             streamer=world.streamer,
             library=FilesystemStrmLibrary(str(root)),
             stream_base="http://tv.lan:8090",
-            media_server=FakeMediaServer(),
+            media_server=world.media,
             series=RegisterSeries(
                 uow=world.uow,
                 catalog=world.catalog,
@@ -1122,6 +1177,8 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
                 settings=FixedSettings(),
             ),
             fulfilled=fulfilled,
+            failed=done.failed,
+            works=works,
         ).execute
     else:
         run = DownloadRelease(
@@ -1135,6 +1192,8 @@ def run_ordered(portal: BlockingPortal, world: World) -> None:
             downloads=world.downloads,
             **limit_profile(),
             fulfilled=fulfilled,
+            failed=done.failed,
+            works=works,
         ).execute
     portal.call(run, jobs[0].payload)
 
@@ -1316,6 +1375,7 @@ def set_conditions(
     portal.call(save)
 
 
+@given(parsers.re(r"людина змінює умови твору (?P<number>\d+): (?P<spec>.+)$"))
 @when(parsers.re(r"людина змінює умови твору (?P<number>\d+): (?P<spec>.+)$"))
 def change_conditions(
     portal: BlockingPortal, world: World, number: str, spec: str
@@ -1458,3 +1518,157 @@ def still_waiting(portal: BlockingPortal, world: World, number: int) -> None:
 @given("Prowlarr для листа знову відповідає")
 def index_up(world: World) -> None:
     world.index.down = False
+
+
+# --- автододавання (SL-187) ---
+
+
+def _added(world: World) -> list[OutgoingMessage]:
+    return [m for m in world.messenger.sent if m.title.endswith(ADDED_END)]
+
+
+@given("автододавання листа підключено")
+def auto_wired(world: World) -> None:
+    world.auto_wired = True
+
+
+@given(parsers.parse("людина вже додала версію твору {number:d}"))
+@when(parsers.parse("людина вже додала версію твору {number:d}"))
+def human_version(portal: BlockingPortal, world: World, number: int) -> None:
+    """Стрім, який людина поставила сама: запис журналу, привʼязаний до твору."""
+    work = world.works[number]
+    author = _entry_of(portal, world, number).user_id
+    assert author is not None
+
+    async def add() -> None:
+        facts = WorkFacts(
+            kind=work.kind,
+            title=work.details.ua,
+            other_title=work.details.en,
+            year=work.details.year,
+            tmdb_id=number,
+        )
+        work_id = await LinkWork(
+            uow=world.uow, ids=world.ids, queue=world.queue
+        ).execute(facts)
+        async with world.uow() as tx:
+            await tx.viewing.add_view(
+                View(
+                    id=world.ids.new(),
+                    user_id=author,
+                    title="Дюна / Dune · 2021 · 720p",
+                    quality="720p",
+                    tracker="Toloka",
+                    info_hash=info_hash_of("manual"),
+                    watched_at=world.clock.now(),
+                    work_id=work_id,
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@then(parsers.parse('запис твору {number:d} має стан "{stage}"'))
+def stage_is(portal: BlockingPortal, world: World, number: int, stage: str) -> None:
+    assert _entry_of(portal, world, number).stage == stage
+
+
+@then(parsers.parse('запис твору {number:d} додається способом "{method}"'))
+def adding_method(
+    portal: BlockingPortal, world: World, number: int, method: str
+) -> None:
+    auto = _entry_of(portal, world, number).auto
+    assert auto is not None
+    assert auto.method == method
+
+
+@then(parsers.parse('помилка запису твору {number:d} містить "{fragment}"'))
+def auto_error(
+    portal: BlockingPortal, world: World, number: int, fragment: str
+) -> None:
+    auto = _entry_of(portal, world, number).auto
+    assert auto is not None
+    assert fragment in auto.error, auto
+
+
+@then(parsers.parse("повідомлень про додане {count:d}"))
+def added_count(world: World, count: int) -> None:
+    assert len(_added(world)) == count
+
+
+@then(parsers.parse('текст доданого містить "{fragment}"'))
+def added_text(world: World, fragment: str) -> None:
+    assert fragment in _added(world)[-1].text
+
+
+@then(parsers.re(r"кнопки доданого: (?P<labels>.+)$"))
+def added_buttons(world: World, labels: str) -> None:
+    assert _labels(_added(world)[-1]) == _quoted(labels)
+
+
+@then("у теці .strm листа нічого нема")
+def strm_empty(world: World) -> None:
+    assert not list((world.root / "strm").rglob("*.strm"))
+
+
+@then("з листа нічого не скачується")
+def nothing_downloaded(world: World) -> None:
+    assert world.downloads.added == []
+
+
+@given("медіасервер листа не відповідає")
+def media_down(world: World) -> None:
+    world.media.down = True
+
+
+@given("медіасервер листа знову відповідає")
+def media_up(world: World) -> None:
+    world.media.down = False
+
+
+@when(parsers.parse('скачування завершується з файлом "{path}"'))
+@given(parsers.parse('скачування завершується з файлом "{path}"'))
+def download_done(world: World, path: str) -> None:
+    ((info_hash, torrent),) = world.downloads.items.items()
+    file = world.downloads_dir / path
+    file.parent.mkdir(parents=True, exist_ok=True)
+    file.write_bytes(b"video")
+    world.downloads.files[info_hash] = [file]
+    world.downloads.put(
+        info_hash,
+        name=torrent.name,
+        progress=1.0,
+        size=10 * GB,
+        content_path=str(file),
+    )
+
+
+@when("воркер перевіряє скачування")
+def watch_download(portal: BlockingPortal, world: World) -> None:
+    world.clock.advance(timedelta(minutes=1))
+    jobs = _jobs(portal, world, READY_JOB)
+    assert jobs, "перевірки скачування нема в черзі"
+    watch = WatchDownload(
+        downloads=world.downloads,
+        messenger=world.messenger,
+        queue=world.queue,
+        clock=world.clock,
+        media_server=world.media,
+        viewing=world.uow,
+        activation=world.auto_done(),
+    )
+    for job in jobs:
+        portal.call(watch.execute, job.payload)
+
+
+@then("торент скачування прибрано разом з файлами")
+def download_removed(world: World) -> None:
+    assert [with_files for _, with_files in world.downloads.removed] == [True]
+    assert world.downloads.items == {}
+
+
+@then("торент скачування не чіпали")
+def download_untouched(world: World) -> None:
+    assert world.downloads.removed == []
+    assert len(world.downloads.items) == 1
