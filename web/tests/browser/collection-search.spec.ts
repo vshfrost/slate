@@ -104,7 +104,7 @@ test.describe("пошук у колекції", () => {
     await closePanel(page);
     await expect(waitGroup(page)).toBeVisible();
     await expect(waitGroup(page).getByRole("heading", { name: "Лист очікування · 1" })).toBeVisible();
-    await expect(waitGroup(page).getByRole("link", { name: /Дюна: Частина третя/ })).toHaveAttribute("href", "/wait");
+    await expect(waitGroup(page).getByRole("link", { name: /Дюна: Частина третя/ })).toHaveAttribute("href", "/wait?entry=w1");
     await expect(waitGroup(page).getByRole("img", { name: "Ще чекаємо" })).toBeVisible();
     await expect(wallLinks(page)).toHaveCount(2);
   });
