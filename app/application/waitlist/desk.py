@@ -9,9 +9,12 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
+from application.ports.clock import Clock
+from application.ports.job_queue import JobQueue
 from application.ports.media import CatalogUnavailable
 from application.ports.posters import Posters, PosterUnavailable
-from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
+from application.ports.searches import SearchUnitOfWork
+from application.ports.waitlist import CheckState, WaitEntry, WaitlistUnitOfWork
 from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from application.waitlist.add import AddToWaitlist, Proposal
@@ -48,11 +51,18 @@ class WaitDesk:
     listing: WaitList
     posters: Posters
     settings: CurrentSettings
+    searches: Callable[[], SearchUnitOfWork] | None = None
+    queue: JobQueue | None = None
+    clock: Clock | None = None
 
     async def items(self) -> list[WaitEntry]:
         """Усі записи зі станом (`WaitEntry.found`), також ті, для яких уже щось знайдено: найдавніші першими."""
         async with self.uow() as tx:
             return await tx.waitlist.all()
+
+    async def check_states(self, entries: list[WaitEntry]) -> dict[UUID, CheckState]:
+        """Стан перевірки кожного запису: чи йде, хід, час останньої й причина невдачі."""
+        raise NotImplementedError
 
     async def languages(self) -> tuple[str, ...]:
         """Мови з налаштувань у їхньому порядку: лише з них запис вибирає мови."""
