@@ -49,4 +49,5 @@ createServer((req, res) => {
     }
     return send(res, 404, {});
   });
-}).listen(port, "0.0.0.0", () => console.log(`fake tvmaze on :${port}`));
+// Простій не закриває з'єднання (типово ~6 с): інакше клієнт бере його саме тоді, коли фейк рве, — «other side closed».
+}).listen(port, "0.0.0.0", () => console.log(`fake tvmaze on :${port}`)).keepAliveTimeout = 0;
