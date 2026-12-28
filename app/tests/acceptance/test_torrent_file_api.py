@@ -92,6 +92,12 @@ def no_trackers(reply: Reply) -> None:
     assert TRACKER not in reply.response.text
 
 
+@then(parsers.parse('відповідь має поля "{first}", "{second}" і "{third}"'))
+def has_fields(reply: Reply, first: str, second: str, third: str) -> None:
+    body = reply.response.json()
+    assert (body[first], body[second], body[third]) == (None, None, False)
+
+
 @then(parsers.parse('стан файлу за GET дає етап "{stage}"'))
 def state(client: TestClient, reply: Reply, stage: str) -> None:
     assert client.get(f"/torrent-files/{reply.id}").json()["stage"] == stage

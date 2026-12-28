@@ -90,4 +90,5 @@ createServer((req, res) => {
     const answer = answers.get(query) ?? { releases: [] };
     return answer.status ? send(res, answer.status, {}) : send(res, 200, answer.releases);
   });
-}).listen(port, "0.0.0.0", () => console.log(`fake prowlarr on :${port}`));
+// Простій не закриває з'єднання (типово ~6 с): інакше клієнт бере його саме тоді, коли фейк рве, — «other side closed».
+}).listen(port, "0.0.0.0", () => console.log(`fake prowlarr on :${port}`)).keepAliveTimeout = 0;

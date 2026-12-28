@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 
-const ADDRESSES = ["/", "/title/42", "/search/abc-1", "/wait", "/account"];
+const ADDRESSES = ["/", "/title/42", "/search/abc-1", "/add", "/wait", "/account"];
 
 for (const path of ADDRESSES) {
   test(`борда відкривається без входу на ${path}`, async ({ request }) => {

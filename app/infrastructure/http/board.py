@@ -1,4 +1,4 @@
-"""Віддача зібраної борди (web/): сторінка на п'яти адресах і статичні файли.
+"""Віддача зібраної борди (web/): сторінка на шести адресах і статичні файли.
 
 Борда — односторінковий застосунок: оновлення сторінки на `/title/<id>` має отримати той самий `index.html`.
 Тому адреси борди перелічено явно, а не «все невідоме → index.html»: невідомий шлях лишається 404 у єдиному
@@ -24,7 +24,14 @@ def board_router(directory: Path) -> APIRouter:
     def page() -> FileResponse:
         return FileResponse(root / "index.html", headers={"Cache-Control": _REVALIDATE})
 
-    for path in ("/", "/wait", "/account", "/title/{title_id}", "/search/{search_id}"):
+    for path in (
+        "/",
+        "/add",
+        "/wait",
+        "/account",
+        "/title/{title_id}",
+        "/search/{search_id}",
+    ):
         router.add_api_route(path, page, methods=["GET", "HEAD"])
 
     def static(folder: str) -> Callable[[str], Response]:

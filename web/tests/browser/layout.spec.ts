@@ -21,6 +21,7 @@ const ADDRESSES: [string, (page: Page) => Promise<unknown>][] = [
   ["/search/abc", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
   ["/account", (page) => mockGet(page, "/board/account", NOT_FOUND)],
+  ["/add", () => Promise.resolve()],
 ];
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });

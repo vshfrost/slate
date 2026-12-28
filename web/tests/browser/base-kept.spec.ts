@@ -116,7 +116,7 @@ test.describe("вікно пошуку й назви кнопок", () => {
   test("усі кнопки без видимого тексту мають назву", async ({ page }) => {
     await mockWall(page, items(2));
     await page.goto("/");
-    await menu(page).getByRole("button", { name: "Додати роздачу" }).click();
+    await menu(page).getByRole("link", { name: "Додати роздачу" }).click();
     const unnamed = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("button, a[href]")]
         .filter((node) => node.textContent.trim() === "" && !node.getAttribute("aria-label") && !node.getAttribute("aria-labelledby") && !node.querySelector("img[alt]:not([alt=''])"))

@@ -34,6 +34,7 @@ class SqlAlchemyDotRepository:
                 original_type=row.original_type,
                 dotted_sha=row.dotted_sha,
                 dotted_tag=row.dotted_tag,
+                image=row.image,
             )
             for row in rows
         ]
@@ -47,11 +48,15 @@ class SqlAlchemyDotRepository:
         }
         await self._session.execute(
             insert(PosterDotRow)
-            .values(item_id=record.item_id, **values)
-            .on_conflict_do_update(index_elements=[PosterDotRow.item_id], set_=values)
+            .values(item_id=record.item_id, image=record.image, **values)
+            .on_conflict_do_update(
+                index_elements=[PosterDotRow.item_id, PosterDotRow.image], set_=values
+            )
         )
 
-    async def delete(self, item_id: str) -> None:
+    async def delete(self, item_id: str, image: str = "Primary") -> None:
         await self._session.execute(
-            delete(PosterDotRow).where(PosterDotRow.item_id == item_id)
+            delete(PosterDotRow).where(
+                PosterDotRow.item_id == item_id, PosterDotRow.image == image
+            )
         )

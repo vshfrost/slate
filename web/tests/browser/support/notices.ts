@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import type { Answer, Notice } from "../../../src/notices/api";
 import { BELL } from "./test";
+import { mockPosters } from "./wall";
 
 export const notice = (patch: Partial<Notice> = {}): Notice => ({
   id: "n1",
@@ -28,6 +29,7 @@ type Server = {
 
 // Сервер сповіщень у пам'яті: читання, «прочитано» й «прибрати» міняють його стан, як справжній. Викликати до `goto`.
 export async function mockNotices(page: Page, initial: Notice[]): Promise<Server> {
+  await mockPosters(page);
   const server: Server = { items: initial, writes: [], reads: 0, answer: { status: "done", text: "Ще чекаємо (на борді)" } };
   await page.route(
     (url) => url.pathname === BELL || url.pathname.startsWith(`${BELL}/`),

@@ -41,4 +41,5 @@ createServer((req, res) => {
     const bindings = found?.runtime ? [{ d: { type: "literal", value: String(found.runtime) } }] : [];
     return send(res, 200, { results: { bindings } });
   });
-}).listen(port, "0.0.0.0", () => console.log(`fake wikidata on :${port}`));
+// Простій не закриває з'єднання (типово ~6 с): інакше клієнт бере його саме тоді, коли фейк рве, — «other side closed».
+}).listen(port, "0.0.0.0", () => console.log(`fake wikidata on :${port}`)).keepAliveTimeout = 0;

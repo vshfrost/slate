@@ -9,11 +9,12 @@ from infrastructure.db.base import Base
 
 
 class PosterDotRow(Base):
-    """Предмет Jellyfin, чий постер slate замінив постером із крапкою; `original` вертається байт у байт."""
+    """Картинка предмета Jellyfin, яку slate замінив картинкою з крапкою; `original` вертається байт у байт."""
 
     __tablename__ = "poster_dots"
 
     item_id: Mapped[str] = mapped_column(Text, primary_key=True)
+    image: Mapped[str] = mapped_column(String(16), primary_key=True, default="Primary")
     original: Mapped[bytes] = mapped_column(LargeBinary)
     original_type: Mapped[str] = mapped_column(String(64))
     dotted_sha: Mapped[str] = mapped_column(String(64))

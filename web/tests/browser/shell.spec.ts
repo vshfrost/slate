@@ -6,7 +6,7 @@ import { mockWall } from "./support/wall";
 const MENU = [
   ["button", "Пошук"],
   ["link", "Головна"],
-  ["button", "Додати роздачу"],
+  ["link", "Додати роздачу"],
   ["link", "Лист очікування"],
   ["button", "Сповіщення"],
   ["link", "Кабінет"],
@@ -21,6 +21,7 @@ const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
   ["/account", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
+  ["/add", "Додати роздачу", () => Promise.resolve()],
 ];
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });

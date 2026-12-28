@@ -1,4 +1,4 @@
-"""Jellyfin: постери предметів для крапки «нове» (docs/web-board/README.md#крапка-в-jellyfin, docs/stream.md)."""
+"""Jellyfin: картинки предметів і серії серіалів для крапки «нове» (docs/web-board/README.md#крапка-в-jellyfin, docs/stream.md)."""
 
 import asyncio
 import base64
@@ -11,13 +11,14 @@ from http import HTTPStatus
 from typing import Any
 from urllib.parse import urlencode
 
-from application.ports.dots import Poster
+from application.ports.dots import PRIMARY, Poster
 from application.ports.library import MediaServerUnavailable
 from infrastructure.media.http import MAX_BODY, RequestFailed, get_json
 
 logger = logging.getLogger(__name__)
 
 _CHUNK = 50  # скільки id в одному запиті: адреса не має розростатися
+_PAGE = 500  # серій у одній відповіді
 
 
 class JellyfinImages:
@@ -26,14 +27,23 @@ class JellyfinImages:
         self._api_key = api_key
         self._timeout = timeout
 
-    async def tags(self, item_ids: Collection[str]) -> dict[str, str | None]:
-        return await self._call(self._tags, sorted(item_ids))
+    async def tags(
+        self, item_ids: Collection[str], image: str = PRIMARY
+    ) -> dict[str, str | None]:
+        return await self._call(self._tags, sorted(item_ids), image)
 
-    async def read(self, item_id: str) -> Poster | None:
-        return await self._call(self._read, item_id)
+    async def read(self, item_id: str, image: str = PRIMARY) -> Poster | None:
+        return await self._call(self._read, item_id, image)
 
-    async def write(self, item_id: str, data: bytes, content_type: str) -> str:
-        return await self._call(self._write, item_id, data, content_type)
+    async def write(
+        self, item_id: str, data: bytes, content_type: str, image: str = PRIMARY
+    ) -> str:
+        return await self._call(self._write, item_id, data, content_type, image)
+
+    async def episodes_of(
+        self, series_id: str, paths: Collection[str]
+    ) -> dict[str, str]:
+        return await self._call(self._episodes_of, series_id, sorted(paths))
 
     async def playing(self) -> set[str]:
         return await self._call(self._playing)
@@ -59,20 +69,20 @@ class JellyfinImages:
             timeout=self._timeout,
         )
 
-    def _tags(self, item_ids: list[str]) -> dict[str, str | None]:
+    def _tags(self, item_ids: list[str], image: str) -> dict[str, str | None]:
         found: dict[str, str | None] = {}
         for start in range(0, len(item_ids), _CHUNK):
             query = urlencode({"Ids": ",".join(item_ids[start : start + _CHUNK])})
             for item in self._get(f"/Items?{query}").get("Items") or []:
-                found[str(item["Id"])] = (item.get("ImageTags") or {}).get("Primary")
+                found[str(item["Id"])] = (item.get("ImageTags") or {}).get(image)
         return found
 
-    def _read(self, item_id: str) -> Poster | None:
-        tag = self._tags([item_id]).get(item_id)
+    def _read(self, item_id: str, image: str) -> Poster | None:
+        tag = self._tags([item_id], image).get(item_id)
         if tag is None:
             return None
         request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
-            f"{self._base_url}/Items/{item_id}/Images/Primary",
+            f"{self._base_url}/Items/{item_id}/Images/{image}",
             headers=self._headers(),
         )
         try:
@@ -91,9 +101,9 @@ class JellyfinImages:
             reason = type(error).__name__
         raise _unavailable(reason)
 
-    def _write(self, item_id: str, data: bytes, content_type: str) -> str:
+    def _write(self, item_id: str, data: bytes, content_type: str, image: str) -> str:
         request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
-            f"{self._base_url}/Items/{item_id}/Images/Primary",
+            f"{self._base_url}/Items/{item_id}/Images/{image}",
             data=base64.b64encode(data),
             headers={**self._headers(), "Content-Type": content_type},
             method="POST",
@@ -107,10 +117,37 @@ class JellyfinImages:
             raise _unavailable(reason) from None
         except (OSError, http.client.HTTPException) as error:
             raise _unavailable(type(error).__name__) from None
-        tag = self._tags([item_id]).get(item_id)
+        tag = self._tags([item_id], image).get(item_id)
         if tag is None:
-            raise _unavailable("постер не записався")
+            raise _unavailable("картинка не записалась")
         return tag
+
+    def _episodes_of(self, series_id: str, paths: list[str]) -> dict[str, str]:
+        wanted = {path.replace("\\", "/"): path for path in paths}
+        found: dict[str, str] = {}
+        start = 0
+        while True:
+            query = urlencode(
+                {
+                    "ParentId": series_id,
+                    "Recursive": "true",
+                    "IncludeItemTypes": "Episode",
+                    "Fields": "Path",
+                    "StartIndex": start,
+                    "Limit": _PAGE,
+                    "EnableTotalRecordCount": "false",
+                }
+            )
+            page = self._get(f"/Items?{query}").get("Items") or []
+            for item in page:
+                # Шлях серії в Jellyfin — шлях її `.strm` у теці бібліотеки: ключ іде його кінцем.
+                where = str(item.get("Path") or "").replace("\\", "/")
+                for key, path in wanted.items():
+                    if where == key or where.endswith("/" + key):
+                        found[path] = str(item["Id"])
+            start += len(page)
+            if len(page) < _PAGE:
+                return found
 
     def _playing(self) -> set[str]:
         sessions = self._get("/Sessions")
