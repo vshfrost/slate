@@ -1,5 +1,8 @@
+import { useState } from "react";
+
+import { Button } from "../ui/Button";
 import * as fmt from "./format";
-import type { TitleCard } from "./types";
+import type { PlayGroup, PlayView, TitleCard } from "./types";
 
 const NOTES = {
   outside: "Додано поза slate: історії додавань нема.",
@@ -8,11 +11,34 @@ const NOTES = {
   found: "Знайдено з листа очікування: поки не додано.",
 } as const;
 
-// Коли, хто, звідки й яким способом додав тайтл; додане поза slate чи лише переглянуте каже про це.
+const versionName = (group: PlayGroup): string => (group.version === null ? "Версія невідома" : `${group.version.name} · ${group.version.quality}`);
+
+const keyOf = (group: PlayGroup): string => group.version?.hash ?? "unknown";
+
+const viewLine = (view: PlayView): string => {
+  const when = fmt.moment(view.at);
+  if (view.season === null) return when;
+  return `${when} · сезон ${String(view.season)}${view.episode === null ? "" : `, серія ${String(view.episode)}`}`;
+};
+
+// Коли, хто, звідки й яким способом додав тайтл; перегляди за версіями. Додане поза slate чи лише переглянуте каже про це.
 export function HistoryTab({ card }: { card: TitleCard }) {
+  return (
+    <div className="grid gap-6">
+      <section aria-label="Додавання">
+        <Additions card={card} />
+      </section>
+      <section aria-label="Перегляди" className="grid gap-3">
+        <Views groups={card.plays} />
+      </section>
+    </div>
+  );
+}
+
+function Additions({ card }: { card: TitleCard }) {
   if (card.history.length === 0) return <p>{NOTES[card.origin]}</p>;
   return (
-    <table className="w-full text-left">
+    <table aria-label="Додавання" className="w-full text-left">
       <thead className="text-muted">
         <tr>
           <th scope="col" className="py-2 font-[450]">Дата</th>
@@ -32,5 +58,32 @@ export function HistoryTab({ card }: { card: TitleCard }) {
         ))}
       </tbody>
     </table>
+  );
+}
+
+// Перемикач лише вибирає, чиї перегляди показати: версію на телевізорі він не міняє й нічого не шле.
+function Views({ groups }: { groups: PlayGroup[] }) {
+  // Вибір тримає ключ версії, а не місце: список оновлюється, поки людина дивиться.
+  const [picked, setPicked] = useState<string | null>(null);
+  const group = groups.find((item) => keyOf(item) === picked) ?? groups[0];
+  if (group === undefined) return <p>Переглядів ще не було</p>;
+  return (
+    <>
+      <div role="group" aria-label="Версія перегляду" className="flex flex-wrap gap-2">
+        {groups.map((item) => (
+          <Button key={keyOf(item)} variant={item === group ? "primary" : "secondary"} aria-pressed={item === group} onClick={() => { setPicked(keyOf(item)); }}>
+            {versionName(item)}
+          </Button>
+        ))}
+      </div>
+      {group.version !== null && (
+        <p className="text-muted">{group.version.replaced ? "Замінена: на телевізорі її нема" : "Зараз на телевізорі"}</p>
+      )}
+      <ul aria-label="Перегляди" className="grid gap-1">
+        {group.views.map((view, index) => (
+          <li key={index}><time dateTime={view.at}>{viewLine(view)}</time></li>
+        ))}
+      </ul>
+    </>
   );
 }

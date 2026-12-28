@@ -86,7 +86,7 @@ test.describe("вкладки", () => {
     await page.keyboard.press("ArrowRight");
     await expect(tab(page, "Файл")).toBeFocused();
     await expect(tab(page, "Файл")).toHaveAttribute("aria-selected", "true");
-    await expect(panel(page, "Файл").getByText("Трекер", { exact: true })).toBeVisible();
+    await expect(panel(page, "Файл").getByText("Якість", { exact: true })).toBeVisible();
   });
 
   test("стрілка ліворуч з першої йде на останню, Home і End — на краї", async ({ page }) => {
@@ -121,7 +121,7 @@ test.describe("значок, смуга прогресу й заглушка", (
   });
 
   test("смуга прогресу має назву, значення й межі", async ({ page }) => {
-    await openTitle(page, cardOf({ releases: [full({ download: { percent: 37, speed: 0, eta: null, remux: null } })] }));
+    await openTitle(page, cardOf({ releases: [full({ download: { percent: 37, speed: 0, eta: null, remux: null, problem: null } })] }));
     const bar = page.getByRole("progressbar", { name: "Скачування" });
     await expect(bar).toHaveAttribute("aria-valuenow", "37");
     await expect(bar).toHaveAttribute("aria-valuemin", "0");

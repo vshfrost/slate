@@ -1,11 +1,14 @@
 import { useState } from "react";
 
+import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
 import { Window } from "../ui/Window";
 import { removeRelease, type RemoveMode } from "./removeApi";
 import type { Release } from "./types";
 
 type Pending = { hash: string; name: string; mode: RemoveMode };
+
+const CHOICE: Record<RemoveMode, string> = { stream: "Прибрати стрім", torrent: "Прибрати лише торент", files: "Видалити з файлами" };
 
 const QUESTION: Record<RemoveMode, { title: string; text: (name: string) => string }> = {
   stream: {
@@ -22,13 +25,15 @@ const QUESTION: Record<RemoveMode, { title: string; text: (name: string) => stri
   },
 };
 
-// Прибрати стрім чи скачане вибраної роздачі: кожна дія — після підтвердження.
-export function ReleaseActions({ release, reload }: { release: Release; reload: () => void }) {
+// Кошик активної роздачі: вибір дії, далі окреме підтвердження кожної.
+export function RemoveActions({ release, reload }: { release: Release; reload: () => void }) {
+  const [choosing, setChoosing] = useState(false);
   const [pending, setPending] = useState<Pending | null>(null);
   const [queued, setQueued] = useState<{ hash: string; mode: RemoveMode } | null>(null);
   const [problem, setProblem] = useState<{ hash: string; text: string } | null>(null);
 
   const ask = (mode: RemoveMode) => {
+    setChoosing(false);
     setPending({ hash: release.hash, name: release.name, mode });
   };
   const confirm = async () => {
@@ -45,21 +50,30 @@ export function ReleaseActions({ release, reload }: { release: Release; reload: 
 
   const stream = release.streaming;
   const download = release.download !== null;
-  // «Прибираємо…» лише поки вибране ще на місці: далі це каже сама картка.
+  // «Прибираємо…» лише поки роздача ще на місці: далі це каже сама картка.
   const busy = queued !== null && queued.hash === release.hash && (queued.mode === "stream" ? stream : download);
+  const modes: RemoveMode[] = [...(stream ? (["stream"] as const) : []), ...(download ? (["torrent", "files"] as const) : [])];
 
   return (
-    <div className="mt-4 grid gap-3">
-      {(stream || download) && (
-        <div role="group" aria-label="Дії з роздачею" className="flex flex-wrap gap-2">
-          {stream && <Button variant="danger" onClick={() => { ask("stream"); }}>Прибрати</Button>}
-          {download && <Button variant="danger" onClick={() => { ask("files"); }}>Видалити з файлами</Button>}
-          {download && <Button onClick={() => { ask("torrent"); }}>Лише торент</Button>}
-        </div>
+    <>
+      {modes.length > 0 && (
+        <Button variant="danger" aria-label="Видалити роздачу" title="Видалити роздачу" className="!px-0 w-11" onClick={() => { setChoosing(true); }}>
+          <Icon name="trash" size={21} />
+        </Button>
       )}
-      {release.kept && !download && <p className="text-muted">Файли лишились у Jellyfin.</p>}
-      {busy && <p role="status" className="text-muted">Прибираємо…</p>}
-      {problem !== null && problem.hash === release.hash && <p role="alert" className="text-danger">{problem.text}</p>}
+      {release.kept && !download && <p className="basis-full text-muted">Файли лишились у Jellyfin.</p>}
+      {busy && <p role="status" className="basis-full text-muted">Прибираємо…</p>}
+      {problem !== null && problem.hash === release.hash && <p role="alert" className="basis-full text-danger">{problem.text}</p>}
+      {choosing && (
+        <Window title="Що прибрати?" onClose={() => { setChoosing(false); }}>
+          <div className="grid gap-2">
+            {modes.map((mode) => (
+              <Button key={mode} variant={mode === "files" ? "danger" : "secondary"} onClick={() => { ask(mode); }}>{CHOICE[mode]}</Button>
+            ))}
+            <Button variant="ghost" onClick={() => { setChoosing(false); }}>Скасувати</Button>
+          </div>
+        </Window>
+      )}
       {pending !== null && (
         <Window title={QUESTION[pending.mode].title} onClose={() => { setPending(null); }}>
           <p>{QUESTION[pending.mode].text(pending.name)}</p>
@@ -69,6 +83,6 @@ export function ReleaseActions({ release, reload }: { release: Release; reload: 
           </div>
         </Window>
       )}
-    </div>
+    </>
   );
 }

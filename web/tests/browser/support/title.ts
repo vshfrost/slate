@@ -81,6 +81,12 @@ export const cardOf = (patch: Partial<TitleCard> = {}): TitleCard => ({
   last_played: null,
   note: { text: "", revision: 0 },
   info_url: "https://www.themoviedb.org/movie/438631?language=uk-UA",
+  kind: "movie",
+  overview: "Юний Пол Атрід їде на пустельну планету Арракіс.",
+  genres: ["Science Fiction", "Adventure"],
+  runtime_min: 155,
+  seasons: null,
+  plays: [],
   ...patch,
 });
 

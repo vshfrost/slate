@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
 
 import { loadSection } from "../api";
+import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
 import { Window } from "../ui/Window";
 import type { Play, Release, TitleCard } from "./types";
@@ -15,31 +16,23 @@ const BLOCKED = {
 const CHECK_FAILED = "Не вдалося перевірити Jellyfin";
 
 // Зовнішні посилання: завжди нова вкладка, без доступу до цієї.
-const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
+export const NEW_TAB = { target: "_blank", rel: "noopener noreferrer" } as const;
 
-// «Інформація» (TMDB) і «Відтворити» (Jellyfin) вибраної роздачі. Jellyfin питаємо наперед, а не по кліку:
+// «Відтворити» (Jellyfin) активної роздачі. Jellyfin питаємо наперед, а не по кліку:
 // перехід у нову вкладку після очікування відповіді браузер вважав би небажаним вікном.
 export function PlayActions({ card, release }: { card: TitleCard; release: Release | undefined }) {
-  const loading = release?.download != null && release.download.percent < 100;
-  return (
-    <div className="mt-6">
-      <div className="flex flex-wrap gap-2">
-        <a className="btn" href={card.info_url} {...NEW_TAB}>Інформація</a>
-        {/* Лише знайдене з листа на телевізор ще не додавали: відтворювати нема чого.
-            key: картка сама оновлюється — інша роздача, докачана чи зникла з телевізора питається з чистого стану. */}
-        {card.origin !== "found" && (
-          <PlayButton key={`${release?.id ?? ""}:${String(card.available)}:${String(loading)}`} card={card} releaseId={release?.id} />
-        )}
-      </div>
-    </div>
-  );
+  // Без роздачі відтворювати нічого: історичний тайтл і знайдене з листа ще не на телевізорі.
+  if (release === undefined) return null;
+  const loading = release.download != null && release.download.percent < 100;
+  // key: картка сама оновлюється — інша роздача, докачана чи зникла з телевізора питається з чистого стану.
+  return <PlayButton key={`${release.id}:${String(card.available)}:${String(loading)}`} card={card} releaseId={release.id} />;
 }
 
-function PlayButton({ card, releaseId }: { card: TitleCard; releaseId: string | undefined }) {
+function PlayButton({ card, releaseId }: { card: TitleCard; releaseId: string }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   const [asking, setAsking] = useState(false);
   const hint = useId();
-  const asked = card.available && releaseId !== undefined;
+  const asked = card.available;
 
   useEffect(() => {
     if (!asked) return;
@@ -58,7 +51,7 @@ function PlayButton({ card, releaseId }: { card: TitleCard; releaseId: string | 
     return (
       <>
         <a
-          className="btn btn-primary"
+          className="btn btn-primary gap-2"
           href={url}
           {...NEW_TAB}
           onClick={(event) => {
@@ -68,7 +61,7 @@ function PlayButton({ card, releaseId }: { card: TitleCard; releaseId: string | 
             setAsking(true);
           }}
         >
-          Відтворити
+          <span className="inline-flex items-center gap-2"><Icon name="play" size={17} />Відтворити</span>
         </a>
         {asking && <TranscodeWindow play={play} url={url} onClose={() => { setAsking(false); }} />}
       </>
@@ -80,7 +73,9 @@ function PlayButton({ card, releaseId }: { card: TitleCard; releaseId: string | 
   const why = !card.available ? absent : play !== null && play.state !== "ready" ? BLOCKED[play.state] : state.kind === "error" ? CHECK_FAILED : null;
   return (
     <>
-      <Button variant="primary" disabled aria-describedby={why === null ? undefined : hint}>Відтворити</Button>
+      <Button variant="primary" disabled aria-describedby={why === null ? undefined : hint}>
+        <span className="inline-flex items-center gap-2"><Icon name="play" size={17} />Відтворити</span>
+      </Button>
       {why !== null && <small id={hint} className="basis-full text-muted">{why}</small>}
     </>
   );
