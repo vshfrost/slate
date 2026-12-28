@@ -2,7 +2,7 @@ import tailwindcss from "@tailwindcss/vite";
 import react from "@vitejs/plugin-react";
 import { defineConfig } from "vitest/config";
 
-// У тестах Tailwind не потрібен, а тести темі читають styles.css як текст (?raw) — без обробки плагіном.
+// У тестах Tailwind не потрібен, а тести теми читають усі файли стилів як текст (?raw) — без обробки плагіном.
 export default defineConfig(({ mode }) => ({
   plugins: [react(), ...(mode === "test" ? [] : [tailwindcss()])],
   server: {
@@ -13,7 +13,7 @@ export default defineConfig(({ mode }) => ({
     // Лише *.test.*: файли Playwright (tests/browser/*.spec.ts) Vitest не запускає.
     include: ["tests/**/*.test.{ts,tsx}"],
     globals: true,
-    // styles.css читається тестами як текст (?raw), тож vitest не має його обнуляти.
-    css: { include: [/styles\.css/] },
+    // Файли стилів читаються тестами як текст (?raw), тож vitest не має їх обнуляти.
+    css: { include: [/\.css/] },
   },
 }));

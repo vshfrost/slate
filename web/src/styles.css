@@ -40,6 +40,13 @@
   --key: clamp(35px, 12vw, 52px);
   --gap: clamp(3px, 1vw, 8px);
   --edge: clamp(7px, 2vw, 20px);
+  /* Скло клавіші, кнопки, поля й перемикача: одне на всіх (меню, макет docs/web-board). */
+  --lens: blur(16px) saturate(162%) brightness(.83);
+  --rim: inset 0 1px 1px #ffffff50, inset 1px 0 1px #ffffff18, inset -1px 0 1px #ffffff20, inset 0 -1px 2px #ffffff24, inset 0 0 6px #ffffff0f, 0 0 0 1px #080710b0, 0 4px 12px #08061142;
+  --glass-fill: #35343f45;
+  --glass-sheen: radial-gradient(ellipse at 22% 0%, #ffffff18, transparent 65%), linear-gradient(155deg, #ffffff10, transparent 48%, #ffffff09);
+  /* Вибрана клавіша: тло, межа й сяйво. */
+  --on-glow: 0 0 14px #7431d84d, inset 0 -4px 10px #47109266;
   /* Відступ зверху там, де меню не лежить поверх вмісту (кабінет, лист очікування). */
   --nav-space: calc(max(var(--key), 44px) + 2 * var(--edge));
 }
@@ -80,6 +87,14 @@ html::-webkit-scrollbar {
   letter-spacing: 0.055em;
 }
 
+/* esc та інші kbd — Inter, як решта: моноширинного шрифту в борді нема. */
+kbd {
+  font-family: var(--font-body);
+  font-size: 15px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+
 /* Екран без меню поверх вмісту: відступ під смугу меню. */
 .page-top {
   padding-top: var(--nav-space);
@@ -92,8 +107,6 @@ html::-webkit-scrollbar {
 
 /* Скляна клавіша меню й кнопка-значок: розмиття й насиченість з макета, світла внутрішня межа. */
 .key {
-  --lens: blur(16px) saturate(162%) brightness(.83);
-  --rim: inset 0 1px 1px #ffffff50, inset 1px 0 1px #ffffff18, inset -1px 0 1px #ffffff20, inset 0 -1px 2px #ffffff24, inset 0 0 6px #ffffff0f, 0 0 0 1px #080710b0, 0 4px 12px #08061142;
   position: relative;
   display: grid;
   place-items: center;
@@ -106,7 +119,7 @@ html::-webkit-scrollbar {
   color: var(--color-text);
   border: 1px solid #ffffff20;
   border-radius: calc(var(--key) * .23);
-  background-color: #35343f45;
+  background-color: var(--glass-fill);
   background-image: radial-gradient(ellipse at var(--mx, 22%) var(--my, 0%), #ffffff18, transparent 65%), linear-gradient(155deg, #ffffff10, transparent 48%, #ffffff09);
   -webkit-backdrop-filter: var(--lens);
   backdrop-filter: var(--lens);
@@ -131,7 +144,7 @@ html::-webkit-scrollbar {
   color: #fbf8ff;
   background-color: #5820b9a6;
   border-color: #ccadff78;
-  box-shadow: var(--rim), 0 0 14px #7431d84d, inset 0 -4px 10px #47109266;
+  box-shadow: var(--rim), var(--on-glow);
 }
 
 /* Крапка нового: лічильник на дзвіночку. */
@@ -190,165 +203,6 @@ html::-webkit-scrollbar {
   animation: window-in 220ms cubic-bezier(0.19, 0.85, 0.22, 1);
 }
 
-/* Центр сповіщень: бічна панель праворуч на всю висоту під меню (docs/web-board, «Сповіщення»). */
-.side-backdrop {
-  --air: clamp(12px, 1.5vw, 24px);
-  display: flex;
-  justify-content: flex-end;
-  padding: var(--nav-space) var(--air) var(--air) var(--air);
-}
-.window-side {
-  display: flex;
-  flex-direction: column;
-  width: clamp(420px, 35vw, 480px);
-  max-width: 100%;
-  height: 100%;
-  padding: 0;
-  overflow: hidden;
-  border-radius: 28px;
-  animation: panel-in 200ms ease-out;
-}
-.window-side > :first-child {
-  align-items: center;
-  margin: 0 20px 0 26px;
-  padding: 18px 0 14px;
-  border-bottom: 1px solid #ffffff23;
-}
-.window-side h2 {
-  font-size: 28px;
-  line-height: 1.1;
-}
-/* Фокус у панелі видно завжди, і коли його щойно переніс код (після «Прибрати»), а не клавіша. */
-.window-side button:focus {
-  outline: 2px solid var(--color-accent);
-  outline-offset: 2px;
-}
-.window-body {
-  flex: 1;
-  min-height: 0;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  padding: 0 14px 20px;
-  scrollbar-width: thin;
-}
-@keyframes panel-in {
-  from {
-    opacity: 0.35;
-  }
-}
-.notice-group .caption {
-  margin: 20px 8px 6px;
-  color: var(--color-accent-light);
-}
-.notice-row {
-  padding: 0 6px;
-  border-top: 1px solid #ffffff1a;
-}
-.notice-group li:first-child {
-  border-top: 0;
-}
-.notice-line {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-}
-.notice-main {
-  display: grid;
-  grid-template-columns: 52px minmax(0, 1fr);
-  align-items: center;
-  flex: 1;
-  min-width: 0;
-  gap: 14px;
-  padding: 12px 0;
-  text-align: left;
-  line-height: 1.3;
-}
-.notice-link {
-  border-radius: 12px;
-  cursor: pointer;
-}
-.notice-link:hover .notice-title {
-  color: var(--color-accent-light);
-}
-.notice-art {
-  display: grid;
-  place-items: center;
-  width: 52px;
-  height: 78px;
-  overflow: hidden;
-  border-radius: 8px;
-  color: var(--color-accent-light);
-  background: linear-gradient(145deg, #ffffff19, #ffffff05);
-  border: 1px solid #ffffff21;
-  box-shadow: 0 2px 8px #0004;
-}
-.notice-art img {
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-}
-.notice-copy {
-  display: grid;
-  gap: 3px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-.notice-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 12px;
-  color: var(--color-muted);
-  font-variant-numeric: tabular-nums;
-}
-.notice-new {
-  padding: 0 8px;
-  border-radius: 9999px;
-  background: var(--color-accent-light);
-  color: var(--color-bg);
-}
-.notice-title {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.2;
-}
-.notice-text {
-  font-size: 14px;
-  color: var(--color-muted);
-}
-.notice-dismiss {
-  flex: none;
-  width: 44px;
-  padding: 0;
-}
-.notice-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-  padding: 0 0 10px 66px;
-}
-.notice-said {
-  padding: 0 0 12px 66px;
-  font-size: 14px;
-  color: var(--color-muted);
-}
-.notice-state {
-  display: grid;
-  justify-items: center;
-  gap: 12px;
-  padding: 48px 12px;
-  text-align: center;
-}
-.notice-warning {
-  margin: 12px 6px 0;
-  padding: 8px 12px;
-  border: 1px solid var(--color-danger);
-  border-radius: 12px;
-  font-size: 14px;
-  color: var(--color-danger);
-}
-
 /* Конструктор умов листа очікування: постер і умови поруч. */
 .window-wide {
   width: min(56rem, 100%);
@@ -358,210 +212,6 @@ html::-webkit-scrollbar {
   from {
     opacity: 0;
     transform: translateY(8px) scale(0.98);
-  }
-}
-
-/* Файл приймає весь екран: легке затемнення, посередині скляне вікно (макет, «Додавання .torrent»). */
-.dropzone {
-  background: #0a0a0e12;
-  -webkit-backdrop-filter: blur(2px);
-  backdrop-filter: blur(2px);
-  animation: window-in 220ms cubic-bezier(0.19, 0.85, 0.22, 1);
-}
-.dropzone-sheet {
-  width: min(338px, calc(100% - 34px));
-  padding: 24px 16px;
-  border-radius: 30px;
-  border: 1px solid #ffffff40;
-  background: linear-gradient(135deg, #ffffff1a, transparent 52%, #c6a6ff0d), #19191cb0;
-  -webkit-backdrop-filter: blur(25px) saturate(165%);
-  backdrop-filter: blur(25px) saturate(165%);
-  box-shadow: 0 12px 50px #0003;
-  color: #f2f2f4;
-}
-
-.btn {
-  display: inline-grid;
-  place-items: center;
-  min-height: 44px;
-  padding: 0 24px;
-  border-radius: 9999px;
-  border: 1px solid var(--color-line);
-  color: var(--color-text);
-  font-weight: 500;
-  letter-spacing: -0.012em;
-  cursor: pointer;
-  transition: background-color 150ms, border-color 150ms;
-}
-.btn:hover:not(:disabled) {
-  border-color: var(--color-accent-light);
-}
-.btn:disabled {
-  opacity: 0.5;
-  cursor: not-allowed;
-}
-.btn-primary {
-  background: linear-gradient(160deg, #7a38e0, #5820b9);
-  color: #fbf8ff;
-}
-.btn-ghost {
-  border-color: transparent;
-}
-.btn-danger {
-  color: var(--color-danger);
-  border-color: var(--color-danger);
-}
-
-.field {
-  min-height: 44px;
-  width: 100%;
-  padding: 0 16px;
-  border-radius: 12px;
-  border: 1px solid var(--color-line);
-  background: #ffffff10;
-  color: var(--color-text);
-  font-size: 16px;
-  font-weight: 500;
-  letter-spacing: -0.012em;
-}
-.field::placeholder {
-  color: var(--color-muted);
-}
-.field[aria-invalid="true"] {
-  border-color: var(--color-danger);
-}
-
-/* У світлій системній темі світлішають лише вікна: стіна й повна картка лишаються темними. */
-@media (prefers-color-scheme: light) {
-  .window {
-    --color-text: #0b1b33;
-    --color-muted: #3b4f6e;
-    --color-accent: #1c4f93;
-    --color-accent-light: #1c4f93;
-    --color-danger: #a3142e;
-    --color-secondary: #c3d8f4;
-    --color-line: #0b1b3333;
-    color: var(--color-text);
-    background: linear-gradient(160deg, #f6f9fff2, #dce8f9f2);
-    box-shadow: 0 24px 64px #02060f55;
-  }
-  .window .btn-primary {
-    background: linear-gradient(160deg, #7a38e0, #5820b9);
-  }
-  .window .field {
-    background: #ffffffb0;
-  }
-}
-
-/* Браузер без розмиття фону: скло стає майже непрозорим, тож текст і клавіші лишаються читабельними. */
-@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
-  .key,
-  .glass {
-    background-color: #24232cf2;
-    background-image: none;
-  }
-  .key[aria-current="page"] {
-    background-color: #4a2a8ff2;
-  }
-  .backdrop {
-    background: #0a0a0eee;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  *,
-  *::before,
-  *::after {
-    animation: none !important;
-    transition: none !important;
-    scroll-behavior: auto !important;
-  }
-  ::view-transition-group(*),
-  ::view-transition-old(*),
-  ::view-transition-new(*) {
-    animation: none !important;
-  }
-}
-
-/* Повна картка: на весь екран, поверх стіни; меню лежить над нею (docs/web-board). */
-.title-card {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  overflow-x: hidden;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
-  outline: none;
-}
-.title-close {
-  position: fixed;
-  top: var(--edge);
-  left: var(--edge);
-  z-index: 1;
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-}
-/* Картка фільму: постер ліворуч, праворуч угорі (2/3) дані й дії, унизу (1/3) вкладки. Вертикально вкладки йдуть під постером
-   на всю ширину (docs/web-board, «Картка фільму»). */
-.title-grid {
-  --poster: min(48vw, calc((100dvh - 10px) * 2 / 3));
-  display: grid;
-  grid-template-columns: var(--poster) minmax(0, 1fr);
-  grid-template-rows: minmax(0, 2fr) minmax(0, 1fr);
-  column-gap: 32px;
-  height: 100dvh;
-  padding: 5px;
-}
-.title-poster {
-  display: block;
-  grid-row: 1 / span 2;
-  width: var(--poster);
-  aspect-ratio: 2 / 3;
-  object-fit: cover;
-  border-radius: var(--radius-panel);
-}
-.title-main {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding: 56px 32px 12px 0;
-}
-.title-tabs {
-  min-width: 0;
-  min-height: 0;
-  overflow-y: auto;
-  padding-right: 32px;
-}
-.title-name {
-  display: -webkit-box;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 3;
-  overflow: hidden;
-  margin-top: 8px;
-  font-size: clamp(1.75rem, 3vw, 2.5rem);
-  line-height: 1.15;
-  overflow-wrap: anywhere;
-}
-@media (orientation: portrait) {
-  .title-grid {
-    grid-template-rows: auto auto;
-    height: auto;
-    min-height: 100dvh;
-    align-items: start;
-  }
-  .title-poster {
-    grid-row: 1;
-  }
-  .title-main {
-    overflow: visible;
-    padding-right: 24px;
-  }
-  .title-tabs {
-    grid-column: 1 / -1;
-    overflow: visible;
-    padding: 16px 24px 32px 16px;
   }
 }
 
@@ -583,333 +233,199 @@ html::-webkit-scrollbar {
   animation-duration: 650ms;
 }
 
-/* Стіна: чотири постери 2:3 в ряд у всіх розмірах, проміжок 5 px, радіус 12 px (docs/web-board, «Стіна»). */
-.wall {
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 5px;
-  margin: 0;
-  padding: 5px;
-  list-style: none;
-}
-
-.wall-card {
-  --edge: clamp(10px, 1.1vw, 22px);
-  --mark: clamp(30px, 2.7vw, 46px);
-  --tone: saturate(1);
-  position: relative;
-  display: block;
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  isolation: isolate;
-  border-radius: var(--radius-card);
-  background: #242428;
-}
-/* Лише історія, без роздачі: приглушений. */
-.wall-muted {
-  --tone: saturate(0.38) brightness(0.76);
-}
-.wall-card:focus-visible {
-  outline: 2px solid var(--color-accent-light);
-  outline-offset: -2px;
-}
-.wall-poster {
-  display: block;
-  width: 100%;
-  height: 100%;
-  object-fit: cover;
-  filter: var(--tone);
-  transition: filter 350ms;
-}
-
-/* Назву видно лише при наведенні чи фокусі, але читач екрана має її завжди. */
-.wall-title {
-  position: absolute;
-  inset: auto 0 0;
-  max-height: 100%;
-  overflow: hidden;
-  padding: 70px 20px 20px;
-  background: linear-gradient(transparent, #000d);
-  color: #fff;
-  font-family: var(--font-heading);
-  font-size: clamp(18px, 2vw, 40px);
+/* Кнопка — скляна клавіша: 52 px, радіус 23% висоти, ті самі скло й тіні, що в меню. Головна дія — фіолетове скло. */
+.btn {
+  --btn: 52px;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 44px;
+  min-height: var(--btn);
+  max-width: 100%;
+  padding: 8px 17px;
+  border: 1px solid #ffffff20;
+  border-radius: calc(var(--btn) * .23);
+  color: var(--color-text);
+  font-size: 15px;
   font-weight: 500;
-  letter-spacing: -0.026em;
-  opacity: 0;
-  pointer-events: none;
-}
-.wall-name {
-  display: -webkit-box;
-  overflow: hidden;
-  overflow-wrap: anywhere;
-  -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
-}
-.wall-title small {
-  display: block;
-  margin-top: 6px;
-  font-family: var(--font-body, inherit);
-  font-size: 0.55em;
-  font-weight: 400;
-  letter-spacing: 0;
-}
-
-/* Значок внизу ліворуч: скло, один за раз. */
-.wall-mark,
-.wall-meter {
-  position: absolute;
-  left: var(--edge);
-  z-index: 2;
-  pointer-events: none;
-}
-.wall-mark {
-  bottom: max(18px, var(--edge));
-  display: grid;
-  width: var(--mark);
-  height: var(--mark);
-  place-items: center;
-  border-radius: 26%;
-  background: linear-gradient(145deg, #fff3, transparent 58%, #fff1), #16151dc4;
-  box-shadow: 0 0 0 1px #08071199, inset 0 1px 2px #ffffff90, inset 0 -1px 3px #ffffff45, 0 3px 12px #0005;
-  color: #fff;
-  -webkit-backdrop-filter: blur(16px) saturate(155%);
-  backdrop-filter: blur(16px) saturate(155%);
-}
-.wall-mark svg {
-  width: 58%;
-  height: 58%;
-}
-.wall-mark-error {
-  background-color: #501c24df;
-  color: var(--color-danger);
-}
-.wall-mark-error svg:first-child {
-  width: 72%;
-  height: 72%;
-}
-.wall-mark-error .wall-fail {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 48%;
-  height: 48%;
-  border-radius: 50%;
-  background: #56192a;
-  color: #fff;
-}
-/* Нове й нові серії — та сама крапка без числа. */
-.wall-dot {
-  --dot: 13px;
-  width: var(--dot);
-  height: var(--dot);
-  margin: 0 0 calc((var(--mark) - var(--dot)) / 2) calc((var(--mark) - var(--dot)) / 2);
-  border-radius: 50%;
-  background: #c59aff;
-  box-shadow: 0 0 0 2px #24163abb, 0 0 12px 4px #843affba, inset 0 1px 3px #fff9;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
-.wall-meter {
-  right: 10px;
-  bottom: 7px;
-  left: 10px;
-  height: 4px;
-  border-radius: 5px;
-  background: #191723aa;
-  box-shadow: 0 0 2px #0008;
-}
-.wall-meter-fill {
-  display: block;
-  height: 100%;
-  border-radius: inherit;
-  background: linear-gradient(90deg, #8039ee, #debfff);
-  box-shadow: 0 0 8px #903afa;
-}
-/* Підказка «грати» на доступному постері: лише там, де нема наведення. */
-.wall-play {
-  display: none;
-}
-@media (hover: none) {
-  .wall-play {
-    position: absolute;
-    right: var(--edge);
-    bottom: var(--edge);
-    z-index: 2;
-    display: block;
-    width: var(--mark);
-    height: var(--mark);
-    color: #ffffffeb;
-    filter: drop-shadow(0 1px 4px #0007);
-    pointer-events: none;
-  }
-}
-
-/* Старі значки: плитки листа очікування під стіною. */
-.wall-badges {
-  position: absolute;
-  left: 9px;
-  bottom: 9px;
-  display: flex;
-  gap: 4px;
-  transition: opacity 200ms;
-}
-
-/* Наведення чи фокус: назва замість значків, постер у кольорі, решта стіни темнішає. На дотику наведення нема. */
-.wall-card:focus-visible {
-  --tone: saturate(1);
-}
-.wall-card:focus-visible .wall-title {
-  opacity: 1;
-}
-.wall-card:focus-visible :is(.wall-mark, .wall-meter, .wall-badges) {
-  opacity: 0;
-}
-.wall:has(.wall-card:focus-visible) .wall-card:not(:focus-visible) .wall-poster {
-  filter: var(--tone) brightness(0.78);
-}
-@media (hover: hover) {
-  .wall-card:hover {
-    --tone: saturate(1);
-  }
-  .wall-card:hover .wall-title {
-    opacity: 1;
-    transition: opacity 180ms;
-  }
-  .wall-card:hover :is(.wall-mark, .wall-meter, .wall-badges) {
-    opacity: 0;
-  }
-  .wall:has(.wall-card:hover) .wall-card:not(:hover) .wall-poster {
-    filter: var(--tone) brightness(0.78);
-  }
-}
-@media (prefers-reduced-motion: reduce) {
-  .wall-poster {
-    transition: none;
-  }
-}
-
-/* Тайтл у виборі: постер, назва, рік і тип, позначки колекції й очікування. Виділений — стрілками з поля. */
-.title-option {
-  display: block;
+  line-height: 1.2;
+  letter-spacing: -0.012em;
+  text-align: center;
+  text-shadow: 0 1px 2px #0005;
+  background-color: var(--glass-fill);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--lens);
+  backdrop-filter: var(--lens);
+  box-shadow: var(--rim);
   cursor: pointer;
-  padding: 8px;
-  border-radius: var(--radius-card);
-  border: 1px solid transparent;
+  transition: transform 200ms, color 200ms, background-color 200ms;
 }
-.title-option:hover {
-  background: #ffffff0f;
+.btn:hover:not(:disabled) {
+  transform: translateY(-1px);
+  color: #fff;
+  background-color: #7760a44a;
 }
-.title-option[aria-selected="true"] {
-  border-color: var(--color-accent);
-  background: #c6a6ff1f;
+.btn:active:not(:disabled) {
+  transform: translateY(1px);
+  box-shadow: var(--rim), inset 0 2px 6px #0004;
 }
-.mark {
+.btn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+.btn-primary {
+  color: #fbf8ff;
+  background-color: #602bbb9c;
+  border-color: #b08bf380;
+}
+.btn-primary:hover:not(:disabled) {
+  color: #fbf8ff;
+  background-color: #6d36cba8;
+}
+.btn-danger {
+  color: var(--color-danger);
+  border-color: #ffb1ad66;
+}
+/* Вибраний варіант, поточна вкладка й поточний розділ. */
+.btn[aria-pressed="true"],
+.btn[aria-selected="true"],
+.btn[aria-current="true"],
+.btn[aria-pressed="true"]:hover:not(:disabled),
+.btn[aria-selected="true"]:hover:not(:disabled),
+.btn[aria-current="true"]:hover:not(:disabled) {
+  color: #fbf8ff;
+  background-color: #5820b9a6;
+  border-color: #ccadff78;
+  box-shadow: var(--rim), var(--on-glow);
+}
+
+/* Закрити екран, картку чи вікно: клавіша 52×52 з «esc». Закріплена — праворуч під меню. */
+.close {
+  width: var(--btn);
+  height: var(--btn);
+  padding: 0;
+  font-size: clamp(12px, 2vw, 15px);
+}
+.close-fixed {
+  position: fixed;
+  top: calc(var(--edge) + var(--key) + var(--gap));
+  right: var(--edge);
+  z-index: 3;
+}
+
+.field {
+  --btn: 52px;
+  min-height: var(--btn);
+  width: 100%;
+  padding: 0 17px;
+  border-radius: calc(var(--btn) * .23);
+  border: 1px solid #ffffff20;
+  background-color: var(--glass-fill);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--lens);
+  backdrop-filter: var(--lens);
+  box-shadow: var(--rim);
+  color: var(--color-text);
+  font-size: 16px;
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.field::placeholder {
+  color: var(--color-muted);
+}
+.field[aria-invalid="true"] {
+  border-color: var(--color-danger);
+}
+
+/* Перемикач: скляний повзунок 56×32 із круглою ручкою; ціль для дотику — увесь рядок підпису. Роль switch лишається. */
+.switch-label {
   display: flex;
   align-items: center;
-  gap: 4px;
-  margin-top: 4px;
-  font-size: 13px;
-  color: var(--color-accent-light);
+  justify-content: space-between;
+  gap: 16px;
+  min-height: 44px;
+  cursor: pointer;
 }
-
-/* Видача пошуку роздач: на весь екран, вміст прокручується під меню, заголовок починається нижче нього. */
-.sheet {
-  position: fixed;
-  inset: 0;
-  z-index: 20;
-  overflow-y: auto;
-  overflow-wrap: anywhere;
-  overscroll-behavior: contain;
-  padding: var(--nav-space) var(--edge) 48px;
-  background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
-  outline: none;
-}
-.sheet-inner {
-  display: grid;
-  gap: 24px;
-  width: min(100%, 64rem);
-  margin: 0 auto;
-}
-.sheet-head {
-  display: grid;
-  grid-template-columns: 9rem minmax(0, 1fr);
-  gap: 24px;
-  align-items: start;
-}
-
-/* Лист очікування: постери в сітці, хвилі до перевірки. */
-.wait-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fill, minmax(clamp(7.5rem, 14vw, 13rem), 1fr));
-  gap: 5px;
+.switch {
+  -webkit-appearance: none;
+  appearance: none;
+  position: relative;
+  flex: none;
+  width: 56px;
+  height: 32px;
   margin: 0;
   padding: 0;
-  list-style: none;
-}
-.wait-tile {
-  position: relative;
-  display: block;
-  width: 100%;
-  aspect-ratio: 2 / 3;
-  overflow: hidden;
-  padding: 0;
-  border: 0;
-  border-radius: var(--radius-card);
-  background: #242428;
-  color: #fff;
+  border: 1px solid #ffffff20;
+  border-radius: 20px;
+  background-color: var(--glass-fill);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--lens);
+  backdrop-filter: var(--lens);
+  box-shadow: var(--rim);
   cursor: pointer;
-  text-align: left;
+  transition: background-color 200ms;
 }
-.wait-tile:focus-visible {
-  outline: 2px solid var(--color-accent-light);
-  outline-offset: -2px;
-}
-.wait-caption {
+.switch::before {
+  content: "";
   position: absolute;
-  inset: auto 0 0;
-  padding: 40px 12px 12px;
-  overflow-wrap: anywhere;
-  background: linear-gradient(transparent, #000d);
-  font-family: var(--font-heading);
-  font-size: clamp(14px, 1.2vw, 20px);
+  top: 4px;
+  left: 4px;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  background: #faf9ff;
+  box-shadow: 0 2px 6px #0006;
+  transition: transform 190ms;
 }
-.waves {
-  position: relative;
-  width: min(100%, 36rem);
-  height: clamp(42px, 9dvh, 122px);
-  overflow: hidden;
-  color: var(--color-accent-light);
+.switch:checked {
+  background-color: #5820b9a6;
+  border-color: #ccadff78;
+  box-shadow: var(--rim), var(--on-glow);
 }
-/* Хвиля — край з виїмок; заповнення (`--level`, 0…1) спадає до перевірки. */
-.waves span {
-  position: absolute;
-  inset: auto 0 0;
-  height: calc(18% + var(--level) * 82%);
-  background: radial-gradient(circle at 50% 0, transparent 13px, currentColor 14px) 0 0 / 40px 100% repeat-x;
-  opacity: 0.35;
-  animation: wave-drift 6s linear infinite;
+.switch:checked::before {
+  transform: translateX(24px);
 }
-.waves span + span {
-  opacity: 0.2;
-  animation-duration: 9s;
-  animation-direction: reverse;
+.switch:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
 }
-@keyframes wave-drift {
-  to {
-    background-position-x: -40px;
+
+/* Браузер без розмиття фону: скло стає майже непрозорим, тож текст і клавіші лишаються читабельними. */
+@supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
+  .key,
+  .glass,
+  .btn,
+  .field,
+  .switch {
+    background-color: #24232cf2;
+    background-image: none;
+  }
+  .key[aria-current="page"],
+  .btn-primary,
+  .btn-primary:hover:not(:disabled),
+  .btn[aria-pressed="true"],
+  .btn[aria-selected="true"],
+  .btn[aria-current="true"],
+  .switch:checked {
+    background-color: #4a2a8ff2;
+  }
+  .backdrop {
+    background: #0a0a0eee;
   }
 }
 
-.builder-actions {
-  position: sticky;
-  bottom: -24px;
-  margin: 0 -24px -24px;
-  padding: 8px 24px 24px;
-  background: #1f1e26f2;
-  border-top: 1px solid var(--color-line);
-}
-@media (prefers-color-scheme: light) {
-  .builder-actions {
-    background: #e9f0fbf2;
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation: none !important;
+    transition: none !important;
+    scroll-behavior: auto !important;
+  }
+  ::view-transition-group(*),
+  ::view-transition-old(*),
+  ::view-transition-new(*) {
+    animation: none !important;
   }
 }

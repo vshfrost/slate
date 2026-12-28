@@ -1,0 +1,81 @@
+/* Лист очікування: постери в сітці, хвилі до перевірки. */
+.wait-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(clamp(7.5rem, 14vw, 13rem), 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.wait-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  padding: 0;
+  border: 0;
+  border-radius: var(--radius-card);
+  background: #242428;
+  color: #fff;
+  cursor: pointer;
+  text-align: left;
+}
+.wait-tile:focus-visible {
+  outline: 2px solid var(--color-accent-light);
+  outline-offset: -2px;
+}
+.wait-caption {
+  position: absolute;
+  inset: auto 0 0;
+  padding: 40px 12px 12px;
+  overflow-wrap: anywhere;
+  background: linear-gradient(transparent, #000d);
+  font-family: var(--font-heading);
+  font-size: clamp(14px, 1.2vw, 20px);
+}
+.waves {
+  position: relative;
+  width: min(100%, 36rem);
+  height: clamp(42px, 9dvh, 122px);
+  overflow: hidden;
+  color: var(--color-accent-light);
+}
+/* Хвиля — край з виїмок; заповнення (`--level`, 0…1) спадає до перевірки. */
+.waves span {
+  position: absolute;
+  inset: auto 0 0;
+  height: calc(18% + var(--level) * 82%);
+  background: radial-gradient(circle at 50% 0, transparent 13px, currentColor 14px) 0 0 / 40px 100% repeat-x;
+  opacity: 0.35;
+  animation: wave-drift 6s linear infinite;
+}
+.waves span + span {
+  opacity: 0.2;
+  animation-duration: 9s;
+  animation-direction: reverse;
+}
+@keyframes wave-drift {
+  to {
+    background-position-x: -40px;
+  }
+}
+
+.builder-actions {
+  position: sticky;
+  bottom: -24px;
+  margin: 0 -24px -24px;
+  padding: 8px 24px 24px;
+  background: #1f1e26f2;
+  border-top: 1px solid var(--color-line);
+}
+
+/* Старі значки: плитки листа очікування під стіною. */
+.wall-badges {
+  position: absolute;
+  left: 9px;
+  bottom: 9px;
+  display: flex;
+  gap: 4px;
+  transition: opacity 200ms;
+}

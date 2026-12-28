@@ -1,0 +1,194 @@
+/* Стіна: чотири постери 2:3 в ряд у всіх розмірах, проміжок 5 px, радіус 12 px (docs/web-board, «Стіна»). */
+.wall {
+  display: grid;
+  grid-template-columns: repeat(4, minmax(0, 1fr));
+  gap: 5px;
+  margin: 0;
+  padding: 5px;
+  list-style: none;
+}
+
+.wall-card {
+  --edge: clamp(10px, 1.1vw, 22px);
+  --mark: clamp(30px, 2.7vw, 46px);
+  --tone: saturate(1);
+  position: relative;
+  display: block;
+  aspect-ratio: 2 / 3;
+  overflow: hidden;
+  isolation: isolate;
+  border-radius: var(--radius-card);
+  background: #242428;
+}
+/* Лише історія, без роздачі: приглушений. */
+.wall-muted {
+  --tone: saturate(0.38) brightness(0.76);
+}
+.wall-card:focus-visible {
+  outline: 2px solid var(--color-accent-light);
+  outline-offset: -2px;
+}
+.wall-poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+  filter: var(--tone);
+  transition: filter 350ms;
+}
+
+/* Назву видно лише при наведенні чи фокусі, але читач екрана має її завжди. */
+.wall-title {
+  position: absolute;
+  inset: auto 0 0;
+  max-height: 100%;
+  overflow: hidden;
+  padding: 70px 20px 20px;
+  background: linear-gradient(transparent, #000d);
+  color: #fff;
+  font-family: var(--font-heading);
+  font-size: clamp(18px, 2vw, 40px);
+  font-weight: 500;
+  letter-spacing: -0.026em;
+  opacity: 0;
+  pointer-events: none;
+}
+.wall-name {
+  display: -webkit-box;
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 4;
+}
+.wall-title small {
+  display: block;
+  margin-top: 6px;
+  font-family: var(--font-body, inherit);
+  font-size: 0.55em;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+
+/* Значок внизу ліворуч: скло, один за раз. */
+.wall-mark,
+.wall-meter {
+  position: absolute;
+  left: var(--edge);
+  z-index: 2;
+  pointer-events: none;
+}
+.wall-mark {
+  bottom: max(18px, var(--edge));
+  display: grid;
+  width: var(--mark);
+  height: var(--mark);
+  place-items: center;
+  border-radius: 26%;
+  background: linear-gradient(145deg, #fff3, transparent 58%, #fff1), #16151dc4;
+  box-shadow: 0 0 0 1px #08071199, inset 0 1px 2px #ffffff90, inset 0 -1px 3px #ffffff45, 0 3px 12px #0005;
+  color: #fff;
+  -webkit-backdrop-filter: blur(16px) saturate(155%);
+  backdrop-filter: blur(16px) saturate(155%);
+}
+.wall-mark svg {
+  width: 58%;
+  height: 58%;
+}
+.wall-mark-error {
+  background-color: #501c24df;
+  color: var(--color-danger);
+}
+.wall-mark-error svg:first-child {
+  width: 72%;
+  height: 72%;
+}
+.wall-mark-error .wall-fail {
+  position: absolute;
+  top: -3px;
+  right: -3px;
+  width: 48%;
+  height: 48%;
+  border-radius: 50%;
+  background: #56192a;
+  color: #fff;
+}
+/* Нове й нові серії — та сама крапка без числа. */
+.wall-dot {
+  --dot: 13px;
+  width: var(--dot);
+  height: var(--dot);
+  margin: 0 0 calc((var(--mark) - var(--dot)) / 2) calc((var(--mark) - var(--dot)) / 2);
+  border-radius: 50%;
+  background: #c59aff;
+  box-shadow: 0 0 0 2px #24163abb, 0 0 12px 4px #843affba, inset 0 1px 3px #fff9;
+  -webkit-backdrop-filter: none;
+  backdrop-filter: none;
+}
+.wall-meter {
+  right: 10px;
+  bottom: 7px;
+  left: 10px;
+  height: 4px;
+  border-radius: 5px;
+  background: #191723aa;
+  box-shadow: 0 0 2px #0008;
+}
+.wall-meter-fill {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #8039ee, #debfff);
+  box-shadow: 0 0 8px #903afa;
+}
+/* Підказка «грати» на доступному постері: лише там, де нема наведення. */
+.wall-play {
+  display: none;
+}
+@media (hover: none) {
+  .wall-play {
+    position: absolute;
+    right: var(--edge);
+    bottom: var(--edge);
+    z-index: 2;
+    display: block;
+    width: var(--mark);
+    height: var(--mark);
+    color: #ffffffeb;
+    filter: drop-shadow(0 1px 4px #0007);
+    pointer-events: none;
+  }
+}
+
+/* Наведення чи фокус: назва замість значків, постер у кольорі, решта стіни темнішає. На дотику наведення нема. */
+.wall-card:focus-visible {
+  --tone: saturate(1);
+}
+.wall-card:focus-visible .wall-title {
+  opacity: 1;
+}
+.wall-card:focus-visible :is(.wall-mark, .wall-meter, .wall-badges) {
+  opacity: 0;
+}
+.wall:has(.wall-card:focus-visible) .wall-card:not(:focus-visible) .wall-poster {
+  filter: var(--tone) brightness(0.78);
+}
+@media (hover: hover) {
+  .wall-card:hover {
+    --tone: saturate(1);
+  }
+  .wall-card:hover .wall-title {
+    opacity: 1;
+    transition: opacity 180ms;
+  }
+  .wall-card:hover :is(.wall-mark, .wall-meter, .wall-badges) {
+    opacity: 0;
+  }
+  .wall:has(.wall-card:hover) .wall-card:not(:hover) .wall-poster {
+    filter: var(--tone) brightness(0.78);
+  }
+}
+@media (prefers-reduced-motion: reduce) {
+  .wall-poster {
+    transition: none;
+  }
+}

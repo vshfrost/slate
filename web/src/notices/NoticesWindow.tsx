@@ -6,6 +6,7 @@ import { Button } from "../ui/Button";
 import { Window } from "../ui/Window";
 import { answerNotice, KIND_LABEL, pathOf, type Notice, type NoticeKind, type NoticeLink } from "./api";
 import type { Notices } from "./useNotices";
+import "./notices.css";
 
 const when = (iso: string) => new Date(iso).toLocaleString("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 

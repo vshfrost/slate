@@ -28,12 +28,12 @@ export function Tabs({ label, tabs }: { label: string; tabs: { id: string; label
   const current = tabs[selected];
   return (
     <div>
-      <div role="tablist" aria-label={label} onKeyDown={onKey} className="flex gap-2 border-b border-line">
+      <div role="tablist" aria-label={label} onKeyDown={onKey} className="flex flex-wrap gap-2">
         {tabs.map((tab, index) => (
           <button key={tab.id} ref={(node) => { refs.current[index] = node; }} type="button" role="tab"
             id={`${base}-${tab.id}`} aria-selected={index === selected} aria-controls={`${base}-panel`}
             tabIndex={index === selected ? 0 : -1} onClick={() => { setSelected(index); }}
-            className={`min-h-11 px-4 font-[450] ${index === selected ? "border-b-2 border-accent-light text-accent-light" : "text-muted hover:text-text"}`}>
+            className="btn">
             {tab.label}
           </button>
         ))}

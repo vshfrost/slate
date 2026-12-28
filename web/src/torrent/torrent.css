@@ -1,0 +1,18 @@
+/* Файл приймає весь екран: легке затемнення, посередині скляне вікно (макет, «Додавання .torrent»). */
+.dropzone {
+  background: #0a0a0e12;
+  -webkit-backdrop-filter: blur(2px);
+  backdrop-filter: blur(2px);
+  animation: window-in 220ms cubic-bezier(0.19, 0.85, 0.22, 1);
+}
+.dropzone-sheet {
+  width: min(338px, calc(100% - 34px));
+  padding: 24px 16px;
+  border-radius: 30px;
+  border: 1px solid #ffffff40;
+  background: linear-gradient(135deg, #ffffff1a, transparent 52%, #c6a6ff0d), #19191cb0;
+  -webkit-backdrop-filter: blur(25px) saturate(165%);
+  backdrop-filter: blur(25px) saturate(165%);
+  box-shadow: 0 12px 50px #0003;
+  color: #f2f2f4;
+}

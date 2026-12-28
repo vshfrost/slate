@@ -8,7 +8,6 @@ export function SeasonKeys({ seasons, current, onPick }: { seasons: Season[]; cu
       {seasons.map(({ number }) => (
         <Button
           key={number}
-          variant={number === current ? "primary" : "secondary"}
           aria-pressed={number === current}
           aria-label={`Сезон ${String(number)}`}
           className="min-w-11 tabular-nums"

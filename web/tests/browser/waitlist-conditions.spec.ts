@@ -10,7 +10,7 @@ import { builder, CONDITIONS, entry, LANGUAGES, openBuilder, WAITLIST } from "./
 const CONDITIONS_PATH = `${WAITLIST}/w1/conditions`;
 const SHOW = (page: Page, title?: string) => builder(page, title);
 const category = (page: Page, name: string): Locator => SHOW(page).getByRole("group", { name, exact: true });
-const box = (page: Page, name: string, value: string): Locator => category(page, name).getByRole("checkbox", { name: value, exact: true });
+const box = (page: Page, name: string, value: string): Locator => category(page, name).getByRole("button", { name: value, exact: true });
 const save = (page: Page) => SHOW(page).getByRole("button", { name: "Зберегти", exact: true });
 const question = (page: Page) => page.getByRole("dialog", { name: "Незбережені зміни", exact: true });
 
@@ -28,8 +28,8 @@ test.describe("категорії умов", () => {
       ["Мови аудіо", { Українська: true, Англійська: false }],
     ] as const) {
       for (const [value, checked] of Object.entries(values)) {
-        if (checked) await expect(box(page, name, value), `${name}: ${value}`).toBeChecked();
-        else await expect(box(page, name, value), `${name}: ${value}`).not.toBeChecked();
+        if (checked) await expect(box(page, name, value), `${name}: ${value}`).toHaveAttribute("aria-pressed", "true");
+        else await expect(box(page, name, value), `${name}: ${value}`).toHaveAttribute("aria-pressed", "false");
       }
     }
     await expect(SHOW(page).getByRole("switch", { name: "Автододавання" })).toBeChecked();
@@ -37,8 +37,8 @@ test.describe("категорії умов", () => {
 
   test("мови — лише з кабінету й у його порядку", async ({ page }) => {
     await openBuilder(page, [entry({ conditions: { ...CONDITIONS, languages: ["en"] } })]);
-    expect(await category(page, "Мови аудіо").locator("label").allTextContents()).toEqual(["Українська", "Англійська"]);
-    await expect(category(page, "Мови аудіо").getByRole("checkbox")).toHaveCount(LANGUAGES.length);
+    expect(await category(page, "Мови аудіо").getByRole("button").allTextContents()).toEqual(["Українська", "Англійська"]);
+    await expect(category(page, "Мови аудіо").getByRole("button")).toHaveCount(LANGUAGES.length);
   });
 
   test("серіал показує сезон, фільм — ні", async ({ page }) => {
@@ -59,15 +59,22 @@ test.describe("категорії умов", () => {
       ["Діапазон", ["SDR", "HDR", "Dolby Vision"]],
       ["Джерело", ["WEB-DL", "Blu-ray", "REMUX"]],
     ] as const) {
-      // Останнє значення не знімається: aria-disabled, тож клік по ньому примусовий.
-      for (const [at, value] of values.entries()) await box(page, name, value).click({ force: at === values.length - 1 });
-      const left = await category(page, name).getByRole("checkbox").evaluateAll((nodes) => nodes.filter((node) => (node as HTMLInputElement).checked).length);
+      // Останнє значення не знімається: aria-disabled, тож до нього йдемо з клавіатури (клавіша може лежати під панеллю дій).
+      for (const [at, value] of values.entries()) {
+        if (at < values.length - 1) await box(page, name, value).click();
+        else {
+          await box(page, name, value).focus();
+          await page.keyboard.press("Space");
+        }
+      }
+      const left = await category(page, name).getByRole("button").evaluateAll((nodes) => nodes.filter((node) => node.getAttribute("aria-pressed") === "true").length);
       expect(left, name).toBe(1);
       await expect(category(page, name).locator('[aria-disabled="true"]'), name).toHaveCount(1);
     }
     await expect(box(page, "Мови аудіо", "Українська")).toHaveAttribute("aria-disabled", "true");
-    await box(page, "Мови аудіо", "Українська").click({ force: true });
-    await expect(box(page, "Мови аудіо", "Українська")).toBeChecked();
+    await box(page, "Мови аудіо", "Українська").focus();
+    await page.keyboard.press("Space");
+    await expect(box(page, "Мови аудіо", "Українська")).toHaveAttribute("aria-pressed", "true");
   });
 
   test("останнє значення підказує, чому його не зняти", async ({ page }) => {
@@ -126,7 +133,7 @@ test.describe("«Зберегти»", () => {
     await box(page, "Роздільність", "720p").click();
     await save(page).click();
     await expect(SHOW(page).getByRole("alert")).toHaveText("«8K» не підходить");
-    await expect(box(page, "Роздільність", "720p")).toBeChecked();
+    await expect(box(page, "Роздільність", "720p")).toHaveAttribute("aria-pressed", "true");
     await expect(save(page)).toBeEnabled();
   });
 });
@@ -147,9 +154,9 @@ test.describe("чужа зміна", () => {
 
     await expect(SHOW(page).getByRole("alert")).toContainText("Хтось уже змінив ці умови");
     // Введене лишилось, а те, чого людина не чіпала, стало таким, як у чужій правці.
-    await expect(box(page, "Роздільність", "720p")).toBeChecked();
-    await expect(box(page, "Джерело", "REMUX")).toBeChecked();
-    await expect(box(page, "Джерело", "WEB-DL")).not.toBeChecked();
+    await expect(box(page, "Роздільність", "720p")).toHaveAttribute("aria-pressed", "true");
+    await expect(box(page, "Джерело", "REMUX")).toHaveAttribute("aria-pressed", "true");
+    await expect(box(page, "Джерело", "WEB-DL")).toHaveAttribute("aria-pressed", "false");
     await expect(save(page)).toBeEnabled();
 
     await mockSend(page, "PUT", CONDITIONS_PATH, { json: saved({ resolutions: ["720p", "1080p", "4K"], sources: ["remux"] }, 6) });
@@ -208,7 +215,7 @@ test.describe("незбережені зміни", () => {
     await expect(question(page)).toBeVisible();
     await question(page).getByRole("button", { name: "Залишитися", exact: true }).click();
     await expect(question(page)).toHaveCount(0);
-    await expect(box(page, "Роздільність", "720p")).toBeChecked();
+    await expect(box(page, "Роздільність", "720p")).toHaveAttribute("aria-pressed", "true");
 
     await page.keyboard.press("Escape");
     await expect(question(page)).toBeVisible();
@@ -251,7 +258,7 @@ test.describe("незбережені зміни", () => {
     const body = (await sent())[0]?.body as WaitConditions & { season: number };
     expect(body.season).toBe(3);
     expect(body.resolutions).toEqual(["1080p", "4K"]);
-    await expect(box(page, "Роздільність", "720p")).not.toBeChecked();
+    await expect(box(page, "Роздільність", "720p")).toHaveAttribute("aria-pressed", "false");
   });
 
   test("зміна сезону зі змінами: «Зберегти» шле і умови, і сезон", async ({ page }) => {

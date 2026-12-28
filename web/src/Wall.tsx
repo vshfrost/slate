@@ -15,6 +15,7 @@ import { EmptyState } from "./ui/EmptyState";
 import { NoPoster } from "./ui/NoPoster";
 import { loadWaitlist } from "./waitlist/api";
 import type { WaitItem } from "./waitlist/types";
+import "./wall.css";
 
 type State =
   | { kind: "loading" }
