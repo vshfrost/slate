@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
-import type { Row, SearchView } from "../../../src/search/types";
-import { expect, mockGet } from "./test";
+import type { CatalogTitle, Kind, Row, SearchView } from "../../../src/search/types";
+import { expect, mockGet, type Responder } from "./test";
 import { mockWall } from "./wall";
 
 export const GB = 1024 ** 3;
@@ -31,6 +31,12 @@ export const searchView = (patch: Partial<SearchView> = {}): SearchView => ({
   query: "Дюна",
   title: "Дюна: Частина друга",
   year: 2024,
+  poster: null,
+  chosen: true,
+  tmdb_id: 1,
+  kind: "movie",
+  season: null,
+  space_left: 500 * GB,
   status: "ready",
   checked: 5,
   total: 5,
@@ -49,4 +55,29 @@ export async function openBoard(page: Page): Promise<void> {
   await mockGet(page, "/board/waitlist", { json: { items: [] } });
   await page.goto("/");
   await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
+}
+
+export const CATALOG = "/board/catalog";
+
+export const catalogTitle = (tmdb_id: number, kind: Kind, title: string, year: number | null, patch: Partial<CatalogTitle> = {}): CatalogTitle => ({
+  tmdb_id,
+  kind,
+  title,
+  year,
+  poster: null,
+  in_collection: false,
+  in_waitlist: false,
+  ...patch,
+});
+
+// Каталог тайтлів: список (той самий на кожен запит) чи свій відповідач.
+export async function mockCatalog(page: Page, reply: CatalogTitle[] | Responder): Promise<void> {
+  await mockGet(page, CATALOG, (url) => (Array.isArray(reply) ? { json: { items: reply } } : reply(url)));
+}
+
+// Постери каталогу лежать у TMDB; тест віддає їм картинку 2×3 і нічого не качає з мережі.
+export async function mockCatalogPosters(page: Page): Promise<void> {
+  await page.route("https://image.tmdb.org/**", (route) =>
+    route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' }),
+  );
 }
