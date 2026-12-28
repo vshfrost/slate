@@ -55,6 +55,8 @@ class ViewRow(Base):
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Скачану версію замінено чи прибрано з телевізора; NULL — активна чи час невідомо.
     retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Коли картку тайтла відкрили на борді; NULL — ще ні. Спільне для всіх: людей у slate не розрізняють.
+    opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Торент замінених стрімів ще в TorrServer: прибирання не вдалося, воно повторюється.
     cleanup_pending: Mapped[bool] = mapped_column(server_default=false())
 

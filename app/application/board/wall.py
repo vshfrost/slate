@@ -1,7 +1,7 @@
-"""Стіна борди: усе, що є в slate, один тайтл — одна картка, новіші першими.
+"""Стіна борди: усе, що є в slate, один тайтл — одна картка; спершу доступні, у кожній частині новіші вище.
 
 Джерела: додавання й перегляди з бази, торенти TorrServer і qBittorrent. Додане поза slate (торент без
-запису в журналі) теж на стіні, без дати, тож стоїть першим. Тимчасовий торент перевірки й чужа категорія
+запису в журналі) теж на стіні, без дати, тож стоїть у кінці своєї частини. Тимчасовий торент перевірки й чужа категорія
 qBittorrent не показуються. Недоступне джерело не ламає стіну: збій називається у відповіді.
 """
 
@@ -19,7 +19,9 @@ from application.ports.torrents import (
     TorrentsUnavailable,
 )
 from application.ports.waitlist import WaitEntry
-from application.ports.wall import WallUnitOfWork, WallWork
+from application.ports.wall import WallAddition, WallUnitOfWork, WallWork
+from domain.identity.channel import Channel
+from domain.releases.download_problem import Problem
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.viewing.authorship import plain_name
 from domain.works.release_head import release_head
@@ -43,6 +45,13 @@ class WallItem:
     watched: bool
     found: bool  # знайшлося з листа очікування, чекає рішення людини
     wishlist: bool  # додано з листа очікування
+    unopened: bool = (
+        False  # додано з Telegram чи листа очікування, картку ще не відкривали
+    )
+    new_episodes: bool = False  # у серіалі є нові непереглянуті серії
+    problem: Problem | None = (
+        None  # скачування зупинилось: помилка, зниклі файли чи зависання
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -69,6 +78,22 @@ class Entry:
     watched: bool = False
     found: WaitEntry | None = None  # запис листа з роздачами, що чекає рішення
     wishlist: bool = False
+    # Додавання, після яких картку ще не відкривали: з Telegram і будь-яке.
+    unopened_telegram: bool = False
+    unopened_any: bool = False
+
+    def take(self, addition: WallAddition) -> None:
+        """Додавання тайтла: роздача, дата останнього додавання й чи відкривали картку після нього."""
+        self.hashes.add(addition.info_hash.lower())
+        self.added_at = max(self.added_at or addition.added_at, addition.added_at)
+        if not addition.opened:
+            self.unopened_any = True
+            self.unopened_telegram |= addition.channel == Channel.TELEGRAM.value
+
+    @property
+    def unopened(self) -> bool:
+        """Додано з Telegram чи листа очікування, картку ще не відкривали; лише для тайтла з роздачею."""
+        return self.unopened_telegram or (self.wishlist and self.unopened_any)
 
     @property
     def moment(self) -> datetime | None:
@@ -86,6 +111,7 @@ class Gathered:
     torrents: dict[str, DownloadTorrent]  # hash → торент категорії slate
     kept: set[str]  # hash: торент прибрано, файли лишились у Jellyfin
     outside: dict[str, str]  # hash → назва торента, якого нема в журналі
+    fresh: set[str]  # hash: за роздачею стежимо, є нові непереглянуті серії
     unavailable: list[str]
 
 
@@ -110,11 +136,7 @@ class BuildWall:
             (entry, item)
             for entry in gathered.entries
             if matches(entry, words)
-            for item in [
-                wall_item(
-                    entry, gathered.streams.keys(), gathered.progress, gathered.kept
-                )
-            ]
+            for item in [wall_item(entry, gathered)]
             if passes(view, entry, item)
         ]
         return WallPage(
@@ -129,6 +151,7 @@ class BuildWall:
             additions = await tx.wall.additions()
             played = await tx.wall.played()
             kept = await tx.wall.kept()
+            fresh = await tx.wall.with_new_episodes()
             from_waitlist = await tx.wall.from_waitlist()
             waiting = [e for e in await tx.waitlist.all() if e.found]
         unavailable: list[str] = []
@@ -154,8 +177,7 @@ class BuildWall:
         live = {a.info_hash.lower() for a in additions if not a.replaced}
         for addition in additions:
             entry = entries.of(addition.work_id, addition.title, None, release=True)
-            entry.hashes.add(addition.info_hash.lower())
-            entry.added_at = max(entry.added_at or addition.added_at, addition.added_at)
+            entry.take(addition)
         for record in played:
             entry = entries.of(record.work_id, record.title, record.year, release=False)
             entry.watched = True
@@ -184,10 +206,13 @@ class BuildWall:
                 info_hash
             )
 
+        # Спершу доступні, у кожній частині новіші за останнім додаванням; без дати — в кінці своєї частини.
+        # Назва й ключ розв'язують рівну дату, тож порядок однозначний і порції не дублюються.
         ordered = sorted(
             entries.all(),
             key=lambda e: (
-                e.moment is not None,
+                not is_available(e, streams, progress, kept),
+                e.moment is None,
                 -(e.moment.timestamp() if e.moment else 0),
                 e.title,
                 e.key,
@@ -200,6 +225,7 @@ class BuildWall:
             torrents=owned,
             kept=kept,
             outside=outside,
+            fresh=fresh,
             unavailable=unavailable,
         )
 
@@ -264,29 +290,50 @@ def title_id(entry: Entry) -> str:
     return "t-" + hashlib.sha256(entry.key.encode()).hexdigest()[:16]
 
 
-def wall_item(
+def is_available(
     entry: Entry,
     streams: Collection[str],
     progress: dict[str, float],
-    kept: Collection[str] = (),
-) -> WallItem:
+    kept: Collection[str],
+) -> bool:
+    """Є що відтворити: торент у TorrServer, докачаний у qBittorrent чи прибраний із файлами в Jellyfin."""
     owned = entry.hashes - entry.replaced
-    loading = [progress[h] for h in owned if h in progress and progress[h] < 1]
-    available = (
+    return (
         any(h in streams for h in owned)
         or any(progress.get(h, 0) >= 1 for h in owned)
         or any(h in kept for h in owned)
     )
+
+
+def wall_item(entry: Entry, gathered: Gathered) -> WallItem:
+    owned = entry.hashes - entry.replaced
+    problems = {
+        h: problem
+        for h in sorted(owned)
+        if (torrent := gathered.torrents.get(h)) is not None
+        and (problem := torrent.problem) is not None
+    }
+    # Роздача з помилкою не качається: її відсоток активним не показуємо.
+    loading = [
+        gathered.progress[h]
+        for h in owned
+        if h in gathered.progress and gathered.progress[h] < 1 and h not in problems
+    ]
     return WallItem(
         id=title_id(entry),
         title=entry.title,
         year=entry.year,
         poster=poster_of(entry, "?size=small"),
-        available=available,
+        available=is_available(
+            entry, gathered.streams.keys(), gathered.progress, gathered.kept
+        ),
         downloading=min(int(min(loading) * 100 + 1e-6), 99) if loading else None,
         watched=entry.watched,
         found=entry.found is not None,
         wishlist=entry.wishlist,
+        unopened=bool(entry.hashes) and entry.unopened,
+        new_episodes=any(h in gathered.fresh for h in owned),
+        problem=next(iter(problems.values()), None),
     )
 
 

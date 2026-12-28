@@ -41,6 +41,13 @@ class PlayBody(BaseModel):
     reasons: list[str]  # чому потрібне перекодування, людськими словами
 
 
+class ProblemBody(BaseModel):
+    """Чому скачування зупинилось: `error` — qBittorrent повідомив про помилку, `missing` — файли зникли, `stalled` — нема даних понад 30 хв."""
+
+    kind: Literal["error", "missing", "stalled"]
+    reason: str
+
+
 class WallItemBody(BaseModel):
     id: str
     title: str
@@ -51,6 +58,11 @@ class WallItemBody(BaseModel):
     watched: bool
     found: bool  # знайшлося з листа очікування й чекає рішення
     wishlist: bool  # додано з листа очікування
+    unopened: bool = (
+        False  # додано з Telegram чи листа очікування, картку ще не відкривали
+    )
+    new_episodes: bool = False  # є нові непереглянуті серії
+    problem: ProblemBody | None = None  # скачування зупинилось: причина
 
 
 class WallBody(BaseModel):
@@ -89,13 +101,6 @@ class SeriesBody(BaseModel):
     total: int
     new: int  # нових непереглянутих серій
     stale: bool  # роздача не оновлюється
-
-
-class ProblemBody(BaseModel):
-    """Чому скачування зупинилось: `error` — qBittorrent повідомив про помилку, `missing` — файли зникли, `stalled` — нема даних понад 30 хв."""
-
-    kind: Literal["error", "missing", "stalled"]
-    reason: str
 
 
 class DownloadBody(BaseModel):
@@ -331,6 +336,11 @@ def _body(item: WallItem) -> WallItemBody:
         watched=item.watched,
         found=item.found,
         wishlist=item.wishlist,
+        unopened=item.unopened,
+        new_episodes=item.new_episodes,
+        problem=None
+        if item.problem is None
+        else ProblemBody(kind=item.problem.value, reason=item.problem.reason),
     )
 
 

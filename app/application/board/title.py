@@ -259,6 +259,9 @@ class BuildTitle:
             watches = {w.info_hash: w for w in await tx.wall.series(entry.hashes)}
             note = await tx.notes.get(entry.key)
             plays = await tx.wall.plays(entry.played_ids)
+            # Відкриття картки знімає «ще не відкрито» для всіх; сповіщень це не стосується.
+            await tx.wall.open(entry.hashes)
+            await tx.commit()
         by_hash: dict[str, WallRelease] = {}
         for (
             addition
@@ -286,9 +289,7 @@ class BuildTitle:
             for r in releases
         ]
         return TitleCard(
-            item=wall_item(
-                entry, gathered.streams.keys(), gathered.progress, gathered.kept
-            ),
+            item=wall_item(entry, gathered),
             poster=_poster(entry),
             origin=_origin(entry, additions),
             found=_found(entry),

@@ -3,7 +3,7 @@
 from collections.abc import Collection
 from uuid import UUID
 
-from sqlalchemy import and_, func, or_, select
+from sqlalchemy import and_, func, or_, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.wall import (
@@ -63,6 +63,8 @@ class SqlAlchemyWallRepository:
                 ViewRow.info_hash,
                 ViewRow.watched_at,
                 ViewRow.replaced_at.is_not(None),
+                ViewRow.channel,
+                ViewRow.opened_at.is_not(None),
             )
         )
         return [
@@ -72,6 +74,8 @@ class SqlAlchemyWallRepository:
                 info_hash=row[2],
                 added_at=row[3],
                 replaced=bool(row[4]),
+                channel=row[5],
+                opened=bool(row[6]),
             )
             for row in rows
         ]
@@ -179,6 +183,26 @@ class SqlAlchemyWallRepository:
             )
             for row in rows
         ]
+
+    async def with_new_episodes(self) -> set[str]:
+        rows = await self._session.execute(
+            select(func.lower(SeriesWatchRow.info_hash)).where(
+                func.jsonb_array_length(SeriesWatchRow.fresh) > 0
+            )
+        )
+        return {row[0] for row in rows}
+
+    async def open(self, info_hashes: Collection[str]) -> None:
+        if not info_hashes:
+            return
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash).in_(info_hashes),
+                ViewRow.opened_at.is_(None),
+            )
+            .values(opened_at=func.now())
+        )
 
     async def kept(self) -> set[str]:
         rows = await self._session.execute(
