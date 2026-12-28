@@ -2,7 +2,11 @@
 
 import pytest
 
-from domain.search.title_languages import named_languages, worth_checking
+from domain.search.title_languages import (
+    listed_languages,
+    named_languages,
+    worth_checking,
+)
 
 WANTED = ("uk", "ru")
 
@@ -61,3 +65,29 @@ def test_named_languages_come_in_title_order_as_short_codes() -> None:
 def test_multi_mark_is_reported() -> None:
     assert named_languages("Dune 2021 MULTi").multi
     assert named_languages("Dune 2021 Dual").multi
+
+
+@pytest.mark.parametrize(
+    "title",
+    [
+        "Dune: Part One (2021) BDRip 4K 2160p HDR H.265 2xUkr/Eng | Sub Eng",
+        "Dune: Part One (2021) UHD BDRemux 4K 2160p HDR Dolby Vision 2xUkr/Eng | Sub Eng",
+    ],
+)
+def test_track_count_before_a_language_does_not_hide_it(title: str) -> None:
+    assert named_languages(title).languages == ("uk", "en")
+    assert worth_checking(title, WANTED)
+
+
+def test_track_count_before_any_language_is_recognised() -> None:
+    assert named_languages("Dune 2021 2160p 3xRus").languages == ("ru",)
+    assert named_languages("Dune 2021 2160p Ukr/2xEng").languages == ("uk", "en")
+
+
+def test_track_count_with_cyrillic_x_and_cyrillic_names() -> None:
+    assert named_languages("Дюна 2021 2160p 2хУкр/Англ").languages == ("uk", "en")
+
+
+def test_track_count_of_a_language_outside_the_list_is_still_not_checked() -> None:
+    assert not worth_checking("Dune 2021 2160p 2xEng", WANTED)
+
