@@ -1,4 +1,4 @@
-import type { Action, RowResult, SearchView, WaitProposal, WaitResult, Work } from "./types";
+import type { Action, CatalogTitle, Kind, RowResult, SearchView, WaitProposal, WaitResult, Work } from "./types";
 
 // Помилка API slate: `code` і `message` з єдиного тіла помилок.
 export class ApiError extends Error {
@@ -32,8 +32,25 @@ export async function call<T>(method: string, path: string, body?: unknown, sign
 
 const base = (id: string) => `/board/searches/${encodeURIComponent(id)}`;
 
-export async function startSearch(query: string): Promise<string> {
-  return (await call<{ id: string }>("POST", "/board/searches", { query })).id;
+// Вибраний тайтл: без нього пошук іде за текстом. `season` — лише серіалу; без нього сервер бере найновіший.
+export type Pick = { tmdb_id: number; kind: Kind; season?: number };
+
+export async function startSearch(query: string, pick?: Pick): Promise<string> {
+  return (await call<{ id: string }>("POST", "/board/searches", { query, ...pick })).id;
+}
+
+// До 10 тайтлів каталогу за назвою; трекерів не питає.
+export async function findTitles(query: string, signal: AbortSignal): Promise<CatalogTitle[]> {
+  const found = await call<{ items: CatalogTitle[] }>("GET", `/board/catalog?query=${encodeURIComponent(query)}`, undefined, signal);
+  return found.items;
+}
+
+// Той самий пошук наново: за вибраним тайтлом (і сезоном), якщо його вибрано, інакше за текстом.
+export function restartOf(view: SearchView, season?: number): Promise<string> {
+  const { tmdb_id, kind } = view;
+  if (!view.chosen || tmdb_id === null || kind === null) return startSearch(view.query);
+  const wanted = season ?? view.season;
+  return startSearch(view.query, { tmdb_id, kind, ...(wanted === null ? {} : { season: wanted }) });
 }
 
 // `null` — такого пошуку нема (або його вже прибрано).

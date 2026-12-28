@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, useLocation } from "react-router";
 
 import { Icon, type IconName } from "./icons/Icon";
@@ -22,6 +22,18 @@ export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notic
     setSeen(pathname);
     setOpen(null);
   }
+
+  // ⌘K і Ctrl+K відкривають пошук з будь-якого місця, навіть з поля вводу; удруге — закривають.
+  useEffect(() => {
+    const onKey = (event: KeyboardEvent) => {
+      if (!(event.metaKey || event.ctrlKey) || event.altKey || event.shiftKey) return;
+      if (event.code !== "KeyK" && event.key.toLowerCase() !== "k") return;
+      event.preventDefault();
+      if (!event.repeat) setOpen((now) => (now === "Пошук" ? null : "Пошук"));
+    };
+    document.addEventListener("keydown", onKey);
+    return () => { document.removeEventListener("keydown", onKey); };
+  }, []);
 
   const panelButton = (name: string, icon: IconName, count = 0, current = false) => (
     <button key={name} type="button" aria-label={count > 0 ? `${name}, нових: ${String(count)}` : name} aria-haspopup="dialog"

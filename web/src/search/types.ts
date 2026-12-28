@@ -24,11 +24,30 @@ export type Group = { heading: string; rows: Row[]; space_line?: string | null }
 
 export type Status = "searching" | "checking" | "ready" | "failed" | "expired";
 
+export type Kind = "movie" | "tv";
+
+// Тайтл каталогу: `GET /board/catalog?query=` (app/application/board/catalog_search.py).
+export type CatalogTitle = {
+  tmdb_id: number;
+  kind: Kind;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  in_collection: boolean;
+  in_waitlist: boolean;
+};
+
 export type SearchView = {
   id: string;
   query: string;
   title: string;
   year: number | null;
+  poster: string | null;
+  chosen: boolean; // тайтл вибрала людина, а не вгадав пошук за текстом
+  tmdb_id: number | null;
+  kind: Kind | null;
+  season: number | null; // сезон вибраного серіалу; null — фільм, пошук за текстом чи воркер ще не визначив
+  space_left: number | null; // байтів, скільки ще вміщається; null — не рахували
   status: Status;
   checked: number;
   total: number;
@@ -39,10 +58,11 @@ export type SearchView = {
   best_download: Row | null;
 };
 
-export type Work = { tmdb_id: number; kind: "movie" | "tv"; title: string; year: number | null };
+export type Work = { tmdb_id: number; kind: Kind; title: string; year: number | null };
 
 export type WaitProposal =
   | { status: "confirm"; work: Work; season: number | null }
+  | { status: "chosen"; work: Work; season: number | null }
   | { status: "choose"; options: Work[] }
   | { status: "unknown"; message: string }
   | { status: "catalog_down"; message: string };
