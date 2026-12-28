@@ -143,6 +143,9 @@ class Version:
     work_id: UUID | None
     files_kept: bool = False  # торент прибрано, файли лишились
     kept_path: str = ""  # де лишились (очима qBittorrent); порожньо — невідомо
+    release_title: str = ""  # назва роздачі на трекері; порожньо — невідомо
+    file: FileFacts | None = None  # дані файлу; `None` — файл не читали
+    episodes: int | None = None  # серій сезону в версії; `None` — фільм чи невідомо
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

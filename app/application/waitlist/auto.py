@@ -3,8 +3,9 @@
 from collections.abc import Callable
 from dataclasses import dataclass, replace
 
-from application.one_version import OneVersionUnitOfWork
+from application.one_version import OneVersion, OneVersionUnitOfWork
 from application.ports.job_queue import JsonValue
+from application.ports.library import StrmLibrary
 from application.ports.searches import SearchRecord
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.ports.waitlist import Auto, Offer, WaitEntry
@@ -24,6 +25,8 @@ class AutoAdd:
     viewing: Callable[[], OneVersionUnitOfWork]
     downloads: Downloads
     clicks: WaitClicks
+    one_version: OneVersion | None = None
+    library: StrmLibrary | None = None
 
     async def has_version(self, entry: WaitEntry) -> bool:
         """Чи є вже версія цього твору (для серіалу — цього сезону): стрім чи скачування, хоч би й скачується.

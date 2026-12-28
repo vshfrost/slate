@@ -1,6 +1,6 @@
 """Кнопки скачувань у `/now`: картка, питання й видалення."""
 
-from collections.abc import Callable, Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
@@ -41,6 +41,8 @@ class DownloadClicks:
     clock: Clock
     queue: JobQueue
     viewing: Callable[[], ViewingUnitOfWork] | None = None
+    # Чи може краща версія з листа очікування замінити файл цього скачування (hash → так чи ні).
+    replaceable: Callable[[str], Awaitable[bool]] | None = None
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""

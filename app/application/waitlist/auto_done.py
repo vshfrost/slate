@@ -10,12 +10,19 @@ from enum import Enum
 from typing import Any
 from uuid import UUID
 
+from application.one_version import OneVersion
 from application.ports.clock import Clock
-from application.ports.job_queue import JsonValue
-from application.ports.library import MediaServer, MediaServerUnavailable
+from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.library import MediaServer, MediaServerUnavailable, StrmLibrary
 from application.ports.messenger import Messenger
+from application.ports.playback import Playback
 from application.ports.remux import MediaFiles, RemuxFailed
-from application.ports.torrents import Downloads, DownloadTorrent, TorrentsUnavailable
+from application.ports.torrents import (
+    Downloads,
+    DownloadTorrent,
+    TorrentStreamer,
+    TorrentsUnavailable,
+)
 from application.ports.viewing import ViewingUnitOfWork
 from application.ports.waitlist import Auto, AutoState, WaitEntry, WaitlistUnitOfWork
 from application.waitlist import replies
@@ -24,6 +31,7 @@ from domain.waitlist.choice import Release, fits
 UNREADABLE = "Скачане не читається: у файлах нема відео"
 LOST = "Скачування зникло з qBittorrent"
 NO_FIT = "Скачане вже не відповідає умовам запису"
+WAIT_VERIFY_JOB = "wait_verify"
 
 
 class Outcome(Enum):
@@ -41,6 +49,19 @@ class AutoDone:
     downloads: Downloads
     media_server: MediaServer
     files: MediaFiles | None  # None — теки скачувань нема
+    playback: Playback | None = (
+        None  # без нього «Jellyfin бачить нову версію» не перевіряється
+    )
+    queue: JobQueue | None = None
+    library: StrmLibrary | None = None
+    one_version: OneVersion | None = None
+    streamer: TorrentStreamer | None = (
+        None  # без нього торент замінених стрімів не прибирається
+    )
+
+    async def verify(self, payload: Mapping[str, JsonValue]) -> None:
+        """Задача `wait_verify`: чи Jellyfin бачить новий стрім; так — заміна завершується, ні — стара повертається."""
+        raise NotImplementedError
 
     async def streamed(self, payload: Mapping[str, JsonValue]) -> None:
         """Стрім записано: запис шукає краще, людині — повідомлення."""

@@ -42,6 +42,8 @@ class Auto:
     others: int = 0  # скільки ще підхожих варіантів було
     error: str = ""
     refused: tuple[str, ...] = ()  # лінки роздач, які не читаються
+    # Hash версій, які замінює додавана роздача; порожньо — це перше додавання, а не заміна.
+    replaces: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
