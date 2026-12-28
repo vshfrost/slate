@@ -396,7 +396,7 @@ Jellyfin міняє пароль двома запитами: скидання (
   не перезаписується: далі діє база.
 - Тому правка цих ключів (`SLATE_TIMEZONE`, `SLATE_SERIES_CHECK_TIMES`, `SLATE_REMUX_DV_CONVERT`, `SLATE_DOWNLOAD_LIMIT_GB`,
   `SLATE_TV_DOLBY_VISION`, `SLATE_TV_MAX_MBPS`) у `slate.env` уже нічого не змінює. Змінюй значення в базі: формою в
-  кабінеті борди ([web.md](web.md#налаштування-пошуку-й-перегляду)) чи `slate setup params`.
+  кабінеті борди ([web.md](web.md#налаштування-кабінету)) чи `slate setup params`.
 - `slate setup params` пише в базу сам (`bootstrap/setup_settings.py`: адреса бази — `SLATE_DATABASE_URL` зі `slate.env`,
   перед записом база доводиться до останньої міграції). Питання, їхні типові відповіді й «80% вільного місця» на малому
   диску ті самі; база не відповіла — помилка кроку без адреси бази. Загальний прохід вважає крок налаштованим, коли
