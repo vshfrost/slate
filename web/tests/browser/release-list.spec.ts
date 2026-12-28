@@ -282,10 +282,12 @@ test.describe("на всю висоту екрана", () => {
       expect(overlap(heading, key)).toBe(false);
       expect(overlap(await box(dialog.getByRole("button", { name: "Закрити" })), key)).toBe(false);
     }
-    expect(await dialog.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
+    // Прокручується панель праворуч від постера.
+    const panel = dialog.locator(".sheet-panel");
+    expect(await panel.evaluate((node) => node.scrollHeight > node.clientHeight)).toBe(true);
     const first = line(page, "4K Dolby Vision · WEB-DL").first();
     const before = await box(first);
-    await dialog.evaluate((node, top) => { node.scrollTop = top; }, before.y);
+    await panel.evaluate((node, top) => { node.scrollTop = top; }, before.y);
     await expect.poll(async () => (await box(first)).y).toBeLessThan(menuBottom);
     // Меню лишається на місці над вмістом.
     expect(await box(menu(page).getByRole("button", { name: "Пошук" }))).toEqual(keys[0]);
