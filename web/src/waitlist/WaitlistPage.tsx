@@ -1,16 +1,17 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
+import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { NoPoster } from "../ui/NoPoster";
 import { Window } from "../ui/Window";
-import { AddByName } from "./AddByName";
 import { loadNextCheck, loadWaitPage } from "./api";
 import { Builder } from "./Builder";
 import { Countdown } from "./Countdown";
-import { GROUPS, groupKey, groupName, inGroup, type GroupKey } from "./groups";
+import { GROUPS, groupKey, groupName, groupOf, inGroup, type GroupKey } from "./groups";
 import type { WaitItem, WaitList } from "./types";
+import { Waves } from "./Waves";
 import "./waitlist.css";
 import "../wall.css";
 
@@ -64,63 +65,119 @@ export function WaitlistPage() {
   };
 
   return (
-    <section aria-labelledby="section-title" className="page-top px-8 pb-8">
-      <h1 id="section-title" className="font-heading text-3xl">Лист очікування</h1>
-      <p className="mt-2 max-w-2xl text-muted">Шукаємо роздачі за твоїми умовами. Коли знайдемо кращу версію, перевіримо її та сповістимо про результат.</p>
-      <div className="mt-4"><Countdown next={next} /></div>
-      <div className="mt-6 grid gap-8">
-        <AddByName onAdded={() => { setAttempt((n) => n + 1); }} />
-        <Body state={state} group={group} onRetry={() => { setAttempt((n) => n + 1); }} />
+    <section aria-labelledby="section-title" className="wait-page page-top">
+      <div className="wait-stage">
+        <div className="wait-intro">
+          <h1 id="section-title">Лист очікування</h1>
+          <p>Шукаємо роздачі за твоїми умовами. Коли знайдемо кращу версію, перевіримо її та сповістимо про результат.</p>
+        </div>
+        <Countdown next={next} />
       </div>
+      <Waves next={next} />
+      <Body state={state} group={group} onRetry={() => { setAttempt((n) => n + 1); }} />
       {state.kind === "ready" && entryId !== null && <Open list={state.list} id={entryId} group={group} reload={reload} changed={patch} />}
     </section>
   );
 }
 
+const flag = (item: WaitItem) => (item.check.state === "checking" ? "Перевіряємо…" : groupName(groupOf(item)));
+
 function Body({ state, group, onRetry }: { state: State; group: GroupKey; onRetry: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
-  if (state.kind === "loading") return <EmptyState>Завантаження…</EmptyState>;
+  if (state.kind === "loading") return <div className="wait-note"><EmptyState>Завантаження…</EmptyState></div>;
   if (state.kind === "error") {
     return (
-      <div role="alert" className="flex items-center gap-4 text-danger">
+      <div role="alert" className="wait-note flex items-center gap-4 text-danger">
         <p>Не вдалося завантажити. Перевір, що slate працює, і спробуй ще раз.</p>
         <Button onClick={onRetry}>Повторити</Button>
       </div>
     );
   }
   const { items } = state.list;
-  if (items.length === 0) return <EmptyState>Лист очікування порожній. Додай фільм чи серіал за назвою — slate стежитиме за роздачами.</EmptyState>;
+  if (items.length === 0) {
+    return (
+      <div className="wait-note">
+        <EmptyState>Лист очікування порожній. Знайди фільм чи серіал у пошуку й натисни «Додати до листа очікування» — slate стежитиме за роздачами.</EmptyState>
+      </div>
+    );
+  }
 
   const shown = items.filter((item) => inGroup(item, group));
   const go = (search: string, replace = false) => { void navigate({ pathname: "/wait", search }, { replace, state: location.state as unknown }); };
   return (
-    <div className="grid gap-4">
-      <div className="flex flex-wrap gap-2" role="group" aria-label="Групи">
-        {GROUPS.map(({ key, name }) => (
-          <button key={key} type="button" aria-pressed={key === group} className="btn"
-            onClick={() => { go(key === "all" ? "" : `?group=${key}`, true); }}>
-            {name}{" "}
-            <b className="figure">{String(items.filter((item) => inGroup(item, key)).length)}</b>
-          </button>
-        ))}
+    <Row
+      groups={
+        <div className="wait-groups" role="group" aria-label="Групи">
+          {GROUPS.map(({ key, name }) => (
+            <button key={key} type="button" aria-pressed={key === group} className="btn"
+              onClick={() => { go(key === "all" ? "" : `?group=${key}`, true); }}>
+              {name}{" "}
+              <b className="wait-count">{String(items.filter((item) => inGroup(item, key)).length)}</b>
+            </button>
+          ))}
+        </div>
+      }
+      rows={shown}
+      empty={`У групі «${groupName(group)}» нічого немає`}
+      open={(item) => { go(`?${group === "all" ? "" : `group=${group}&`}entry=${encodeURIComponent(item.id)}`); }}
+    />
+  );
+}
+
+// Групи й клавіші гортання в одному рядку, під ним один ряд постерів, що гортається. Гортати нема куди — клавіша вимкнена.
+function Row({ groups, rows, empty, open }: { groups: ReactNode; rows: WaitItem[]; empty: string; open: (item: WaitItem) => void }) {
+  const list = useRef<HTMLUListElement>(null);
+  const [reach, setReach] = useState({ back: false, forth: false });
+
+  const measure = useCallback(() => {
+    const node = list.current;
+    if (node === null) { setReach({ back: false, forth: false }); return; }
+    setReach({ back: node.scrollLeft > 1, forth: node.scrollLeft + node.clientWidth < node.scrollWidth - 1 });
+  }, []);
+
+  useEffect(() => {
+    measure();
+    const node = list.current;
+    if (node === null) return;
+    const observer = new ResizeObserver(measure);
+    observer.observe(node);
+    return () => { observer.disconnect(); };
+  }, [measure, rows]);
+
+  const slide = (way: 1 | -1) => {
+    const node = list.current;
+    const first = node?.firstElementChild;
+    if (node === null || !first) return;
+    const behavior = matchMedia("(prefers-reduced-motion: reduce)").matches ? "instant" : "smooth";
+    node.scrollBy({ left: way * (first.getBoundingClientRect().width + 5), behavior });
+  };
+
+  return (
+    <>
+      <div className="wait-bar">
+        {groups}
+        <div className="wait-arrows">
+          <button type="button" className="btn wait-arrow" aria-label="Попередні постери" disabled={!reach.back} onClick={() => { slide(-1); }}><Icon name="arrow-left" size={18} /></button>
+          <button type="button" className="btn wait-arrow" aria-label="Наступні постери" disabled={!reach.forth} onClick={() => { slide(1); }}><Icon name="arrow-right" size={18} /></button>
+        </div>
       </div>
-      {shown.length === 0 ? (
-        <EmptyState>{`У групі «${groupName(group)}» нічого немає`}</EmptyState>
+      {rows.length === 0 ? (
+        <div className="wait-note"><EmptyState>{empty}</EmptyState></div>
       ) : (
-        <ul aria-label="Постери" className="wait-grid">
-          {shown.map((item) => (
+        <ul ref={list} aria-label="Постери" className="wait-row" onScroll={measure}>
+          {rows.map((item) => (
             <li key={item.id}>
-              <button type="button" aria-label={label(item)} className="wait-tile"
-                onClick={() => { go(`?${group === "all" ? "" : `group=${group}&`}entry=${encodeURIComponent(item.id)}`); }}>
+              <button type="button" aria-label={label(item)} className="wait-tile" onClick={() => { open(item); }}>
                 {item.poster === null ? <NoPoster className="wall-poster" /> : <img src={item.poster} alt="" className="wall-poster" loading="lazy" />}
+                <b data-flag="" className={item.stage === "error" ? "wait-flag wait-flag-problem" : "wait-flag"}>{flag(item)}</b>
                 <span className="wait-caption">{label(item)}</span>
               </button>
             </li>
           ))}
         </ul>
       )}
-    </div>
+    </>
   );
 }
 

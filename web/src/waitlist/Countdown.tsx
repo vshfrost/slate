@@ -1,8 +1,10 @@
-import { useEffect, useState, type CSSProperties } from "react";
+import { useEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
+
+import { Icon } from "../icons/Icon";
 import "./waitlist.css";
 
-const DAY = 24 * 3600 * 1000;
+export const DAY = 24 * 3600 * 1000;
 
 function useNow(): number {
   const [now, setNow] = useState(() => Date.now());
@@ -20,34 +22,41 @@ export function formatLeft(ms: number): string {
   return `${two(Math.floor(seconds / 3600))}:${two(Math.floor((seconds % 3600) / 60))}:${two(seconds % 60)}`;
 }
 
-// Відлік до наступної перевірки за розкладом кабінету. Клік відкриває розклад. Час невідомий — кнопка без часу.
-export function Countdown({ next }: { next: string | null }) {
+const sameDay = (a: Date, b: Date) => a.toDateString() === b.toDateString();
+
+// «Сьогодні о 03:30», «Завтра о 09:00», далі — дата.
+export function formatWhen(next: string, now: number): string {
+  const at = new Date(next);
+  const today = new Date(now);
+  const tomorrow = new Date(now + DAY);
+  const day = sameDay(at, today) ? "Сьогодні" : sameDay(at, tomorrow) ? "Завтра" : at.toLocaleDateString("uk-UA", { day: "numeric", month: "long" });
+  return `${day} о ${at.toLocaleTimeString("uk-UA", { hour: "2-digit", minute: "2-digit", hour12: false })}`;
+}
+
+// Скільки лишилось до наступної перевірки за розкладом кабінету; невідомо — `null`.
+export function useLeft(next: string | null): { left: number | null; now: number } {
   const now = useNow();
+  const left = next === null ? null : Date.parse(next) - now;
+  return { left: left === null || Number.isNaN(left) ? null : left, now };
+}
+
+// Відлік: «До перевірки», цифри, день і час. Клік відкриває розклад. Час невідомий — кнопка без відліку.
+export function Countdown({ next }: { next: string | null }) {
+  const { left, now } = useLeft(next);
   const navigate = useNavigate();
   const { pathname, search } = useLocation();
   const open = () => { void navigate("/account", { state: { settings: "Розклад", from: `${pathname}${search}` } }); };
-  const left = next === null ? null : Date.parse(next) - now;
   return (
-    <div className="grid gap-2">
-      <button type="button" className="btn justify-self-start" onClick={open}>
-        {left === null || Number.isNaN(left) ? "Розклад перевірок" : (
-          <>
-            До перевірки{" "}
-            <span className="figure">{formatLeft(left)}</span>
-          </>
-        )}
-      </button>
-      <Waves level={left === null || Number.isNaN(left) ? 0.5 : Math.min(1, Math.max(0, left / DAY))} />
-    </div>
-  );
-}
-
-// Хвилі прикраса: заповнення спадає, чим ближче перевірка. Під «зменшення руху» вони стоять (див. styles.css).
-function Waves({ level }: { level: number }) {
-  return (
-    <div data-waves="" aria-hidden="true" className="waves" style={{ "--level": String(level) } as CSSProperties}>
-      <span />
-      <span />
-    </div>
+    <button type="button" className="wait-clock" onClick={open}>
+      {left === null || next === null ? (
+        <span data-caption="" className="wait-small">Розклад перевірок</span>
+      ) : (
+        <>
+          <span data-caption="" className="wait-small">До перевірки <Icon name="arrow-up-right" size={18} /></span>
+          <span data-timer="" className="wait-timer">{formatLeft(left)}</span>
+          <span data-when="" className="wait-small">{formatWhen(next, now)}</span>
+        </>
+      )}
+    </button>
   );
 }
