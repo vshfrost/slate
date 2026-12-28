@@ -40,6 +40,30 @@ asyncio.run(main())
   expect(result.ok, result.output).toBe(true);
 }
 
+/** Вимикає автододавання в записі листа з англійською назвою `title`. */
+function disableAutoAdd(title: string): void {
+  const result = runInApp(`
+import asyncio
+from dataclasses import replace
+from bootstrap.container import build_container
+from bootstrap.settings import Settings
+from infrastructure.db.unit_of_work import unit_of_work_factory
+
+async def main():
+    container = build_container(Settings())
+    uow = unit_of_work_factory(container.engine)
+    async with uow() as tx:
+        for entry in await tx.waitlist.all():
+            if ${JSON.stringify(title)} == entry.en:
+                await tx.waitlist.change(replace(entry, conditions=replace(entry.conditions, auto_add=False)))
+        await tx.commit()
+    await container.engine.dispose()
+
+asyncio.run(main())
+`);
+  expect(result.ok, result.output).toBe(true);
+}
+
 test("«Чекати» → перевірка за розкладом → «стрімити» з повідомлення кладе .strm і прибирає тайтл", async () => {
   const id = uniqueMarker("wait").replaceAll("-", "");
   const hash = createHash("sha1").update(id).digest("hex");
@@ -62,6 +86,8 @@ test("«Чекати» → перевірка за розкладом → «ст
     title: `${id} S02 2024 1080p WEB-DL Ukr`, indexer: "Toloka", size: 2 * 1024 ** 3, seeders: 120, leechers: 3,
     categories: [{ id: 5000 }], magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash,
   }]);
+  // Тест про ручну пропозицію: автододавання (умови за замовчуванням) вимикаємо, інакше роздачу додасть сам slate.
+  disableAutoAdd(id);
   scanNow(`e2e:${id}`);
   const offer = await message(/^send/, `Серіал ${id} (2024), сезон 2: зʼявилась роздача`);
 

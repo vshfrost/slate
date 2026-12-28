@@ -194,7 +194,7 @@ class ImportLegacy:
                 or other.info_hash == watch.info_hash
                 or (other.name, other.year, other.season)
                 == (watch.name, watch.year, watch.season)
-                for other in await tx.series.all()
+                for other in await tx.series.everything()
             )
             if not known:
                 await tx.series.add(watch)

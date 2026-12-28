@@ -20,7 +20,16 @@ from application.waitlist.show import WaitList
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.shared.errors import NotFound
+from domain.shared.errors import Conflict, NotFound
+
+
+@dataclass(frozen=True, slots=True)
+class Origin:
+    """Звідки замовлення: з борди (`channel`) чи автододавання (`auto` — дані для задачі, `key` не дає поставити її двічі)."""
+
+    channel: Channel | None = None
+    auto: Mapping[str, JsonValue] | None = None
+    key: str = ""
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -43,6 +52,9 @@ class WaitClicks:
         if action is Action.UNWAIT:
             await self.listing.remove(entry_id)
             return True
+        if action in (Action.WAIT_FOLLOW, Action.WAIT_STOP):
+            await self._added(action, entry_id)
+            return True
         offer_id, number = _uuid_of(data.get("o")), data.get("n", 1)
         if offer_id is None or type(number) is not int or number < 1:
             return False
@@ -54,10 +66,24 @@ class WaitClicks:
             await self.listing.keep(entry.id)
             await self.messenger.send(replies.keeping(entry))
         elif number <= len(entry.offer.rows):
-            await self.order(action, entry, number, user_id)
+            try:
+                await self.order(action, entry, number, user_id)
+            except Conflict as busy:
+                await self.messenger.send(replies.message(str(busy)))
         else:
             return False
         return True
+
+    async def _added(self, action: Action, entry_id: UUID) -> None:
+        """Відповідь на «додано»: «Стежити далі» нічого не міняє, «Припинити стеження» прибирає запис, а додана роздача лишається."""
+        async with self.uow() as tx:
+            entry = await tx.waitlist.get(entry_id)
+        if entry is None:
+            await self.messenger.send(replies.message(replies.STALE))
+        elif action is Action.WAIT_STOP:
+            await self.listing.remove(entry.id)
+        else:
+            await self.messenger.send(replies.keeping(entry))
 
     async def order(
         self,
@@ -65,12 +91,17 @@ class WaitClicks:
         entry: WaitEntry,
         number: int,
         user_id: UserId,
-        *,
-        channel: Channel | None = None,
+        origin: Origin | None = None,
     ) -> None:
-        """Ті самі задачі, що й з номера пошуку; запис прибере задача, коли вдасться."""
+        """Ті самі задачі, що й з номера пошуку; запис прибере задача, коли вдасться.
+
+        `origin.auto` — дані автододавання: запис тоді не прибирається. Поки роздачу додають само, ручне замовлення не стартує.
+        """
+        origin = origin or Origin()
         if entry.offer is None:
             raise NotFound(replies.STALE)
+        if origin.auto is None and await self._adding(entry.id):
+            raise Conflict(replies.BUSY)
         row = entry.offer.rows[number - 1]
         stream = action is Action.WAIT_STREAM
         adding = stream_replies.adding if stream else search_replies.downloading
@@ -87,7 +118,7 @@ class WaitClicks:
             rows=(row,),
             match=TitleMatch(tmdb_id=entry.tmdb_id, kind=entry.kind, title=entry.name),
             user_id=user_id,
-            channel=channel,
+            channel=origin.channel,
         )
         async with self.searches() as tx:
             await tx.searches.save(record)
@@ -99,10 +130,22 @@ class WaitClicks:
             "view_id": self.ids.new().hex,
             "user_id": str(user_id),
             "wait_id": entry.id.hex,
+            "link": row.link,
         }
-        if channel is not None:
-            payload["channel"] = channel.value
-        await self.queue.enqueue(STREAM_JOB if stream else DOWNLOAD_JOB, payload)
+        if origin.auto is not None:
+            payload["auto"] = dict(origin.auto)
+        if origin.channel is not None:
+            payload["channel"] = origin.channel.value
+        await self.queue.enqueue(
+            STREAM_JOB if stream else DOWNLOAD_JOB,
+            payload,
+            unique_key=origin.key or None,
+        )
+
+    async def _adding(self, entry_id: UUID) -> bool:
+        async with self.uow() as tx:
+            entry = await tx.waitlist.get(entry_id)
+        return entry is not None and entry.stage == "adding"
 
 
 def _uuid_of(value: object) -> UUID | None:

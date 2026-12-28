@@ -10,7 +10,7 @@ from application.ports.messenger import (
     Subject,
     SubjectKind,
 )
-from application.ports.waitlist import WaitEntry
+from application.ports.waitlist import Auto, WaitEntry
 from application.search.replies import STREAM_MARK
 from domain.identity.access import Action
 from domain.identity.ids import UserId
@@ -23,6 +23,7 @@ CATALOG_DOWN = "Каталог не відповідає — у лист не д
 NOT_ADDED = "Добре, у лист не додано."
 CHOOSE = "Точного збігу нема. Який твір чекаємо?"
 GONE = "Цього вже нема в листі."
+BUSY = "Інша заміна ще триває"
 STALE = "Пропозиція застаріла. Список: /wait"
 # Ліміт клавіатури: до 5 рядків по 3 кнопки, тож «🗑» вистачає на 15 тайтлів.
 SHOWN = 15
@@ -153,4 +154,37 @@ def offer(
         ),
         subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
         notice=NoticeKind.FOUND,
+    )
+
+
+def auto_added(entry: WaitEntry, auto: Auto) -> OutgoingMessage:
+    """Роздачу додано само: якість, спосіб, скільки було інших варіантів і питання, чи стежити далі."""
+    how = "▶️ стрім" if auto.method == "stream" else "⬇️ скачування"
+    lines = [f"Додано: {auto.quality} · {how}"]
+    if auto.others:
+        lines.append(f"Інших варіантів: {auto.others}")
+    lines.append("Стежити за кращою роздачею далі?")
+    args: dict[str, str | int] = {"w": entry.id.hex}
+    return OutgoingMessage(
+        title=f"🎬 {label(entry)}: додано",
+        text="\n".join(lines),
+        buttons=(
+            (
+                Button("Стежити далі", Action.WAIT_FOLLOW, args),
+                Button("Припинити стеження", Action.WAIT_STOP, args),
+            ),
+        ),
+        subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
+        mention=entry.user_id,
+    )
+
+
+def not_added(entry: WaitEntry, reason: str) -> OutgoingMessage:
+    """Автододавання не вдалося: причина без кнопок, запис лишається в листі."""
+    return OutgoingMessage(
+        title=f"🎬 {label(entry)}: не додано",
+        text=reason,
+        subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
+        notice=NoticeKind.ADD_FAILED,
+        mention=entry.user_id,
     )

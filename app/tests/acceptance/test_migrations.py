@@ -1,5 +1,6 @@
 """Кроки для features/migrations.feature."""
 
+import json
 import re
 from collections.abc import Awaitable, Callable
 from typing import Any
@@ -262,10 +263,10 @@ def old_search(portal: BlockingPortal, scratch_url: str) -> None:
     )
 
 
-def _execute(portal: BlockingPortal, url: str, sql: str) -> None:
+def _execute(portal: BlockingPortal, url: str, sql: str, **params: str) -> None:
     async def work(scratch: AsyncEngine) -> None:
         async with scratch.begin() as conn:
-            await conn.execute(text(sql))
+            await conn.execute(text(sql), params)
 
     _on_scratch(portal, url, work)
 
@@ -750,3 +751,167 @@ def all_views_opened(portal: BlockingPortal, scratch_url: str) -> None:
         portal, scratch_url, "SELECT count(*) FROM views WHERE opened_at IS NULL"
     ) == [(0,)]
     assert _rows(portal, scratch_url, "SELECT count(*) FROM views") == [(1,)]
+
+
+@given('в старій схемі є стеження за сезоном "Дюна"')
+def old_watch(portal: BlockingPortal, scratch_url: str) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO series_watches (id, info_hash, release_title, torrent_url, name, "
+        "year, season, have, total, added_at, changed_at, fresh, indexer) VALUES "
+        "(gen_random_uuid(), 'abc', 'Дюна S01', 'https://t/1.torrent', 'Дюна', "
+        "2024, 1, 2, 10, now(), now(), '[]', 'Toloka')",
+    )
+
+
+@then('стеження за сезоном "Дюна" ввімкнене стрім без причини вимкнення')
+def watch_stays_enabled(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT enabled, downloaded, off_reason FROM series_watches",
+    ) == [(True, False, "")]
+
+
+@then("у журналі нема даних про серії роздач")
+def no_series_data(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT count(*) FROM views WHERE series_season IS NOT NULL "
+        "OR update_url IS NOT NULL OR watch_block IS NOT NULL",
+    ) == [(0,)]
+
+
+@then("таблиця series_watches не має колонки enabled")
+def no_enabled_column(portal: BlockingPortal, scratch_url: str) -> None:
+    assert (
+        _rows(
+            portal,
+            scratch_url,
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'series_watches' AND column_name = 'enabled'",
+        )
+        == []
+    )
+
+
+@given(
+    parsers.parse(
+        'в старій схемі налаштування: мови "{languages}", найнижча якість "{quality}", екранки "{screeners}"'
+    )
+)
+def old_wait_settings(
+    portal: BlockingPortal,
+    scratch_url: str,
+    languages: str,
+    quality: str,
+    screeners: str,
+) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO settings (key, value) VALUES "
+        "('languages', CAST(:languages AS jsonb)), "
+        "('min_quality', CAST(:quality AS jsonb)), "
+        "('screeners', CAST(:screeners AS jsonb))",
+        languages=json.dumps([code.strip() for code in languages.split(",")]),
+        quality=json.dumps(quality),
+        screeners=json.dumps(screeners == "так"),
+    )
+
+
+@given(parsers.parse('в старій схемі є запис листа "{title}" сезон {season:d}'))
+def old_wait_entry(
+    portal: BlockingPortal, scratch_url: str, title: str, season: int
+) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO waitlist (id, kind, tmdb_id, season, ua, en, year, added_at) VALUES "
+        "(gen_random_uuid(), 'tv', 90000, CAST(:season AS integer), :title, :title, 2024, now())",
+        season=str(season),
+        title=title,
+    )
+
+
+def _words(text: str) -> list[str]:
+    return [word.strip() for word in text.split(",") if word.strip()]
+
+
+@then(
+    parsers.parse(
+        'запис листа "{title}" має умови: роздільність "{resolutions}", діапазон "{ranges}", '
+        'джерело "{sources}", мови "{languages}", автододавання "{auto_add}"'
+    )
+)
+def wait_entry_conditions(
+    portal: BlockingPortal,
+    scratch_url: str,
+    title: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_name = 'waitlist' AND column_name = 'conditions'",
+    ) == [(1,)], "у таблиці waitlist нема колонки conditions"
+    rows = _rows(
+        portal,
+        scratch_url,
+        "SELECT conditions FROM waitlist WHERE ua = :title",
+        title=title,
+    )
+    assert len(rows) == 1
+    assert rows[0][0] == {
+        "resolutions": _words(resolutions),
+        "ranges": _words(ranges),
+        "sources": _words(sources),
+        "languages": _words(languages),
+        "auto_add": auto_add == "так",
+    }
+
+
+@then(parsers.parse('версія запису листа "{title}" нульова'))
+def wait_entry_version(portal: BlockingPortal, scratch_url: str, title: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT version FROM waitlist WHERE ua = :title",
+        title=title,
+    ) == [(0,)]
+
+
+@then(parsers.parse('в листі лишився запис "{title}" без колонки умов'))
+def wait_entry_kept(portal: BlockingPortal, scratch_url: str, title: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT count(*) FROM waitlist WHERE ua = :title",
+        title=title,
+    ) == [(1,)]
+    assert (
+        _rows(
+            portal,
+            scratch_url,
+            "SELECT 1 FROM information_schema.columns "
+            "WHERE table_name = 'waitlist' AND column_name = 'conditions'",
+        )
+        == []
+    )
+
+
+@then("в таблиці waitlist є колонка умов")
+def wait_conditions_column(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _rows(
+        portal,
+        scratch_url,
+        "SELECT 1 FROM information_schema.columns "
+        "WHERE table_name = 'waitlist' AND column_name = 'conditions'",
+    ) == [(1,)]

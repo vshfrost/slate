@@ -7,6 +7,8 @@ export type WaitItem = {
   kind: "movie" | "tv";
   poster: string | null;
   added_at: string;
+  // «found» — уже є роздачі, людина ще не вирішила: такий запис показує стіна, а не розділ листа.
+  state: "waiting" | "found";
 };
 
 export type WaitWork = { tmdb_id: number; kind: "movie" | "tv"; title: string; year: number | null; poster: string | null };

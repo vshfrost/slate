@@ -61,9 +61,10 @@ from application.search.start import StartSearch
 from application.search.title_pick import TitlePick
 from application.search.trackers import EnabledTrackers
 from application.series.check import CheckSeries, ScanSeries
+from application.series.follow import FollowSeries
 from application.series.register import RegisterSeries
 from application.series.show import SeriesList
-from application.series.unwatch import UnwatchRelease
+from application.series.stale import StaleQuestion
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.settings.profile import LiveProfile
@@ -75,6 +76,8 @@ from application.torrent_file.measure import CleanTorrentFile, MeasureTorrentFil
 from application.torrent_file.start import StartTorrentFile
 from application.torrent_file.stored import StoredTorrentFiles
 from application.waitlist.add import AddToWaitlist
+from application.waitlist.auto import AutoAdd
+from application.waitlist.auto_done import AutoDone
 from application.waitlist.check import DeliverWait, ScanWaitlist, WaitSearch
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.desk import WaitDesk
@@ -165,7 +168,8 @@ class Container:
     deliver_wait: DeliverWait
     scan_series: ScanSeries
     check_series: CheckSeries
-    unwatch_release: UnwatchRelease
+    stale_question: StaleQuestion
+    follow_series: FollowSeries
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     work_poster: WorkPoster
@@ -286,7 +290,6 @@ def build_container(settings: Settings) -> Container:
         remuxes=unit_of_work if settings.downloads_dir else None,
     )
     waitlist = WaitList(uow=unit_of_work, messenger=messenger)
-    fulfil_wait = FulfilWait(uow=unit_of_work)
     prowlarr_index = ProwlarrIndex(
         base_url=str(settings.prowlarr_url),
         api_key=settings.prowlarr_api_key.get_secret_value(),
@@ -333,8 +336,12 @@ def build_container(settings: Settings) -> Container:
     log_list = LogList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
     )
-    zone = ZoneInfo(settings.timezone)
-    series_list = SeriesList(uow=unit_of_work, messenger=messenger, zone=zone)
+    series_list = SeriesList(
+        uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
+    )
+    stale_question = StaleQuestion(
+        uow=unit_of_work, messenger=messenger, streamer=torrserver, clock=clock
+    )
     stream_base = str(settings.stream_base_url or "").rstrip("/")
     start_torrent_file = StartTorrentFile(
         uow=unit_of_work,
@@ -351,9 +358,19 @@ def build_container(settings: Settings) -> Container:
         messenger=messenger,
         clock=clock,
         ids=UuidGenerator(),
+        settings=settings_desk,
     )
     search_space = SpaceLeft(
         viewing=unit_of_work, downloads=qbittorrent, profile=profile
+    )
+    auto_done = AutoDone(
+        uow=unit_of_work,
+        viewing=unit_of_work,
+        messenger=messenger,
+        clock=clock,
+        downloads=qbittorrent,
+        media_server=jellyfin,
+        files=media_files,
     )
     title_pick = build_title_pick(catalog, unit_of_work, messenger, queue, clock)
     search_clicks = SearchClicks(
@@ -370,7 +387,7 @@ def build_container(settings: Settings) -> Container:
 
     async def added(payload: Mapping[str, JsonValue]) -> None:
         """Роздачу додано: її запис у листі очікування й збережений `.torrent` більше не потрібні."""
-        await fulfil_wait(payload)
+        await FulfilWait(uow=unit_of_work, done=auto_done)(payload)
         await stored_files.forget(payload)
 
     board_wall = BuildWall(uow=unit_of_work, streamer=torrserver, downloads=qbittorrent)
@@ -378,6 +395,7 @@ def build_container(settings: Settings) -> Container:
         uow=unit_of_work,
         wall=board_wall,
         remuxes=unit_of_work,
+        settings=settings_desk,
         catalog=catalog,
         clock=clock,
     )
@@ -480,6 +498,7 @@ def build_container(settings: Settings) -> Container:
                 listing=watched_list, notes=watched_notes, journal=log_list
             ),
             series_list=series_list,
+            series_stale=stale_question,
             title_pick=title_pick,
             uow=unit_of_work,
             messenger=messenger,
@@ -548,6 +567,7 @@ def build_container(settings: Settings) -> Container:
             fulfilled=added,
             works=link_work,
             one_version=one_version,
+            failed=auto_done.failed,
         ),
         measure_speed=MeasureSpeed(
             uow=unit_of_work, queue=queue, clock=clock, streamer=torrserver
@@ -566,6 +586,7 @@ def build_container(settings: Settings) -> Container:
             remux=auto_remux,
             fulfilled=added,
             works=link_work,
+            failed=auto_done.failed,
             turn=asyncio.Lock(),
             check_every=check_every,
         ),
@@ -578,6 +599,7 @@ def build_container(settings: Settings) -> Container:
             viewing=unit_of_work,
             remux=auto_remux,
             one_version=one_version,
+            activation=auto_done,
             check_every=check_every,
         ),
         now_list=now_list,
@@ -618,6 +640,9 @@ def build_container(settings: Settings) -> Container:
             ids=UuidGenerator(),
             profile=profile,
             space=search_space,
+            auto=AutoAdd(
+                viewing=unit_of_work, downloads=qbittorrent, clicks=wait_clicks
+            ),
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),
         fetch_poster=FetchPoster(
@@ -642,7 +667,7 @@ def build_container(settings: Settings) -> Container:
             viewing=unit_of_work,
         ),
         board_notices=BoardNotices(uow=unit_of_work, clock=clock),
-        unwatch_release=UnwatchRelease(uow=unit_of_work),
+        follow_series=FollowSeries(uow=unit_of_work, clock=clock),
         catalog_search=SearchCatalog(uow=unit_of_work, catalog=catalog, clock=clock),
         wait_desk=WaitDesk(
             uow=unit_of_work,
@@ -650,6 +675,10 @@ def build_container(settings: Settings) -> Container:
             clicks=wait_clicks,
             listing=waitlist,
             posters=posters,
+            settings=settings_desk,
+            searches=unit_of_work,
+            queue=queue,
+            clock=clock,
         ),
         torrent_files=TorrentFileDesk(
             uow=unit_of_work,
@@ -679,6 +708,7 @@ def build_container(settings: Settings) -> Container:
             temporary=temporary_torrents,
             warn=logger.warning,
         ),
+        stale_question=stale_question,
         scan_series=ScanSeries(
             uow=unit_of_work, queue=queue, clock=clock, settings=settings_desk
         ),
@@ -694,6 +724,8 @@ def build_container(settings: Settings) -> Container:
             settings=settings_desk,
             catalog=catalog,
             probe=Ffprobe(),
+            downloads=qbittorrent,
+            temporary=temporary_torrents,
         ),
         collect_metrics=CollectMetrics(
             system_metrics(),

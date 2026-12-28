@@ -1,7 +1,7 @@
 """`/series` і «перестати стежити»."""
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -32,11 +32,14 @@ class SeriesList:
             return False
         async with self.uow() as tx:
             watch = await tx.series.get(watch_id)
-            await tx.series.remove(watch_id)
+            # Вимкнене вже не в списку: повторне натискання те саме, що кнопка зниклого запису.
+            followed = watch is not None and watch.enabled
+            if watch is not None and followed:
+                await tx.series.update(replace(watch, enabled=False, off_reason=""))
             await tx.commit()
         await self.messenger.send(
-            OutgoingMessage(title=replies.TITLE, text=replies.GONE)
-            if watch is None
-            else replies.unwatched(watch)
+            replies.unwatched(watch)
+            if watch is not None and followed
+            else OutgoingMessage(title=replies.TITLE, text=replies.GONE)
         )
         return True

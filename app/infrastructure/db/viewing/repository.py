@@ -9,9 +9,11 @@ from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.viewing import (
+    ActiveRelease,
     JournalCard,
     JournalEntry,
     PlayedVersion,
+    SeasonProgress,
     UnfinishedDownload,
     UnlinkedView,
     Version,
@@ -24,6 +26,7 @@ from domain.viewing.authorship import Addition, names_season
 from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
+from infrastructure.db.viewing.progress import progress_of, progress_values
 from infrastructure.db.viewing.tables import SpeedSampleRow, ViewRow
 from infrastructure.db.works.tables import WorkRow
 
@@ -57,6 +60,7 @@ class SqlAlchemyViewingRepository:
                 work_id=view.work_id,
                 channel=None if view.channel is None else view.channel.value,
                 season=view.season,
+                **progress_values(view.progress),
             )
             .on_conflict_do_nothing()
             .returning(ViewRow.id)
@@ -296,19 +300,55 @@ class SqlAlchemyViewingRepository:
         *,
         file: FileFacts | None,
         check_verdict: str | None,
+        downloaded: bool = False,
     ) -> None:
+        # Скачаний сезон лишає дані файлу: торент оновився, а файли ті самі.
+        values: dict[str, object] = {"info_hash": new_hash}
+        if not downloaded:
+            values["file"] = None if file is None else facts_to_json(file)
+            values["check_verdict"] = check_verdict
         await self._session.execute(
             update(ViewRow)
             .where(
                 func.lower(ViewRow.info_hash) == old_hash.lower(),
-                ~ViewRow.downloaded,
+                ViewRow.downloaded == downloaded,
                 ViewRow.replaced_at.is_(None),
+                ViewRow.retired_at.is_(None),
             )
-            .values(
-                info_hash=new_hash,
-                file=None if file is None else facts_to_json(file),
-                check_verdict=check_verdict,
+            .values(**values)
+        )
+
+    async def set_progress(self, info_hash: str, progress: SeasonProgress) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash) == info_hash.lower(),
+                ViewRow.replaced_at.is_(None),
+                ViewRow.retired_at.is_(None),
             )
+            .values(**progress_values(progress))
+        )
+
+    async def active_release(self, info_hash: str) -> ActiveRelease | None:
+        row = await self._session.scalar(
+            select(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash) == info_hash.lower(),
+                ViewRow.replaced_at.is_(None),
+                ViewRow.retired_at.is_(None),
+            )
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id)
+        )
+        if row is None:
+            return None
+        return ActiveRelease(
+            view_id=row.id,
+            title=row.title,
+            release_title=row.original_title or row.title,
+            tracker=row.tracker,
+            downloaded=row.downloaded,
+            work_id=row.work_id,
+            progress=progress_of(row),
         )
 
     async def retire_download(self, info_hash: str, *, at: datetime) -> None:

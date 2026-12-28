@@ -28,7 +28,8 @@ from application.ports.playback import Found, Transcoding
 from application.ports.played import Played
 from application.ports.remux import Remux
 from application.ports.series import SeriesWatch
-from application.ports.viewing import View
+from application.ports.viewing import SeasonProgress, View
+from application.ports.wall import WallSeries
 from bootstrap.api import create_app
 from bootstrap.settings import Settings
 from domain.identity.access import Action
@@ -56,6 +57,8 @@ scenarios(
     "features/board_title.feature",
     "features/board_play.feature",
     "features/board_title_series.feature",
+    "features/board_series_follow.feature",
+    "features/board_series_follow_held.feature",
     "features/board_progress.feature",
     "features/board_remove.feature",
 )
@@ -854,7 +857,10 @@ def watching(
             for n in range(int(fresh.split()[1]))
         ),
         dead_at=now if "не оновлюється" in parts else None,
+        indexer=next((p.split()[1] for p in parts if p.startswith("трекер ")), ""),
     )
+    if "замінено magnet" in parts:
+        watch = replace(watch, enabled=False, off_reason="replaced", torrent_url="")
 
     async def add() -> None:
         async with uow() as tx:
@@ -944,7 +950,9 @@ def series_state(
     new: int,
     updating: str,
 ) -> None:
-    assert _release(world, number).get("series") == {
+    state = _release(world, number).get("series")
+    assert state is not None, _release(world, number)
+    assert {k: state.get(k) for k in ("season", "have", "total", "new", "stale")} == {
         "season": season,
         "have": have,
         "total": total,
@@ -1430,3 +1438,203 @@ def jellyfin_asked_tmdb(playback: FakePlayback, tmdb_id: int, link: str) -> None
 def jellyfin_not_asked(playback: FakePlayback) -> None:
     assert playback.finds == []
     assert playback.probed == []
+
+
+_LINKS = {
+    "посилання оновлюване": ("https://prowlarr.test/1/download?link=x", ""),
+    "magnet": ("", "magnet"),
+    "власний .torrent": ("", "own_torrent"),
+}
+
+
+@given(
+    parsers.re(
+        r'у роздачі "(?P<link>[^"]+)" сезон (?P<season>\d+): є (?P<have>\d+)'
+        r"(?: з (?P<total>\d+) серій| серій, скільки всього невідомо)"
+        r", (?P<kind>посилання оновлюване|magnet|власний \.torrent)"
+    ),
+    converters={"season": int, "have": int},
+)
+def release_progress(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    link: str,
+    season: int,
+    have: int,
+    total: str | None,
+    kind: str,
+) -> None:
+    url, block = _LINKS[kind]
+    progress = SeasonProgress(
+        season=season,
+        have=have,
+        total=None if total is None else int(total),
+        update_url=url,
+        block=block,
+    )
+
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.viewing.set_progress(info_hash_of(link), progress)
+            await tx.commit()
+
+    portal.call(save)
+
+
+@given(parsers.parse('стрім "{link}" замінено новішим'))
+def stream_replaced(portal: BlockingPortal, engine: AsyncEngine, link: str) -> None:
+    async def run() -> None:
+        async with engine.begin() as conn:
+            await conn.execute(
+                text("UPDATE views SET replaced_at = now() WHERE info_hash = :h"),
+                {"h": info_hash_of(link)},
+            )
+
+    portal.call(run)
+
+
+@when(parsers.parse('вмикають стеження за роздачею "{link}"'))
+def enable_watch(client: TestClient, world: World, link: str) -> None:
+    world.response = client.post(f"/board/releases/{info_hash_of(link)}/watch")
+
+
+@then(parsers.parse('відповідь {status:d} з кодом "{code}"'))
+def status_with_code(world: World, status: int, code: str) -> None:
+    assert world.response.status_code == status, world.response.text
+    assert world.response.json()["code"] == code
+
+
+def _watch_of(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, link: str
+) -> list[WallSeries]:
+    async def read() -> list[WallSeries]:
+        async with uow() as tx:
+            return list(await tx.wall.series([info_hash_of(link)]))
+
+    return portal.call(read)
+
+
+@then(parsers.parse('за роздачею "{link}" стежимо'))
+def is_watched(portal: BlockingPortal, uow: UnitOfWorkFactory, link: str) -> None:
+    found = _watch_of(portal, uow, link)
+    assert [w.enabled for w in found] == [True], found
+
+
+@then(parsers.parse('за роздачею "{link}" не стежимо'))
+def is_not_watched(portal: BlockingPortal, uow: UnitOfWorkFactory, link: str) -> None:
+    assert not [w for w in _watch_of(portal, uow, link) if w.enabled]
+
+
+@then(parsers.parse('за роздачею "{link}" одне стеження'))
+def one_watch(portal: BlockingPortal, uow: UnitOfWorkFactory, link: str) -> None:
+    assert len(_watch_of(portal, uow, link)) == 1
+
+
+@then(parsers.parse('стеження за роздачею "{link}" належить скачаному сезону'))
+def watch_is_download(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, link: str
+) -> None:
+    found = _watch_of(portal, uow, link)
+    assert [(w.downloaded, w.season, w.have, w.total) for w in found] == [
+        (True, 1, 5, 10)
+    ]
+
+
+@then(parsers.parse('посилання для оновлення роздачі "{link}" те саме, що було'))
+def same_update_link(portal: BlockingPortal, uow: UnitOfWorkFactory, link: str) -> None:
+    async def read() -> list[str]:
+        async with uow() as tx:
+            return [
+                w.torrent_url
+                for w in await tx.series.all()
+                if w.info_hash == info_hash_of(link)
+            ]
+
+    assert portal.call(read) == ["https://prowlarr.test/1/download?link=x"]
+
+
+@then("пошуків у базі нема")
+def no_searches(portal: BlockingPortal, engine: AsyncEngine) -> None:
+    async def count() -> int:
+        async with engine.connect() as conn:
+            return int(
+                (await conn.execute(text("SELECT count(*) FROM searches"))).scalar_one()
+            )
+
+    assert portal.call(count) == 0
+
+
+def _series_of(world: World, number: int) -> dict[str, Any]:
+    state = _release(world, number).get("series")
+    assert state is not None, _release(world, number)
+    assert isinstance(state, dict)
+    return state
+
+
+@then(parsers.parse("у роздачі {number:d} стеження можна ввімкнути"))
+def can_watch(world: World, number: int) -> None:
+    state = _series_of(world, number)
+    assert (state.get("watching"), state.get("can_watch"), state.get("reason")) == (
+        False,
+        True,
+        None,
+    ), state
+
+
+@then(parsers.parse("у роздачі {number:d} стеження вимкнено, але його можна ввімкнути"))
+def can_watch_again(world: World, number: int) -> None:
+    state = _series_of(world, number)
+    assert (state.get("watching"), state.get("can_watch")) == (False, True), state
+
+
+@then(parsers.parse("у роздачі {number:d} стеження ввімкнено"))
+def is_watching(world: World, number: int) -> None:
+    state = _series_of(world, number)
+    assert (state.get("watching"), state.get("can_watch")) == (True, False), state
+
+
+@then(
+    parsers.parse(
+        'у роздачі {number:d} стеження не можна ввімкнути: причина "{reason}"'
+    )
+)
+def cannot_watch(world: World, number: int, reason: str) -> None:
+    state = _series_of(world, number)
+    assert (state.get("watching"), state.get("can_watch"), state.get("reason")) == (
+        False,
+        False,
+        reason,
+    ), state
+
+
+@then(parsers.parse("у роздачі {number:d} є {have:d} серій, скільки всього невідомо"))
+def total_unknown(world: World, number: int, have: int) -> None:
+    state = _series_of(world, number)
+    assert (state["have"], state["total"]) == (have, None), state
+
+
+@then(
+    parsers.parse(
+        "у роздачі {number:d} є {have:d} з {total:d} серій сезону {season:d}, стеження нема"
+    )
+)
+def counter_without_watch(
+    world: World, number: int, have: int, total: int, season: int
+) -> None:
+    state = _series_of(world, number)
+    assert (state["season"], state["have"], state["total"], state.get("watching")) == (
+        season,
+        have,
+        total,
+        False,
+    ), state
+
+
+@then(parsers.parse("у роздачі {number:d} перевірки призупинено"))
+def checks_paused(world: World, number: int) -> None:
+    assert _series_of(world, number).get("paused") is True
+
+
+@then(parsers.parse("у роздачі {number:d} перевірки не призупинено"))
+def checks_not_paused(world: World, number: int) -> None:
+    assert _series_of(world, number).get("paused") is False

@@ -2,8 +2,8 @@
 
 NULL — невідомо чи ще не питали (`card_details_at` каже, чи питали).
 
-Revision ID: 0037
-Revises: 0036
+Revision ID: 0042
+Revises: 0041
 """
 
 from collections.abc import Sequence
@@ -11,8 +11,8 @@ from collections.abc import Sequence
 import sqlalchemy as sa
 from alembic import op
 
-revision: str = "0037"
-down_revision: str | None = "0036"
+revision: str = "0042"
+down_revision: str | None = "0041"
 branch_labels: str | Sequence[str] | None = None
 depends_on: str | Sequence[str] | None = None
 

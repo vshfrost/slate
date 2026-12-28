@@ -24,10 +24,14 @@ from application.ports.media import CardCatalog, CatalogUnavailable
 from application.ports.notes import TitleNote
 from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import DownloadTorrent
+from application.ports.viewing import SeasonProgress
 from application.ports.wall import WallPlay, WallRelease, WallSeries
 from application.ports.works import WorksUnitOfWork
 from application.search.board_view import SearchView, view_of
 from application.search.owned import Owned
+from application.search.trackers import is_disabled
+from application.series.progress import COMPLETE, NO_LINK, refusal
+from application.settings.desk import CurrentSettings
 from domain.releases.download_problem import Problem
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from domain.shared.errors import NotFound
@@ -46,13 +50,21 @@ class TitleWorld(NotesWorld, WorksUnitOfWork, Protocol):
 
 @dataclass(frozen=True, slots=True)
 class SeriesState:
-    """Сезон під стеженням slate: скільки серій є, скільки нових і чи роздача не оновлюється."""
+    """Сезон активної роздачі: скільки серій є, чи стежимо за ним і чи можна ввімкнути стеження.
+
+    `total` `None` — скільки серій має бути, невідомо. `reason` — чому стеження не ввімкнути
+    (`magnet`, `own_torrent`, `complete`, `total_unknown`, `no_link`, `replaced`).
+    """
 
     season: int
     have: int
-    total: int
+    total: int | None
     new: int
     stale: bool
+    watching: bool = False
+    can_watch: bool = False
+    reason: str | None = None
+    paused: bool = False  # стежимо, а трекер роздачі вимкнено: перевірки стоять
 
 
 @dataclass(frozen=True, slots=True)
@@ -185,19 +197,58 @@ class TitleCard:
     seasons: int | None = None  # серіал
 
 
-def _series(watch: WallSeries | None) -> SeriesState | None:
-    if watch is None:
+def _series(
+    watch: WallSeries | None,
+    progress: SeasonProgress | None,
+    off: frozenset[str],
+    downloaded: bool = False,
+) -> SeriesState | None:
+    """Стан сезону активної роздачі; `None` — про серії нічого не відомо."""
+    if watch is not None:
+        if watch.enabled:
+            return SeriesState(
+                season=watch.season,
+                have=watch.have,
+                total=watch.total,
+                new=watch.new,
+                stale=watch.stale,
+                watching=True,
+                paused=is_disabled(watch.tracker, off),
+            )
+        reason = watch.off_reason or (
+            COMPLETE
+            if watch.have >= watch.total
+            else None
+            if watch.updatable
+            else NO_LINK
+        )
+        return SeriesState(
+            season=watch.season,
+            have=watch.have,
+            total=watch.total,
+            new=watch.new,
+            stale=watch.stale,
+            can_watch=reason is None,
+            reason=reason,
+        )
+    if progress is None:
         return None
+    # Стрім без запису стеження не вмикається: теки `.strm` за ним ми вже не знаємо.
+    reason = refusal(progress) or (None if downloaded else NO_LINK)
     return SeriesState(
-        season=watch.season,
-        have=watch.have,
-        total=watch.total,
-        new=watch.new,
-        stale=watch.stale,
+        season=progress.season,
+        have=progress.have,
+        total=progress.total,
+        new=0,
+        stale=False,
+        can_watch=reason is None,
+        reason=reason,
     )
 
 
-def _release(latest: WallRelease, watch: WallSeries | None) -> Release:
+def _release(
+    latest: WallRelease, watch: WallSeries | None, off: frozenset[str]
+) -> Release:
     file = latest.file
     audio = None if file is None else list(file.audio)
     languages = (
@@ -227,11 +278,13 @@ def _release(latest: WallRelease, watch: WallSeries | None) -> Release:
         download_seconds=latest.download_seconds,
         download_complete=latest.download_complete,
         remux=latest.remux_result,
-        series=_series(watch),
+        series=_series(watch, latest.progress, off, latest.downloaded),
     )
 
 
-def _outside(info_hash: str, name: str, watch: WallSeries | None) -> Release:
+def _outside(
+    info_hash: str, name: str, watch: WallSeries | None, off: frozenset[str]
+) -> Release:
     """Торент, якого нема в журналі: відомі лише hash і назва."""
     return Release(
         id=info_hash,
@@ -255,7 +308,7 @@ def _outside(info_hash: str, name: str, watch: WallSeries | None) -> Release:
         download_seconds=None,
         download_complete=None,
         remux=None,
-        series=_series(watch),
+        series=_series(watch, None, off),
     )
 
 
@@ -264,6 +317,7 @@ class BuildTitle:
     uow: Callable[[], TitleWorld]
     wall: BuildWall
     remuxes: Callable[[], RemuxUnitOfWork] | None = None
+    settings: CurrentSettings | None = None  # без нього вимкнених трекерів не знаємо
     catalog: CardCatalog | None = None
     clock: Clock | None = None
 
@@ -287,13 +341,21 @@ class BuildTitle:
             addition
         ) in additions:  # новіші першими: перше додавання роздачі — найновіше
             by_hash.setdefault(addition.info_hash, addition)
+        off = (
+            frozenset()
+            if self.settings is None
+            else (await self.settings.current()).disabled_trackers
+        )
         releases = [
-            _release(latest, watches.get(latest.info_hash))
+            _release(latest, watches.get(latest.info_hash), off)
             for latest in by_hash.values()
         ]
         releases += [
             _outside(
-                info_hash, gathered.outside.get(info_hash, ""), watches.get(info_hash)
+                info_hash,
+                gathered.outside.get(info_hash, ""),
+                watches.get(info_hash),
+                off,
             )
             for info_hash in sorted(entry.hashes - by_hash.keys())
         ]
@@ -302,6 +364,8 @@ class BuildTitle:
             replace(
                 r,
                 replaced=r.hash in entry.replaced,
+                # Замінена роздача серій не показує: лічильник стосується активної.
+                series=None if r.hash in entry.replaced else r.series,
                 streaming=r.hash in gathered.streams and r.hash not in entry.replaced,
                 kept=r.hash in gathered.kept,
                 download=_download(gathered.torrents.get(r.hash), states),

@@ -1,4 +1,4 @@
-"""Лист очікування з борди: список лише незнайденого, додавання за назвою, прибрати, «Ще чекаємо», знайдене.
+"""Лист очікування з борди: список усіх записів зі станом, додавання за назвою, умови запису, прибрати, «Ще чекаємо», знайдене.
 
 Знайдене — запис листа з роздачами від перевірки (`WaitEntry.found`): його показує стіна, а не цей розділ.
 Саме нічого не додається: стрім чи скачування лише після рішення людини.
@@ -9,25 +9,33 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
+from application.ports.clock import Clock
+from application.ports.job_queue import JobQueue
 from application.ports.media import CatalogUnavailable
 from application.ports.posters import Posters, PosterUnavailable
-from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
+from application.ports.searches import SearchUnitOfWork
+from application.ports.waitlist import CheckState, WaitEntry, WaitlistUnitOfWork
+from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from application.waitlist.add import AddToWaitlist, Proposal
-from application.waitlist.clicks import WaitClicks
+from application.waitlist.check import WAIT_CHECK_JOB, check_payload
+from application.waitlist.clicks import Origin, WaitClicks
+from application.waitlist.now import NO_ENTRY, CheckWaitNow
 from application.waitlist.show import WaitList
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.shared.errors import Conflict, InvalidValue, NotFound
+from domain.shared.errors import Conflict, InvalidValue, NotFound, StaleVersion
+from domain.waitlist.conditions import Conditions, choose
 
 MAX_QUERY = 200
 NO_QUERY = "Напиши назву"
-NO_ENTRY = "Запису вже нема в листі"
 NO_ROW = "Такої роздачі нема"
 NO_OFFER = "Пропозиція застаріла: знайдене змінилось"
 NO_POSTER = "Постера нема"
 STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще раз"
+NO_SEASON = "Сезон можна вибрати лише для серіалу"
+SEASON_TAKEN = "Цей сезон уже в листі очікування"
 
 
 @dataclass(frozen=True, slots=True)
@@ -43,12 +51,101 @@ class WaitDesk:
     clicks: WaitClicks
     listing: WaitList
     posters: Posters
+    settings: CurrentSettings
+    searches: Callable[[], SearchUnitOfWork]
+    queue: JobQueue
+    clock: Clock
 
     async def items(self) -> list[WaitEntry]:
-        """Лише те, чого ще чекаємо: найдавніші першими."""
+        """Усі записи зі станом (`WaitEntry.found`), також ті, для яких уже щось знайдено: найдавніші першими."""
         async with self.uow() as tx:
-            entries = await tx.waitlist.all()
-        return [entry for entry in entries if not entry.found]
+            return await tx.waitlist.all()
+
+    async def check_states(self, entries: list[WaitEntry]) -> dict[UUID, CheckState]:
+        """Стан перевірки кожного запису: чи йде, хід, час останньої й причина невдачі.
+
+        Ручна й планова перевірки одного запису — одна перевірка (`WaitEntry.checking`), тож хід у них спільний.
+        """
+        running = [entry.checking for entry in entries if entry.checking is not None]
+        records = {}
+        if running:
+            async with self.searches() as tx:
+                for search_id in running:
+                    record = await tx.searches.get(search_id)
+                    if record is not None:
+                        records[search_id] = record
+        states = {}
+        for entry in entries:
+            record = None if entry.checking is None else records.get(entry.checking)
+            states[entry.id] = CheckState(
+                checking=record is not None,
+                checked=0
+                if record is None
+                else sum(bool(r.check) for r in record.rows),
+                total=0 if record is None else len(record.rows),
+                at=entry.checked_at,
+                error=entry.check_error,
+            )
+        return states
+
+    async def check_now(self, entry_id: UUID) -> None:
+        """«Перевірити зараз»: `NotFound`, коли запису нема."""
+        await CheckWaitNow(uow=self.uow, queue=self.queue, clock=self.clock).execute(
+            entry_id
+        )
+
+    async def languages(self) -> tuple[str, ...]:
+        """Мови з налаштувань у їхньому порядку: лише з них запис вибирає мови."""
+        return (await self.settings.current()).languages
+
+    async def change_conditions(
+        self,
+        entry_id: UUID,
+        *,
+        version: int,
+        wanted: Conditions,
+        season: int | None = None,
+    ) -> WaitEntry:
+        """Умови (і сезон серіалу, якщо вказано) запису, який людина бачила у `version`.
+
+        Хтось змінив запис раніше — `StaleVersion`, чужі зміни не перезаписано. Сезон, що вже є в листі, — `Conflict`.
+        Інший сезон — це інша перевірка: збережені якості, перевірку й пропозицію попереднього сезону скидаємо.
+        """
+        conditions = choose(wanted, available=await self.languages())
+        async with self.uow() as tx:
+            entry = await tx.waitlist.get(entry_id, for_update=True)
+            if entry is None:
+                raise NotFound(NO_ENTRY)
+            if entry.version != version:
+                raise StaleVersion(version, entry.version)
+            changed = replace(entry, conditions=conditions, version=version + 1)
+            fresh = _search_changed(entry.conditions, conditions)
+            if season is not None and season != entry.season:
+                _check_season(entry, season, await tx.waitlist.all())
+                changed = replace(
+                    changed,
+                    season=season,
+                    qualities={},
+                    checking=None,
+                    offer=None,
+                    checked_at=None,
+                    check_error="",
+                    auto=None,
+                )
+                fresh = True
+            elif fresh:
+                # Перевірка, що йде, шукає за старими умовами: її результат не застосуємо.
+                changed = replace(changed, checking=None)
+            await tx.waitlist.change(changed)
+            await tx.commit()
+        if fresh:
+            await self.queue.enqueue(
+                WAIT_CHECK_JOB,
+                check_payload(changed),
+                unique_key=f"{WAIT_CHECK_JOB}:{changed.id.hex}:v{changed.version}",
+                run_at=self.clock.now(),
+            )
+        return changed
 
     async def proposal(self, text: str) -> Proposal:
         return await self.waiting.propose_query(_query(text))
@@ -99,7 +196,7 @@ class WaitDesk:
         if not 1 <= number <= len(rows):
             raise NotFound(NO_ROW)
         chosen = replace(entry, offer=replace(entry.offer, rows=rows))
-        await self.clicks.order(action, chosen, number, user_id, channel=Channel.BOARD)
+        await self.clicks.order(action, chosen, number, user_id, Origin(Channel.BOARD))
 
     async def poster(self, entry_id: UUID) -> bytes:
         async with self.uow() as tx:
@@ -112,8 +209,27 @@ class WaitDesk:
             raise NotFound(NO_POSTER) from error
 
 
+def _search_changed(before: Conditions, after: Conditions) -> bool:
+    """Чи міняє правка те, що шукаємо й що годиться (автододавання на пошук не впливає)."""
+    return replace(before, auto_add=after.auto_add) != after
+
+
 def _query(text: str) -> str:
     query = " ".join(text.split())[:MAX_QUERY]
     if not query:
         raise InvalidValue("query", NO_QUERY)
     return query
+
+
+def _check_season(entry: WaitEntry, season: int, entries: list[WaitEntry]) -> None:
+    if entry.kind != "tv":
+        raise InvalidValue("season", NO_SEASON)
+    if season < 1:
+        raise InvalidValue("season", "Сезон — число від 1")
+    if any(
+        other.id != entry.id
+        and (other.kind, other.tmdb_id, other.season)
+        == (entry.kind, entry.tmdb_id, season)
+        for other in entries
+    ):
+        raise Conflict(SEASON_TAKEN)

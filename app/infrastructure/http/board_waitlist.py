@@ -1,6 +1,6 @@
-"""Лист очікування з борди: список, додавання за назвою, «Прибрати», «Ще чекаємо», роздачі знайденого, постер.
+"""Лист очікування з борди: список, додавання за назвою, умови запису, «Прибрати», «Ще чекаємо», роздачі знайденого, постер.
 
-Знайдене в список не потрапляє: його показує стіна (`board_titles.py`). Помилки — тіло slate з `errors.py`.
+Список віддає всі записи зі станом, зокрема знайдені (`state`); їх показує й стіна (`board_titles.py`). Помилки — тіло slate з `errors.py`.
 """
 
 from datetime import datetime
@@ -8,17 +8,43 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, FastAPI, Query, Response
-from pydantic import BaseModel, StrictInt, StrictStr
+from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
 from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
-from application.ports.waitlist import WaitEntry
+from application.ports.waitlist import CheckState, WaitEntry
 from application.waitlist import replies
 from application.waitlist.desk import WaitDesk
 from domain.identity.access import Action
+from domain.waitlist.conditions import Conditions, needs_language, searchable
 
 DAY = 24 * 3600
 POSTER = "/board/waitlist/{}/poster"
+
+
+class ConditionsView(BaseModel):
+    resolutions: list[str]
+    ranges: list[str]
+    sources: list[str]
+    languages: list[str]  # лише ті, що ще є в налаштуваннях, у їхньому порядку
+    auto_add: bool
+
+
+class CheckBody(BaseModel):
+    state: Literal["idle", "checking"]
+    checked: int  # скільки роздач перевірено, поки перевірка йде
+    total: int
+    last_checked_at: (
+        datetime | None
+    )  # коли остання перевірка завершилась; `None` — ще не перевіряли
+    error: str | None  # чому остання перевірка не вдалася; `None` — вдалася
+
+
+class AutoBody(BaseModel):
+    method: Literal["stream", "download"]
+    quality: str  # що додано чи додається: «4K HDR10»
+    others: int  # скільки ще підхожих варіантів було
+    error: str | None  # чому не вдалося додати; `None` — вдалося
 
 
 class WaitItemBody(BaseModel):
@@ -29,10 +55,20 @@ class WaitItemBody(BaseModel):
     kind: Literal["movie", "tv"]
     poster: str | None  # адреса постера на slate; `None` — нема
     added_at: datetime
+    state: Literal["waiting", "found"]  # found — уже є роздачі, людина ще не вирішила
+    # Автододавання: `waiting` — ще нічого, `adding` — додається (стрім чи скачування триває),
+    # `better` — додано, шукаємо краще, `error` — додати не вдалося (причина в `auto.error`).
+    stage: Literal["waiting", "adding", "better", "error"]
+    auto: AutoBody | None
+    version: int  # версія для правки умов
+    needs_language: bool  # жодної мови запису в налаштуваннях: потрібно вибрати мову
+    conditions: ConditionsView
+    check: CheckBody
 
 
 class WaitListBody(BaseModel):
     items: list[WaitItemBody]
+    languages: list[str]  # мови з налаштувань у їхньому порядку: з них людина вибирає
 
 
 class AddBody(BaseModel):
@@ -45,7 +81,29 @@ class RowBody(BaseModel):
     action: Literal["stream", "download"]
 
 
-def _item(entry: WaitEntry) -> WaitItemBody:
+class ConditionsBody(BaseModel):
+    version: StrictInt  # версія запису, яку бачила людина
+    resolutions: list[StrictStr]
+    ranges: list[StrictStr]
+    sources: list[StrictStr]
+    languages: list[StrictStr]
+    auto_add: StrictBool
+    season: StrictInt | None = None  # лише серіал; не вказано — сезон не змінюється
+
+
+def _check(state: CheckState) -> CheckBody:
+    return CheckBody(
+        state="checking" if state.checking else "idle",
+        checked=state.checked,
+        total=state.total,
+        last_checked_at=state.at,
+        error=state.error or None,
+    )
+
+
+def _item(
+    entry: WaitEntry, languages: tuple[str, ...], state: CheckState
+) -> WaitItemBody:
     return WaitItemBody(
         id=entry.id.hex,
         title=entry.name,
@@ -54,6 +112,26 @@ def _item(entry: WaitEntry) -> WaitItemBody:
         kind=entry.kind,
         poster=POSTER.format(entry.id.hex) if entry.poster else None,
         added_at=entry.added_at,
+        state="found" if entry.found else "waiting",
+        stage=entry.stage,
+        auto=None
+        if entry.auto is None or entry.auto.state == "waiting"
+        else AutoBody(
+            method=entry.auto.method,
+            quality=entry.auto.quality,
+            others=entry.auto.others,
+            error=entry.auto.error or None,
+        ),
+        version=entry.version,
+        needs_language=needs_language(entry.conditions, languages),
+        conditions=ConditionsView(
+            resolutions=list(entry.conditions.resolutions),
+            ranges=list(entry.conditions.ranges),
+            sources=list(entry.conditions.sources),
+            languages=list(searchable(entry.conditions, languages)),
+            auto_add=entry.conditions.auto_add,
+        ),
+        check=_check(state),
     )
 
 
@@ -74,7 +152,13 @@ def install_board_waitlist(
 
     @router.get("", response_model=WaitListBody)
     async def items() -> WaitListBody:
-        return WaitListBody(items=[_item(entry) for entry in await desk.items()])
+        languages = await desk.languages()
+        entries = await desk.items()
+        states = await desk.check_states(entries)
+        return WaitListBody(
+            items=[_item(entry, languages, states[entry.id]) for entry in entries],
+            languages=list(languages),
+        )
 
     @router.get("/proposal")
     async def proposal(query: Annotated[str, Query()]) -> dict[str, Any]:
@@ -102,6 +186,28 @@ def install_board_waitlist(
         user = await author.resolve()
         result = await desk.add(body.query, body.tmdb_id, body.kind, user.id)
         return {"status": result.status, "message": result.message or None}
+
+    @router.put("/{entry_id}/conditions", response_model=WaitItemBody)
+    async def conditions(entry_id: UUID, body: ConditionsBody) -> WaitItemBody:
+        entry = await desk.change_conditions(
+            entry_id,
+            version=body.version,
+            wanted=Conditions(
+                resolutions=tuple(body.resolutions),
+                ranges=tuple(body.ranges),
+                sources=tuple(body.sources),
+                languages=tuple(body.languages),
+                auto_add=body.auto_add,
+            ),
+            season=body.season,
+        )
+        states = await desk.check_states([entry])
+        return _item(entry, await desk.languages(), states[entry.id])
+
+    @router.post("/{entry_id}/check", status_code=202)
+    async def check_now(entry_id: UUID) -> dict[str, str]:
+        await desk.check_now(entry_id)
+        return {"status": "checking"}
 
     @router.delete("/{entry_id}", status_code=204)
     async def remove(entry_id: UUID) -> Response:

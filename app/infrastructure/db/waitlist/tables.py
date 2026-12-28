@@ -40,6 +40,16 @@ class WaitlistRow(Base):
     # NULL — записано до появи авторів.
     user_id: Mapped[UUID | None]
     poster: Mapped[str | None] = mapped_column(Text)
+    # Умови очікування запису: `resolutions`, `ranges`, `sources`, `languages`, `auto_add`.
+    conditions: Mapped[dict[str, Any]] = mapped_column(JSONB)
+    # Лічильник правок умов і сезону: правка зі старою версією — конфлікт.
+    version: Mapped[int] = mapped_column(server_default="0")
+    # Коли остання перевірка завершилась; NULL — запис ще не перевіряли.
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Чому остання перевірка не вдалася; порожньо — вдалася.
+    check_error: Mapped[str] = mapped_column(Text, server_default="")
+    # Автододавання: `state`, `method`, `quality`, `others`, `error`, `refused`; NULL — ще нічого не додавали.
+    auto: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
 
 
 class WaitlistAddedRow(Base):

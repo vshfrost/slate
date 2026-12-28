@@ -22,7 +22,7 @@ from application.board.title import (
 )
 from application.board.wall import BuildWall, WallFilter, WallItem
 from application.ports.notes import TitleNote
-from application.series.unwatch import UnwatchRelease
+from application.series.follow import FollowSeries
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
 from infrastructure.http.board_searches import search_body
 
@@ -98,9 +98,13 @@ class SubtitleBody(BaseModel):
 class SeriesBody(BaseModel):
     season: int
     have: int
-    total: int
+    total: int | None  # `null` — скільки серій має бути, невідомо
     new: int  # нових непереглянутих серій
     stale: bool  # роздача не оновлюється
+    watching: bool  # slate стежить за сезоном
+    can_watch: bool  # стеження можна ввімкнути (`POST /board/releases/<hash>/watch`)
+    reason: str | None  # чому не можна, чи чому вимкнено; `null` — можна
+    paused: bool  # стежимо, а трекер вимкнено в налаштуваннях: перевірки призупинено
 
 
 class DownloadBody(BaseModel):
@@ -139,7 +143,7 @@ class ReleaseBody(BaseModel):
     download_seconds: float | None
     download_complete: bool | None
     remux: str | None  # done, clean, skipped, failed
-    series: SeriesBody | None  # стеження за роздачею; `null` — не стежимо
+    series: SeriesBody | None  # серії активної роздачі; `null` — невідомо чи замінена
     streaming: bool  # торент є в TorrServer
     kept: bool  # торент прибрано, файли лишились у Jellyfin
     replaced: bool  # стрім замінено новішою роздачею: на телевізорі її нема
@@ -369,7 +373,7 @@ def install_board_titles(
     wall: BuildWall,
     title: BuildTitle,
     notes: TitleNotes,
-    unwatch: UnwatchRelease,
+    follow: FollowSeries,
 ) -> None:
     router = APIRouter(tags=["board"])
 
@@ -391,9 +395,14 @@ def install_board_titles(
     async def card(title_id: str) -> TitleBody:
         return _title(await title.execute(title_id))
 
+    @router.post("/board/releases/{info_hash}/watch", status_code=204)
+    async def start_watching(info_hash: str) -> Response:
+        await follow.enable(info_hash)
+        return Response(status_code=204)
+
     @router.post("/board/releases/{info_hash}/unwatch", status_code=204)
     async def stop_watching(info_hash: str) -> Response:
-        await unwatch.execute(info_hash)
+        await follow.disable(info_hash)
         return Response(status_code=204)
 
     @router.get("/board/titles/{title_id}/note", response_model=NoteBody)

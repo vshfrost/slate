@@ -21,6 +21,7 @@ from application.ports.messenger import Messenger, Subject, SubjectKind
 from application.ports.torrents import Downloads, TorrentsUnavailable
 from application.ports.viewing import ViewingUnitOfWork
 from application.remux.run import AutoRemux
+from application.waitlist.auto_done import AutoDone, Outcome
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.download_problem import Problem
@@ -63,6 +64,7 @@ class WatchDownload:
     viewing: Callable[[], ViewingUnitOfWork]
     remux: AutoRemux | None = None
     one_version: OneVersion | None = None  # без нього стрім скачане не замінюється
+    activation: AutoDone | None = None  # без нього скачане з листа версією не стає
     check_every: timedelta = CHECK_EVERY
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
@@ -84,6 +86,8 @@ class WatchDownload:
         peak = _peak(payload, None if torrent is None else torrent.speed)
         if torrent is None:
             await self._record(str(payload["info_hash"]), peak)
+            if self.activation is not None:
+                await self.activation.lost(payload)
             return
         problem = torrent.problem
         if problem is not None:
@@ -94,6 +98,13 @@ class WatchDownload:
         if torrent.progress < 1:
             await self._again({**payload, "peak": peak, "problem": None})
             return
+        if self.activation is not None:
+            outcome = await self.activation.activate(payload, torrent)
+            if outcome is Outcome.LATER:
+                await self._again({**payload, "peak": peak, "problem": None})
+                return
+            if outcome is Outcome.DROPPED:
+                return
         await self._record(torrent.info_hash, peak, size=torrent.size)
         if self.remux is not None:
             await self.remux.request(

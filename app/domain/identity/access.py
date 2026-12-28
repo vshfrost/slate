@@ -25,6 +25,8 @@ class Action(StrEnum):
     WAIT_STREAM = "wait_stream"  # «стрімити» під повідомленням листа
     WAIT_DOWNLOAD = "wait_download"  # «скачати» там само
     WAIT_KEEP = "wait_keep"  # «Ще чекаємо»
+    WAIT_FOLLOW = "wait_follow"  # «Стежити далі» під повідомленням, що роздачу додано
+    WAIT_STOP = "wait_stop"  # «Припинити стеження» там само
     WAIT_ADD = "wait_add"  # «Так» і вибраний варіант у питанні перед листом очікування
     WAIT_NONE = "wait_none"  # «Ні» і «Жоден» там само
     WATCHED = "watched"  # `/watched` і гортання
@@ -32,6 +34,9 @@ class Action(StrEnum):
     LOG = "log"  # `/log` і гортання журналу
     SERIES = "series"  # `/series`
     UNWATCH = "unwatch"  # «перестати стежити»
+    STALE_KEEP = "stale_keep"  # «Стежити далі» під питанням про застарілу роздачу
+    STALE_STOP = "stale_stop"  # «Припинити стеження» там само
+    STALE_FIND = "stale_find"  # «Знайти іншу роздачу» там само
     TITLE = "title"  # тайтл у списку перед пошуком і «Шукати за текстом»
 
 
@@ -39,6 +44,7 @@ ACTION_ROLES: Mapping[Action, Role] = {
     **dict.fromkeys(Action, Role.USER),
     # user — усе, крім «перестати стежити». Нотатку тайтла пише будь-хто, хто має доступ до чату.
     Action.UNWATCH: Role.ADMIN,
+    Action.STALE_STOP: Role.ADMIN,
 }
 
 

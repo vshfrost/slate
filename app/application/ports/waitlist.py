@@ -1,14 +1,19 @@
 """Порт листа очікування: тайтли, на які чекаємо кращу роздачу."""
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
+from application.ports.job_queue import JsonValue
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
+from domain.waitlist.conditions import DEFAULT_CONDITIONS, Conditions
+
+# Записує в лист очікування, чому роздачу не додано: дані задачі, текст і чи роздача не читається.
+WaitFailed = Callable[[Mapping[str, JsonValue], str, bool], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -22,6 +27,21 @@ class Offer:
     )
     # Повна видача перевірки, з якої взято роздачі; за нею борда показує картку знайденого. `None` — пропозиція старша.
     record: SearchRecord | None = None
+
+
+AutoState = Literal["waiting", "adding", "better", "error"]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Auto:
+    """Автододавання запису: що додається чи додано й чому не вдалося; роздачі, яких автоматично більше не беруть."""
+
+    state: AutoState  # `waiting` — нічого не додається, лише пам'ятаємо відмови
+    method: Literal["stream", "download"] = "stream"
+    quality: str = ""  # як на екрані: «4K HDR10»
+    others: int = 0  # скільки ще підхожих варіантів було
+    error: str = ""
+    refused: tuple[str, ...] = ()  # лінки роздач, які не читаються
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -43,6 +63,21 @@ class WaitEntry:
     offer: Offer | None = None
     user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
     poster: str | None = None  # https-адреса постера TMDB; None — нема
+    # Умови очікування цього запису: їх записує `AddToWaitlist` із налаштувань на мить додавання.
+    conditions: Conditions = DEFAULT_CONDITIONS
+    # Лічильник правок умов і сезону: правка зі старою версією — конфлікт, чужі зміни не перезаписуються.
+    version: int = 0
+    # Коли остання перевірка завершилась (знайдено чи ні); `None` — ще не перевіряли.
+    checked_at: datetime | None = None
+    # Чому остання перевірка не вдалася (текст без адрес і ключів); порожньо — вдалася.
+    check_error: str = ""
+    # Автододавання; `None` — ще нічого не додавали.
+    auto: Auto | None = None
+
+    @property
+    def stage(self) -> AutoState:
+        """Де запис у листі: чекає, додається, шукає краще чи не вдалося додати."""
+        return "waiting" if self.auto is None else self.auto.state
 
     @property
     def name(self) -> str:
@@ -52,6 +87,17 @@ class WaitEntry:
     def found(self) -> bool:
         """Знайшлося, і людина ще не вирішила: такий запис лежить на стіні, а не в розділі листа."""
         return self.offer is not None and not self.offer.kept
+
+
+@dataclass(frozen=True, slots=True)
+class CheckState:
+    """Що видно людині про перевірки запису: чи йде, скільки роздач перевірено, коли остання й чому не вдалася."""
+
+    checking: bool
+    checked: int = 0
+    total: int = 0
+    at: datetime | None = None
+    error: str = ""
 
 
 class WaitlistRepository(Protocol):
@@ -68,7 +114,11 @@ class WaitlistRepository(Protocol):
         ...
 
     async def save(self, entry: WaitEntry) -> None:
-        """Міняє `qualities`, `checking`, `offer`; прибраний запис не відновлює."""
+        """Міняє `qualities`, `checking`, `offer`, `checked_at`, `check_error`, `auto`; прибраний запис не відновлює."""
+        ...
+
+    async def change(self, entry: WaitEntry) -> None:
+        """Записує умови, сезон і версію запису, а при зміні сезону чи умов — і скинуті якості, перевірку, пропозицію й автододавання."""
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...

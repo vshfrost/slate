@@ -2,6 +2,7 @@
 
 from collections.abc import Sequence
 from datetime import time, tzinfo
+from uuid import UUID
 
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.series import SeriesWatch
@@ -10,6 +11,7 @@ from domain.identity.access import Action
 TITLE = "📺 Серіали"
 EMPTY = "Жодного серіалу для оновлення."
 GONE = "Цього серіалу вже нема в списку."
+CLOSED = "Питання вже закрите: на нього відповіли."
 # Ліміт клавіатури: до 5 рядків по 3 кнопки.
 _BUTTONS, _PER_ROW = 15, 3
 # Список мусить уміститися в 4096 знаків Telegram.
@@ -27,6 +29,9 @@ def not_updatable(have: int, total: int) -> str:
         f"📺 серіал неповний ({have} з {total}), але оновлювати не можу: "
         "нема лінку на .torrent топіка."
     )
+
+
+REPLACED_OFF = " Стеження за сезоном вимкнено: нова роздача не оновлюється."
 
 
 def complete(have: int, total: int) -> str:
@@ -91,4 +96,38 @@ def unwatched(watch: SeriesWatch) -> OutgoingMessage:
     return OutgoingMessage(
         title=TITLE,
         text=f"Більше не стежу: {_name(watch)}. Роздача лишилась на стрімі.",
+    )
+
+
+def stale_question(watch: SeriesWatch, question: UUID) -> OutgoingMessage:
+    """Питання про роздачу, що 30 днів не оновлюється: без відповіді нічого не видаляється."""
+    args = {"w": watch.id.hex, "q": question.hex}
+    return OutgoingMessage(
+        title=_name(watch),
+        text=(
+            f"❗ Роздача серіалу не оновлювалась понад 30 днів ({watch.have} з {watch.total}). "
+            "Серії лишаються доступними. Що робити?"
+        ),
+        buttons=(
+            (Button("Стежити далі", Action.STALE_KEEP, args),),
+            (Button("Припинити стеження", Action.STALE_STOP, args),),
+            (Button("Знайти іншу роздачу", Action.STALE_FIND, args),),
+        ),
+    )
+
+
+def following(watch: SeriesWatch) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=TITLE,
+        text=f"Стежу далі: {_name(watch)}. Наступне питання не раніше ніж через 30 днів без змін.",
+    )
+
+
+def find_other(watch: SeriesWatch) -> OutgoingMessage:
+    return OutgoingMessage(
+        title=TITLE,
+        text=(
+            f"Питання закрите. Шукай іншу роздачу: /find {watch.name}. "
+            "Ця лишається, доки не додаси нову."
+        ),
     )

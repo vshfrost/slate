@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from dataclasses import asdict
 from uuid import UUID
 
-from sqlalchemy import delete, select, update
+from sqlalchemy import ColumnElement, delete, select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.series import SeriesWatch
@@ -24,10 +24,16 @@ class SqlAlchemySeriesRepository:
         return None if row is None else _watch(row)
 
     async def all(self) -> Sequence[SeriesWatch]:
+        return await self._listing(SeriesWatchRow.enabled.is_(True))
+
+    async def everything(self) -> Sequence[SeriesWatch]:
+        return await self._listing()
+
+    async def _listing(self, *where: ColumnElement[bool]) -> list[SeriesWatch]:
         rows = await self._session.scalars(
-            select(SeriesWatchRow).order_by(
-                SeriesWatchRow.name, SeriesWatchRow.season, SeriesWatchRow.id
-            )
+            select(SeriesWatchRow)
+            .where(*where)
+            .order_by(SeriesWatchRow.name, SeriesWatchRow.season, SeriesWatchRow.id)
         )
         return [_watch(row) for row in rows]
 
@@ -66,4 +72,9 @@ def _watch(row: SeriesWatchRow) -> SeriesWatch:
         dead_at=row.dead_at,
         indexer=row.indexer,
         tmdb_id=row.tmdb_id,
+        enabled=row.enabled,
+        downloaded=row.downloaded,
+        off_reason=row.off_reason,
+        question_id=row.question_id,
+        answered=row.answered,
     )
