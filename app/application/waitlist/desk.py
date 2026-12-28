@@ -9,13 +9,18 @@ from dataclasses import dataclass, replace
 from typing import Literal
 from uuid import UUID
 
+from application.ports.clock import Clock
+from application.ports.job_queue import JobQueue
 from application.ports.media import CatalogUnavailable
 from application.ports.posters import Posters, PosterUnavailable
-from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
+from application.ports.searches import SearchUnitOfWork
+from application.ports.waitlist import CheckState, WaitEntry, WaitlistUnitOfWork
 from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from application.waitlist.add import AddToWaitlist, Proposal
+from application.waitlist.check import WAIT_CHECK_JOB, check_payload
 from application.waitlist.clicks import WaitClicks
+from application.waitlist.now import NO_ENTRY, CheckWaitNow
 from application.waitlist.show import WaitList
 from domain.identity.access import Action
 from domain.identity.channel import Channel
@@ -25,7 +30,6 @@ from domain.waitlist.conditions import Conditions, choose
 
 MAX_QUERY = 200
 NO_QUERY = "Напиши назву"
-NO_ENTRY = "Запису вже нема в листі"
 NO_ROW = "Такої роздачі нема"
 NO_OFFER = "Пропозиція застаріла: знайдене змінилось"
 NO_POSTER = "Постера нема"
@@ -48,11 +52,47 @@ class WaitDesk:
     listing: WaitList
     posters: Posters
     settings: CurrentSettings
+    searches: Callable[[], SearchUnitOfWork]
+    queue: JobQueue
+    clock: Clock
 
     async def items(self) -> list[WaitEntry]:
         """Усі записи зі станом (`WaitEntry.found`), також ті, для яких уже щось знайдено: найдавніші першими."""
         async with self.uow() as tx:
             return await tx.waitlist.all()
+
+    async def check_states(self, entries: list[WaitEntry]) -> dict[UUID, CheckState]:
+        """Стан перевірки кожного запису: чи йде, хід, час останньої й причина невдачі.
+
+        Ручна й планова перевірки одного запису — одна перевірка (`WaitEntry.checking`), тож хід у них спільний.
+        """
+        running = [entry.checking for entry in entries if entry.checking is not None]
+        records = {}
+        if running:
+            async with self.searches() as tx:
+                for search_id in running:
+                    record = await tx.searches.get(search_id)
+                    if record is not None:
+                        records[search_id] = record
+        states = {}
+        for entry in entries:
+            record = None if entry.checking is None else records.get(entry.checking)
+            states[entry.id] = CheckState(
+                checking=record is not None,
+                checked=0
+                if record is None
+                else sum(bool(r.check) for r in record.rows),
+                total=0 if record is None else len(record.rows),
+                at=entry.checked_at,
+                error=entry.check_error,
+            )
+        return states
+
+    async def check_now(self, entry_id: UUID) -> None:
+        """«Перевірити зараз»: `NotFound`, коли запису нема."""
+        await CheckWaitNow(uow=self.uow, queue=self.queue, clock=self.clock).execute(
+            entry_id
+        )
 
     async def languages(self) -> tuple[str, ...]:
         """Мови з налаштувань у їхньому порядку: лише з них запис вибирає мови."""
@@ -79,13 +119,31 @@ class WaitDesk:
             if entry.version != version:
                 raise StaleVersion(version, entry.version)
             changed = replace(entry, conditions=conditions, version=version + 1)
+            fresh = _search_changed(entry.conditions, conditions)
             if season is not None and season != entry.season:
                 _check_season(entry, season, await tx.waitlist.all())
                 changed = replace(
-                    changed, season=season, qualities={}, checking=None, offer=None
+                    changed,
+                    season=season,
+                    qualities={},
+                    checking=None,
+                    offer=None,
+                    checked_at=None,
+                    check_error="",
                 )
+                fresh = True
+            elif fresh:
+                # Перевірка, що йде, шукає за старими умовами: її результат не застосуємо.
+                changed = replace(changed, checking=None)
             await tx.waitlist.change(changed)
             await tx.commit()
+        if fresh:
+            await self.queue.enqueue(
+                WAIT_CHECK_JOB,
+                check_payload(changed),
+                unique_key=f"{WAIT_CHECK_JOB}:{changed.id.hex}:v{changed.version}",
+                run_at=self.clock.now(),
+            )
         return changed
 
     async def proposal(self, text: str) -> Proposal:
@@ -148,6 +206,11 @@ class WaitDesk:
             return await self.posters.fetch(entry.poster)
         except PosterUnavailable as error:
             raise NotFound(NO_POSTER) from error
+
+
+def _search_changed(before: Conditions, after: Conditions) -> bool:
+    """Чи міняє правка те, що шукаємо й що годиться (автододавання на пошук не впливає)."""
+    return replace(before, auto_add=after.auto_add) != after
 
 
 def _query(text: str) -> str:

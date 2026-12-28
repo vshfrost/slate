@@ -50,10 +50,13 @@ from application.waitlist.check import (
     ScanWaitlist,
     WaitSearch,
 )
+from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
+from application.waitlist.now import CheckWaitNow
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.search.releases import FoundRelease, other_language
+from domain.waitlist.conditions import Conditions
 from infrastructure.audit.access_log import LoggingAccessLog
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
@@ -68,6 +71,7 @@ from tests.support.jellyfin_catalog import API_KEY, BASE_URL, FakeJellyfinSearch
 from tests.support.jellyfin_catalog import Work as JellyfinWork
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.posters import FakePosters
 from tests.support.profile import chain_profile, limit_profile, search_profile
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.series import series_list
@@ -97,6 +101,10 @@ scenarios(
     "features/wait_movie.feature",
     "features/wait_language.feature",
     "features/wait_quality.feature",
+    "features/wait_conditions.feature",
+    "features/wait_manual.feature",
+    "features/wait_changes.feature",
+    "features/wait_guards.feature",
 )
 
 GB = 1024**3
@@ -257,6 +265,26 @@ class World:
             ids=self.ids,
             **chain_profile(self.desk),
         )
+
+    def wait_desk(self) -> WaitDesk:
+        return WaitDesk(
+            uow=self.uow,
+            waiting=add_to_waitlist(
+                self.uow, self.messenger, self.clock, self.ids, self.catalog
+            ),
+            clicks=wait_clicks(
+                self.uow, self.messenger, self.queue, self.clock, self.ids
+            ),
+            listing=wait_list(self.uow, self.messenger),
+            posters=FakePosters(),
+            settings=self.desk,
+            searches=self.uow,
+            queue=self.queue,
+            clock=self.clock,
+        )
+
+    def check_now(self) -> CheckWaitNow:
+        return CheckWaitNow(uow=self.uow, queue=self.queue, clock=self.clock)
 
     def scan(self) -> ScanWaitlist:
         return ScanWaitlist(
@@ -1241,3 +1269,192 @@ def check_authors(
         author = job.payload["user_id"]
         got.append("ніхто" if author is None else chats[str(author)])
     assert got == _quoted(people)
+
+
+# --- умови запису, ручна перевірка, зміни й збої посеред перевірки ---
+
+_CATEGORIES = {
+    "роздільності": "resolutions",
+    "діапазони": "ranges",
+    "джерела": "sources",
+    "мови": "languages",
+}
+
+
+def _wanted(spec: str, current: Conditions) -> Conditions:
+    """«роздільності 4K; діапазони SDR, HDR; мови uk; автододавання вимкнено» — зміни до наявних умов."""
+    fields: dict[str, Any] = {}
+    for part in (p.strip() for p in spec.split(";")):
+        if part.startswith("автододавання"):
+            fields["auto_add"] = part.endswith("увімкнено")
+            continue
+        name, _, values = part.partition(" ")
+        fields[_CATEGORIES[name]] = tuple(v.strip() for v in values.split(","))
+    return replace(current, **fields)
+
+
+def _entry_of(portal: BlockingPortal, world: World, number: int) -> WaitEntry:
+    return next(e for e in _entries(portal, world) if e.tmdb_id == number)
+
+
+@given(parsers.re(r"умови очікування твору (?P<number>\d+): (?P<spec>.+)$"))
+def set_conditions(
+    portal: BlockingPortal, world: World, number: str, spec: str
+) -> None:
+    entry = _entry_of(portal, world, int(number))
+    changed = replace(
+        entry,
+        conditions=_wanted(spec, entry.conditions),
+        version=entry.version + 1,
+    )
+
+    async def save() -> None:
+        async with world.uow() as tx:
+            await tx.waitlist.change(changed)
+            await tx.commit()
+
+    portal.call(save)
+
+
+@when(parsers.re(r"людина змінює умови твору (?P<number>\d+): (?P<spec>.+)$"))
+def change_conditions(
+    portal: BlockingPortal, world: World, number: str, spec: str
+) -> None:
+    entry = _entry_of(portal, world, int(number))
+
+    async def change() -> None:
+        await world.wait_desk().change_conditions(
+            entry.id,
+            version=entry.version,
+            wanted=_wanted(spec, entry.conditions),
+        )
+
+    portal.call(change)
+
+
+@when(parsers.parse("людина тисне «Перевірити зараз» для твору {number:d}"))
+def check_now(portal: BlockingPortal, world: World, number: int) -> None:
+    entry = _entry_of(portal, world, number)
+    portal.call(world.check_now().execute, entry.id)
+
+
+@when("виконуються задачі перевірки тайтлів, які вже можна")
+def run_ready_checks(portal: BlockingPortal, world: World) -> None:
+    """Без очікування: лише те, що вже стоїть у черзі на цю мить."""
+    jobs = _jobs(portal, world, WAIT_CHECK_JOB)
+    assert jobs, "готових перевірок тайтлів нема в черзі"
+    world.check_jobs = jobs
+    for job in jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+    _finish_checks(portal, world)
+
+
+@when("виконуються лише задачі перевірки тайтлів, які вже можна")
+def start_ready_checks(portal: BlockingPortal, world: World) -> None:
+    """Тайтли шукаються, але перевірки роздач ще не йдуть."""
+    jobs = _jobs(portal, world, WAIT_CHECK_JOB)
+    assert jobs, "готових перевірок тайтлів нема в черзі"
+    world.check_jobs = jobs
+    for job in jobs:
+        portal.call(world.check_waiting().execute, job.payload)
+
+
+def _queued(portal: BlockingPortal, world: World) -> list[tuple[str, str, datetime]]:
+    """Задачі перевірки тайтлів у черзі: (ключ, id запису, час запуску)."""
+
+    async def read() -> list[tuple[str, str, datetime]]:
+        async with world.engine.connect() as conn:
+            rows = await conn.execute(
+                text(
+                    "SELECT unique_key, payload->>'wait_id', run_at FROM jobs "
+                    "WHERE kind = :kind AND state = 'queued' ORDER BY id"
+                ),
+                {"kind": WAIT_CHECK_JOB},
+            )
+            return [(r[0], r[1], r[2]) for r in rows]
+
+    return portal.call(read)
+
+
+@then(parsers.parse("перевірка твору {number:d} стоїть у черзі на зараз"))
+def queued_now(portal: BlockingPortal, world: World, number: int) -> None:
+    entry = _entry_of(portal, world, number)
+    mine = [
+        q for q in _queued(portal, world) if q[1] == entry.id.hex and ":now" in q[0]
+    ]
+    assert len(mine) == 1, mine
+    assert mine[0][2] <= world.clock.now()
+
+
+@then(
+    parsers.parse(
+        "планова перевірка твору {number:d} стоїть у черзі за {minutes:d} хвилин"
+    )
+)
+def queued_scheduled(
+    portal: BlockingPortal, world: World, number: int, minutes: int
+) -> None:
+    entry = _entry_of(portal, world, number)
+    mine = [
+        q for q in _queued(portal, world) if q[1] == entry.id.hex and ":now" not in q[0]
+    ]
+    assert len(mine) == 1, mine
+    assert mine[0][2] - world.clock.now() == timedelta(minutes=minutes)
+
+
+def _state(portal: BlockingPortal, world: World, number: int) -> Any:
+    entry = _entry_of(portal, world, number)
+    return portal.call(world.wait_desk().check_states, [entry])[entry.id]
+
+
+@then(
+    parsers.parse(
+        "перевірку твору {number:d} видно як ту, що йде: перевірено {done:d} з {total:d}"
+    )
+)
+def shows_progress(
+    portal: BlockingPortal, world: World, number: int, done: int, total: int
+) -> None:
+    state = _state(portal, world, number)
+    assert (state.checking, state.checked, state.total) == (True, done, total)
+
+
+@then(parsers.parse("перевірку твору {number:d} видно як завершену"))
+def shows_finished(portal: BlockingPortal, world: World, number: int) -> None:
+    assert _state(portal, world, number).checking is False
+
+
+@then(parsers.parse("остання перевірка твору {number:d} була щойно"))
+def last_check_now(portal: BlockingPortal, world: World, number: int) -> None:
+    state = _state(portal, world, number)
+    assert state.at == world.clock.now()
+    assert state.error == ""
+
+
+@given(parsers.parse("остання перевірка твору {number:d} ще не відбулась"))
+@then(parsers.parse("остання перевірка твору {number:d} ще не відбулась"))
+def last_check_never(portal: BlockingPortal, world: World, number: int) -> None:
+    assert _state(portal, world, number).at is None
+
+
+@then(parsers.parse('перевірка твору {number:d} не вдалася: "{reason}"'))
+def shows_error(portal: BlockingPortal, world: World, number: int, reason: str) -> None:
+    state = _state(portal, world, number)
+    assert reason in state.error, state
+    assert state.checking is False
+
+
+@then(parsers.parse("перевірка твору {number:d} без помилки"))
+def shows_no_error(portal: BlockingPortal, world: World, number: int) -> None:
+    assert _state(portal, world, number).error == ""
+
+
+@then(parsers.parse("твір {number:d} чекає далі"))
+def still_waiting(portal: BlockingPortal, world: World, number: int) -> None:
+    entry = _entry_of(portal, world, number)
+    assert entry.found is False
+
+
+@given("Prowlarr для листа знову відповідає")
+def index_up(world: World) -> None:
+    world.index.down = False

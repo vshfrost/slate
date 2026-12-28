@@ -365,6 +365,39 @@ def work_has_poster(world: World, title: str) -> None:
 # --- Коли ---
 
 
+@given(parsers.parse('остання перевірка "{title}" була "{at}"'))
+def last_check(world: World, title: str, at: str) -> None:
+    _mark_check(world, title, checked_at=datetime.fromisoformat(at))
+
+
+@given(parsers.parse('перевірка "{title}" не вдалася: "{reason}"'))
+def failed_check(world: World, title: str, reason: str) -> None:
+    _mark_check(world, title, check_error=reason)
+
+
+def _mark_check(world: World, title: str, **changes: Any) -> None:
+    async def save() -> None:
+        async with world.container.unit_of_work() as tx:
+            entry = await tx.waitlist.get(world.entries[title], for_update=True)
+            assert entry is not None
+            await tx.waitlist.save(replace(entry, **changes))
+            await tx.commit()
+
+    world.call(save)
+
+
+@when(parsers.parse('людина "{who}" тисне «Перевірити зараз» для "{title}"'))
+def check_now(world: World, who: str, title: str) -> None:
+    world.response = world.client.post(
+        f"/board/waitlist/{world.entries[title].hex}/check"
+    )
+
+
+@when(parsers.parse('людина "{who}" тисне «Перевірити зараз» для неіснуючого запису'))
+def check_now_missing(world: World, who: str) -> None:
+    world.response = world.client.post(f"/board/waitlist/{UUID(int=99).hex}/check")
+
+
 @when("відкривають лист очікування")
 def open_list(world: World) -> None:
     world.response = world.client.get("/board/waitlist")
@@ -990,3 +1023,32 @@ def job_knows_entry(world: World, kind: str, title: str) -> None:
 def telegram_lacks(world: World, title: str) -> None:
     assert world.channel.sent, "список не надіслано"
     assert all(title not in message.text for message in world.channel.sent)
+
+
+@then(
+    parsers.re(
+        r'"(?P<title>[^"]*)" не перевіряється, остання перевірка "(?P<at>[^"]*)", '
+        r"(?:помилки нема|помилка \"(?P<error>[^\"]*)\")$"
+    )
+)
+def check_shown(world: World, title: str, at: str, error: str | None) -> None:
+    check = _listed(world, title).get("check")
+    assert check is not None, "у записі листа нема check"
+    assert check["state"] == "idle", check
+    if at == "нема":
+        assert check["last_checked_at"] is None, check
+    else:
+        assert datetime.fromisoformat(
+            check["last_checked_at"]
+        ) == datetime.fromisoformat(at), check
+    assert check["error"] == error, check
+
+
+@then(parsers.parse('в черзі одна перевірка листа для "{title}"'))
+def one_wait_check(world: World, title: str) -> None:
+    mine = [
+        job
+        for job in _jobs(world, "wait_check")
+        if job["wait_id"] == world.entries[title].hex
+    ]
+    assert len(mine) == 1, mine

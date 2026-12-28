@@ -44,6 +44,10 @@ class WaitlistRow(Base):
     conditions: Mapped[dict[str, Any]] = mapped_column(JSONB)
     # Лічильник правок умов і сезону: правка зі старою версією — конфлікт.
     version: Mapped[int] = mapped_column(server_default="0")
+    # Коли остання перевірка завершилась; NULL — запис ще не перевіряли.
+    checked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Чому остання перевірка не вдалася; порожньо — вдалася.
+    check_error: Mapped[str] = mapped_column(Text, server_default="")
 
 
 class WaitlistAddedRow(Base):

@@ -48,6 +48,10 @@ class WaitEntry:
     conditions: Conditions = DEFAULT_CONDITIONS
     # Лічильник правок умов і сезону: правка зі старою версією — конфлікт, чужі зміни не перезаписуються.
     version: int = 0
+    # Коли остання перевірка завершилась (знайдено чи ні); `None` — ще не перевіряли.
+    checked_at: datetime | None = None
+    # Чому остання перевірка не вдалася (текст без адрес і ключів); порожньо — вдалася.
+    check_error: str = ""
 
     @property
     def name(self) -> str:
@@ -57,6 +61,17 @@ class WaitEntry:
     def found(self) -> bool:
         """Знайшлося, і людина ще не вирішила: такий запис лежить на стіні, а не в розділі листа."""
         return self.offer is not None and not self.offer.kept
+
+
+@dataclass(frozen=True, slots=True)
+class CheckState:
+    """Що видно людині про перевірки запису: чи йде, скільки роздач перевірено, коли остання й чому не вдалася."""
+
+    checking: bool
+    checked: int = 0
+    total: int = 0
+    at: datetime | None = None
+    error: str = ""
 
 
 class WaitlistRepository(Protocol):
@@ -73,11 +88,11 @@ class WaitlistRepository(Protocol):
         ...
 
     async def save(self, entry: WaitEntry) -> None:
-        """Міняє `qualities`, `checking`, `offer`; прибраний запис не відновлює."""
+        """Міняє `qualities`, `checking`, `offer`, `checked_at`, `check_error`; прибраний запис не відновлює."""
         ...
 
     async def change(self, entry: WaitEntry) -> None:
-        """Записує умови, сезон і версію запису, а при зміні сезону — і скинуті якості, перевірку й пропозицію."""
+        """Записує умови, сезон і версію запису, а при зміні сезону чи умов — і скинуті якості, перевірку й пропозицію."""
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...
