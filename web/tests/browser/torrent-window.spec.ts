@@ -99,6 +99,22 @@ test.describe("плюс і перетягування: окремий екран
     await expect(zone(page)).toHaveCount(0);
     expect((await calls()).filter((call) => call.path.startsWith("/torrent-files"))).toEqual([]);
   });
+
+  test("Escape, натиснутий тієї ж миті, як з'явилась накладка, не губиться", async ({ page }) => {
+    await openBoard(page);
+    // Спостерігач спрацьовує одразу після зміни DOM — раніше, ніж устигає відкладений ефект React.
+    await page.evaluate(() => {
+      new MutationObserver((_, observer) => {
+        if (document.querySelector(".dropzone") === null) return;
+        observer.disconnect();
+        document.body.dataset.escaped = "true";
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+      }).observe(document.body, { childList: true, subtree: true });
+    });
+    await dragOver(page);
+    await expect(page.locator("body")).toHaveAttribute("data-escaped", "true");
+    await expect(zone(page)).toHaveCount(0);
+  });
 });
 
 test.describe("файл на екрані: назва, розмір, файли, твір", () => {
