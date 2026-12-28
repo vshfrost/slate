@@ -84,6 +84,13 @@ class MovieRuntimes(Protocol):
         """Жанри фільму за IMDb-id англійською; `None` — невідомо чи джерело не відповіло вчасно."""
         ...
 
+    async def card_facts(self, imdb_id: str) -> tuple[list[str] | None, int | None]:
+        """Жанри й тривалість для картки; `None` — джерело не знає.
+
+        Raises: CatalogUnavailable: джерело не відповіло вчасно — «не знаю» від збою відрізняється.
+        """
+        ...
+
 
 class TitleCatalog(Protocol):
     async def find(

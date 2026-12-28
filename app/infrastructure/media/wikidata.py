@@ -9,6 +9,7 @@ import re
 from typing import Any
 from urllib.parse import urlencode
 
+from application.ports.media import CatalogUnavailable
 from infrastructure.media.http import RequestFailed, get_json
 
 USER_AGENT = "slate/1 (https://github.com/vshfrost/slate)"
@@ -41,8 +42,26 @@ class WikidataRuntimes:
         answer = await self._ask(GENRES_QUERY, imdb_id)
         return None if answer is None else _genres(answer)
 
-    async def _ask(self, template: str, imdb_id: str) -> Any:
-        """Відповідь SPARQL; `None` — IMDb-id негодящий, Wikidata мовчить чи збоїть."""
+    async def card_facts(self, imdb_id: str) -> tuple[list[str] | None, int | None]:
+        """Жанри й тривалість для картки.
+
+        Raises: CatalogUnavailable: Wikidata мовчить чи збоїть, тож «не знаю» від збою не відрізнити.
+        """
+        try:
+            genres = await self._ask(GENRES_QUERY, imdb_id, strict=True)
+            minutes = await self._ask(QUERY, imdb_id, strict=True)
+        except RequestFailed:
+            raise CatalogUnavailable("Wikidata не відповідає") from None
+        return (
+            None if genres is None else _genres(genres),
+            None if minutes is None else _minutes(minutes),
+        )
+
+    async def _ask(self, template: str, imdb_id: str, *, strict: bool = False) -> Any:
+        """Відповідь SPARQL; `None` — IMDb-id негодящий, Wikidata мовчить чи збоїть.
+
+        `strict`: збій Wikidata кидає `RequestFailed`, а не `None`.
+        """
         if not IMDB_ID.fullmatch(imdb_id):
             return None
         query = urlencode({"query": template.format(imdb=imdb_id), "format": "json"})
@@ -58,6 +77,8 @@ class WikidataRuntimes:
                 timeout=self._timeout,
             )
         except RequestFailed:
+            if strict:
+                raise
             return None
 
 

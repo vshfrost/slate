@@ -21,6 +21,9 @@ class StoredMovieRuntimes:
     async def genres(self, imdb_id: str) -> list[str] | None:
         return await self._inner.genres(imdb_id)
 
+    async def card_facts(self, imdb_id: str) -> tuple[list[str] | None, int | None]:
+        return await self._inner.card_facts(imdb_id)
+
     async def runtime_min(self, imdb_id: str) -> int | None:
         async with self._engine.connect() as conn:
             stored = await conn.scalar(

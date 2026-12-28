@@ -158,10 +158,9 @@ class JellyfinCatalog:
         if kind == "movie":
             if known.imdb_id is None:
                 return CardDetails(overview=overview)
+            genres, runtime_min = await self._wikidata.card_facts(known.imdb_id)
             return CardDetails(
-                overview=overview,
-                genres=await self._wikidata.genres(known.imdb_id),
-                runtime_min=await self._wikidata.runtime_min(known.imdb_id),
+                overview=overview, genres=genres, runtime_min=runtime_min
             )
         self._ids[tmdb_id] = (known.imdb_id, known.tvdb_id)
         show = await self._show(tmdb_id)
