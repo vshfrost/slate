@@ -21,7 +21,9 @@ import { NoteTab } from "./NoteTab";
 import { NEW_TAB, PlayActions } from "./PlayActions";
 import { OtherRelease } from "./OtherRelease";
 import { RemoveActions } from "./RemoveActions";
-import { SeriesStatus } from "./SeriesStatus";
+import { SeasonKeys } from "./SeasonKeys";
+import { SeasonStatus } from "./SeasonStatus";
+import { activeOf, chosenSeason, seasonsOf } from "./seasons";
 import type { Release, TitleCard } from "./types";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
@@ -113,14 +115,13 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
 
 const KIND = { movie: "Фільм", tv: "Серіал" } as const;
 
-// Активна роздача фільму одна: перша не замінена. Заміщені лишаються лише в «Історії».
-const activeOf = (card: TitleCard): Release | undefined => card.releases.find((r) => !r.replaced) ?? card.releases[0];
-
 function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
-  // Серіал до картки сезонів (SL-195): роздачі різних сезонів, як і раніше, вибирає перемикач. Вибір тримає id, а не місце.
-  const seasons = card.kind === "tv";
-  const [selectedId, setSelectedId] = useState<string | null>(null);
-  const release = seasons ? (card.releases.find((r) => r.id === selectedId) ?? card.releases[0]) : activeOf(card);
+  // Серіал: сезони колекції, у кожного одна активна роздача; вибір тримає номер сезону, а не місце.
+  // Фільм (і серіал без жодного відомого сезону): одна активна роздача — перша не замінена.
+  const [picked, setPicked] = useState<number | null>(null);
+  const seasons = card.kind === "tv" ? seasonsOf(card) : [];
+  const season = chosenSeason(card, seasons, picked);
+  const release: Release | undefined = season === undefined ? activeOf(card) : season.release;
   const hasState = card.available || card.downloading !== null || card.watched || card.found !== null || card.wishlist;
 
   return (
@@ -153,15 +154,9 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
         {card.last_played !== null && <p className="mt-2 text-muted">{fmt.lastPlayed(card.last_played)}</p>}
         <p className="mt-4">{card.overview ?? "Опису нема"}</p>
         {card.found !== null && <FoundActions found={card.found} />}
-        {seasons && card.releases.length > 1 && (
-          <div role="group" aria-label="Роздача" className="mt-5 flex flex-wrap gap-2">
-            {card.releases.map((r) => (
-              <Button key={r.id} variant={r === release ? "primary" : "secondary"} aria-pressed={r === release} onClick={() => { setSelectedId(r.id); }}>
-                {r.name}
-              </Button>
-            ))}
-          </div>
-        )}
+        {season !== undefined && <SeasonKeys seasons={seasons} current={season.number} onPick={setPicked} />}
+        {/* key: відкрите питання «Припинити стеження» не переходить на інший сезон. */}
+        {release !== undefined && <SeasonStatus key={release.id} release={release} onChanged={reload} />}
         <div className="mt-5 flex flex-wrap items-center gap-2">
           <a className="btn" href={card.info_url} {...NEW_TAB}>
             <span className="inline-flex items-center gap-2">TMDB<Icon name="arrow-up-right" size={18} /></span>
@@ -170,8 +165,6 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
           <OtherRelease card={card} release={release} />
           {release !== undefined && <RemoveActions release={release} reload={reload} />}
         </div>
-        {/* key: відкрите питання «Перестати стежити» не переходить на іншу роздачу. */}
-        {release !== undefined && <SeriesStatus key={release.id} release={release} onChanged={reload} />}
         {release?.download != null && <div className="mt-4"><DownloadBlock download={release.download} /></div>}
       </div>
       <div className="title-tabs">
