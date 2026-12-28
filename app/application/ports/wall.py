@@ -86,6 +86,7 @@ class WallSeries:
     off_reason: str = ""  # чому вимкнено без людини: `replaced`
     tracker: str = ""  # трекер роздачі; порожньо — записано до появи поля
     downloaded: bool = False  # скачаний сезон (qBittorrent), а не стрім
+    updatable: bool = True  # посилання на оновлення збережено
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

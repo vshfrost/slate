@@ -59,6 +59,13 @@ class ViewRow(Base):
     opened_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Торент замінених стрімів ще в TorrServer: прибирання не вдалося, воно повторюється.
     cleanup_pending: Mapped[bool] = mapped_column(server_default=false())
+    # Серії сезону роздачі; NULL — невідомо (не серіал чи запис до появи полів). `series_total` NULL — скільки
+    # всього, невідомо. `update_url` — лінк на .torrent топіка без apikey; `watch_block` — чому його нема.
+    series_season: Mapped[int | None]
+    series_have: Mapped[int | None]
+    series_total: Mapped[int | None]
+    update_url: Mapped[str | None] = mapped_column(Text)
+    watch_block: Mapped[str | None] = mapped_column(Text)
 
 
 class NotePromptRow(Base):
