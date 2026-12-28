@@ -8,7 +8,6 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from enum import Enum
-from pathlib import PurePath
 from typing import Any
 from uuid import UUID
 
@@ -156,7 +155,7 @@ class AutoDone:
         torrent: DownloadTorrent,
     ) -> Outcome | None:
         """Заміна скачаним: стара версія зникне лише коли Jellyfin побачить нову. `None` — бачить."""
-        folder = PurePath(torrent.content_path).name or None
+        folder = torrent.content_path.rstrip("/").rsplit("/", 1)[-1] or None
         seen = await self._seen(torrent.info_hash, folder)
         if seen:
             return None
