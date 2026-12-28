@@ -285,9 +285,10 @@ test.describe("розміри без горизонтального прокру
 test.describe("клавіатура й назви", () => {
   test("«Вибрати файл» у фокусі з початку й відкриває вибір файлу з Enter", async ({ page }) => {
     await openBoard(page);
+    // Слухач стоїть заздалегідь: Playwright вмикає перехоплення вікна вибору не миттєво, і з пізнім слухачем Enter іноді його випереджав.
+    const chooser = page.waitForEvent("filechooser");
     await page.goto("/add");
     await expect(button(addScreen(page), "Вибрати файл")).toBeFocused();
-    const chooser = page.waitForEvent("filechooser");
     await page.keyboard.press("Enter");
     await chooser;
   });
