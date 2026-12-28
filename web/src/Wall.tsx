@@ -20,7 +20,8 @@ type State =
   | { kind: "loading" }
   | { kind: "error" }
   | { kind: "empty" }
-  | { kind: "ready"; page: WallPage; more: "idle" | "loading" | "error" };
+  // raw — скільки тайтлів уже забрано з сервера (зсув наступної порції); на екрані їх може бути менше, якщо порції повторились.
+  | { kind: "ready"; page: WallPage; raw: number; more: "idle" | "loading" | "error" };
 
 // Головний екран: стіна постерів усього, що є в slate; довга стіна підвантажується під час прокрутки.
 export function Wall() {
@@ -40,6 +41,8 @@ export function Wall() {
 function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   // Збіги з листа очікування: лише коли є запит; `null` — ще читаємо.
+  // Тайтли, чию картку відкрили: крапка «нове» зникає одразу, не чекаючи наступного оновлення стіни.
+  const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const [waitMatches, setWaitMatches] = useState<WaitItem[] | null>(narrow.q === "" ? [] : null);
   const busy = useRef(false);
   const signal = useRef<AbortSignal | null>(null);
@@ -61,9 +64,13 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
           return;
         }
         loaded.current += page.items.length;
+        const raw = loaded.current;
         setState((s) => {
           const before = s.kind === "ready" ? s.page.items : [];
-          return { kind: "ready", page: { ...page, items: [...before, ...page.items] }, more: "idle" };
+          // Тайтли додаються й зникають, поки гортаємо: порція може почати з уже показаного.
+          const known = new Set(before.map((entry) => entry.id));
+          const fresh = page.items.filter((entry) => !known.has(entry.id));
+          return { kind: "ready", page: { ...page, items: [...before, ...fresh] }, raw, more: "idle" };
         });
       },
       () => {
@@ -95,7 +102,7 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
             loaded.current = page.items.length;
             setState((s) => {
               if (page.items.length === 0) return { kind: "empty" };
-              return { kind: "ready", page, more: s.kind === "ready" ? s.more : "idle" };
+              return { kind: "ready", page, raw: page.items.length, more: s.kind === "ready" ? s.more : "idle" };
             });
           }
           resume();
@@ -136,7 +143,7 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
   }, [narrow.q]);
 
   const sentinel = useRef<HTMLDivElement>(null);
-  const waiting = state.kind === "ready" && state.more === "idle" && state.page.items.length < state.page.total;
+  const waiting = state.kind === "ready" && state.more === "idle" && state.raw < state.page.total;
   const count = state.kind === "ready" ? state.page.items.length : 0;
   useEffect(() => {
     const node = sentinel.current;
@@ -186,11 +193,14 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
             </div>
           )}
           <ul aria-label="Тайтли" className="wall">
-            {state.page.items.map((item) => (
-              <li key={item.id}>
-                <Card item={item} />
-              </li>
-            ))}
+            {state.page.items.map((entry) => {
+              const item = entry.unopened && opened.has(entry.id) ? { ...entry, unopened: false } : entry;
+              return (
+                <li key={item.id}>
+                  <Card item={item} onOpen={() => { setOpened((set) => new Set(set).add(item.id)); }} />
+                </li>
+              );
+            })}
           </ul>
           <div ref={sentinel} aria-hidden="true" className="h-px" />
           {state.more === "error" && (
@@ -258,31 +268,76 @@ function WaitGroup({ items }: { items: WaitItem[] }) {
   );
 }
 
-function Card({ item }: { item: WallItem }) {
+// Що малювати на постері: один значок за пріоритетом — помилка, скачування, нове, переглянуто.
+// Тайтл лише з історії (нема роздачі, жодного стану) — приглушений і без значків.
+function isHistorical(item: WallItem): boolean {
+  return !item.available && item.downloading === null && item.problem === null && !item.unopened && !item.new_episodes && !item.found;
+}
+
+function Mark({ item }: { item: WallItem }) {
+  if (item.problem !== null) {
+    return (
+      <span role="img" aria-label="Помилка скачування" className="wall-mark wall-mark-error">
+        <Icon name="download-simple" />
+        <Icon name="warning-circle" className="wall-fail" />
+      </span>
+    );
+  }
+  if (item.downloading !== null) {
+    const percent = Math.round(item.downloading);
+    return (
+      <>
+        <span role="img" aria-label={`Скачується, ${String(percent)}%`} className="wall-mark">
+          <Icon name="download-simple" />
+        </span>
+        <span aria-hidden="true" className="wall-meter">
+          <span className="wall-meter-fill" style={{ width: `${String(percent)}%` }} />
+        </span>
+      </>
+    );
+  }
+  if (item.new_episodes || item.unopened) {
+    return <span role="img" aria-label={item.new_episodes ? "Нові серії" : "Нове"} className="wall-mark wall-dot" />;
+  }
+  if (item.watched) {
+    return (
+      <span role="img" aria-label="Переглянуто" className="wall-mark">
+        <Icon name="check" />
+      </span>
+    );
+  }
+  return null;
+}
+
+function Card({ item, onOpen }: { item: WallItem; onOpen: () => void }) {
   const navigate = useNavigate();
+  const [broken, setBroken] = useState(false);
   const to = `/title/${encodeURIComponent(item.id)}`;
+  const historical = isHistorical(item);
+  const placeholder = item.poster === null || broken;
   // Звичайний клік розгортає постер у картку; клік із Ctrl, Shift чи середня кнопка лишаються браузеру.
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
     if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
     event.preventDefault();
+    onOpen();
     const link = event.currentTarget;
     openCard(link, () => navigate(to, { flushSync: true }), canAnimate() ? withinWait(preloadCard(item.id)) : undefined);
   };
   return (
-    <Link to={to} className="wall-card" onClick={open}>
-      {item.poster === null ? (
-        <NoPoster className="wall-poster" data-poster-of={item.id} />
+    <Link to={to} className={`wall-card${historical ? " wall-muted" : ""}`} onClick={open}>
+      {placeholder ? (
+        <NoPoster alt={item.title} className="wall-poster" data-poster-of={item.id} />
       ) : (
-        <img src={item.poster} alt="" className="wall-poster" data-poster-of={item.id} loading="lazy" />
+        <img src={item.poster ?? undefined} alt="" className="wall-poster" data-poster-of={item.id} loading="lazy" onError={() => { setBroken(true); }} />
       )}
-      <span className="wall-title">{item.title}</span>
-      <span className="wall-badges">
-        {item.available && <Badge state="available" />}
-        {item.downloading !== null && <Badge state="downloading" percent={item.downloading} />}
-        {item.watched && <Badge state="watched" />}
-        {item.found && <Badge state="found" />}
-        {item.wishlist && <Badge state="wishlist" />}
+      {/* Заглушка вже несе назву в alt: другий раз її читач екрана не чує. */}
+      <span className="wall-title" aria-hidden={placeholder ? true : undefined}>
+        <span className="wall-name">{item.title}</span>
+        {item.year !== null && <small aria-hidden="true">{item.year}</small>}
       </span>
+      {item.available && <span className="sr-only">Доступно</span>}
+      {item.available && <Icon name="play" className="wall-play" />}
+      {!historical && <Mark item={item} />}
     </Link>
   );
 }
