@@ -47,6 +47,8 @@ from application.search.trackers import EnabledTrackers
 from application.series.register import RegisterSeries
 from application.settings.desk import FixedSettings, SettingsDesk
 from application.settings.schedule import ConfiguredScheduler
+from application.stream.cleanup import StreamCleanup
+from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.run import STREAM_JOB, StreamRelease
 from application.waitlist.auto import AutoAdd
 from application.waitlist.auto_done import WAIT_VERIFY_JOB, AutoDone
@@ -2128,3 +2130,16 @@ def stream_stays(world: World, link: str) -> None:
     digest = info_hash_of(link)
     assert any(links_to(f.read_text(), digest) for f in _strm_files(world))
     assert digest in world.streamer.torrents
+
+
+@when("воркер прибирає торенти замінених стрімів")
+def clean_replaced(portal: BlockingPortal, world: World) -> None:
+    """Задача `stream_cleanup`, яку ставить заміна скачаним: `.strm` старого вже прибрано, торент ще в TorrServer."""
+    world.clock.advance(timedelta(minutes=2))
+    cleanup = StreamCleanup(
+        viewing=world.uow,
+        streamer=world.streamer,
+        library=FilesystemStrmLibrary(str(world.strm_root)),
+    )
+    assert _jobs(portal, world, STREAM_CLEANUP_JOB), "прибирання нема в черзі"
+    assert portal.call(cleanup)
