@@ -108,3 +108,10 @@ def test_language_priority_breaks_a_tie_between_rows() -> None:
     rows = (checked(langs="rus"), checked(langs="ukr"))
     picks = ranked(record(*rows, languages=("uk", "ru")), CONDITIONS)
     assert [p.index for p in picks] == [1, 0]
+
+
+def test_language_removed_from_settings_is_not_a_pick_language() -> None:
+    conditions = replace(CONDITIONS, languages=("uk", "de"))
+    rows = (checked(res="1080p", langs="ukr"), checked(res="2160p", langs="deu"))
+    picks = ranked(record(*rows, languages=("uk",)), conditions)
+    assert [(p.index, p.language) for p in picks] == [(0, "uk")]
