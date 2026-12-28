@@ -963,6 +963,53 @@ def titled_season_done(
     world.run_everything()
 
 
+@then(
+    parsers.parse(
+        "видача називає вибраний тайтл {tmdb_id:d} ({kind}), сезон {season:d}"
+    )
+)
+def view_names_title(world: World, tmdb_id: int, kind: str, season: int) -> None:
+    body = world.get(_last(world))
+    assert (
+        body.get("chosen"),
+        body.get("tmdb_id"),
+        body.get("kind"),
+        body.get("season", "нема"),
+    ) == (
+        True,
+        tmdb_id,
+        KINDS[kind],
+        season,
+    )
+
+
+@then(parsers.parse("видача називає вибраний тайтл {tmdb_id:d} ({kind}), без сезону"))
+def view_names_title_without_season(world: World, tmdb_id: int, kind: str) -> None:
+    body = world.get(_last(world))
+    assert (
+        body.get("chosen"),
+        body.get("tmdb_id"),
+        body.get("kind"),
+        body.get("season", "нема"),
+    ) == (
+        True,
+        tmdb_id,
+        KINDS[kind],
+        None,
+    )
+
+
+@then("видача не називає вибраного тайтла")
+def view_names_no_title(world: World) -> None:
+    body = world.get(_last(world))
+    assert (body.get("chosen"), body.get("season", "нема")) == (False, None)
+
+
+@then(parsers.parse("видача каже, що вільно {gigabytes:d} ГБ"))
+def view_free_space(world: World, gigabytes: int) -> None:
+    assert world.get(_last(world)).get("space_left") == gigabytes * 1024**3
+
+
 @when(parsers.parse('людина запускає пошук "{query}" на борді лише з id {tmdb_id:d}'))
 def id_without_kind(world: World, query: str, tmdb_id: int) -> None:
     world.response = world.client.post(
