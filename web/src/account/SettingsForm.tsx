@@ -2,6 +2,7 @@ import { useId, useState, type SyntheticEvent } from "react";
 
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
+import { useUnsaved } from "../torrent/unsaved";
 import { loadSettings, saveSettings, type FieldError } from "./settingsApi";
 import { LANGUAGES, QUALITIES, languageName } from "./languages";
 import type { SettingsData } from "./types";
@@ -98,6 +99,7 @@ export function SettingsForm({ data: first, onSaved, onClose }: { data: Settings
   const [newLanguage, setNewLanguage] = useState("");
   const trackersId = useId();
   const known = data.trackers !== null;
+  useUnsaved(JSON.stringify(draft) !== JSON.stringify(draftOf(data)));
 
   const change = (patch: Partial<Draft>) => { setDraft((now) => ({ ...now, ...patch })); };
   const setTime = (key: "wait" | "series", index: 0 | 1, value: string) => {

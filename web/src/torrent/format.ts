@@ -10,3 +10,6 @@ export function fileSize(bytes: number): string {
 }
 
 export const named = (work: TorrentWork) => (work.year === null ? work.title : `${work.title} (${String(work.year)})`);
+
+// Швидкість для екрана файлу: «96 Мбіт/с»; не виміряно — «Немає даних».
+export const speed = (mbps: number | null) => (mbps === null ? "Немає даних" : `${comma(mbps)} Мбіт/с`);

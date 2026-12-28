@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Link, Outlet, matchPath, useLocation, type RouteObject } from "react-router";
 
 import { AccountPage } from "./account/AccountPage";
@@ -11,11 +11,35 @@ import { NarrowProvider } from "./search/narrow";
 import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
 import { TitlePage } from "./title/TitlePage";
+import { AddPage } from "./torrent/AddPage";
 import { Wall } from "./Wall";
 import { WaitlistPage } from "./waitlist/WaitlistPage";
 
+type Added = { title: string; how: "stream" | "download"; why: string | null };
+const HOW = { stream: "стрім", download: "скачування" } as const;
+const ADDED_MS = 8000; // стільки висить повідомлення про додане
+
+// Після додавання з файлу .torrent: що додано, яким способом і чому.
+function AddedNotice({ added }: { added: Added }) {
+  const [shown, setShown] = useState(true);
+  useEffect(() => {
+    const timer = setTimeout(() => { setShown(false); }, ADDED_MS);
+    return () => { clearTimeout(timer); };
+  }, []);
+  if (!shown) return null;
+  const why = added.why === null ? "" : `. ${added.why}`;
+  return (
+    <p role="status" className="glass fixed bottom-6 left-1/2 z-20 w-[min(36rem,calc(100%-2rem))] -translate-x-1/2 rounded-card px-4 py-3">
+      {`Додано: ${added.title} — ${HOW[added.how]}${why}`}
+    </p>
+  );
+}
+
 function Layout() {
-  const { pathname } = useLocation();
+  const location = useLocation();
+  const { pathname } = location;
+  const state = location.state as { added?: Added } | null;
+  const added = state?.added;
   const onWall = pathname === "/";
   const onTitle = pathname.startsWith("/title/");
   const notices = useNotices(matchPath("/search/:id", pathname)?.params.id ?? null);
@@ -32,6 +56,7 @@ function Layout() {
           <Menu unread={notices.unread} notices={notices} />
           {/* Меню лежить поверх вмісту; екрани без перекриття (кабінет, лист очікування) мають відступ .page-top. */}
           <main className="min-h-screen">
+            {onWall && added !== undefined && <AddedNotice added={added} />}
             {(onWall || (onTitle && wallSeen)) && (
               <div inert={onTitle} aria-hidden={onTitle || undefined}>
                 <Wall />
@@ -65,6 +90,7 @@ export const routes: RouteObject[] = [
       { path: "/", element: null },
       { path: "/title/:id", element: <TitlePage /> },
       { path: "/search/:id", element: <SearchPage /> },
+      { path: "/add", element: <AddPage /> },
       { path: "/wait", element: <WaitlistPage /> },
       { path: "/account", element: <Account /> },
       { path: "*", element: <NotFound /> },
