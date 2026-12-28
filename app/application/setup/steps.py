@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from application.chat.commands import FIND_BUTTON
+from application.install.qbittorrent_port import PORT_KEY as QBIT_PORT
 from application.install.service_units import QBITTORRENT_PORT
 from application.install.services import API, ENV_FILE, MIGRATE, TELEGRAM, WORKER
 from application.ports.setup import (
@@ -356,7 +357,7 @@ _DEFAULT_QBIT_PROXY_PORT = "8093"
 def _open_qbittorrent_proxy(ctx: StepContext, firewall: Firewall) -> None:
     """qBittorrent з кабінету (docs/qbittorrent-board.md): окремий порт проксі для домашньої мережі.
 
-    Власний порт qBittorrent (8080) слухає лише 127.0.0.1 і в ufw не відкривається ніколи.
+    Власний порт qBittorrent слухає лише 127.0.0.1 і в ufw не відкривається ніколи.
     Доступ на порту проксі дає лише кнопка в кабінеті, а ufw пускає лише домашню мережу.
     """
     cidr = ctx.current.get(LAN_CIDR)
@@ -396,11 +397,12 @@ def _qbittorrent_step(
             _path_problem,
         )
         # Порт той самий, що в юніті qBittorrent (--webui-port), щоб конфіг і запуск не розходилися.
-        url = f"http://127.0.0.1:{QBITTORRENT_PORT}"
+        port = int(ctx.current.get(QBIT_PORT) or QBITTORRENT_PORT)
+        url = f"http://127.0.0.1:{port}"
         existing = profile.read_conf()
         conf = qbittorrent_conf.merge(
             existing,
-            port=QBITTORRENT_PORT,
+            port=port,
             user=user,
             password=password,
             save_path=save_path,

@@ -48,7 +48,7 @@ WantedBy=multi-user.target
 """
 
 
-def render_service_units() -> dict[str, str]:
+def render_service_units(qbit_port: int = QBITTORRENT_PORT) -> dict[str, str]:
     """Ім'я файлу юніта → його текст."""
     return {
         TORRSERVER: _unit(
@@ -73,7 +73,7 @@ def render_service_units() -> dict[str, str]:
             "qBittorrent (без інтерфейсу)",
             "qbittorrent",
             "/usr/bin/qbittorrent-nox --confirm-legal-notice"
-            f" --profile={STATE_DIR}/qbittorrent --webui-port={QBITTORRENT_PORT}",
+            f" --profile={STATE_DIR}/qbittorrent --webui-port={qbit_port}",
             # Теки й файли роздач доступні на запис групі: `slate` (авторемукс) входить до неї.
             umask="0002",
         ),
