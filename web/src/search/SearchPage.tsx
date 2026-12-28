@@ -3,6 +3,7 @@ import { useNavigate, useParams } from "react-router";
 
 import { Button } from "../ui/Button";
 import { loadSearch } from "./api";
+import { Poster } from "./Head";
 import { Results } from "./Results";
 import { Sheet } from "./Sheet";
 import type { SearchView } from "./types";
@@ -55,7 +56,7 @@ function Search({ id }: { id: string }) {
   }, [id, attempt]);
 
   return (
-    <Sheet labelId={labelId} onClose={() => { void navigate("/"); }}>
+    <Sheet labelId={labelId} art={state.kind === "view" && state.view.chosen ? <Poster view={state.view} /> : null} onClose={() => { void navigate("/"); }}>
       {state.kind === "view" ? (
         <Results view={state.view} labelId={labelId} />
       ) : (
