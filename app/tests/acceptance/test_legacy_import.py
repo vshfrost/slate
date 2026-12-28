@@ -51,6 +51,7 @@ scenarios(
     "features/legacy_import_releases.feature",
     "features/legacy_import_notes.feature",
     "features/legacy_import_search.feature",
+    "features/legacy_import_mapping.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
@@ -1019,3 +1020,31 @@ def reported_under(outcome: Outcome, header: str, line: str) -> None:
             break
         section.append(found)
     assert any(line in found for found in section), outcome.out
+
+
+# --- Файл відповідностей (features/legacy_import_mapping.feature) ---
+
+
+@given("у теці файл відповідностей:")
+@when("у теці файл відповідностей:")
+def mapping_file(folder: Path, docstring: str) -> None:
+    folder.mkdir(exist_ok=True)
+    (folder / "work_map.json").write_text(docstring, encoding="utf-8")
+
+
+@then(parsers.parse('записи "{release}" за днями належать творам "{expected}"'))
+def works_by_day(
+    portal: BlockingPortal, engine: AsyncEngine, release: str, expected: str
+) -> None:
+    days = [part.split(":")[0] for part in expected.split(", ")]
+    found = _release_works(portal, engine, release)
+    assert len(found) == len(days), found
+    shown = ", ".join(
+        f"{day}: {tmdb or '—'}" for day, (_, tmdb) in zip(days, found, strict=True)
+    )
+    assert shown == expected
+
+
+@then(parsers.parse('у базі нема роздачі "{release}"'))
+def release_absent(portal: BlockingPortal, engine: AsyncEngine, release: str) -> None:
+    assert _release_works(portal, engine, release) == []
