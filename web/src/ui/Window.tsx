@@ -8,11 +8,13 @@ const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), selec
 const stack: symbol[] = [];
 
 // Скляне вікно: Escape закриває верхнє, Tab не виходить за вікно, фокус повертається туди, звідки відкрили.
-export function Window({ title, onClose, wide = false, children }: { title: string; onClose: () => void; wide?: boolean; children?: ReactNode }) {
+// side — бічна панель праворуч на всю висоту (центр сповіщень): клік поза нею теж закриває, «Закрити» має свою назву `closeLabel`.
+export function Window({ title, onClose, wide = false, side = false, closeLabel = "Закрити", children }: { title: string; onClose: () => void; wide?: boolean; side?: boolean; closeLabel?: string; children?: ReactNode }) {
   const titleId = useId();
   const dialog = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLDivElement>(null);
   const close = useRef(onClose);
+  const pressed = useRef(false); // кнопку миші натиснули поза панеллю: клік, що почався в ній, а скінчився поза нею, не закриває
   const [opener] = useState(() => document.activeElement);
 
   useEffect(() => {
@@ -55,13 +57,17 @@ export function Window({ title, onClose, wide = false, children }: { title: stri
   };
 
   return (
-    <div className="backdrop fixed inset-0 z-30 grid place-items-center p-8">
-      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab} className={`window glass${wide ? " window-wide" : ""}`}>
+    <div
+      className={`backdrop fixed inset-0 z-30 ${side ? "side-backdrop" : "grid place-items-center p-8"}`}
+      onMouseDown={side ? (event) => { pressed.current = event.target === event.currentTarget; } : undefined}
+      onClick={side ? (event) => { if (pressed.current && event.target === event.currentTarget) onClose(); } : undefined}
+    >
+      <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab} className={`window glass${wide ? " window-wide" : ""}${side ? " window-side" : ""}`}>
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="text-xl">{title}</h2>
-          <Button variant="ghost" onClick={() => { onClose(); }}>Закрити</Button>
+          <Button variant="ghost" data-close="" onClick={() => { onClose(); }}>{closeLabel}</Button>
         </div>
-        <div ref={body} className="mt-4">{children}</div>
+        <div ref={body} className={side ? "window-body" : "mt-4"}>{children}</div>
       </div>
     </div>
   );
