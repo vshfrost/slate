@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { stopClock } from "./support/page";
 import { expect, test } from "./support/test";
 import { item, items, mockWall, wallLinks, wallPart } from "./support/wall";
 
@@ -80,10 +81,12 @@ test("тайтл додали, доки гортали: наступна пор�
     if (url.searchParams.get("offset") === "24") return wallPart(url, [item(0), ...all]);
     return wallPart(url, all);
   });
+  await stopClock(page);
   await page.goto("/");
   await expect(wallLinks(page)).toHaveCount(24);
   await scrollBottom(page);
-  await expect(wallLinks(page)).toHaveCount(48);
+  // 24 + 24 з одним повтором: «Тайтл 24» вже на стіні.
+  await expect(wallLinks(page)).toHaveCount(47);
   const hrefs = await wallLinks(page).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("href")));
   expect(new Set(hrefs).size).toBe(hrefs.length);
 });

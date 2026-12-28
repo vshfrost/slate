@@ -149,7 +149,8 @@ test.describe("історичний тайтл", () => {
     const history = wallLinks(page).nth(0);
     await expect(history.getByRole("img")).toHaveCount(0);
     await expect(history.locator(".wall-poster")).toHaveCSS("filter", "saturate(0.38) brightness(0.76)");
-    await expect(wallLinks(page).nth(1).locator(".wall-poster")).toHaveCSS("filter", "saturate(1)");
+    // Картка відкрита, стіна під нею схована від читача екрана: беремо плитку за класом.
+    await expect(page.locator(".wall-card").nth(1).locator(".wall-poster")).toHaveCSS("filter", "saturate(1)");
   });
 });
 
@@ -217,11 +218,12 @@ test.describe("дотик", () => {
   });
 
   test("після дотику значки й постери лишаються як були", async ({ page }) => {
-    await mockWall(page, [item(1, { available: true, watched: true }), item(2)]);
+    await mockWall(page, [item(1, { available: true, watched: true }), item(2, { available: true })]);
     await mockGet(page, "/board/titles/w1", { json: cardOf({ id: "w1", available: false }) });
     await page.goto("/");
     await wallLinks(page).nth(0).tap();
     await expect(page).toHaveURL(/\/title\/w1$/);
-    await expect(wallLinks(page).nth(1).locator(".wall-poster")).toHaveCSS("filter", "saturate(1)");
+    // Картка відкрита, стіна під нею схована від читача екрана: беремо плитку за класом.
+    await expect(page.locator(".wall-card").nth(1).locator(".wall-poster")).toHaveCSS("filter", "saturate(1)");
   });
 });
