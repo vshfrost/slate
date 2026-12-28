@@ -50,6 +50,7 @@ scenarios(
     "features/legacy_import_reading.feature",
     "features/legacy_import_releases.feature",
     "features/legacy_import_notes.feature",
+    "features/legacy_import_search.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
@@ -920,3 +921,101 @@ def card_not_watched(
     assert not card.item.watched
     assert card.last_played is None
     assert card.plays == []
+
+
+# --- Твір за назвою роздачі (features/legacy_import_search.feature) ---
+
+
+@given(
+    parsers.re(
+        r'в історії старого агента лише роздача "(?P<release>[^"]*)", рік "(?P<year>[^"]*)"'
+    )
+)
+def single_row(folder: Path, release: str, year: str) -> None:
+    history_rows(
+        folder,
+        [
+            [
+                "дата",
+                "фільм",
+                "рік",
+                "ресурс",
+                "якість",
+                "розмір",
+                "сідери",
+                "мова",
+                "нотатка",
+            ],
+            ["2026-01-02", release, year, "Toloka", "1080p", "3 GB", "4", "UA", "—"],
+        ],
+    )
+
+
+@given(
+    parsers.parse(
+        'Jellyfin знає серіал "{title}" з id {tmdb:d}, українською "{ua}", {year:d} року'
+    )
+)
+def jellyfin_knows_series(
+    jellyfin: LegacyJellyfin, title: str, tmdb: int, ua: str, year: int
+) -> None:
+    jellyfin.add(title, "tv", tmdb, year, ua, "/series.jpg")
+
+
+@given(
+    parsers.parse(
+        'Jellyfin знає твір "{title}" з id {tmdb:d}, {year:d} року, російською "{ru}"'
+    )
+)
+def jellyfin_knows_russian(
+    jellyfin: LegacyJellyfin, title: str, tmdb: int, year: int, ru: str
+) -> None:
+    jellyfin.add(title, "movie", tmdb, year, title, "/russian.jpg", ru=ru)
+
+
+def _release_works(
+    portal: BlockingPortal, engine: AsyncEngine, release: str
+) -> list[tuple[str | None, int | None]]:
+    """(тип, id TMDB) твору кожного запису з цією назвою роздачі."""
+
+    async def fetch() -> list[tuple[str | None, int | None]]:
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text(
+                    "SELECT w.kind, w.tmdb_id FROM views v "
+                    "LEFT JOIN works w ON w.id = v.work_id "
+                    "WHERE v.original_title = :release ORDER BY v.watched_at"
+                ),
+                {"release": release},
+            )
+            return [(row.kind, row.tmdb_id) for row in found]
+
+    return portal.call(fetch)
+
+
+@then(parsers.re(r'роздача "(?P<release>[^"]*)" належить твору з id (?P<tmdb>\d+)'))
+def release_has_work(
+    portal: BlockingPortal, engine: AsyncEngine, release: str, tmdb: str
+) -> None:
+    found = _release_works(portal, engine, release)
+    assert [tmdb_id for _, tmdb_id in found] == [int(tmdb)]
+
+
+@then(parsers.re(r'роздача "(?P<release>[^"]*)" без твору'))
+def release_has_no_work(
+    portal: BlockingPortal, engine: AsyncEngine, release: str
+) -> None:
+    assert _release_works(portal, engine, release) == [(None, None)]
+
+
+@then(parsers.re(r'у звіті під "(?P<header>[^"]*)" є "(?P<line>[^"]*)"'))
+def reported_under(outcome: Outcome, header: str, line: str) -> None:
+    lines = outcome.out.splitlines()
+    starts = [i for i, found in enumerate(lines) if found.startswith(header)]
+    assert starts, outcome.out
+    section = []
+    for found in lines[starts[0] + 1 :]:
+        if not found.startswith("- "):
+            break
+        section.append(found)
+    assert any(line in found for found in section), outcome.out
