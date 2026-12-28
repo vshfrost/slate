@@ -29,6 +29,8 @@ _SHOWN = (
 )
 # Так systemd відповідає, коли облік для служби не ввімкнено.
 _NOT_SET = "[not set]"
+# Так systemd відповідає тимчасово після `daemon-reload`, хоч облік діє.
+_NO_DATA = "[no data]"
 _MB = 1024 * 1024
 
 
@@ -59,6 +61,7 @@ class FakeSystemd:
         disk_written_mb: int = 0,
         received_mb: int = 0,
         transmitted_mb: int = 0,
+        network_no_data: bool = False,
     ) -> None:
         counted = accounting and active
         group = f"/system.slice/{unit}" if active else ""
@@ -74,6 +77,9 @@ class FakeSystemd:
             "IPIngressBytes": str(received_mb * _MB) if counted else _NOT_SET,
             "IPEgressBytes": str(transmitted_mb * _MB) if counted else _NOT_SET,
         }
+        if counted and network_no_data:
+            self._units[unit]["IPIngressBytes"] = _NO_DATA
+            self._units[unit]["IPEgressBytes"] = _NO_DATA
         if not active:
             return
         directory = self.cgroups / group.lstrip("/")

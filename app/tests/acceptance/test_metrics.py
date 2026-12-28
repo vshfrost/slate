@@ -231,6 +231,15 @@ def network_used(world: World, unit: str, received: int, sent: int) -> None:
     world.systemd.add(unit, received_mb=received, transmitted_mb=sent)
 
 
+@given(
+    parsers.parse(
+        'служба "{unit}" прочитала з диска {read:d} МБ, а мережу systemd віддає як [no data]'
+    )
+)
+def network_no_data(world: World, unit: str, read: int) -> None:
+    world.systemd.add(unit, disk_read_mb=read, network_no_data=True)
+
+
 @given(parsers.parse('служба "{unit}" працює без обліку диска й мережі'))
 def running_unaccounted(world: World, unit: str) -> None:
     world.systemd.add(unit, accounting=False)
