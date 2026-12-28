@@ -3,7 +3,8 @@ import { useNavigate } from "react-router";
 
 import { EmptyState } from "../ui/EmptyState";
 import { Window } from "../ui/Window";
-import { KIND_LABEL, pathOf, type Notice } from "./api";
+import { Button } from "../ui/Button";
+import { answerNotice, KIND_LABEL, pathOf, type Notice } from "./api";
 import type { Notices } from "./useNotices";
 
 const when = (iso: string) => new Date(iso).toLocaleString("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
@@ -12,7 +13,9 @@ const when = (iso: string) => new Date(iso).toLocaleString("uk-UA", { day: "nume
 export function NoticesWindow({ notices, onClose }: { notices: Notices; onClose: () => void }) {
   const navigate = useNavigate();
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
-  const { items, unread, markRead } = notices;
+  const [said, setSaid] = useState<Readonly<Record<string, string>>>({}); // відповідь сервера на дію: що вирішено чи чому ні
+  const [busy, setBusy] = useState<string | null>(null);
+  const { items, unread, markRead, refresh } = notices;
 
   // Нове запам'ятовуємо під час відображення: коли сервер скаже «прочитано», позначка лишається до закриття вікна.
   const unreadIds = items.filter((notice) => notice.unread).map((notice) => notice.id);
@@ -26,6 +29,25 @@ export function NoticesWindow({ notices, onClose }: { notices: Notices; onClose:
     if (notice.link === null) return;
     onClose();
     void navigate(pathOf(notice.link));
+  };
+
+  // Дія сповіщення: одна відповідь на питання для обох каналів. «Змінити умови» веде в лист очікування.
+  const act = async (notice: Notice, action: string) => {
+    setBusy(notice.id);
+    try {
+      const answer = await answerNotice(notice.id, action);
+      if (answer.status === "info") {
+        onClose();
+        void navigate("/wait");
+        return;
+      }
+      setSaid((now) => ({ ...now, [notice.id]: answer.text }));
+      refresh();
+    } catch {
+      setSaid((now) => ({ ...now, [notice.id]: "Не вдалося виконати дію, спробуй ще раз" }));
+    } finally {
+      setBusy(null);
+    }
   };
 
   return (
@@ -43,6 +65,14 @@ export function NoticesWindow({ notices, onClose }: { notices: Notices; onClose:
                   <Body notice={notice} isNew={fresh.has(notice.id) || notice.unread} />
                 </button>
               )}
+              {(notice.actions ?? []).length > 0 && (
+                <div className="flex flex-wrap gap-2 px-4 pb-3">
+                  {(notice.actions ?? []).map((item) => (
+                    <Button key={item.action} disabled={busy !== null} onClick={() => { void act(notice, item.action); }}>{item.label}</Button>
+                  ))}
+                </div>
+              )}
+              {said[notice.id] !== undefined && <p role="status" className="px-4 pb-3 text-sm text-muted">{said[notice.id]}</p>}
             </li>
           ))}
         </ul>

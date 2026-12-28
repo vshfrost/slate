@@ -1,5 +1,6 @@
 """Розклад листа очікування й серіалів за налаштуваннями з бази: читається щоразу, без перезапуску."""
 
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import timedelta
 from zoneinfo import ZoneInfo
@@ -48,6 +49,7 @@ class ConfiguredScheduler:
     queue: JobQueue
     clock: Clock
     grace: timedelta
+    extra: Sequence[ScheduleEntry] = ()  # записи, що не залежать від налаштувань
 
     async def tick(self) -> int:
         """Ставить задачі за чинними налаштуваннями; повертає, скільки поставлено саме цим викликом."""
@@ -56,7 +58,7 @@ class ConfiguredScheduler:
             queue=self.queue,
             clock=self.clock,
             zone=ZoneInfo(current.timezone),
-            entries=entries(current),
+            entries=(*entries(current), *self.extra),
             grace=self.grace,
         )
         return await scheduler.tick()

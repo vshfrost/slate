@@ -11,6 +11,7 @@ from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
 
+from application.board.notice_actions import LABELS, actions_of
 from application.board.wall import WAIT_PREFIX
 from application.ports.board import BoardEvent, BoardUnitOfWork
 from application.ports.clock import Clock
@@ -37,6 +38,14 @@ class NoticeLink:
 
 
 @dataclass(frozen=True, slots=True)
+class NoticeAction:
+    """Дія, яку сповіщення пропонує: `action` — її ім'я для `POST …/actions/<action>`."""
+
+    action: str
+    label: str
+
+
+@dataclass(frozen=True, slots=True)
 class Notice:
     id: UUID
     kind: NoticeKind
@@ -45,6 +54,8 @@ class Notice:
     at: datetime
     unread: bool
     link: NoticeLink | None
+    actions: list[NoticeAction]  # порожньо, коли дій нема чи питання закрито
+    resolved: str | None  # чим закрито питання: що вирішено й де
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +105,8 @@ async def _notice(tx: NoticesUnitOfWork, event: BoardEvent, kind: NoticeKind) ->
         at=event.created_at,
         unread=event.read_at is None,
         link=await _link(tx, event),
+        actions=[NoticeAction(name, LABELS[name]) for name in actions_of(event)],
+        resolved=event.resolved,
     )
 
 

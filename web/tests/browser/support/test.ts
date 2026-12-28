@@ -9,6 +9,8 @@ export const BELL = "/board/notifications";
 const NO_NOTICES: NoticeList = { unread: 0, items: [] };
 // Поле пошуку питає каталог на кожне введення. Типово збігів нема; свій `mockGet` цю відповідь перекриває.
 const CATALOG = "/board/catalog";
+// Лист очікування питає кабінет про час наступної перевірки. Типово кабінет не відповідає (відлік без часу); свій `mockGet` це перекриває.
+const ACCOUNT = "/board/account";
 
 // Відповідь підміненого API: код (типово 200) і тіло JSON, або "offline" — мережа не відповіла.
 export type Reply = { status?: number; json?: unknown } | "offline";
@@ -41,6 +43,10 @@ export const test = base.extend<{ unmocked: string[] }>({
       await context.route(
         (url) => url.origin === board && url.pathname === CATALOG,
         (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [] } }) : route.fallback()),
+      );
+      await context.route(
+        (url) => url.origin === board && url.pathname === ACCOUNT,
+        (route) => (route.request().method() === "GET" ? route.fulfill({ status: 503, json: { code: "unavailable", message: "Кабінет не відповідає" } }) : route.fallback()),
       );
       await provide(unmocked);
       expect(unmocked, "запити до непідміненого API").toEqual([]);

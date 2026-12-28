@@ -35,6 +35,7 @@ class NoticeKind(StrEnum):
 
     DOWNLOADED = "downloaded"  # скачування готове
     FOUND = "found"  # знахідка з листа очікування
+    ADDED = "added"  # роздачу з листа додано чи замінено
     EPISODES = "episodes"  # серіал оновився
     REMUX = "remux"  # ремукс завершено, відкладено чи не вдався
     DECIDED = "decided"  # «Виріши за мене»
