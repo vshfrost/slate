@@ -52,6 +52,7 @@ scenarios(
     "features/legacy_import_notes.feature",
     "features/legacy_import_search.feature",
     "features/legacy_import_mapping.feature",
+    "features/legacy_import_repeat.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
@@ -1048,3 +1049,17 @@ def works_by_day(
 @then(parsers.parse('у базі нема роздачі "{release}"'))
 def release_absent(portal: BlockingPortal, engine: AsyncEngine, release: str) -> None:
     assert _release_works(portal, engine, release) == []
+
+
+# --- Повторний запуск і нотатки (features/legacy_import_repeat.feature) ---
+
+
+@then(parsers.parse('нотатка картки "{title}" містить "{note}"'))
+def card_note_contains(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    note: str,
+) -> None:
+    assert note in _card(portal, uow, streamer, title).note.text
