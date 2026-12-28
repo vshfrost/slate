@@ -1,29 +1,66 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState, type MouseEvent } from "react";
 import { useNavigate } from "react-router";
 
-import { EmptyState } from "../ui/EmptyState";
-import { Window } from "../ui/Window";
+import { Icon, type IconName } from "../icons/Icon";
 import { Button } from "../ui/Button";
-import { answerNotice, KIND_LABEL, pathOf, type Notice } from "./api";
+import { Window } from "../ui/Window";
+import { answerNotice, KIND_LABEL, pathOf, type Notice, type NoticeKind, type NoticeLink } from "./api";
 import type { Notices } from "./useNotices";
 
 const when = (iso: string) => new Date(iso).toLocaleString("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" });
 
-// Вікно дзвіночка: відкрив — усе прочитано, але нові в цьому вікні лишаються позначені, доки його не закрито.
+// Значок, коли постера нема: за видом сповіщення.
+const KIND_ICON: Record<NoticeKind, IconName> = {
+  downloaded: "download-simple",
+  found: "clock",
+  added: "check",
+  episodes: "film-slate",
+  remux: "arrows-clockwise",
+  decided: "sparkle",
+  add_failed: "warning",
+  download_failed: "warning-circle",
+  search_ready: "magnifying-glass",
+};
+
+const HOUR = 3_600_000;
+const GROUPS = ["За останню годину", "За останню добу", "За тиждень", "Раніше"] as const;
+
+// Група за віком сповіщення; «з майбутнього» (розбіжність годинників) — остання година.
+function groupOf(at: string, now: number): (typeof GROUPS)[number] {
+  const age = now - new Date(at).getTime();
+  if (age < HOUR) return GROUPS[0];
+  if (age < 24 * HOUR) return GROUPS[1];
+  if (age < 7 * 24 * HOUR) return GROUPS[2];
+  return GROUPS[3];
+}
+
+// Постер тайтла: мала копія твору, а картка знайденого з листа (`w-<id>`) має свій.
+function posterOf(link: NoticeLink | null): string | null {
+  if (link?.kind !== "title") return null;
+  return link.id.startsWith("w-") ? `/board/waitlist/${link.id.slice(2)}/poster` : `/works/${link.id}/poster?size=small`;
+}
+
+// Центр сповіщень: бічна панель. Відкрив — усе прочитано, але нові в ній лишаються позначені, доки її не закрито.
 export function NoticesWindow({ notices, onClose }: { notices: Notices; onClose: () => void }) {
   const navigate = useNavigate();
   const [fresh, setFresh] = useState<ReadonlySet<string>>(new Set());
   const [said, setSaid] = useState<Readonly<Record<string, string>>>({}); // відповідь сервера на дію: що вирішено чи чому ні
   const [busy, setBusy] = useState<string | null>(null);
-  const { items, unread, markRead, refresh } = notices;
+  const [now, setNow] = useState(() => Date.now());
+  const { items, unread, loaded, failed, markRead, dismiss, refresh } = notices;
 
-  // Нове запам'ятовуємо під час відображення: коли сервер скаже «прочитано», позначка лишається до закриття вікна.
+  // Нове запам'ятовуємо під час відображення: коли сервер скаже «прочитано», позначка лишається до закриття панелі.
   const unreadIds = items.filter((notice) => notice.unread).map((notice) => notice.id);
   if (unreadIds.some((id) => !fresh.has(id))) setFresh(new Set([...fresh, ...unreadIds]));
 
   useEffect(() => {
     if (unread > 0) markRead();
   }, [unread, markRead]);
+
+  useEffect(() => {
+    const timer = setInterval(() => { setNow(Date.now()); }, 30_000);
+    return () => { clearInterval(timer); };
+  }, []);
 
   const open = (notice: Notice) => {
     if (notice.link === null) return;
@@ -50,47 +87,128 @@ export function NoticesWindow({ notices, onClose }: { notices: Notices; onClose:
     }
   };
 
+  // Прибрати: фокус одразу переходить на «Прибрати» сусіднього рядка (наступного, інакше попереднього), а коли рядків нема — на «Закрити».
+  const remove = (event: MouseEvent<HTMLButtonElement>, notice: Notice) => {
+    const panel = event.currentTarget.closest('[role="dialog"]');
+    const buttons = [...(panel?.querySelectorAll<HTMLElement>("[data-dismiss]") ?? [])];
+    const at = buttons.indexOf(event.currentTarget);
+    (buttons[at + 1] ?? buttons[at - 1] ?? panel?.querySelector<HTMLElement>("[data-close]"))?.focus();
+    dismiss(notice.id);
+  };
+
+  const groups = GROUPS.map((name) => ({ name, items: items.filter((notice) => groupOf(notice.at, now) === name) })).filter((group) => group.items.length > 0);
+
   return (
-    <Window title="Сповіщення" onClose={onClose}>
-      {items.length === 0 ? (
-        <EmptyState>Сповіщень поки нема</EmptyState>
-      ) : (
-        <ul className="grid max-h-[60vh] gap-2 overflow-y-auto">
-          {items.map((notice) => (
-            <li key={notice.id}>
-              {notice.link === null ? (
-                <div className="notice grid gap-1 rounded-2xl px-4 py-3 text-left"><Body notice={notice} isNew={fresh.has(notice.id) || notice.unread} /></div>
-              ) : (
-                <button type="button" className="notice grid w-full gap-1 rounded-2xl px-4 py-3 text-left transition-colors hover:bg-line" onClick={() => { open(notice); }}>
-                  <Body notice={notice} isNew={fresh.has(notice.id) || notice.unread} />
-                </button>
-              )}
-              {(notice.actions ?? []).length > 0 && (
-                <div className="flex flex-wrap gap-2 px-4 pb-3">
-                  {(notice.actions ?? []).map((item) => (
-                    <Button key={item.action} disabled={busy !== null} onClick={() => { void act(notice, item.action); }}>{item.label}</Button>
-                  ))}
-                </div>
-              )}
-              {said[notice.id] !== undefined && <p role="status" className="px-4 pb-3 text-sm text-muted">{said[notice.id]}</p>}
-            </li>
-          ))}
-        </ul>
+    <Window title="Сповіщення" side closeLabel="Закрити сповіщення" onClose={onClose}>
+      {!loaded && failed && (
+        <div role="alert" className="notice-state">
+          <p>Не вдалося завантажити сповіщення. Перевір, що slate працює, і спробуй ще раз.</p>
+          <Button onClick={refresh}>Повторити</Button>
+        </div>
       )}
+      {!loaded && !failed && <p role="status" className="notice-state text-muted">Завантаження…</p>}
+      {loaded && failed && <p role="alert" className="notice-warning">Сервер не відповідає. Показано останній список.</p>}
+      {loaded && items.length === 0 && (
+        <div className="notice-state">
+          <p role="status" className="text-lg">Сповіщень поки нема</p>
+          <p className="text-muted">Тут з’являться оновлення роздач і результати пошуку.</p>
+        </div>
+      )}
+      {groups.map((group) => (
+        <Group key={group.name} name={group.name}>
+          {group.items.map((notice) => (
+            <Row
+              key={notice.id}
+              notice={notice}
+              isNew={fresh.has(notice.id) || notice.unread}
+              said={said[notice.id] ?? notice.resolved ?? null}
+              busy={busy !== null}
+              onOpen={() => { open(notice); }}
+              onAct={(action) => { void act(notice, action); }}
+              onRemove={(event) => { remove(event, notice); }}
+            />
+          ))}
+        </Group>
+      ))}
     </Window>
+  );
+}
+
+function Group({ name, children }: { name: string; children: React.ReactNode }) {
+  const id = useId();
+  return (
+    <div role="group" aria-labelledby={id} className="notice-group">
+      <h3 id={id} className="caption">{name}</h3>
+      <ul>{children}</ul>
+    </div>
+  );
+}
+
+function Row({ notice, isNew, said, busy, onOpen, onAct, onRemove }: {
+  notice: Notice;
+  isNew: boolean;
+  said: string | null;
+  busy: boolean;
+  onOpen: () => void;
+  onAct: (action: string) => void;
+  onRemove: (event: MouseEvent<HTMLButtonElement>) => void;
+}) {
+  const body = <Body notice={notice} isNew={isNew} />;
+  const actions = notice.actions ?? [];
+  return (
+    <li className="notice-row">
+      <div className="notice-line">
+        {notice.link === null ? (
+          <div className="notice-main">{body}</div>
+        ) : (
+          <button type="button" className="notice-main notice-link" onClick={onOpen}>{body}</button>
+        )}
+        <Button variant="ghost" className="notice-dismiss" data-dismiss="" aria-label={`Прибрати сповіщення · ${notice.title}`} onClick={onRemove}>
+          <Icon name="x" size={18} />
+        </Button>
+      </div>
+      {actions.length > 0 && (
+        <div className="notice-actions">
+          {actions.map((item) => (
+            <Button key={item.action} disabled={busy} onClick={() => { onAct(item.action); }}>{item.label}</Button>
+          ))}
+        </div>
+      )}
+      {said !== null && <p role="status" className="notice-said">{said}</p>}
+    </li>
+  );
+}
+
+function Art({ notice }: { notice: Notice }) {
+  const poster = posterOf(notice.link);
+  const [broken, setBroken] = useState(false);
+  if (poster !== null && !broken) {
+    return (
+      <span data-art="poster" className="notice-art">
+        <img src={poster} alt="" loading="lazy" onError={() => { setBroken(true); }} />
+      </span>
+    );
+  }
+  return (
+    <span data-art="icon" className="notice-art">
+      <Icon name={KIND_ICON[notice.kind]} />
+    </span>
   );
 }
 
 function Body({ notice, isNew }: { notice: Notice; isNew: boolean }) {
   return (
     <>
-      <span className="flex items-center gap-2 text-xs text-muted">
-        <span>{KIND_LABEL[notice.kind]}</span>
-        <time dateTime={notice.at}>{when(notice.at)}</time>
-        {isNew && <span className="rounded-full bg-accent-light px-2 text-bg">Нове</span>}
+      <Art notice={notice} />
+      <span className="notice-copy">
+        <span className="notice-meta">
+          <span>{KIND_LABEL[notice.kind]}</span>
+          <time dateTime={notice.at}>{when(notice.at)}</time>
+          {isNew && <span className="notice-new">Нове</span>}
+        </span>
+        <span className="notice-title">{notice.title}</span>
+        {notice.text !== "" && <span className="notice-text">{notice.text}</span>}
       </span>
-      <span className="font-semibold">{notice.title}</span>
-      {notice.text !== "" && <span className="text-sm text-muted">{notice.text}</span>}
     </>
   );
 }

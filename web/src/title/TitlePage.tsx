@@ -98,7 +98,7 @@ function TitleData({ id, retry }: { id: string; retry: () => void }) {
     <>
       <h1 className="sr-only">Тайтл</h1>
       {state.kind === "loading" && <EmptyState>Завантаження…</EmptyState>}
-      {state.kind === "empty" && <EmptyState>Тут поки нічого немає</EmptyState>}
+      {state.kind === "empty" && <EmptyState>Тайтла вже нема. Його могли прибрати.</EmptyState>}
       {state.kind === "error" && (
         <div role="alert" className="flex items-center gap-4 px-8 py-8 text-danger">
           <p>Не вдалося завантажити. Перевір, що slate працює, і спробуй ще раз.</p>
