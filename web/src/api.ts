@@ -28,10 +28,14 @@ export type WallItem = {
   watched: boolean;
   found: boolean; // знайшлося з листа очікування й чекає рішення
   wishlist: boolean; // додано з листа очікування
+  unopened: boolean; // ще не відкрито картку: крапка нового
+  new_episodes: boolean; // стежимо за роздачею, і в ній є нові непереглянуті серії
+  problem: WallProblem | null; // помилка додавання чи скачування
 };
+export type WallProblem = { kind: "error" | "missing" | "stalled"; reason: string };
 export type WallPage = { items: WallItem[]; total: number; unavailable: string[] };
 
-export const WALL_PART = 48;
+export const WALL_PART = 24;
 
 // Що звужує стіну: слова пошуку й один із п'яти фільтрів (`all` — «Усе додане», окремо не просять).
 export type FilterCode = "tv" | "all" | "series" | "watched" | "downloading";

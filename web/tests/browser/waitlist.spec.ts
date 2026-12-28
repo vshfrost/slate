@@ -195,18 +195,12 @@ test.describe("лист очікування: прибрати", () => {
 });
 
 test.describe("стіна: значки листа", () => {
-  test("знайдене — значок «Знайдено», без «Додано з листа очікування»", async ({ page }) => {
-    await mockWall(page, [item(1, { title: "Матриця", found: true })]);
+  // Нова головна показує лише чотири стани: переглянуто, скачування, помилка, нове (docs/web-board, «Стіна»).
+  test("знайдене й додане з листа окремих значків на стіні не мають", async ({ page }) => {
+    await mockWall(page, [item(1, { title: "Матриця", found: true }), item(2, { title: "Дюна", wishlist: true, available: true })]);
     await page.goto("/");
-    await expect(wallLinks(page).getByRole("img", { name: "Знайдено" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Додано з листа очікування" })).toHaveCount(0);
-  });
-
-  test("додане з листа — значок «Додано з листа очікування» лишається", async ({ page }) => {
-    await mockWall(page, [item(1, { title: "Матриця", wishlist: true, available: true })]);
-    await page.goto("/");
-    await expect(wallLinks(page).getByRole("img", { name: "Додано з листа очікування" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Знайдено" })).toHaveCount(0);
+    await expect(wallLinks(page)).toHaveCount(2);
+    await expect(wallLinks(page).getByRole("img")).toHaveCount(0);
   });
 });
 

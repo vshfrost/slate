@@ -7,7 +7,7 @@ import { item, items, mockWall, offsets, wallLinks, wallPart } from "./support/w
 
 const REFRESH_MS = 5000;
 
-// Низьке вікно: перша частина (48 тайтлів) вища за екран разом із запасом підвантаження (800 px).
+// Низьке вікно: перша частина (24 тайтли) вища за екран разом із запасом підвантаження (800 px).
 test.use({ viewport: { width: 1024, height: 600 } });
 
 const scrollTo = (page: Page, edge: "top" | "bottom") =>
@@ -15,32 +15,32 @@ const scrollTo = (page: Page, edge: "top" | "bottom") =>
     window.scrollTo(0, to === "top" ? 0 : document.documentElement.scrollHeight);
   }, edge);
 
-test("прокрутка до низу → наступна частина дописується до наявних", async ({ page }) => {
+test("прокрутка до низу → наступна порція дописується до наявних", async ({ page }) => {
   const requests = await mockWall(page, items(100));
   await page.goto("/");
-  await expect(wallLinks(page)).toHaveCount(48);
+  await expect(wallLinks(page)).toHaveCount(24);
   await rendered(page);
   expect(offsets(requests)).toEqual(["0"]);
   await scrollTo(page, "bottom");
-  await expect(wallLinks(page)).toHaveCount(96);
-  expect(offsets(requests)).toEqual(["0", "48"]);
+  await expect(wallLinks(page)).toHaveCount(48);
+  expect(offsets(requests)).toEqual(["0", "24"]);
   await expect(wallLinks(page).nth(0)).toHaveAccessibleName("Тайтл 1");
-  await expect(wallLinks(page).nth(48)).toHaveAccessibleName("Тайтл 49");
+  await expect(wallLinks(page).nth(24)).toHaveAccessibleName("Тайтл 25");
 });
 
 test("усе завантажено → більше не питає", async ({ page }) => {
-  const requests = await mockWall(page, items(100));
+  const requests = await mockWall(page, items(60));
   await page.goto("/");
+  await expect(wallLinks(page)).toHaveCount(24);
+  await scrollTo(page, "bottom");
   await expect(wallLinks(page)).toHaveCount(48);
   await scrollTo(page, "bottom");
-  await expect(wallLinks(page)).toHaveCount(96);
-  await scrollTo(page, "bottom");
-  await expect(wallLinks(page)).toHaveCount(100);
+  await expect(wallLinks(page)).toHaveCount(60);
   await scrollTo(page, "top");
   await rendered(page);
   await scrollTo(page, "bottom");
   await rendered(page);
-  expect(offsets(requests)).toEqual(["0", "48", "96"]);
+  expect(offsets(requests)).toEqual(["0", "24", "48"]);
 });
 
 test("короткий список → наступної частини не просить", async ({ page }) => {
@@ -55,18 +55,18 @@ test("короткий список → наступної частини не �
 test("збій наступної частини → наявне лишається, є «Повторити», і повтор дописує частину", async ({ page }) => {
   let fail = true;
   await mockWall(page, (url) => {
-    if (url.searchParams.get("offset") === "48" && fail) return { status: 500, json: { code: "internal_error" } };
+    if (url.searchParams.get("offset") === "24" && fail) return { status: 500, json: { code: "internal_error" } };
     return wallPart(url, items(100));
   });
   await page.goto("/");
-  await expect(wallLinks(page)).toHaveCount(48);
+  await expect(wallLinks(page)).toHaveCount(24);
   await scrollTo(page, "bottom");
   const alert = page.getByRole("alert");
   await expect(alert).toContainText("Не вдалося підвантажити");
-  await expect(wallLinks(page)).toHaveCount(48);
+  await expect(wallLinks(page)).toHaveCount(24);
   fail = false;
   await alert.getByRole("button", { name: "Повторити" }).click();
-  await expect(wallLinks(page)).toHaveCount(96);
+  await expect(wallLinks(page)).toHaveCount(48);
   await expect(alert).toHaveCount(0);
 });
 
@@ -83,15 +83,15 @@ test("низ досягнуто під час фонового оновленн�
   });
   await stopClock(page);
   await page.goto("/");
-  await expect(wallLinks(page)).toHaveCount(48);
+  await expect(wallLinks(page)).toHaveCount(24);
   await page.clock.runFor(REFRESH_MS);
   await expect.poll(() => offsets(requests)).toEqual(["0", "0"]);
   await scrollTo(page, "bottom");
   await rendered(page);
   expect(offsets(requests)).toEqual(["0", "0"]);
   release();
-  await expect(wallLinks(page)).toHaveCount(96);
-  expect(offsets(requests)).toEqual(["0", "0", "48"]);
+  await expect(wallLinks(page)).toHaveCount(48);
+  expect(offsets(requests)).toEqual(["0", "0", "24"]);
 });
 
 test("стіна була порожня, тайтл додали → він з'являється без перезавантаження сторінки", async ({ page }) => {
