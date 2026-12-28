@@ -7,7 +7,7 @@
 
 import hashlib
 from collections.abc import Callable
-from dataclasses import dataclass, field, replace
+from dataclasses import astuple, dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
 
@@ -146,11 +146,24 @@ class Release:
 
 
 @dataclass(frozen=True, slots=True)
+class HistoryRelease:
+    """Роздача, яку додали записом історії."""
+
+    name: str | None  # назва на трекері
+    quality: str | None
+    size: int | None
+    tracker: str | None
+    seeders: int | None  # на мить цього додавання
+    audio_languages: list[str] | None
+
+
+@dataclass(frozen=True, slots=True)
 class HistoryItem:
     at: datetime
     who: str | None
     channel: str | None
     method: Literal["stream", "download"]
+    release: HistoryRelease | None  # `None` — про роздачу нічого не відомо
 
 
 @dataclass(frozen=True, slots=True)
@@ -269,6 +282,49 @@ def _tracks(release: WallRelease) -> list[AudioFacts] | None:
     return [AudioFacts(language=code) for code in release.audio_languages]
 
 
+def _languages(release: WallRelease) -> list[str] | None:
+    audio = _tracks(release)
+    if audio is None:
+        return None
+    return list(dict.fromkeys(t.language for t in audio if t.language))
+
+
+def _key(release: WallRelease) -> str:
+    return release.info_hash or _unhashed_id(release)
+
+
+def _history(additions: list[WallRelease]) -> list[HistoryItem]:
+    """Рядки історії. Назва, якість, розмір, трекер і мови — властивості роздачі: чого бракує запису, беруться з
+    іншого її додавання, найновішого з відомим. Сіди — свої в кожного запису.
+    """
+    known: dict[str, HistoryRelease] = {}
+    for a in additions:
+        seen = known.get(_key(a)) or HistoryRelease(None, None, None, None, None, None)
+        known[_key(a)] = HistoryRelease(
+            name=seen.name or a.original_title or None,
+            quality=seen.quality or a.quality or None,
+            size=seen.size or a.release_size or None,
+            tracker=seen.tracker or a.tracker or None,
+            seeders=None,
+            audio_languages=seen.audio_languages or _languages(a) or None,
+        )
+    history = []
+    for a in additions:
+        release = replace(known[_key(a)], seeders=a.seeders)
+        history.append(
+            HistoryItem(
+                at=a.added_at,
+                who=a.who or None,
+                channel=a.channel,
+                method="download" if a.downloaded else "stream",
+                release=None
+                if all(value is None for value in astuple(release))
+                else release,
+            )
+        )
+    return history
+
+
 def _release(
     latest: WallRelease,
     watch: WallSeries | None,
@@ -277,16 +333,11 @@ def _release(
 ) -> Release:
     file = latest.file
     audio = _tracks(latest)
-    languages = (
-        None
-        if audio is None
-        else list(dict.fromkeys(t.language for t in audio if t.language))
-    )
     return Release(
         id=release_id or latest.info_hash,
         name=latest.title,
         quality=latest.quality or None,
-        audio_languages=languages,
+        audio_languages=_languages(latest),
         video=None if file is None else file.video,
         audio=audio,
         subtitles=None if file is None else list(file.subtitles),
@@ -414,15 +465,7 @@ class BuildTitle:
             found=_found(entry),
             unavailable=gathered.unavailable,
             releases=releases,
-            history=[
-                HistoryItem(
-                    at=a.added_at,
-                    who=a.who or None,
-                    channel=a.channel,
-                    method="download" if a.downloaded else "stream",
-                )
-                for a in additions
-            ],
+            history=_history(additions),
             info_url=_info_url(entry),
             tmdb_id=entry.work.tmdb_id if entry.work else None,
             kind=None if work is None else work.kind,
