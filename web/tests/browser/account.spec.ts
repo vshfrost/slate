@@ -1,125 +1,143 @@
 import type { Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { account, fact, mockAccount, mockServicePage, SETTINGS } from "./support/account";
+import { fact, mockAccount, openCabinet, STATUSES, withStatus } from "./support/account";
 import { expect, test } from "./support/test";
 
-// Кабінет без форми й доступів: вони в settings.spec.ts і access.spec.ts. Стани розділу — в section-states.spec.ts.
+// Огляд кабінету й збої сервісів. Розділи налаштувань — settings-sections.spec.ts, збереження — settings-save.spec.ts,
+// доступи Prowlarr і qBittorrent — access.spec.ts. Стани розділу — section-states.spec.ts.
 
 const GB = 1024 ** 3;
+const SERVICES = ["Jellyfin", "TorrServer", "Prowlarr", "qBittorrent"];
 
 const main = (page: Page) => page.getByRole("main");
+const tile = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
 
 async function open(page: Page, patch: Partial<Account> = {}): Promise<void> {
-  await mockAccount(page, patch);
-  await page.goto("/account");
+  await openCabinet(page, { patch });
   await expect(page.getByText("slate 1.4.2")).toBeVisible();
 }
 
-test("показує версію slate", async ({ page }) => {
+test("огляд: чотири сервіси, у кожного плитка зі станом", async ({ page }) => {
+  await open(page);
+  await expect(main(page).getByRole("region", { name: /^(Jellyfin|TorrServer|Prowlarr|qBittorrent)$/ })).toHaveCount(4);
+  for (const name of SERVICES) await expect(tile(page, name)).toContainText("працює");
+  await expect(tile(page, "Telegram")).toHaveCount(0);
+});
+
+test("огляд: показує версію slate", async ({ page }) => {
   await open(page);
 });
 
-test("Jellyfin і TorrServer — посилання з описом, що відкриваються в новій вкладці", async ({ page, context }) => {
-  const { services } = account();
-  expect(services).toHaveLength(2);
-  for (const service of services) await mockServicePage(context, service.url);
+test("огляд: вільне місце на диску, ліміт, зайняте й смуга", async ({ page }) => {
   await open(page);
-  for (const service of services) {
-    const link = main(page).getByRole("link", { name: `${service.name} · відкрити в новій вкладці` });
-    await expect(link).toHaveAttribute("href", service.url);
-    await expect(link).toHaveAttribute("target", "_blank");
-    await expect(link).toHaveAttribute("rel", /noopener/);
-    await expect(link.getByText(service.description)).toBeVisible();
-    const opened = context.waitForEvent("page");
-    await link.click();
-    const tab = await opened;
-    await expect(tab).toHaveURL(service.url);
-    expect(await tab.evaluate(() => window.opener === null)).toBe(true);
-    await tab.close();
-  }
-  await expect(page).toHaveURL("/account");
+  const disk = main(page).getByRole("region", { name: "Місце", exact: true });
+  await expect(disk.getByText("Вільно на диску 500 ГБ", { exact: true })).toBeVisible();
+  await expect(disk.getByText("Ліміт 70 ГБ", { exact: true })).toBeVisible();
+  await expect(disk.getByText("Зайнято 20 ГБ з 70 ГБ", { exact: true })).toBeVisible();
+  await expect(disk.getByText("Можна скачати ще 50 ГБ", { exact: true })).toBeVisible();
+  await expect(disk.getByRole("progressbar", { name: "Місце, зайняте slate" })).toHaveAttribute("aria-valuenow", "29");
 });
 
-test("адреси борди нема: у кабінеті лише два посилання", async ({ page }) => {
-  await open(page);
-  await expect(main(page).getByRole("link")).toHaveCount(2);
-});
-
-test("місце: зайнято, межа, скільки ще можна скачати і смуга", async ({ page }) => {
-  await open(page);
-  await expect(main(page).getByText("Зайнято 20 ГБ з 70 ГБ", { exact: true })).toBeVisible();
-  await expect(main(page).getByText("Можна скачати ще 50 ГБ", { exact: true })).toBeVisible();
-  await expect(main(page).getByRole("progressbar", { name: "Місце, зайняте slate" })).toHaveAttribute("aria-valuenow", "29");
-});
-
-test("місце: дробові гігабайти пишуться з комою", async ({ page }) => {
+test("огляд: дробові гігабайти пишуться з комою, невідоме вільне місце так і названо", async ({ page }) => {
   await open(page, { disk: { used_bytes: 12.5 * GB, limit_bytes: 70 * GB, free_bytes: null, available_bytes: 57.5 * GB } });
   await expect(main(page).getByText("Зайнято 12,5 ГБ з 70 ГБ", { exact: true })).toBeVisible();
   await expect(main(page).getByText("Можна скачати ще 57,5 ГБ", { exact: true })).toBeVisible();
+  await expect(main(page).getByText("Вільне місце невідоме", { exact: true })).toBeVisible();
 });
 
-test("Telegram підключено → назва групи й бота", async ({ page }) => {
+test("огляд: наступні перевірки листа й серій — дата й час із відповіді сервера", async ({ page }) => {
   await open(page);
-  await expect(main(page).getByText("Підключено", { exact: true })).toBeVisible();
-  await expect(fact(page, "Група")).toHaveText("Кіно на двох");
-  await expect(fact(page, "Бот")).toHaveText("Кадрик · @kadr_bot");
+  const checks = main(page).getByRole("region", { name: "Наступні перевірки", exact: true });
+  await expect(checks).toBeVisible();
+  await expect(fact(page, "Лист очікування")).toHaveText("29.03 о 09:00");
+  await expect(fact(page, "Нові серії")).toHaveText("29.03 о 21:15");
 });
 
-test("Telegram не підключено → команда slate setup telegram", async ({ page }) => {
-  await open(page, { telegram: { connected: false, group: null, bot: null, command: "slate setup telegram" } });
-  await expect(main(page).getByText("slate setup telegram", { exact: true })).toBeVisible();
-  await expect(fact(page, "Група")).toHaveCount(0);
+test("огляд: час перевірки береться з відповіді як є, без зсуву на пояс браузера", async ({ page }) => {
+  await open(page, { next_checks: { waitlist: "2026-12-31T23:30:00-05:00", series: "2027-01-01T00:05:00+09:00" } });
+  await expect(fact(page, "Лист очікування")).toHaveText("31.12 о 23:30");
+  await expect(fact(page, "Нові серії")).toHaveText("01.01 о 00:05");
 });
 
-test("налаштування: трекери, час листа й серій, часовий пояс, ремукс, Dolby Vision", async ({ page }) => {
+test("сервіс не відповідає → причина в його блоці, решта кабінету працює", async ({ page }) => {
+  await open(page, { statuses: withStatus("jellyfin", { state: "down", label: "не відповідає", advice: "На сервері перевірте службу: systemctl status jellyfin" }) });
+  await expect(tile(page, "Jellyfin")).toContainText("не відповідає");
+  await expect(tile(page, "Jellyfin")).toContainText("На сервері перевірте службу: systemctl status jellyfin");
+  for (const name of SERVICES.slice(1)) await expect(tile(page, name)).toContainText("працює");
+  await expect(tile(page, "TorrServer")).not.toContainText("systemctl");
+  await expect(main(page).getByRole("progressbar", { name: "Місце, зайняте slate" })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "Наступні перевірки", exact: true })).toBeVisible();
+});
+
+test("сервіс не налаштовано чи потрібен вхід → у блоці стан і що зробити", async ({ page }) => {
+  await open(page, {
+    statuses: STATUSES.map((status) => {
+      if (status.id === "prowlarr") return { ...status, state: "not_configured", label: "не налаштовано", advice: "Виконайте на сервері: slate prowlarr" };
+      if (status.id === "qbittorrent") return { ...status, state: "login_required", label: "потрібен вхід", advice: "Виконайте на сервері: slate setup qbittorrent" };
+      return status;
+    }),
+  });
+  await expect(tile(page, "Prowlarr")).toContainText("не налаштовано");
+  await expect(tile(page, "Prowlarr")).toContainText("slate prowlarr");
+  await expect(tile(page, "qBittorrent")).toContainText("потрібен вхід");
+  await expect(tile(page, "qBittorrent")).toContainText("slate setup qbittorrent");
+});
+
+test("збій qBittorrent → текст збою в його блоці, місце «невідоме», решта плиток працює", async ({ page }) => {
+  await open(page, {
+    disk: null,
+    statuses: withStatus("qbittorrent", { state: "down", label: "не відповідає", advice: "На сервері перевірте службу qbittorrent-nox" }),
+    problems: [{ service: "qBittorrent", text: "qBittorrent не відповідає: місце невідоме" }],
+  });
+  await expect(tile(page, "qBittorrent")).toContainText("qBittorrent не відповідає: місце невідоме");
+  await expect(main(page).getByText("Місце невідоме", { exact: true })).toBeVisible();
+  await expect(main(page).getByRole("progressbar")).toHaveCount(0);
+  await expect(tile(page, "Jellyfin")).toContainText("працює");
+  await expect(tile(page, "Jellyfin")).not.toContainText("не відповідає");
+});
+
+test("кілька сервісів не працюють → кожен каже про себе, кабінет відкривається", async ({ page }) => {
+  await open(page, {
+    statuses: STATUSES.map((status) => (["jellyfin", "torrserver", "prowlarr", "qbittorrent"].includes(status.id) ? { ...status, state: "down", label: "не відповідає", advice: `Перевірте ${status.name}` } : status)),
+  });
+  for (const name of SERVICES) {
+    await expect(tile(page, name)).toContainText("не відповідає");
+    await expect(tile(page, name)).toContainText(`Перевірте ${name}`);
+  }
+  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+});
+
+test("огляд — лише перегляд: полів і посилань на сервіси в ньому нема", async ({ page }) => {
   await open(page);
-  await expect(fact(page, "Вимкнені трекери")).toHaveText("Rutracker");
-  await expect(fact(page, "Лист очікування")).toHaveText("Щодня о 09:00 і 18:00");
-  await expect(fact(page, "Нові серії")).toHaveText("Щодня о 08:00 і 21:15");
-  await expect(fact(page, "Часовий пояс")).toHaveText("Europe/Warsaw");
-  await expect(fact(page, "Ремукс")).toHaveText("Автоматично після скачування");
-  await expect(fact(page, "Dolby Vision")).toHaveText("Перетворення P7 → P8.1 вимкнено");
-});
-
-test("налаштування: усі трекери ввімкнені, ремукс і Dolby Vision увімкнені", async ({ page }) => {
-  await open(page, { settings: { ...SETTINGS, disabled_trackers: [], remux: true, remux_dv: true } });
-  await expect(fact(page, "Вимкнені трекери")).toHaveText("немає");
-  await expect(fact(page, "Ремукс")).toHaveText("Автоматично після скачування");
-  await expect(fact(page, "Dolby Vision")).toHaveText("Перетворення P7 → P8.1 увімкнено");
-});
-
-test("ремукс вимкнено → так і написано", async ({ page }) => {
-  await open(page, { settings: { ...SETTINGS, remux: false } });
-  await expect(fact(page, "Ремукс")).toHaveText("Вимкнено");
-});
-
-test("налаштування змінює лише «Редагувати»: полів у кабінеті нема, поки форму не відкрито", async ({ page }) => {
-  await open(page);
-  const buttons = main(page).getByRole("button");
-  await expect(buttons).toHaveCount(3);
-  await expect(buttons.nth(0)).toHaveAccessibleName("Prowlarr · відкрити в новій вкладці");
-  await expect(buttons.nth(1)).toHaveAccessibleName("qBittorrent · відкрити в новій вкладці");
-  await expect(buttons.nth(2)).toHaveAccessibleName("Редагувати");
-  for (const role of ["textbox", "checkbox", "combobox", "switch"] as const) {
+  for (const role of ["textbox", "checkbox", "combobox", "switch", "link"] as const) {
     await expect(main(page).getByRole(role)).toHaveCount(0);
   }
 });
 
-test("сервіс не відповідає → кабінет відкрито, збій названо, місце «невідоме»", async ({ page }) => {
-  await open(page, { disk: null, problems: [{ service: "qBittorrent", text: "qBittorrent не відповідає: місце невідоме" }] });
-  await expect(main(page).getByRole("alert")).toContainText("qBittorrent не відповідає");
-  await expect(main(page).getByText("Місце невідоме", { exact: true })).toBeVisible();
-  await expect(main(page).getByRole("link", { name: /Jellyfin/ })).toBeVisible();
-  await expect(main(page).getByRole("progressbar")).toHaveCount(0);
+test("шестерня відкриває налаштування, «Огляд» повертає огляд", async ({ page }) => {
+  await open(page);
+  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  await expect(main(page).getByRole("region", { name: "Jellyfin", exact: true })).toHaveCount(0);
+  await page.getByRole("button", { name: "Огляд", exact: true }).click();
+  await expect(tile(page, "Jellyfin")).toBeVisible();
+  await expect(page.getByRole("button", { name: "Налаштування", exact: true })).toBeVisible();
 });
 
-test("Telegram підключено, але не відповідає → «невідомо» замість назв і збій названо", async ({ page }) => {
-  await open(page, {
-    telegram: { connected: true, group: null, bot: null, command: null },
-    problems: [{ service: "Telegram", text: "Telegram не відповідає: назв групи й бота нема" }],
-  });
-  await expect(main(page).getByRole("alert")).toContainText("Telegram не відповідає");
-  await expect(fact(page, "Група")).toHaveText("невідомо");
-  await expect(fact(page, "Бот")).toHaveText("невідомо");
+test("огляд читає налаштування лише тоді, коли відкрито налаштування", async ({ page }) => {
+  const { reads } = await openCabinet(page);
+  expect(await reads()).toBe(0);
+  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  expect(await reads()).toBe(1);
+});
+
+test("порядок плиток не залежить від порядку у відповіді: плитки йдуть у порядку Jellyfin, TorrServer, Prowlarr, qBittorrent", async ({ page }) => {
+  await mockAccount(page, { statuses: [...STATUSES].reverse() });
+  await page.goto("/account");
+  await expect(tile(page, "Jellyfin")).toBeVisible();
+  const names = await main(page).getByRole("region", { name: /^(Jellyfin|TorrServer|Prowlarr|qBittorrent)$/ }).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
+  expect(names).toEqual(SERVICES);
 });
