@@ -23,6 +23,8 @@ const ACCOUNT: Account = {
     min_quality: "1080p",
     screeners: false,
   },
+  statuses: [],
+  next_checks: { waitlist: "2026-01-01T09:00:00+02:00", series: "2026-01-01T09:00:00+02:00" },
   problems: [],
 };
 
