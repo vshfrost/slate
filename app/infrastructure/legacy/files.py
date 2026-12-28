@@ -5,6 +5,7 @@
 
 import json
 import math
+import re
 from collections.abc import Callable
 from datetime import date, datetime
 from pathlib import Path
@@ -30,6 +31,17 @@ _COLUMNS = 10
 _EMPTY = "—"
 _DOWNLOADED = "⬇️ скачано"
 _HASH_MAX = 64
+# Інший запис — невідомо; обмеження довжини не дає числу вийти за межі колонки бази.
+_SIZE = re.compile(r"([0-9]{1,6}(?:\.[0-9]+)?) GB")
+_SEEDERS = re.compile(r"[0-9]{1,9}")
+_GB = 1024**3
+# Лише певні позначки мови старого агента; інші (`RU?`, `MULTI`, вільний текст) — невідомо.
+_LANGUAGES = {
+    "UA": ("ukr",),
+    "RU": ("rus",),
+    "UA/RU": ("ukr", "rus"),
+    "UA/Eng": ("ukr", "eng"),
+}
 
 
 def read_folder(folder: Path) -> LegacyData:
@@ -62,18 +74,15 @@ def _watched(content: str) -> tuple[LegacyView, ...]:
     header = False
     for number, raw in enumerate(content.splitlines(), 1):
         line = raw.strip()
-        if not header:
-            if line.startswith("| Дата |"):
-                header = True
-            elif line and not line.startswith(("#", ">")):
-                raise _broken_line(number)
+        if not header:  # перед таблицею — довільний текст
+            header = line.startswith("| Дата |")
             continue
         if not line or line.startswith("|--"):
             continue
         cells = [cell.strip() for cell in line.split("|")]
         if len(cells) != _COLUMNS + 2 or cells[0] or cells[-1]:
             raise _broken_line(number)
-        day, who, title, year, tracker, quality, _, _, _, note = (
+        day, who, title, year, tracker, quality, size, seeders, language, note = (
             "" if cell == _EMPTY else cell for cell in cells[1:-1]
         )
         try:
@@ -93,12 +102,20 @@ def _watched(content: str) -> tuple[LegacyView, ...]:
                 tracker=tracker,
                 note=note.removeprefix(_DOWNLOADED).strip(),
                 downloaded=downloaded,
+                size=_size(size),
+                seeders=int(seeders) if _SEEDERS.fullmatch(seeders) else None,
+                languages=_LANGUAGES.get(language, ()),
                 identity="|".join(cells[1:-2]),
             )
         )
     if not header:
         raise LegacyDataError(f"{WATCHED}: нема таблиці переглянутого")
     return tuple(views)
+
+
+def _size(cell: str) -> int | None:
+    found = _SIZE.fullmatch(cell)
+    return None if found is None else round(float(found[1]) * _GB)
 
 
 def _broken_line(number: int) -> LegacyDataError:

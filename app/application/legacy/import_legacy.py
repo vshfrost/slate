@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from datetime import date, datetime, timedelta, tzinfo
 from uuid import NAMESPACE_URL, UUID, uuid5
 
+from application.board.wall import Entries
 from application.legacy.old_works import OldWorks
 from application.ports.legacy import (
     LegacyData,
@@ -93,13 +94,15 @@ class ImportLegacy:
                     else await _owner(tx, str(waitlist_owner), users)
                 )
                 waiting = [replace(entry, user_id=owner) for entry in waiting]
-            views = await self._views(tx, data.views, users, author)
+            views, notes = await self._views(tx, data.views, users, author)
             series = await self._series(tx, data.series, skipped)
             added = _tally([await tx.waitlist.add(e) for e in waiting])
             samples = await self._samples(tx, data)
             await tx.settings.add_missing({LANGUAGES: LEGACY_LANGUAGES})
             # Після записів історії: перенесені й наявні без твору доповнюються разом.
             linked = await self.old_works.link(tx, found)
+            # Після твору: від нього залежить, якому тайтлу належить запис.
+            await _title_notes(tx, notes)
             await tx.commit()
         report = ImportReport(
             views=views,
@@ -129,7 +132,8 @@ class ImportLegacy:
         views: Sequence[LegacyView],
         users: Mapping[str, ChatUserId],
         author: UserId | None,
-    ) -> Tally:
+    ) -> tuple[Tally, dict[UUID, str]]:
+        """Лічильник і нотатки перенесених записів за їхнім id."""
         people = (
             {view.who: author for view in views}
             if author is not None
@@ -138,28 +142,32 @@ class ImportLegacy:
         seen: Counter[str] = Counter()
         per_day: Counter[date] = Counter()
         added = []
+        notes: dict[UUID, str] = {}
         for view in views:
             seen[view.identity] += 1
-            title = self._view_title(view)
-            added.append(
-                await tx.viewing.add_view(
-                    View(
-                        id=_id("view", view.identity, seen[view.identity]),
-                        user_id=people[view.who],
-                        title=title,
-                        quality=view.quality,
-                        tracker=view.tracker,
-                        info_hash="",
-                        # У файлі лише дата: секунди зберігають порядок записів дня.
-                        watched_at=self._midnight(view.day)
-                        + timedelta(seconds=per_day[view.day]),
-                        downloaded=view.downloaded,
-                        note=view.note,
-                    )
-                )
+            record = View(
+                id=_id("view", view.identity, seen[view.identity]),
+                user_id=people[view.who],
+                title=self._view_title(view),
+                quality=view.quality,
+                tracker=view.tracker,
+                info_hash="",
+                # У файлі лише дата: секунди зберігають порядок записів дня.
+                watched_at=self._midnight(view.day)
+                + timedelta(seconds=per_day[view.day]),
+                downloaded=view.downloaded,
+                note=view.note,
+                original_title=view.title,
+                release_size=view.size,
+                seeders=view.seeders,
+                audio_languages=view.languages or None,
             )
+            added.append(await tx.viewing.add_view(record))
+            if not added[-1]:
+                await tx.viewing.complete_view(record)
+            notes[record.id] = view.note
             per_day[view.day] += 1
-        return _tally(added)
+        return _tally(added), notes
 
     async def _series(
         self,
@@ -251,6 +259,19 @@ class ImportLegacy:
                 )
             )
         return _tally(added)
+
+
+async def _title_notes(tx: LegacyUnitOfWork, notes: Mapping[UUID, str]) -> None:
+    """Нотатка тайтла — різні нотатки його перенесених записів від старішої до новішої; наявну не чіпає."""
+    entries = Entries(await tx.wall.works())
+    texts: dict[str, dict[str, None]] = {}  # ключ тайтла → нотатки без повторів
+    for addition in sorted(await tx.wall.additions(), key=lambda a: a.added_at):
+        if note := notes.get(addition.view_id):
+            key = entries.of(addition.work_id, addition.title, None, release=True).key
+            texts.setdefault(key, {})[note] = None
+    for key, found in texts.items():
+        # Ревізія 0 — лише коли нотатки ще не писали.
+        await tx.notes.put(key, "\n\n".join(found), revision=0)
 
 
 async def _people(

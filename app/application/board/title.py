@@ -1,9 +1,11 @@
 """Повна картка тайтла: роздачі з даними файлу й історія додавань.
 
 Тайтл той самий, що на стіні (`application/board/wall.py`), id теж. Невідоме — `None`, порожній перелік — `[]`.
-Роздача — один hash: повторні додавання не множать роздачі, а додають рядки історії.
+Роздача — один hash: повторні додавання не множать роздачі, а додають рядки історії. Без hash (перенесені зі
+старого агента) роздача — та сама назва на трекері, трекер, якість і розмір.
 """
 
+import hashlib
 from collections.abc import Callable
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
@@ -246,18 +248,42 @@ def _series(
     )
 
 
+def _unhashed_id(release: WallRelease) -> str:
+    """Id у картці для роздачі без hash: однаковий для повторних її додавань."""
+    parts = (
+        release.original_title or release.title,
+        release.tracker,
+        release.quality,
+        release.release_size,
+    )
+    key = "\n".join(str(part) for part in parts)
+    return "r-" + hashlib.sha256(key.encode()).hexdigest()[:16]
+
+
+def _tracks(release: WallRelease) -> list[AudioFacts] | None:
+    """Доріжки з даних файлу; без них — по одній на кожну відому мову."""
+    if release.file is not None:
+        return list(release.file.audio)
+    if release.audio_languages is None:
+        return None
+    return [AudioFacts(language=code) for code in release.audio_languages]
+
+
 def _release(
-    latest: WallRelease, watch: WallSeries | None, off: frozenset[str]
+    latest: WallRelease,
+    watch: WallSeries | None,
+    off: frozenset[str],
+    release_id: str | None = None,  # `None` — hash
 ) -> Release:
     file = latest.file
-    audio = None if file is None else list(file.audio)
+    audio = _tracks(latest)
     languages = (
         None
         if audio is None
         else list(dict.fromkeys(t.language for t in audio if t.language))
     )
     return Release(
-        id=latest.info_hash,
+        id=release_id or latest.info_hash,
         name=latest.title,
         quality=latest.quality or None,
         audio_languages=languages,
@@ -327,7 +353,7 @@ class BuildTitle:
         if entry is None:
             raise NotFound("Тайтла нема")
         async with self.uow() as tx:
-            additions = await tx.wall.releases(entry.hashes)
+            additions = await tx.wall.releases(entry.hashes, entry.unhashed)
             watches = {w.info_hash: w for w in await tx.wall.series(entry.hashes)}
             note = await tx.notes.get(entry.key)
             plays = await tx.wall.plays(entry.played_ids)
@@ -337,10 +363,14 @@ class BuildTitle:
             await tx.commit()
         work = await self._with_details(work)
         by_hash: dict[str, WallRelease] = {}
+        unhashed: dict[str, WallRelease] = {}
         for (
             addition
         ) in additions:  # новіші першими: перше додавання роздачі — найновіше
-            by_hash.setdefault(addition.info_hash, addition)
+            if addition.info_hash:
+                by_hash.setdefault(addition.info_hash, addition)
+            else:
+                unhashed.setdefault(_unhashed_id(addition), addition)
         off = (
             frozenset()
             if self.settings is None
@@ -358,6 +388,11 @@ class BuildTitle:
                 off,
             )
             for info_hash in sorted(entry.hashes - by_hash.keys())
+        ]
+        # Без hash — наприкінці: першу роздачу борда вважає тією, що на телевізорі.
+        releases += [
+            _release(latest, None, off, release_id)
+            for release_id, latest in unhashed.items()
         ]
         states = await self._remux_states(gathered.torrents)
         releases = [

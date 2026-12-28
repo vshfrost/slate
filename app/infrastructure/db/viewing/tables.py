@@ -33,6 +33,8 @@ class ViewRow(Base):
     advice: Mapped[str | None] = mapped_column(Text)
     check_verdict: Mapped[str | None] = mapped_column(Text)
     file: Mapped[dict[str, Any] | None] = mapped_column(JSONB)
+    # Коди мов аудіо записів, перенесених зі старого агента (даних файлу в них нема).
+    audio_languages: Mapped[list[str] | None] = mapped_column(JSONB(none_as_null=True))
     # NULL — невідомо: швидкість не виміряно, скачування ще йде чи це стрім, ремуксу ще нема.
     peak_mbps: Mapped[float | None]
     average_mbps: Mapped[float | None]

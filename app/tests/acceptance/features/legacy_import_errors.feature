@@ -19,7 +19,7 @@
       | speed_log.json    | [{}]                   | speed_log.json: запис 1               |
       | series_watch.json | [{}]                   | series_watch.json: запис 1            |
       | waitlist.json     | [{}]                   | waitlist.json: запис 1                |
-      | watched.md        | зовсім не таблиця      | watched.md: рядок 1                   |
+      | watched.md        | зовсім не таблиця      | watched.md: нема таблиці переглянутого |
 
   Сценарій: Обрізаний рядок історії названо за номером
     Дано у файлі "watched.md" замінено "| RU | ⬇️ скачано |" на "|"

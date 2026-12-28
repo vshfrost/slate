@@ -1,12 +1,13 @@
 """Кроки для features/legacy_import.feature: команда `python -m bootstrap.import_legacy`."""
 
+import re
 import shutil
-from collections.abc import Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, replace
 from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any
-from uuid import uuid4
+from uuid import UUID, uuid4
 from zoneinfo import ZoneInfo
 
 import pytest
@@ -17,6 +18,9 @@ from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 from application.board.author import BoardAuthor
+from application.board.note import TitleNotes
+from application.board.title import BuildTitle, TitleCard
+from application.board.wall import BuildWall
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.ports.played import Played
 from application.ports.viewing import View
@@ -30,10 +34,12 @@ from domain.shared.errors import InvalidValue
 from infrastructure.clock import SystemClock
 from infrastructure.db.unit_of_work import UnitOfWorkFactory, unit_of_work_factory
 from infrastructure.jobs.queue import PostgresJobQueue
+from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.legacy_catalog import LegacyJellyfin
 from tests.support.posters import FakePosters
 from tests.support.telegram import register_person
+from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
 scenarios(
     "features/legacy_import.feature",
@@ -41,11 +47,16 @@ scenarios(
     "features/legacy_import_works.feature",
     "features/legacy_import_no_telegram.feature",
     "features/legacy_import_languages.feature",
+    "features/legacy_import_reading.feature",
+    "features/legacy_import_releases.feature",
+    "features/legacy_import_notes.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
 OWNER = ["--waitlist-owner", "ivan"]
 SAMPLES = Path(__file__).resolve().parents[1] / "support" / "legacy"
+# Справжній формат `watched.md`: довільний текст перед таблицею, порожній рядок після заголовка.
+HISTORY = SAMPLES.with_name("legacy_history")
 
 
 @dataclass
@@ -152,6 +163,11 @@ def registered(
 @given("тека старого агента з прикладовими файлами")
 def samples(folder: Path) -> None:
     shutil.copytree(SAMPLES, folder)
+
+
+@given("тека старого агента з історією справжнього формату")
+def real_history(folder: Path) -> None:
+    shutil.copytree(HISTORY, folder)
 
 
 @given(parsers.parse('у файлі "{name}" замінено "{old}" на "{new}"'))
@@ -645,3 +661,262 @@ def no_poster_jobs(portal: BlockingPortal, engine: AsyncEngine) -> None:
         f"SELECT count(*) AS n FROM jobs WHERE kind = '{POSTER_JOB}' AND state = 'queued'",  # noqa: S608
     )
     assert found.n == 0
+
+
+# --- Старі роздачі в картці тайтла (features/legacy_import_releases.feature) ---
+
+_HISTORY_HEADER = (
+    "| Дата | Хто додав | Фільм | Рік | Ресурс | Якість | Розмір | Сідери | Мова "
+    "| Нотатка |\n"
+    "|------|-----------|-------|-----|--------|--------|--------|--------|------"
+    "|---------|\n"
+)
+
+
+@pytest.fixture
+def streamer(clock: FakeClock) -> FakeStreamer:
+    return FakeStreamer(clock)
+
+
+@given("в історії старого агента записи:")
+def history_rows(folder: Path, datatable: list[list[str]]) -> None:
+    names = datatable[0]
+    lines = []
+    for cells in datatable[1:]:
+        row = dict(zip(names, cells, strict=True))
+        lines.append(
+            f"| {row['дата']} | ivan | {row['фільм']} | {row.get('рік', '—')} "
+            f"| {row['ресурс']} "
+            f"| {row['якість']} | {row['розмір']} | {row['сідери']} "
+            f"| {row['мова']} | {row['нотатка']} |\n"
+        )
+    folder.mkdir(exist_ok=True)
+    (folder / "watched.md").write_text(
+        _HISTORY_HEADER + "".join(lines), encoding="utf-8"
+    )
+
+
+def _wall(uow: UnitOfWorkFactory, streamer: FakeStreamer) -> BuildWall:
+    return BuildWall(uow=uow, streamer=streamer, downloads=FakeDownloads())
+
+
+def _card(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+) -> TitleCard:
+    wall = _wall(uow, streamer)
+
+    async def build() -> TitleCard:
+        page = await wall.execute(offset=0, limit=100)
+        found = [item for item in page.items if item.title == title]
+        assert len(found) == 1, [item.title for item in page.items]
+        return await BuildTitle(uow=uow, wall=wall).execute(found[0].id)
+
+    return portal.call(build)
+
+
+def _unknown[T](cell: str, value: Callable[[str], T]) -> T | None:
+    return None if cell == "—" else value(cell)
+
+
+@then(parsers.parse('у картці "{title}" роздачі:'))
+def card_releases(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    datatable: list[list[str]],
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    names = datatable[0]
+    expected = []
+    for cells in datatable[1:]:
+        row = dict(zip(names, cells, strict=True))
+        expected.append(
+            (
+                row["назва роздачі"],
+                _unknown(row["байт"], int),
+                _unknown(row["сіди"], int),
+                _unknown(row["мови"], str.split),
+            )
+        )
+    found = [
+        (r.release_name, r.size, r.seeders, r.audio_languages) for r in card.releases
+    ]
+    assert sorted(found, key=repr) == sorted(expected, key=repr)
+    for release in card.releases:
+        # Мови видно й серед доріжок, а чого файл не каже, те лишається невідомим.
+        tracks = None if release.audio is None else [t.language for t in release.audio]
+        assert tracks == release.audio_languages
+        assert (release.video, release.subtitles, release.duration) == (None,) * 3
+
+
+@then(parsers.parse('в історії картки "{title}" додавань: {count:d}'))
+def card_history(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    count: int,
+) -> None:
+    assert len(_card(portal, uow, streamer, title).history) == count
+
+
+@then(
+    parsers.parse(
+        'у картці "{title}" {count:d} роздачі без hash, і жодну не переглянути'
+    )
+)
+def card_without_hashes(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    count: int,
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    assert [r.hash for r in card.releases] == [""] * count
+    ids = {r.id for r in card.releases}
+    assert len(ids) == count
+    assert "" not in ids
+    # Адреса роздачі в картці не схожа на hash торента.
+    assert not any(re.fullmatch("[0-9a-fA-F]{40}|[0-9a-fA-F]{64}", i) for i in ids)
+    assert not card.item.available
+    for release in card.releases:
+        assert (release.streaming, release.kept, release.download) == (
+            False,
+            False,
+            None,
+        )
+
+
+@given(parsers.parse('у TorrServer є торент "{name}" поза журналом'))
+def outside_torrent(streamer: FakeStreamer, name: str) -> None:
+    streamer.torrents[info_hash_of(name)] = name
+
+
+@then(parsers.parse('першою в картці "{title}" стоїть роздача торента "{name}"'))
+def first_release(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    name: str,
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    assert [r.hash for r in card.releases] == [info_hash_of(name), ""]
+
+
+@then(parsers.parse('в запису історії "{title}" є твір з id {tmdb:d}'))
+def legacy_view_work(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, tmdb: int
+) -> None:
+    found = rows(
+        portal,
+        engine,
+        "SELECT w.tmdb_id FROM views v JOIN works w ON w.id = v.work_id "  # noqa: S608 - значення з тексту сценарію
+        f"WHERE v.title = '{title}'",
+    )
+    assert {row.tmdb_id for row in found} == {tmdb}
+
+
+@then(parsers.parse("жодна стара роздача твору {tmdb:d} не є версією на телевізорі"))
+def not_on_screen(portal: BlockingPortal, uow: UnitOfWorkFactory, tmdb: int) -> None:
+    async def check() -> None:
+        async with uow() as tx:
+            [work] = [w for w in await tx.wall.works() if w.tmdb_id == tmdb]
+            assert await tx.viewing.versions_of_work(work.id) == []
+            assert (
+                await tx.viewing.active_stream_hashes(work_id=work.id, season=None)
+                == set()
+            )
+            later = datetime(2027, 1, 1, tzinfo=UTC)
+            assert (
+                await tx.viewing.version_at(work_id=work.id, season=None, at=later)
+                is None
+            )
+
+    portal.call(check)
+
+
+# --- Нотатки й повторний запуск (features/legacy_import_notes.feature) ---
+
+
+@then(parsers.re(r'нотатка картки "(?P<title>[^"]*)" — "(?P<note>[^"]*)"'))
+def card_note(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    note: str,
+) -> None:
+    assert _card(portal, uow, streamer, title).note.text == note
+
+
+@then(
+    parsers.parse('нотатка картки "{title}" з абзаців "{first}" і "{second}"'),
+)
+def card_note_paragraphs(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    first: str,
+    second: str,
+) -> None:
+    assert _card(portal, uow, streamer, title).note.text == f"{first}\n\n{second}"
+
+
+@given(parsers.parse('у тайтла "{title}" в slate є нотатка "{note}"'))
+def slate_note(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+    note: str,
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    notes = TitleNotes(uow=uow, wall=_wall(uow, streamer))
+    portal.call(notes.save, card.item.id, note, 0)
+
+
+# Запис, який імпорт до появи даних роздачі зробив з рядка сценарію: id виведений з незмінних колонок рядка.
+_OLD_ROW_ID = "9e23a8dc-b279-5aef-89c5-8abeefc2c4fb"
+
+
+@given("в базі є запис, який попередній імпорт переніс без даних роздачі")
+def old_import_row(portal: BlockingPortal, uow: UnitOfWorkFactory) -> None:
+    async def add() -> None:
+        async with uow() as tx:
+            user = await tx.users.find_by_chat_user_id(ChatUserId("1001"))
+            assert user is not None
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(_OLD_ROW_ID),
+                    user_id=user.id,
+                    title="Тихий Берег / Quiet Shore (2011) BDRip 1080p Ukr/Eng",
+                    quality="1080p BDRIP",
+                    tracker="Toloka.to",
+                    info_hash="",
+                    watched_at=datetime(2026, 1, 2, tzinfo=ZoneInfo("Europe/Kyiv")),
+                    note="добрий фільм",
+                )
+            )
+            await tx.commit()
+
+    portal.call(add)
+
+
+@then(parsers.parse('картка "{title}" не позначена переглянутою'))
+def card_not_watched(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    title: str,
+) -> None:
+    card = _card(portal, uow, streamer, title)
+    assert not card.item.watched
+    assert card.last_played is None
+    assert card.plays == []

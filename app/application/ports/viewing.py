@@ -64,6 +64,8 @@ class View:
     check_verdict: str | None = None  # короткий висновок перевірки файлу
     file: FileFacts | None = None
     work_id: UUID | None = None  # твір, до якого належить додавання
+    # Коди мов аудіо, коли самих даних файлу нема (перенесені зі старого агента записи).
+    audio_languages: tuple[str, ...] | None = None
     channel: Channel | None = None  # звідки додали; None — невідомо (старі записи)
     season: int | None = None  # сезон стріму серіалу; None — фільм чи кілька сезонів
     progress: SeasonProgress | None = None  # серії сезону; None — не серіал чи невідомо
@@ -161,6 +163,10 @@ class PlayedVersion:
 class ViewingRepository(Protocol):
     async def add_view(self, view: View) -> bool:
         """Повторний запис з тим самим id нічого не додає й повертає `False`."""
+        ...
+
+    async def complete_view(self, view: View) -> None:
+        """Дописує запису з тим самим id назву на трекері, розмір, сіди й мови, яких він ще не знає."""
         ...
 
     async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:
