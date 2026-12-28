@@ -260,17 +260,7 @@ class World:
             "http://127.0.0.1:8090/torrents",
             lambda _: Reply(body=[]),
         )
-        qbit = "http://127.0.0.1:8080/api/v2"
-        self._on("qbittorrent", "POST", f"{qbit}/auth/login", self._qbit_login)
-        self._on(
-            "qbittorrent",
-            "GET",
-            f"{qbit}/sync/maindata",
-            lambda _: Reply(
-                body={"server_state": {"free_space_on_disk": self.qbit_free}}
-            ),
-        )
-        self._on("qbittorrent", "GET", f"{qbit}/torrents/info", self._qbit_torrents)
+        self._qbit_routes(8080)
         self._on(
             "prowlarr", "GET", "http://127.0.0.1:9696/api/v1/indexer", self._prowlarr
         )
@@ -302,6 +292,24 @@ class World:
         bot = f"https://api.telegram.org/bot{self.bot_token}"
         self._on("telegram", "POST", f"{bot}/getMe", self._get_me)
         self._on("telegram", "POST", f"{bot}/getChatMember", self._chat_member)
+
+    def move_qbit(self, port: int) -> None:
+        """qBittorrent слухає інший порт, і slate налаштований на нього."""
+        self.env["SLATE_QBIT_URL"] = f"http://127.0.0.1:{port}"
+        self._qbit_routes(port)
+
+    def _qbit_routes(self, port: int) -> None:
+        qbit = f"http://127.0.0.1:{port}/api/v2"
+        self._on("qbittorrent", "POST", f"{qbit}/auth/login", self._qbit_login)
+        self._on(
+            "qbittorrent",
+            "GET",
+            f"{qbit}/sync/maindata",
+            lambda _: Reply(
+                body={"server_state": {"free_space_on_disk": self.qbit_free}}
+            ),
+        )
+        self._on("qbittorrent", "GET", f"{qbit}/torrents/info", self._qbit_torrents)
 
     def _qbit_login(self, request: urllib.request.Request) -> Reply:
         body = request.data

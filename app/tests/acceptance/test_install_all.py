@@ -172,6 +172,14 @@ def ports_taken(host: FakeHost, first: int, last: int, name: str, pid: int) -> N
         host.listening[port] = ListeningProcess(name, pid)
 
 
+@given(parsers.parse('з файлу налаштувань прибрано "{key}"'))
+def setting_removed(host: FakeHost, key: str) -> None:
+    lines = host.files[ENV_FILE].splitlines()
+    host.files[ENV_FILE] = "".join(
+        f"{line}\n" for line in lines if not line.startswith(f"{key}=")
+    )
+
+
 @given(parsers.parse("порт {port:d} звільнився"))
 def port_released(host: FakeHost, port: int) -> None:
     del host.listening[port]
