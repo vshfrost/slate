@@ -859,6 +859,8 @@ def watching(
         dead_at=now if "не оновлюється" in parts else None,
         indexer=next((p.split()[1] for p in parts if p.startswith("трекер ")), ""),
     )
+    if "замінено magnet" in parts:
+        watch = replace(watch, enabled=False, off_reason="replaced", torrent_url="")
 
     async def add() -> None:
         async with uow() as tx:
