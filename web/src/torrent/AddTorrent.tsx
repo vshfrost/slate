@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useState } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 import { Edge } from "./Edge";
@@ -47,7 +47,8 @@ export function AddTorrent() {
     };
   }, [open]);
 
-  useEffect(() => {
+  // useLayoutEffect: слухач уже є, коли накладка з'являється, і Escape одразу після неї не губиться.
+  useLayoutEffect(() => {
     if (!dragging) return;
     const onKey = (event: KeyboardEvent) => {
       if (event.key === "Escape") setDragging(false);
