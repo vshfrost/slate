@@ -41,11 +41,14 @@ scenarios(
     "features/legacy_import_works.feature",
     "features/legacy_import_no_telegram.feature",
     "features/legacy_import_languages.feature",
+    "features/legacy_import_reading.feature",
 )
 
 # Хто отримує старий лист очікування у сценаріях, де це не предмет перевірки.
 OWNER = ["--waitlist-owner", "ivan"]
 SAMPLES = Path(__file__).resolve().parents[1] / "support" / "legacy"
+# Справжній формат `watched.md`: довільний текст перед таблицею, порожній рядок після заголовка.
+HISTORY = SAMPLES.with_name("legacy_history")
 
 
 @dataclass
@@ -152,6 +155,11 @@ def registered(
 @given("тека старого агента з прикладовими файлами")
 def samples(folder: Path) -> None:
     shutil.copytree(SAMPLES, folder)
+
+
+@given("тека старого агента з історією справжнього формату")
+def real_history(folder: Path) -> None:
+    shutil.copytree(HISTORY, folder)
 
 
 @given(parsers.parse('у файлі "{name}" замінено "{old}" на "{new}"'))
