@@ -1063,3 +1063,15 @@ def card_note_contains(
     note: str,
 ) -> None:
     assert note in _card(portal, uow, streamer, title).note.text
+
+
+@given(
+    parsers.parse(
+        'Jellyfin знає серіал "{title}" з id {tmdb:d}, українською "{ua}", '
+        'російською "{ru}", {year:d} року'
+    )
+)
+def jellyfin_knows_russian_series(
+    jellyfin: LegacyJellyfin, title: str, tmdb: int, ua: str, ru: str, year: int
+) -> None:
+    jellyfin.add(title, "tv", tmdb, year, ua, "/series.jpg", ru=ru)
