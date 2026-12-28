@@ -21,8 +21,12 @@ class Transcoding:
 
 
 class Playback(Protocol):
-    async def find(self, *, tmdb_id: int | None, info_hash: str) -> Found | None:
+    async def find(
+        self, *, tmdb_id: int | None, info_hash: str, folder: str | None = None
+    ) -> Found | None:
         """Предмет Jellyfin цієї роздачі; `None` — Jellyfin його ще не бачить.
+
+        `folder` — ім'я теки чи файлу скачаної роздачі: шлях предмета має містити його як частину.
 
         Raises: MediaServerUnavailable: Jellyfin не відповів.
         """

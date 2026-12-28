@@ -17,17 +17,24 @@ _PAGE = 500
 _USER = "tv"  # користувач, якого створює `slate setup`
 
 
+def _in_folder(path: str, folder: str | None) -> bool:
+    """Чи шлях файлу веде крізь теку (чи сам файл) скачаної роздачі."""
+    return bool(folder) and folder in path.replace("\\", "/").split("/")
+
+
 class JellyfinPlayback:
     def __init__(self, *, base_url: str, api_key: str, timeout: float = 10) -> None:
         self._base_url = base_url.rstrip("/")
         self._api_key = api_key
         self._timeout = timeout
 
-    async def find(self, *, tmdb_id: int | None, info_hash: str) -> Found | None:
+    async def find(
+        self, *, tmdb_id: int | None, info_hash: str, folder: str | None = None
+    ) -> Found | None:
         if not self._api_key:
             raise MediaServerUnavailable("Ключ Jellyfin не задано")
         try:
-            return await asyncio.to_thread(self._find, tmdb_id, info_hash)
+            return await asyncio.to_thread(self._find, tmdb_id, info_hash, folder)
         except RequestFailed:
             raise MediaServerUnavailable("Jellyfin не відповідає") from None
 
@@ -38,11 +45,17 @@ class JellyfinPlayback:
             logger.warning("Jellyfin не сказав, чи потрібне перекодування")
             return Transcoding(needed=None)
 
-    def _find(self, tmdb_id: int | None, info_hash: str) -> Found | None:
+    def _find(
+        self, tmdb_id: int | None, info_hash: str, folder: str | None = None
+    ) -> Found | None:
         # `.strm` для Jellyfin — віддалений файл: шлях його джерела — адреса потоку з hash торента.
         for item in self._items("Movie,Episode", "MediaSources"):
             sources = item.get("MediaSources") or []
-            if any(links_to(str(s.get("Path") or ""), info_hash) for s in sources):
+            if any(
+                links_to(str(s.get("Path") or ""), info_hash)
+                or _in_folder(str(s.get("Path") or ""), folder)
+                for s in sources
+            ):
                 series = item.get("SeriesId")
                 return Found(str(series or item["Id"]), str(item["Id"]))
         if tmdb_id is None:

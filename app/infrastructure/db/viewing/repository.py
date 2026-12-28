@@ -280,7 +280,7 @@ class SqlAlchemyViewingRepository:
         return set(rows)
 
     async def replace_streams(
-        self, info_hashes: Collection[str], *, at: datetime
+        self, info_hashes: Collection[str], *, at: datetime, hold: bool = False
     ) -> None:
         if not info_hashes:
             return
@@ -291,7 +291,20 @@ class SqlAlchemyViewingRepository:
                 ~ViewRow.downloaded,
                 ViewRow.replaced_at.is_(None),
             )
-            .values(replaced_at=at, cleanup_pending=True)
+            .values(replaced_at=at, cleanup_pending=not hold)
+        )
+
+    async def mark_cleanup(self, info_hashes: Collection[str]) -> None:
+        if not info_hashes:
+            return
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash).in_([h.lower() for h in info_hashes]),
+                ~ViewRow.downloaded,
+                ViewRow.replaced_at.is_not(None),
+            )
+            .values(cleanup_pending=True)
         )
 
     async def restore_streams(self, info_hashes: Collection[str]) -> None:

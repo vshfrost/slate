@@ -231,9 +231,16 @@ class ViewingRepository(Protocol):
         ...
 
     async def replace_streams(
-        self, info_hashes: Collection[str], *, at: datetime
+        self, info_hashes: Collection[str], *, at: datetime, hold: bool = False
     ) -> None:
-        """Стріми цих роздач заміненні; їхні торенти ще треба прибрати з TorrServer."""
+        """Стріми цих роздач заміненні; їхні торенти ще треба прибрати з TorrServer.
+
+        `hold` — торенти прибирати ще рано (заміну не перевірено): мітку ставить `mark_cleanup`.
+        """
+        ...
+
+    async def mark_cleanup(self, info_hashes: Collection[str]) -> None:
+        """Замінені стріми цих роздач віддано на прибирання торентів із TorrServer."""
         ...
 
     async def switch_release(

@@ -8,6 +8,7 @@ from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 from datetime import timedelta
 from enum import Enum
+from pathlib import PurePath
 from typing import Any
 from uuid import UUID
 
@@ -80,7 +81,7 @@ class AutoDone:
         if entry is None or entry.stage == "better":
             await self._finish_stream(payload)
             return
-        seen = await self._seen(entry, str(payload["info_hash"]))
+        seen = await self._seen(str(payload["info_hash"]))
         if seen:
             await self._finish_stream(payload)
         elif step + 1 < VERIFY_STEPS:
@@ -155,7 +156,8 @@ class AutoDone:
         torrent: DownloadTorrent,
     ) -> Outcome | None:
         """Заміна скачаним: стара версія зникне лише коли Jellyfin побачить нову. `None` — бачить."""
-        seen = await self._seen(entry, torrent.info_hash)
+        folder = PurePath(torrent.content_path).name or None
+        seen = await self._seen(torrent.info_hash, folder)
         if seen:
             return None
         unseen = (0 if entry.auto is None else entry.auto.unseen) + 1
@@ -165,12 +167,15 @@ class AutoDone:
         reason = NOT_SEEN if seen is False else NO_ANSWER
         return await self._drop(payload, torrent, reason, refuse=False)
 
-    async def _seen(self, entry: WaitEntry, info_hash: str) -> bool | None:
+    async def _seen(self, info_hash: str, folder: str | None = None) -> bool | None:
         """Чи Jellyfin бачить роздачу; `None` — не відповів."""
         if self.playback is None:
             return True
         try:
-            found = await self.playback.find(tmdb_id=entry.tmdb_id, info_hash=info_hash)
+            # Не за TMDB id: стара версія цього ж твору вже в Jellyfin і «підтвердила» б нову.
+            found = await self.playback.find(
+                tmdb_id=None, info_hash=info_hash, folder=folder
+            )
         except MediaServerUnavailable:
             return None
         return found is not None
@@ -209,6 +214,10 @@ class AutoDone:
             await self.messenger.send(replies.auto_added(moved, moved.auto))
         if self.one_version is not None:
             await self.one_version.after_stream(str(payload["info_hash"]))
+        old = [str(h) for h in _auto_of(payload).get("replaces", ())]
+        async with self.viewing() as tx:
+            await tx.viewing.mark_cleanup(old)
+            await tx.commit()
         await self._clean()
 
     async def _clean(self) -> None:
