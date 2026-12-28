@@ -9,6 +9,7 @@ import { POLL_MS } from "../poll";
 import { closeCard } from "../transition";
 import { Badge } from "../ui/Badge";
 import { Button } from "../ui/Button";
+import { CloseKey } from "../ui/CloseKey";
 import { EmptyState } from "../ui/EmptyState";
 import { NoPoster } from "../ui/NoPoster";
 import { Tabs } from "../ui/Tabs";
@@ -25,6 +26,7 @@ import { SeasonKeys } from "./SeasonKeys";
 import { SeasonStatus } from "./SeasonStatus";
 import { activeOf, chosenSeason, seasonsOf } from "./seasons";
 import type { Release, TitleCard } from "./types";
+import "./title.css";
 
 type State = { kind: "loading" } | { kind: "error" } | Loaded;
 
@@ -53,10 +55,7 @@ export function TitlePage() {
 
   return (
     <div ref={root} tabIndex={-1} role="region" aria-label="Картка тайтла" className="title-card">
-      <Button variant="ghost" aria-label="Закрити" className="title-close" onClick={close}>
-        <Icon name="x" />
-        <kbd className="text-sm text-muted">esc</kbd>
-      </Button>
+      <CloseKey fixed onClick={close} />
       {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
       <TitleData key={`${id}#${String(attempt)}`} id={id} retry={() => { setAttempt(attempt + 1); }} />
     </div>

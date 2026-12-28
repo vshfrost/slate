@@ -1,7 +1,7 @@
 import { useEffect, useRef, type ReactNode } from "react";
 
-import { Icon } from "../icons/Icon";
-import { Button } from "../ui/Button";
+import { CloseKey } from "../ui/CloseKey";
+import "./search.css";
 
 // Видача на весь екран: вміст прокручується під меню, а заголовок починається нижче нього й кнопки «Закрити».
 // Escape закриває лише її саму: коли поверх відкрите вікно (меню, «Додати до листа очікування»), воно закривається першим.
@@ -23,9 +23,7 @@ export function Sheet({ labelId, onClose, children }: { labelId: string; onClose
 
   return (
     <div role="dialog" aria-labelledby={labelId} className="sheet">
-      <Button ref={closer} variant="ghost" aria-label="Закрити" className="title-close" onClick={onClose}>
-        <Icon name="x" />
-      </Button>
+      <CloseKey ref={closer} fixed onClick={onClose} />
       <div className="sheet-inner">{children}</div>
     </div>
   );

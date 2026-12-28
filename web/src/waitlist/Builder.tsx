@@ -5,11 +5,13 @@ import { Icon } from "../icons/Icon";
 import { ApiError } from "../search/api";
 import { Button } from "../ui/Button";
 import { NoPoster } from "../ui/NoPoster";
+import { Choice } from "../ui/Choice";
 import { Switch } from "../ui/Switch";
 import { Window } from "../ui/Window";
 import { checkNow, keepWaiting, orderRow, removeEntry, saveConditions } from "./api";
 import { copyOf, isDirty, languageName, merged, RANGES, RESOLUTIONS, SOURCES, toggled } from "./draft";
 import type { WaitConditions, WaitItem } from "./types";
+import "./waitlist.css";
 
 const FAILED = "Не вдалося виконати. Спробуй ще раз.";
 const STALE = "Хтось уже змінив ці умови. Ми підтягнули його зміни, а твої правки лишились на місці — перевір і збережи ще раз.";
@@ -299,22 +301,9 @@ function Checks({ legend, all, chosen, onChange }: { legend: string; all: [strin
   const last = chosen.length === 1;
   const values = all.map(([value]) => value);
   return (
-    <fieldset className="grid gap-1">
-      <legend className="mb-1">{legend}</legend>
-      <div className="flex flex-wrap gap-x-4">
-        {all.map(([value, name]) => {
-          const locked = last && chosen.includes(value);
-          return (
-            <label key={value} className="flex min-h-[44px] items-center gap-2">
-              <input type="checkbox" className="size-5 accent-accent" checked={chosen.includes(value)} aria-disabled={locked || undefined}
-                onChange={() => { if (!locked) onChange(toggled(chosen, value, values)); }} />
-              {name}
-            </label>
-          );
-        })}
-      </div>
+    <Choice legend={legend} options={all} chosen={chosen} locked={last ? chosen : []} onToggle={(value) => { onChange(toggled(chosen, value, values)); }}>
       {last && <small className="text-muted">Лишається хоча б одне значення</small>}
-    </fieldset>
+    </Choice>
   );
 }
 

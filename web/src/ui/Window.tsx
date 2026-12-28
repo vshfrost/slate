@@ -1,6 +1,6 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
-import { Button } from "./Button";
+import { CloseKey } from "./CloseKey";
 
 const FOCUSABLE = 'a[href], button:not([disabled]), input:not([disabled]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
@@ -65,7 +65,7 @@ export function Window({ title, onClose, wide = false, side = false, closeLabel 
       <div ref={dialog} role="dialog" aria-modal="true" aria-labelledby={titleId} onKeyDown={trapTab} className={`window glass${wide ? " window-wide" : ""}${side ? " window-side" : ""}`}>
         <div className="flex items-start justify-between gap-4">
           <h2 id={titleId} className="text-xl">{title}</h2>
-          <Button variant="ghost" data-close="" onClick={() => { onClose(); }}>{closeLabel}</Button>
+          <CloseKey label={closeLabel} data-close="" onClick={() => { onClose(); }} />
         </div>
         <div ref={body} className={side ? "window-body" : "mt-4"}>{children}</div>
       </div>

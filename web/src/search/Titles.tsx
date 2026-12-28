@@ -3,6 +3,7 @@ import { useEffect, useRef } from "react";
 import { Icon } from "../icons/Icon";
 import { NoPoster } from "../ui/NoPoster";
 import type { CatalogTitle } from "./types";
+import "./search.css";
 
 const KIND = { movie: "Фільм", tv: "Серіал" } as const;
 

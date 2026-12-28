@@ -2,6 +2,7 @@ import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
 import { NoPoster } from "../ui/NoPoster";
 import type { SearchView } from "./types";
+import "./search.css";
 
 const KIND = { movie: "Фільм", tv: "Серіал" } as const;
 

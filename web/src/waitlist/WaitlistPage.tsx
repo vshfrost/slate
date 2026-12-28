@@ -11,6 +11,8 @@ import { Builder } from "./Builder";
 import { Countdown } from "./Countdown";
 import { GROUPS, groupKey, groupName, inGroup, type GroupKey } from "./groups";
 import type { WaitItem, WaitList } from "./types";
+import "./waitlist.css";
+import "../wall.css";
 
 type State = { kind: "loading" } | { kind: "error" } | { kind: "ready"; list: WaitList };
 
@@ -96,7 +98,7 @@ function Body({ state, group, onRetry }: { state: State; group: GroupKey; onRetr
     <div className="grid gap-4">
       <div className="flex flex-wrap gap-2" role="group" aria-label="Групи">
         {GROUPS.map(({ key, name }) => (
-          <button key={key} type="button" aria-pressed={key === group} className="btn aria-pressed:border-accent-light aria-pressed:bg-secondary"
+          <button key={key} type="button" aria-pressed={key === group} className="btn"
             onClick={() => { go(key === "all" ? "" : `?group=${key}`, true); }}>
             {name}{" "}
             <b className="figure">{String(items.filter((item) => inGroup(item, key)).length)}</b>

@@ -1,5 +1,6 @@
 import { useEffect, useState, type CSSProperties } from "react";
 import { useLocation, useNavigate } from "react-router";
+import "./waitlist.css";
 
 const DAY = 24 * 3600 * 1000;
 

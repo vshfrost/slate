@@ -181,7 +181,7 @@ function Editor({ account, first, close, saved, section: opened }: { account: Ac
           {SECTIONS.map((name) => (
             <button key={name} type="button" aria-current={name === section ? "true" : undefined} aria-label={broken.has(name) ? `${name} — є помилка` : undefined}
               onClick={() => { setSection(name); }}
-              className={`btn justify-start gap-2 px-4 aria-[current=true]:border-accent-light aria-[current=true]:bg-secondary ${broken.has(name) ? "text-danger" : ""}`}>
+              className={`btn justify-start gap-2 ${broken.has(name) ? "text-danger" : ""}`}>
               <span className="flex items-center gap-2">
                 {name}
                 {broken.has(name) && <Icon name="warning-circle" size={18} />}
