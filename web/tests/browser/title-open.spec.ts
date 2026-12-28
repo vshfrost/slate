@@ -156,11 +156,11 @@ test.describe("відкриття: постер розгортається в к
     expect(steps[0]?.before).toHaveLength(1);
   });
 
-  test("постер рухається 650 мс за cubic-bezier(.19,.85,.22,1)", async ({ page }) => {
+  test("постер рухається 520 мс за cubic-bezier(.22,.72,.15,1)", async ({ page }) => {
     const transitions = await watchTransitions(page);
     const { link } = await openWall(page);
     await link.click();
-    await expect.poll(transitions).toMatchObject([{ motion: { duration: 650, easing: "cubic-bezier(0.19, 0.85, 0.22, 1)" } }]);
+    await expect.poll(transitions).toMatchObject([{ motion: { duration: 520, easing: "cubic-bezier(0.22, 0.72, 0.15, 1)" } }]);
     await expect(page.locator(".title-poster")).toHaveCSS("view-transition-name", "title-poster");
   });
 });
