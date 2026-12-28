@@ -48,6 +48,30 @@ export function video(v: Video | null): string {
   return joined([v.codec, frame, v.frame_rate === null ? null : `${decimal(v.frame_rate)} к/с`]);
 }
 
+// Кодек і роздільність без частоти кадрів: це головне про відео, решта — під «Докладніше».
+export function videoMain(v: Video | null): string {
+  if (v === null) return UNKNOWN;
+  return joined([v.codec, v.width !== null && v.height !== null ? `${String(v.width)}×${String(v.height)}` : null]);
+}
+export const resolution = (v: Video | null): string => (v?.width != null && v.height != null ? `${String(v.width)}×${String(v.height)}` : UNKNOWN);
+export const frameRate = (v: Video | null): string => (v?.frame_rate == null ? UNKNOWN : `${decimal(v.frame_rate)} к/с`);
+
+// Мови доріжок: невідомо — файл не перевіряли, «немає» — перевірили й доріжок нема.
+export function languages(tracks: { language: string | null }[] | null): string {
+  if (tracks === null) return UNKNOWN;
+  if (tracks.length === 0) return "немає";
+  const names = [...new Set(tracks.map((t) => t.language).filter((name): name is string => name !== null && name !== ""))];
+  return names.length === 0 ? UNKNOWN : names.join(", ");
+}
+
+// Тривалість фільму з TMDB: «2 год 35 хв».
+export function runtime(minutes: number): string {
+  const hours = Math.floor(minutes / 60);
+  const rest = minutes % 60;
+  if (hours === 0) return `${String(rest)} хв`;
+  return rest === 0 ? `${String(hours)} год` : `${String(hours)} год ${String(rest)} хв`;
+}
+
 export function audio(t: Track): string {
   return joined([
     t.language,

@@ -18,16 +18,38 @@ function List<T>({ items, line }: { items: T[] | null; line: (item: T) => string
   );
 }
 
-// Дані файлу вибраної роздачі.
+function Rows({ rows }: { rows: [string, ReactNode][] }) {
+  return (
+    <dl className="grid grid-cols-[minmax(9rem,max-content)_minmax(0,1fr)] gap-x-6 gap-y-3">
+      {rows.map(([label, value]) => (
+        <div key={label} className="contents">
+          <dt className="text-muted">{label}</dt>
+          <dd className="break-words">{value}</dd>
+        </div>
+      ))}
+    </dl>
+  );
+}
+
+// Дані файлу активної роздачі: головне одразу, решта під «Докладніше».
 export function FileTab({ release }: { release: Release }) {
-  const rows: [string, ReactNode][] = [
-    ["Відео", orUnknown(release.video, fmt.video)],
-    ["HDR", release.video?.hdr ?? fmt.UNKNOWN],
-    ["Бітрейт відео", orUnknown(release.video?.bitrate ?? null, fmt.megabits)],
-    ["Аудіо", <List key="a" items={release.audio} line={fmt.audio} />],
-    ["Субтитри", <List key="s" items={release.subtitles} line={fmt.subtitle} />],
+  const video = release.video;
+  const main: [string, ReactNode][] = [
+    ["Якість", release.quality ?? fmt.UNKNOWN],
+    ["Джерело й розмір", `${release.tracker ?? fmt.UNKNOWN} · ${release.size === null ? fmt.UNKNOWN : fmt.size(release.size)}`],
+    ["Відео", fmt.videoMain(video)],
+    ["Динамічний діапазон", video?.hdr ?? fmt.UNKNOWN],
+    ["Аудіодоріжки", fmt.languages(release.audio)],
+    ["Субтитри", fmt.languages(release.subtitles)],
     ["Тривалість", orUnknown(release.duration, fmt.clock)],
-    ["Розмір", orUnknown(release.size, fmt.size)],
+  ];
+  const details: [string, ReactNode][] = [
+    ["Відеокодек", video?.codec ?? fmt.UNKNOWN],
+    ["Роздільність", fmt.resolution(video)],
+    ["Частота кадрів", fmt.frameRate(video)],
+    ["Бітрейт відео", orUnknown(video?.bitrate ?? null, fmt.megabits)],
+    ["Аудіо", <List key="a" items={release.audio} line={fmt.audio} />],
+    ["Формат субтитрів", <List key="s" items={release.subtitles} line={fmt.subtitle} />],
     ["Назва роздачі", release.release_name ?? fmt.UNKNOWN],
     ["Трекер", release.tracker ?? fmt.UNKNOWN],
     ["Хеш", <span key="h" className="break-all">{release.hash}</span>],
@@ -42,13 +64,14 @@ export function FileTab({ release }: { release: Release }) {
     ["Ремукс", fmt.remux(release.remux)],
   ];
   return (
-    <dl className="grid grid-cols-[minmax(9rem,max-content)_1fr] gap-x-6 gap-y-3">
-      {rows.map(([label, value]) => (
-        <div key={label} className="contents">
-          <dt className="text-muted">{label}</dt>
-          <dd>{value}</dd>
+    <div className="grid gap-4">
+      <Rows rows={main} />
+      <details className="title-more">
+        <summary className="cursor-pointer text-muted">Докладніше</summary>
+        <div className="pt-4">
+          <Rows rows={details} />
         </div>
-      ))}
-    </dl>
+      </details>
+    </div>
   );
 }

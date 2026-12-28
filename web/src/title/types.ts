@@ -41,9 +41,16 @@ export type SeriesState = { season: number; have: number; total: number; new: nu
 export type LastPlayed = { at: string; season: number | null; episode: number | null };
 
 // Скачування slate у qBittorrent: живі дані, не з журналу. `eta`: `null` — невідомо.
-export type Download = { percent: number; speed: number; eta: number | null; remux: string | null };
+// `problem` — чому скачування зупинилось (`null` — усе гаразд).
+export type Problem = { kind: "error" | "missing" | "stalled"; reason: string };
+export type Download = { percent: number; speed: number; eta: number | null; remux: string | null; problem: Problem | null };
 
 export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
+
+// Перегляди за версіями: `version` — яка роздача була активна в мить перегляду, `null` — версія невідома.
+export type PlayVersion = { hash: string; name: string; quality: string; method: "stream" | "download"; replaced: boolean };
+export type PlayView = { at: string; season: number | null; episode: number | null };
+export type PlayGroup = { version: PlayVersion | null; views: PlayView[] };
 
 export type Note = { text: string; revision: number };
 
@@ -69,6 +76,12 @@ export type TitleCard = {
   last_played: LastPlayed | null;
   note: Note;
   info_url: string;
+  kind: "movie" | "tv" | null;
+  overview: string | null;
+  genres: string[] | null;
+  runtime_min: number | null;
+  seasons: number | null;
+  plays: PlayGroup[];
 };
 
 // Відповідь GET /board/titles/<id>/play?release=<роздача>: `url` і `transcode` значущі лише для `ready`.
