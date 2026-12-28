@@ -3,7 +3,7 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import date, datetime
-from typing import Protocol
+from typing import Literal, Protocol
 
 from application.ports.notes import NotesRepository
 from application.ports.played import PlayedRepository
@@ -16,6 +16,9 @@ from application.ports.waitlist import WaitlistRepository
 from application.ports.wall import WallRepository
 from application.ports.works import WorksRepository
 from domain.viewing.speed_calibration import SpeedSample
+
+# Необовʼязковий файл відповідностей «запис історії → твір TMDB» у теці імпорту.
+WORK_MAP = "work_map.json"
 
 
 class LegacyDataError(Exception):
@@ -71,11 +74,25 @@ class LegacySample:
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
+class LegacyMapping:
+    """Запис `work_map.json`: яких записів історії він стосується і який це твір."""
+
+    number: int  # номер запису у файлі, з 1
+    title: str  # колонка «Фільм»
+    year: str  # колонка «Рік»; порожньо — записи без року
+    day: date | None  # None — записи будь-якого дня
+    work: (
+        tuple[Literal["movie", "tv"], int] | None
+    )  # тип і id TMDB; None — не переносити
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
 class LegacyData:
     views: Sequence[LegacyView] = ()
     series: Sequence[LegacySeries] = ()
     waiting: Sequence[LegacyWait] = ()
     samples: Sequence[LegacySample] = ()
+    mapping: Sequence[LegacyMapping] = ()
     missing: Sequence[str] = ()  # імена файлів, яких у теці нема
 
 
