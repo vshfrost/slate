@@ -6,14 +6,17 @@ import { bodies, expect, mockGet, mockSend, test } from "./support/test";
 import {
   dropOnPage,
   FILE_PATH,
+  addScreen,
   filesTransfer,
   mockTorrent,
+  pickFile,
+  readFile,
   torrentFile,
   torrentView,
   tmdbPoster,
-  torrentWindow,
   work,
 } from "./support/torrent";
+import { item, mockWall } from "./support/wall";
 
 const POLL_MS = 1500;
 const CHOICE = `${FILE_PATH}/choice`;
@@ -22,19 +25,23 @@ const BUTTONS = ["Стрімити", "Скачати", "Виріши за мен
 const zone = (page: Page) => page.getByRole("dialog", { name: "Додати роздачу" });
 const edge = (page: Page) => page.getByTestId("edge");
 const contour = (page: Page) => edge(page).locator("path").getAttribute("d");
-const plus = (page: Page) => page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Додати роздачу" }).click();
+const plus = (page: Page) => page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Додати роздачу" }).click();
 const uploads = (calls: Fetched[]) => calls.filter((call) => call.method === "POST" && call.path === "/torrent-files");
 const polls = (calls: Fetched[]) => calls.filter((call) => call.method === "GET" && call.path === FILE_PATH);
 
-test.describe("плюс і перетягування: скляне вікно й контур", () => {
-  test("плюс у меню відкриває скляне вікно «Вибрати файл» і контур по краю екрана", async ({ page }) => {
+const dragOver = async (page: Page) => page.locator("body").dispatchEvent("dragenter", { dataTransfer: await filesTransfer(page, [torrentFile()]) });
+
+test.describe("плюс і перетягування: окремий екран і контур", () => {
+  test("плюс у меню відкриває екран /add з «Вибрати файл», без вікна", async ({ page }) => {
     await openBoard(page);
     await plus(page);
-    await expect(zone(page).getByRole("button", { name: "Вибрати файл" })).toBeVisible();
-    await expect(edge(page)).toBeVisible();
+    await expect(page).toHaveURL(/\/add$/);
+    await expect(addScreen(page).getByRole("heading", { name: "Додати роздачу" })).toBeVisible();
+    await expect(addScreen(page).getByRole("button", { name: "Вибрати файл" })).toBeFocused();
+    await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
-  test("файл над сторінкою показує те саме вікно й контур, а коли файл пішов — вони зникають", async ({ page }) => {
+  test("файл над сторінкою показує накладку й контур, а коли файл пішов — вони зникають", async ({ page }) => {
     await openBoard(page);
     await expect(edge(page)).toHaveCount(0);
     const dataTransfer = await filesTransfer(page, [torrentFile()]);
@@ -46,7 +53,7 @@ test.describe("плюс і перетягування: скляне вікно �
     await expect(edge(page)).toHaveCount(0);
   });
 
-  test("перетягування тексту, а не файлу, вікна не відкриває", async ({ page }) => {
+  test("перетягування тексту, а не файлу, накладки не відкриває", async ({ page }) => {
     await openBoard(page);
     const text = await page.evaluateHandle(() => {
       const transfer = new DataTransfer();
@@ -56,14 +63,14 @@ test.describe("плюс і перетягування: скляне вікно �
     await page.locator("body").dispatchEvent("dragenter", { dataTransfer: text });
     await rendered(page);
     await expect(zone(page)).toHaveCount(0);
-    await page.locator("body").dispatchEvent("dragenter", { dataTransfer: await filesTransfer(page, [torrentFile()]) });
+    await dragOver(page);
     await expect(zone(page)).toBeVisible();
   });
 
   test("контур рухається", async ({ page }) => {
     await stopClock(page);
     await openBoard(page);
-    await plus(page);
+    await dragOver(page);
     await expect(edge(page)).toBeVisible();
     const before = await contour(page);
     expect(before).toBeTruthy();
@@ -75,7 +82,7 @@ test.describe("плюс і перетягування: скляне вікно �
     await page.emulateMedia({ reducedMotion: "reduce" });
     await stopClock(page);
     await openBoard(page);
-    await plus(page);
+    await dragOver(page);
     await expect(edge(page)).toBeVisible();
     const before = await contour(page);
     expect(before).toBeTruthy();
@@ -83,10 +90,10 @@ test.describe("плюс і перетягування: скляне вікно �
     expect(await contour(page)).toBe(before);
   });
 
-  test("Escape закриває вікно файлу, нічого не надсилаючи", async ({ page }) => {
+  test("Escape під час перетягування прибирає накладку, нічого не надсилаючи", async ({ page }) => {
     const calls = await spyFetch(page);
     await openBoard(page);
-    await plus(page);
+    await dragOver(page);
     await expect(zone(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(zone(page)).toHaveCount(0);
@@ -94,13 +101,13 @@ test.describe("плюс і перетягування: скляне вікно �
   });
 });
 
-test.describe("файл у вікні: назва, розмір, файли, твір", () => {
+test.describe("файл на екрані: назва, розмір, файли, твір", () => {
   test("файл, скинутий будь-де на сторінці, іде на сервер і відкриває вікно з даними", async ({ page }) => {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     expect(uploads(await calls()).map((call) => call.file)).toEqual([torrentFile()]);
     await expect(dialog.getByText("Inception.2010.2160p.UHD.BluRay", { exact: true })).toBeVisible();
     await expect(dialog.getByText(/26 ГБ/)).toBeVisible();
@@ -109,9 +116,10 @@ test.describe("файл у вікні: назва, розмір, файли, т�
     await expect(dialog.getByText("Inception.2010.uk.srt")).toBeAttached();
     await expect(dialog.getByText("Початок (2010)", { exact: true })).toBeVisible();
     await expect(zone(page)).toHaveCount(0);
+    await expect(page).toHaveURL(/\/add$/);
   });
 
-  test("файл, вибраний кнопкою «Вибрати файл», відкриває те саме вікно", async ({ page }) => {
+  test("файл, вибраний кнопкою «Вибрати файл», відкриває той самий екран", async ({ page }) => {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     await openBoard(page);
@@ -119,10 +127,8 @@ test.describe("файл у вікні: назва, розмір, файли, т�
     const chooser = page.waitForEvent("filechooser");
     await page.getByRole("button", { name: "Вибрати файл" }).click();
     await chooser;
-    await page
-      .getByLabel("Файл .torrent", { exact: true })
-      .setInputFiles({ name: "Інший.torrent", mimeType: "application/x-bittorrent", buffer: Buffer.alloc(4096) });
-    const dialog = await torrentWindow(page);
+    await pickFile(page, torrentFile("Інший.torrent"));
+    const dialog = await readFile(page);
     expect(uploads(await calls()).map((call) => call.file)).toEqual([torrentFile("Інший.torrent")]);
     await expect(dialog.getByText("Початок (2010)", { exact: true })).toBeVisible();
   });
@@ -132,7 +138,7 @@ test.describe("файл у вікні: назва, розмір, файли, т�
     const calls = await spyFetch(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile("Перший.torrent"), torrentFile("Другий.torrent"), torrentFile("Третій.torrent"));
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     await expect(dialog.getByText("Взято лише перший файл, ще 2 пропущено")).toBeVisible();
     expect(uploads(await calls()).map((call) => call.file)).toEqual([torrentFile("Перший.torrent")]);
   });
@@ -141,7 +147,7 @@ test.describe("файл у вікні: назва, розмір, файли, т�
     await mockTorrent(page, {});
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     await expect(dialog.getByText(/пропущено/)).toHaveCount(0);
   });
 
@@ -165,71 +171,74 @@ test.describe("вибір: «Стрімити», «Скачати», «Вирі�
     await mockTorrent(page, { stage: "connecting" });
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     for (const name of BUTTONS) {
       await expect(dialog.getByRole("button", { name })).toBeEnabled();
     }
   });
 
-  test("«Стрімити» шле stream і каже, що додається", async ({ page }) => {
+  test("«Стрімити» шле stream і веде на головну з доданим тайтлом", async ({ page }) => {
     const change = await mockTorrent(page, {});
     const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ stage: "chosen", choice: "stream" }) }));
     const calls = await spyFetch(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
+    await mockWall(page, [item(1, { title: "Початок", year: 2010 })]);
     await dialog.getByRole("button", { name: "Стрімити" }).click();
-    await expect(page.getByText("Стрім додається")).toBeVisible();
+    await expect(page).toHaveURL(/\/$/);
+    await expect(page.getByRole("list", { name: "Тайтли" }).getByRole("link")).toHaveCount(1);
+    await expect(page.getByRole("status").filter({ hasText: "Додано" })).toHaveText("Додано: Початок (2010) — стрім");
     expect(bodies(sent)).toEqual([{ action: "stream" }]);
     expect((await calls()).filter((call) => call.path === CHOICE)).toMatchObject([{ method: "POST", search: "" }]);
-    await expect(dialog.getByRole("button", { name: "Стрімити" })).toBeDisabled();
   });
 
-  test("«Скачати» шле download", async ({ page }) => {
+  test("«Скачати» шле download і теж веде на головну", async ({ page }) => {
     const change = await mockTorrent(page, {});
     const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ stage: "chosen", choice: "download" }) }));
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
+    await mockWall(page, [item(1, { title: "Початок", year: 2010 })]);
     await dialog.getByRole("button", { name: "Скачати" }).click();
-    await expect(page.getByText("Скачування додається")).toBeVisible();
+    await expect(page.getByRole("status").filter({ hasText: "Додано" })).toHaveText("Додано: Початок (2010) — скачування");
     expect(bodies(sent)).toEqual([{ action: "download" }]);
   });
 
-  test("«Виріши за мене» шле auto, кнопка стає «Додамо після заміру», вікно лишається", async ({ page }) => {
+  test("«Виріши за мене» шле auto, кнопка стає «Додамо після заміру», екран лишається", async ({ page }) => {
     const change = await mockTorrent(page, {});
     const sent = await mockSend(page, "POST", CHOICE, () => ({ json: change({ auto: true }) }));
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     await dialog.getByRole("button", { name: "Виріши за мене" }).click();
     await expect(page.getByRole("button", { name: "Додамо після заміру" })).toBeDisabled();
     expect(bodies(sent)).toEqual([{ action: "auto" }]);
     await expect(dialog).toBeVisible();
   });
 
-  test("вікно закрито без вибору — нічого не додано", async ({ page }) => {
+  test("вихід з екрана без вибору — нічого не додано", async ({ page }) => {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
-    await dialog.getByRole("button", { name: "Закрити" }).click();
+    const dialog = await readFile(page);
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
     await expect(dialog).toHaveCount(0);
     expect((await calls()).filter((call) => call.method !== "GET" && call.path !== "/torrent-files")).toEqual([]);
   });
 
-  test("після закриття стан більше не опитується", async ({ page }) => {
+  test("після виходу з екрана стан більше не опитується", async ({ page }) => {
     await mockTorrent(page, {});
     await stopClock(page);
     const calls = await spyFetch(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     await rendered(page);
     await page.clock.runFor(POLL_MS);
     expect(polls(await calls())).toHaveLength(1);
-    await dialog.getByRole("button", { name: "Закрити" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
     await expect(dialog).toHaveCount(0);
     await page.clock.runFor(10_000);
     expect(polls(await calls())).toHaveLength(1);
@@ -242,7 +251,7 @@ test.describe("замір: три етапи", () => {
     await stopClock(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     const step = (label: string) => dialog.getByText(label, { exact: true });
     for (const label of ["Підключаємося до роздачі…", "Міряємо швидкість…", "Читаємо відео…"]) {
       await expect(step(label)).toBeAttached();
@@ -272,7 +281,7 @@ test.describe("замір: три етапи", () => {
     const calls = await spyFetch(page);
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    await torrentWindow(page);
+    await readFile(page);
     await rendered(page);
     await page.clock.runFor(POLL_MS);
     await expect(page.getByText("Радимо стрімити")).toBeVisible();
@@ -291,7 +300,7 @@ test.describe("«Інший твір»: пошук за назвою і вибі
   async function openSearchByTitle(page: Page) {
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    const dialog = await torrentWindow(page);
+    const dialog = await readFile(page);
     await dialog.getByRole("button", { name: "Інший твір" }).click();
     return { dialog, field: dialog.getByRole("textbox", { name: "Назва твору" }) };
   }
@@ -352,7 +361,7 @@ test.describe("постер твору у вікні", () => {
   async function opened(page: Page) {
     await openBoard(page);
     await dropOnPage(page, torrentFile());
-    return torrentWindow(page);
+    return readFile(page);
   }
 
   test("твір визначено — у вікні постер, назва й рік", async ({ page }) => {
