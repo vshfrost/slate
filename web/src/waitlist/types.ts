@@ -33,12 +33,3 @@ export type WaitOffer = { n: number; quality: string; method: "stream" | "downlo
 
 // `GET /board/waitlist`: усі записи й мови налаштувань у їхньому порядку (з них вибирають мови умов).
 export type WaitList = { items: WaitItem[]; languages: string[] };
-
-export type WaitWork = { tmdb_id: number; kind: "movie" | "tv"; title: string; year: number | null; poster: string | null };
-
-export type Proposal =
-  | { status: "confirm"; work: WaitWork; season: number | null }
-  | { status: "choose"; options: WaitWork[] }
-  | { status: "unknown" | "catalog_down"; message: string };
-
-export type AddResult = { status: "added" | "already" | "catalog_down"; message: string | null };

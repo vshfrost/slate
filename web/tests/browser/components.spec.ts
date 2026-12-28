@@ -47,9 +47,12 @@ test.describe("кнопка", () => {
 
 test.describe("поле", () => {
   test("підпис пов'язаний з полем: клік по підпису ставить у нього курсор", async ({ page }) => {
-    await openWaitlist(page, []);
-    await page.getByText("Назва", { exact: true }).click();
-    const field = page.getByRole("textbox", { name: "Назва" });
+    await openBoard(page);
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
+    const field = page.getByRole("textbox", { name: "Що шукати" });
+    await field.blur();
+    await expect(field).not.toBeFocused();
+    await page.getByText("Що шукати", { exact: true }).click();
     await expect(field).toBeFocused();
     await page.keyboard.type("Початок");
     await expect(field).toHaveValue("Початок");

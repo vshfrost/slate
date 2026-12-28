@@ -1,5 +1,5 @@
 import { call, failure } from "../search/api";
-import type { AddResult, Proposal, WaitConditions, WaitItem, WaitList, WaitWork } from "./types";
+import type { WaitConditions, WaitItem, WaitList } from "./types";
 
 const base = "/board/waitlist";
 const entry = (id: string) => `${base}/${encodeURIComponent(id)}`;
@@ -26,14 +26,6 @@ export type ConditionsRequest = WaitConditions & { version: number; season?: num
 
 // Нові умови (і сезон) запису, який людина бачила у `version`; чужа правка раніше — 409 `stale_version`.
 export const saveConditions = (id: string, body: ConditionsRequest): Promise<WaitItem> => call("PUT", `${entry(id)}/conditions`, body);
-
-export function loadProposal(query: string): Promise<Proposal> {
-  return call("GET", `${base}/proposal?query=${encodeURIComponent(query)}`);
-}
-
-export function addWork(query: string, work: WaitWork): Promise<AddResult> {
-  return call("POST", base, { query, tmdb_id: work.tmdb_id, kind: work.kind });
-}
 
 // Дії без тіла відповіді (204): помилка — тіло slate з `errors.py`.
 async function send(method: string, path: string, body?: unknown): Promise<void> {
