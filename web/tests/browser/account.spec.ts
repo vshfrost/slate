@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { fact, mockAccount, openCabinet, STATUSES, withStatus } from "./support/account";
+import { mockAccount, openCabinet, STATUSES, withStatus } from "./support/account";
 import { expect, test } from "./support/test";
 
 // Огляд кабінету й збої сервісів. Розділи налаштувань — settings-sections.spec.ts, збереження — settings-save.spec.ts,
@@ -12,6 +12,11 @@ const SERVICES = ["Jellyfin", "TorrServer", "Prowlarr", "qBittorrent"];
 
 const main = (page: Page) => page.getByRole("main");
 const tile = (page: Page, name: string) => main(page).getByRole("region", { name, exact: true });
+
+// Наступна перевірка — клавіша: підпис, час великими цифрами й дата.
+const check = (page: Page, name: string) => main(page).getByRole("region", { name: "Наступні перевірки", exact: true }).getByRole("button", { name: new RegExp(name) });
+const checkTime = (page: Page, name: string) => check(page, name).locator("time");
+const checkDate = (page: Page, name: string) => check(page, name).locator("small");
 
 async function open(page: Page, patch: Partial<Account> = {}): Promise<void> {
   await openCabinet(page, { patch });
@@ -34,15 +39,15 @@ test("огляд: вільне місце на диску, ліміт, зайн�
   const disk = main(page).getByRole("region", { name: "Місце", exact: true });
   await expect(disk.getByText("Вільно на диску 500 ГБ", { exact: true })).toBeVisible();
   await expect(disk.getByText("Ліміт 70 ГБ", { exact: true })).toBeVisible();
-  await expect(disk.getByText("Зайнято 20 ГБ з 70 ГБ", { exact: true })).toBeVisible();
-  await expect(disk.getByText("Можна скачати ще 50 ГБ", { exact: true })).toBeVisible();
+  await expect(disk.getByText("Використано 20 ГБ", { exact: true })).toBeVisible();
+  await expect(disk.getByRole("button", { name: /Можна скачати ще 50 ГБ/ })).toBeVisible();
   await expect(disk.getByRole("progressbar", { name: "Місце, зайняте slate" })).toHaveAttribute("aria-valuenow", "29");
 });
 
 test("огляд: дробові гігабайти пишуться з комою, невідоме вільне місце так і названо", async ({ page }) => {
   await open(page, { disk: { used_bytes: 12.5 * GB, limit_bytes: 70 * GB, free_bytes: null, available_bytes: 57.5 * GB } });
-  await expect(main(page).getByText("Зайнято 12,5 ГБ з 70 ГБ", { exact: true })).toBeVisible();
-  await expect(main(page).getByText("Можна скачати ще 57,5 ГБ", { exact: true })).toBeVisible();
+  await expect(main(page).getByText("Використано 12,5 ГБ", { exact: true })).toBeVisible();
+  await expect(main(page).getByRole("button", { name: /Можна скачати ще 57,5 ГБ/ })).toBeVisible();
   await expect(main(page).getByText("Вільне місце невідоме", { exact: true })).toBeVisible();
 });
 
@@ -50,14 +55,18 @@ test("огляд: наступні перевірки листа й серій �
   await open(page);
   const checks = main(page).getByRole("region", { name: "Наступні перевірки", exact: true });
   await expect(checks).toBeVisible();
-  await expect(fact(page, "Лист очікування")).toHaveText("29.03 о 09:00");
-  await expect(fact(page, "Нові серії")).toHaveText("29.03 о 21:15");
+  await expect(checkTime(page, "Лист очікування")).toHaveText("09:00");
+  await expect(checkDate(page, "Лист очікування")).toHaveText("29.03");
+  await expect(checkTime(page, "Нові серії")).toHaveText("21:15");
+  await expect(checkDate(page, "Нові серії")).toHaveText("29.03");
 });
 
 test("огляд: час перевірки береться з відповіді як є, без зсуву на пояс браузера", async ({ page }) => {
   await open(page, { next_checks: { waitlist: "2026-12-31T23:30:00-05:00", series: "2027-01-01T00:05:00+09:00" } });
-  await expect(fact(page, "Лист очікування")).toHaveText("31.12 о 23:30");
-  await expect(fact(page, "Нові серії")).toHaveText("01.01 о 00:05");
+  await expect(checkTime(page, "Лист очікування")).toHaveText("23:30");
+  await expect(checkDate(page, "Лист очікування")).toHaveText("31.12");
+  await expect(checkTime(page, "Нові серії")).toHaveText("00:05");
+  await expect(checkDate(page, "Нові серії")).toHaveText("01.01");
 });
 
 test("сервіс не відповідає → причина в його блоці, решта кабінету працює", async ({ page }) => {

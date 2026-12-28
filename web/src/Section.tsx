@@ -13,8 +13,8 @@ type Render = (data: unknown) => ReactNode;
 export function Section({ title, path, render }: { title: string; path: string; render?: Render }) {
   const [attempt, setAttempt] = useState(0);
   return (
-    <section aria-labelledby="section-title" className="page-top px-8 pb-8">
-      <h1 id="section-title" className="font-heading text-3xl">
+    <section aria-labelledby="section-title" className="page-top pb-8 section-gutter">
+      <h1 id="section-title" className="font-heading section-title">
         {title}
       </h1>
       {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}

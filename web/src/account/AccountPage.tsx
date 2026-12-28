@@ -11,8 +11,10 @@ import type { Account } from "./types";
 export function AccountPage({ account: first }: { account: Account }) {
   const [account, setAccount] = useState(first);
   // Лист очікування відкриває кабінет одразу на розділі налаштувань («Розклад»).
-  const opened = (useLocation().state as { settings?: Section } | null)?.settings;
-  const [settings, setSettings] = useState(opened !== undefined);
+  const fromState = (useLocation().state as { settings?: Section } | null)?.settings;
+  const [settings, setSettings] = useState(fromState !== undefined);
+  // Розділ, який відкрито з огляду (місце → «Завантаження», час → «Розклад»); шестерня відкриває налаштування з початку.
+  const [opened, setOpened] = useState(fromState);
   // Після збереження огляд (ліміт, наступні перевірки) перечитується: його числа залежать від налаштувань.
   const [stale, setStale] = useState(false);
 
@@ -33,9 +35,9 @@ export function AccountPage({ account: first }: { account: Account }) {
     return <SettingsView account={account} section={opened} close={() => { setSettings(false); }} saved={() => { setStale(true); }} />;
   }
   return (
-    <div className="grid gap-6">
-      <Gear settings={false} onClick={() => { setSettings(true); }} />
-      <Overview account={account} />
-    </div>
+    <>
+      <Gear settings={false} onClick={() => { setOpened(undefined); setSettings(true); }} />
+      <Overview account={account} open={(section) => { setOpened(section); setSettings(true); }} />
+    </>
   );
 }
