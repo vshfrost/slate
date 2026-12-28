@@ -61,10 +61,13 @@ class FakeJellyfinSearch:
             found = [
                 w
                 for w in self.works
-                if w.kind == kind and wanted in w.names[language].casefold()
+                if w.kind == kind and self._matches(w, wanted, language)
             ]
         answer = [self._result(work, language) for work in found]
         return io.BytesIO(json.dumps(answer).encode("utf-8"))
+
+    def _matches(self, work: Work, wanted: str, language: str) -> bool:
+        return wanted in work.names[language].casefold()
 
     @staticmethod
     def _result(work: Work, language: str) -> dict[str, Any]:

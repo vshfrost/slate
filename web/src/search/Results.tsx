@@ -78,15 +78,18 @@ export function Results({ view, labelId }: { view: SearchView; labelId: string }
       {view.message !== null && <p role="status" className="text-muted">{view.message}</p>}
       {view.notes.map((note) => <p key={note} className="text-muted">{note}</p>)}
       {view.groups.map((group) => (
-        <section key={group.heading} className="grid gap-2">
-          <h2 className="text-lg">{group.heading}</h2>
-          <ul className="grid gap-2">{group.rows.map(item)}</ul>
+        <section key={group.heading}>
+          <h2 className="sheet-lang">{`${group.heading} · ${String(group.rows.length)}`}</h2>
+          <ul className="rel-list">{group.rows.map(item)}</ul>
           {group.space_line != null && <p className="text-muted">{group.space_line}</p>}
         </section>
       ))}
-      {best !== null && !bestInGroups && <ul className="grid gap-2">{item(best)}</ul>}
+      {best !== null && !bestInGroups && <ul className="rel-list">{item(best)}</ul>}
       {empty && view.status === "ready" && retry}
-      <div><Button onClick={() => { setWaiting(true); }}>Додати до листа очікування</Button></div>
+      <div className="rel-wait">
+        <strong>Чекаєш на іншу версію?</strong>
+        <Button onClick={() => { setWaiting(true); }}>Додати до листа очікування</Button>
+      </div>
       {waiting && <Wait searchId={view.id} onClose={() => { setWaiting(false); }} />}
     </>
   );

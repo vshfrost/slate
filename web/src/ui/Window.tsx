@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 
 import { CloseKey } from "./CloseKey";
 
@@ -21,12 +21,10 @@ export function Window({ title, onClose, wide = false, side = false, closeLabel 
     close.current = onClose;
   });
 
-  useEffect(() => {
+  // useLayoutEffect: слухач уже є, коли вікно з'являється, і Escape одразу після нього не губиться.
+  useLayoutEffect(() => {
     const id = Symbol("window");
     stack.push(id);
-    const initial = body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>(FOCUSABLE) ?? dialog.current?.querySelector<HTMLElement>(FOCUSABLE);
-    initial?.focus();
-
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape" && stack[stack.length - 1] === id) {
         event.stopPropagation();
@@ -37,6 +35,13 @@ export function Window({ title, onClose, wide = false, side = false, closeLabel 
     return () => {
       document.removeEventListener("keydown", onKey);
       stack.splice(stack.indexOf(id), 1);
+    };
+  }, []);
+
+  useEffect(() => {
+    const initial = body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>(FOCUSABLE) ?? dialog.current?.querySelector<HTMLElement>(FOCUSABLE);
+    initial?.focus();
+    return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
   }, [opener]);

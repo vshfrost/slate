@@ -306,6 +306,23 @@ test.describe("клавіатура й назви", () => {
     await expect(poster).toBeFocused();
   });
 
+  test("Escape, натиснута щойно вікно з'явилося, закриває його", async ({ page }) => {
+    // Escape з самої сторінки тієї миті, коли вікно потрапило в DOM: натискання ззовні так точно не влучить.
+    await page.addInitScript(() => {
+      const appeared = new MutationObserver(() => {
+        if (document.querySelector('[role="dialog"]') === null) return;
+        appeared.disconnect();
+        document.body.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        Object.assign(window, { escapeSent: true });
+      });
+      appeared.observe(document, { childList: true, subtree: true });
+    });
+    await openWaitlist(page, [entry()]);
+    await page.getByRole("list", { name: "Постери" }).getByRole("button", { name: "Початок" }).click();
+    await page.waitForFunction(() => "escapeSent" in window);
+    await expect(page.getByRole("dialog")).toHaveCount(0);
+  });
+
   test("конструктор: кожна дія досяжна Tab, фокус видно", async ({ page }) => {
     await openBuilder(page, [entry({ kind: "tv", season: 2, title: "Початок" })]);
     const seen: string[] = [];

@@ -15,6 +15,7 @@ from application.ports.viewing import (
     PlayedVersion,
     SeasonProgress,
     UnfinishedDownload,
+    UnhashedView,
     UnlinkedView,
     Version,
     View,
@@ -88,6 +89,33 @@ class SqlAlchemyViewingRepository:
                     for column, value in known
                 }
             )
+        )
+
+    async def unhashed_streams(self) -> list[UnhashedView]:
+        rows = await self._session.scalars(
+            select(ViewRow)
+            .where(ViewRow.info_hash == "", ViewRow.downloaded.is_(False))
+            .order_by(ViewRow.watched_at.desc(), ViewRow.id)
+        )
+        return [
+            UnhashedView(
+                id=view.id,
+                title=view.title,
+                original_title=view.original_title,
+                release_size=view.release_size,
+                series=view.series,
+                work_id=view.work_id,
+            )
+            for view in rows
+        ]
+
+    async def bind_stream(
+        self, view_id: UUID, info_hash: str, *, series: bool, season: int | None
+    ) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(ViewRow.id == view_id)
+            .values(info_hash=info_hash, series=series, season=season)
         )
 
     async def journal(self, *, limit: int, offset: int) -> list[JournalEntry]:

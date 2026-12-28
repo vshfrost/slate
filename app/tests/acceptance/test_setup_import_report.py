@@ -92,6 +92,11 @@ def edited(folder: Path, name: str, old: str, new: str) -> None:
     path.write_text(content.replace(old, new), encoding="utf-8")
 
 
+@given("у теці файл відповідностей:")
+def mapping_file(folder: Path, docstring: str) -> None:
+    (folder / "work_map.json").write_text(docstring, encoding="utf-8")
+
+
 def run_step(session: Session) -> None:
     steps = build_steps(
         FakeNetwork([]),
@@ -152,3 +157,21 @@ def counts(
             return tuple(result.one())
 
     assert portal.call(fetch) == (views, series, waiting, samples)
+
+
+@then(parsers.parse('запис історії "{title}" належить твору з id {tmdb:d}'))
+def view_has_work(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, tmdb: int
+) -> None:
+    async def fetch() -> list[int | None]:
+        async with engine.connect() as conn:
+            found = await conn.execute(
+                text(
+                    "SELECT w.tmdb_id FROM views v "
+                    "LEFT JOIN works w ON w.id = v.work_id WHERE v.title = :title"
+                ),
+                {"title": title},
+            )
+            return [row.tmdb_id for row in found]
+
+    assert portal.call(fetch) == [tmdb]

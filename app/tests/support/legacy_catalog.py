@@ -30,17 +30,25 @@ class LegacyJellyfin(FakeJellyfinSearch):
         year: int,
         ua: str,
         poster: str = "",
+        ru: str = "",
     ) -> None:
         assert kind in ("movie", "tv")
+        names = {"uk": ua, "en": title}
+        if ru:
+            names["ru"] = ru
         self.works.append(
             Work(
                 kind="movie" if kind == "movie" else "tv",
                 tmdb_id=tmdb_id,
-                names={"uk": ua, "en": title},
+                names=names,
                 year=year,
                 poster=poster,
             )
         )
+
+    def _matches(self, work: Work, wanted: str, language: str) -> bool:
+        """TMDB шукає за назвою будь-якою мовою, не лише мовою відповіді."""
+        return any(wanted in name.casefold() for name in work.names.values())
 
     def install(self, monkeypatch: pytest.MonkeyPatch) -> None:
         """Підмінює мережу й задає оточення, з якого імпорт сам збирає каталог."""

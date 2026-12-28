@@ -75,6 +75,8 @@ test.describe("картка: розкладка", () => {
 test.describe("картка: клавіатура", () => {
   test("усі дії досяжні Tab-ом по порядку, і в кожної видно фокус", async ({ page }) => {
     await openTitle(page, cardOf({ releases: [full({ streaming: true })] }));
+    // Поки `/play` без відповіді, «Відтворити» — неактивна кнопка, і Tab її минає.
+    await expect(page.getByRole("link", { name: "Відтворити" })).toBeVisible();
     const seen: { name: string; outline: string }[] = [];
     for (let i = 0; i < 16; i += 1) {
       await page.keyboard.press("Tab");

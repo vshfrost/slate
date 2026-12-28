@@ -1,4 +1,4 @@
-"""Читання файлів стану torrserver-agent: `watched.md` і три JSON-списки.
+"""Читання файлів стану torrserver-agent (`watched.md` і три JSON-списки) та файлу відповідностей.
 
 Будь-яке відхилення від формату — `LegacyDataError` з файлом і місцем: мовчки нічого не пропускаємо.
 """
@@ -7,13 +7,16 @@ import json
 import math
 import re
 from collections.abc import Callable
+from dataclasses import replace
 from datetime import date, datetime
 from pathlib import Path
-from typing import Any
+from typing import Any, Literal
 
 from application.ports.legacy import (
+    WORK_MAP,
     LegacyData,
     LegacyDataError,
+    LegacyMapping,
     LegacySample,
     LegacySeries,
     LegacyView,
@@ -30,6 +33,7 @@ SPEED = "speed_log.json"
 _COLUMNS = 10
 _EMPTY = "—"
 _DOWNLOADED = "⬇️ скачано"
+_MAP_FIELDS = {"title", "year", "date", "type", "tmdb", "skip"}
 _HASH_MAX = 64
 # Інший запис — невідомо; обмеження довжини не дає числу вийти за межі колонки бази.
 _SIZE = re.compile(r"([0-9]{1,6}(?:\.[0-9]+)?) GB")
@@ -51,12 +55,12 @@ def read_folder(folder: Path) -> LegacyData:
     try:
         texts = {
             name: (folder / name).read_text(encoding="utf-8")
-            for name in names
+            for name in (*names, WORK_MAP)
             if (folder / name).exists()
         }
     except (OSError, UnicodeDecodeError) as error:
         raise LegacyDataError(f"не вдалося прочитати файл: {error}") from None
-    if not texts:
+    if not any(name in texts for name in names):
         raise LegacyDataError(
             f"{folder}: нема жодного файла старого агента ({', '.join(names)})"
         )
@@ -65,6 +69,7 @@ def read_folder(folder: Path) -> LegacyData:
         series=_records(SERIES, texts, _series),
         waiting=_records(WAITLIST, texts, _wait),
         samples=_records(SPEED, texts, _sample),
+        mapping=_unique(_records(WORK_MAP, texts, _mapping)),
         missing=tuple(name for name in names if name not in texts),
     )
 
@@ -207,6 +212,48 @@ def _wait(entry: dict[str, Any]) -> LegacyWait:
         added=_day(entry["added"]),
         notified=None if notified is None else tuple(_int(n) for n in notified),
     )
+
+
+def _mapping(entry: dict[str, Any]) -> LegacyMapping:
+    if unknown := set(entry) - _MAP_FIELDS:
+        raise ValueError(f"невідоме поле: {', '.join(sorted(unknown))}")
+    title = _text(entry["title"]).strip()
+    if not title:
+        raise ValueError("title порожній")
+    year = entry.get("year", "")
+    skip = entry.get("skip", False)
+    if not isinstance(skip, bool):
+        raise TypeError("skip: очікувалося true чи false")
+    work: tuple[Literal["movie", "tv"], int] | None = None
+    if not skip:
+        kind = _text(entry["type"])
+        if kind not in ("movie", "tv"):
+            raise ValueError(f"type: {kind}")
+        tmdb_id = _int(entry["tmdb"])
+        if tmdb_id <= 0:
+            raise ValueError("tmdb")
+        work = ("movie" if kind == "movie" else "tv", tmdb_id)
+    elif "type" in entry or "tmdb" in entry:
+        raise ValueError("skip не поєднується з type і tmdb")
+    return LegacyMapping(
+        number=0,  # номер дає `_unique`
+        title=title,
+        year=year if isinstance(year, str) else str(_int(year)),
+        day=_optional_day(entry.get("date")),
+        work=work,
+    )
+
+
+def _unique(entries: tuple[LegacyMapping, ...]) -> tuple[LegacyMapping, ...]:
+    """Нумерує записи; два на ті самі назву, рік і дату — помилка."""
+    seen: dict[tuple[str, str, date | None], int] = {}
+    found = []
+    for number, entry in enumerate(entries, 1):
+        first = seen.setdefault((entry.title, entry.year, entry.day), number)
+        if first != number:
+            raise LegacyDataError(f"{WORK_MAP}: запис {number} повторює запис {first}")
+        found.append(replace(entry, number=number))
+    return tuple(found)
 
 
 def _sample(entry: dict[str, Any]) -> LegacySample:
