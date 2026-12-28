@@ -32,6 +32,7 @@ from tests.support.torrents import FakeDownloads, FakeStreamer
 scenarios(
     "features/legacy_streams.feature",
     "features/legacy_streams_series.feature",
+    "features/legacy_streams_failures.feature",
 )
 
 STREAM_BASE = "http://tv.test:8090"
@@ -91,6 +92,12 @@ def library(tmp_path: Path) -> Path:
 @pytest.fixture
 def posters() -> FakePosters:
     return FakePosters()
+
+
+@pytest.fixture(autouse=True)
+def _no_long_waits(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Мертва роздача в тесті чекається частки секунди, а не хвилину."""
+    monkeypatch.setattr("application.legacy.streams.REVIVE_SECONDS", 0.05)
 
 
 @pytest.fixture(autouse=True)
@@ -487,3 +494,49 @@ def watches_count(portal: BlockingPortal, engine: AsyncEngine, count: int) -> No
 @then("у бібліотеці нема .strm")
 def no_strm(library: Path) -> None:
     assert list(library.rglob("*.strm")) == []
+
+
+# --- Збої й повтор (features/legacy_streams_failures.feature) ---
+
+
+@given(parsers.parse('TorrServer не віддає файлів торента "{alias}"'))
+def dead(torrserver: LegacyTorrServer, alias: str) -> None:
+    torrserver.dead.add(hash_of(alias))
+
+
+@given("TorrServer не відповідає")
+def down(torrserver: LegacyTorrServer) -> None:
+    torrserver.down = True
+
+
+@given("TorrServer перестає відповідати після першого списку файлів")
+def dies(torrserver: LegacyTorrServer) -> None:
+    torrserver.dies_after_files = 1
+
+
+@when("TorrServer знову відповідає")
+def up(torrserver: LegacyTorrServer) -> None:
+    torrserver.down = False
+    torrserver.dies_after_files = None
+
+
+@given("теки .strm на диску нема")
+def library_gone(library: Path) -> None:
+    library.rmdir()
+
+
+@given(".strm фільму прибрали в slate")
+def strm_removed(library: Path) -> None:
+    for path in library.rglob("*.strm"):
+        path.unlink()
+
+
+@given("Jellyfin не перечитує бібліотеки")
+def refresh_fails(torrserver: LegacyTorrServer) -> None:
+    torrserver.refresh_fails = True
+
+
+@then(parsers.parse('перенесення не вдалося з повідомленням "{message}"'))
+def failed(outcome: Outcome, message: str) -> None:
+    assert outcome.code == 1, outcome.out
+    assert message in outcome.err
