@@ -137,6 +137,7 @@ test("огляд читає налаштування лише тоді, коли
 test("порядок плиток не залежить від порядку у відповіді: плитки йдуть у порядку Jellyfin, TorrServer, Prowlarr, qBittorrent", async ({ page }) => {
   await mockAccount(page, { statuses: [...STATUSES].reverse() });
   await page.goto("/account");
+  await expect(tile(page, "Jellyfin")).toBeVisible();
   const names = await main(page).getByRole("region", { name: /^(Jellyfin|TorrServer|Prowlarr|qBittorrent)$/ }).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
   expect(names).toEqual(SERVICES);
 });

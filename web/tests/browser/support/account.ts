@@ -194,6 +194,7 @@ export const sectionIndex = (page: Page): Locator => page.getByRole("navigation"
 // Шестерня → налаштування (якщо вони ще закриті), далі розділ з індексу.
 export async function openSettings(page: Page, section = "Пошук"): Promise<Locator> {
   const gear = page.getByRole("button", { name: "Налаштування", exact: true });
+  await expect(gear.or(sectionIndex(page))).toBeVisible();
   if ((await gear.count()) > 0) await gear.click();
   await expect(sectionIndex(page)).toBeVisible();
   await sectionIndex(page).getByRole("button", { name: section, exact: true }).click();
