@@ -8,7 +8,7 @@ from typing import Annotated, Any, Literal
 from uuid import UUID
 
 from fastapi import APIRouter, FastAPI, Query, Response
-from pydantic import BaseModel, StrictInt, StrictStr
+from pydantic import BaseModel, StrictBool, StrictInt, StrictStr
 
 from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
@@ -43,6 +43,16 @@ class AddBody(BaseModel):
 
 class RowBody(BaseModel):
     action: Literal["stream", "download"]
+
+
+class ConditionsBody(BaseModel):
+    version: StrictInt  # версія запису, яку бачила людина
+    resolutions: list[StrictStr]
+    ranges: list[StrictStr]
+    sources: list[StrictStr]
+    languages: list[StrictStr]
+    auto_add: StrictBool
+    season: StrictInt | None = None  # лише серіал; не вказано — сезон не змінюється
 
 
 def _item(entry: WaitEntry) -> WaitItemBody:
@@ -102,6 +112,10 @@ def install_board_waitlist(
         user = await author.resolve()
         result = await desk.add(body.query, body.tmdb_id, body.kind, user.id)
         return {"status": result.status, "message": result.message or None}
+
+    @router.put("/{entry_id}/conditions", response_model=WaitItemBody)
+    async def conditions(entry_id: UUID, body: ConditionsBody) -> WaitItemBody:
+        raise NotImplementedError
 
     @router.delete("/{entry_id}", status_code=204)
     async def remove(entry_id: UUID) -> Response:

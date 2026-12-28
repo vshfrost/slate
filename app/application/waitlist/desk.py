@@ -12,6 +12,7 @@ from uuid import UUID
 from application.ports.media import CatalogUnavailable
 from application.ports.posters import Posters, PosterUnavailable
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
+from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from application.waitlist.add import AddToWaitlist, Proposal
 from application.waitlist.clicks import WaitClicks
@@ -20,6 +21,7 @@ from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.shared.errors import Conflict, InvalidValue, NotFound
+from domain.waitlist.conditions import Conditions
 
 MAX_QUERY = 200
 NO_QUERY = "Напиши назву"
@@ -43,12 +45,31 @@ class WaitDesk:
     clicks: WaitClicks
     listing: WaitList
     posters: Posters
+    settings: CurrentSettings | None = None
 
     async def items(self) -> list[WaitEntry]:
         """Лише те, чого ще чекаємо: найдавніші першими."""
         async with self.uow() as tx:
             entries = await tx.waitlist.all()
         return [entry for entry in entries if not entry.found]
+
+    async def languages(self) -> tuple[str, ...]:
+        """Мови з налаштувань у їхньому порядку: лише з них запис вибирає мови."""
+        raise NotImplementedError
+
+    async def change_conditions(
+        self,
+        entry_id: UUID,
+        *,
+        version: int,
+        wanted: Conditions,
+        season: int | None = None,
+    ) -> WaitEntry:
+        """Умови (і сезон серіалу, якщо вказано) запису, який людина бачила у `version`.
+
+        Хтось змінив запис раніше — `StaleVersion`, чужі зміни не перезаписано. Сезон, що вже є в листі, — `Conflict`.
+        """
+        raise NotImplementedError
 
     async def proposal(self, text: str) -> Proposal:
         return await self.waiting.propose_query(_query(text))

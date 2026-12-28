@@ -14,6 +14,7 @@ from application.ports.media import (
 from application.ports.messenger import Messenger
 from application.ports.searches import SearchRecord
 from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
+from application.settings.desk import CurrentSettings
 from application.waitlist import replies
 from domain.identity.access import Action
 from domain.identity.ids import UserId
@@ -39,6 +40,8 @@ class AddToWaitlist:
     messenger: Messenger
     clock: Clock
     ids: IdGenerator
+    # З них беруться початкові умови нового запису.
+    settings: CurrentSettings | None = None
 
     async def propose(self, record: SearchRecord) -> Proposal:
         """Нічого не додає: який твір запропонувати людині за запитом пошуку.

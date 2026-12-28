@@ -9,6 +9,7 @@ from uuid import UUID
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
+from domain.waitlist.conditions import Conditions
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -43,6 +44,10 @@ class WaitEntry:
     offer: Offer | None = None
     user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
     poster: str | None = None  # https-адреса постера TMDB; None — нема
+    # Умови очікування цього запису; `None` — ще не задано.
+    conditions: Conditions | None = None
+    # Лічильник правок умов і сезону: правка зі старою версією — конфлікт, чужі зміни не перезаписуються.
+    version: int = 0
 
     @property
     def name(self) -> str:

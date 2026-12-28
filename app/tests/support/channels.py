@@ -17,6 +17,7 @@ from application.ports.clock import Clock
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
+from application.settings.desk import FixedSettings
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.show import WaitList
@@ -157,6 +158,7 @@ def chat_handlers(
                 messenger=messenger,
                 clock=clock,
                 ids=ids,
+                settings=FixedSettings(),
             ),
         ),
         download_clicks=DownloadClicks(
