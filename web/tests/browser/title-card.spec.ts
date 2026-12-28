@@ -14,86 +14,58 @@ async function open(page: Page, card: TitleCard): Promise<void> {
 const row = (page: Page, label: string) => page.locator(`dt:text-is("${label}") + dd`);
 
 const exact = (page: Page, text: string) => page.getByText(text, { exact: true });
-const openHistory = (page: Page) => page.getByRole("tab", { name: "Історія" }).click();
-const historyRows = (page: Page) => page.getByRole("table").getByRole("row");
+const more = (page: Page) => page.locator("details", { has: page.getByText("Докладніше", { exact: true }) });
 
-test.describe("картка: шапка", () => {
-  test("назва, рік, якість, мови аудіо й стан", async ({ page }) => {
-    await open(page, cardOf({ available: true, downloading: 42, watched: true }));
+test.describe("картка: дані тайтла", () => {
+  test("тип, рік, жанр, тривалість, назва й опис", async ({ page }) => {
+    await openTitle(page, cardOf());
     await expect(page.getByRole("heading", { level: 1, name: "Дюна" })).toBeVisible();
+    await expect(exact(page, "Фільм")).toBeVisible();
     await expect(exact(page, "2021")).toBeVisible();
-    await expect(exact(page, "2160p")).toBeVisible();
-    await expect(exact(page, "UA, EN")).toBeVisible();
-    await expect(page.getByRole("img", { name: "Доступно" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Скачується, 42%" })).toBeVisible();
-    await expect(page.getByRole("img", { name: "Переглянуто" })).toBeVisible();
+    await expect(exact(page, "Science Fiction, Adventure")).toBeVisible();
+    await expect(exact(page, "2 год 35 хв")).toBeVisible();
+    await expect(exact(page, "Юний Пол Атрід їде на пустельну планету Арракіс.")).toBeVisible();
   });
 
-  test("якість і мови невідомі → «невідомо», рік невідомий теж", async ({ page }) => {
-    await open(page, cardOf({ year: null, releases: [bare()] }));
-    await expect(exact(page, "Якість: невідомо")).toBeVisible();
-    await expect(exact(page, "Мови аудіо: невідомо")).toBeVisible();
+  test("серіал → тип «Серіал», тривалості нема", async ({ page }) => {
+    await openTitle(page, cardOf({ kind: "tv", runtime_min: null, seasons: 3 }));
+    await expect(exact(page, "Серіал")).toBeVisible();
+    await expect(page.getByText(/Тривалість/)).toHaveCount(0);
+  });
+
+  test("тривалість: година без хвилин і менше години", async ({ page }) => {
+    await openTitle(page, cardOf({ runtime_min: 120 }));
+    await expect(exact(page, "2 год")).toBeVisible();
+  });
+
+  test("рік, жанр, тривалість і опис невідомі → «невідомо», а не порожнечу", async ({ page }) => {
+    await openTitle(page, cardOf({ year: null, genres: null, runtime_min: null, overview: null }));
     await expect(exact(page, "Рік: невідомо")).toBeVisible();
+    await expect(exact(page, "Жанр: невідомо")).toBeVisible();
+    await expect(exact(page, "Тривалість: невідомо")).toBeVisible();
+    await expect(exact(page, "Опису нема")).toBeVisible();
   });
 
-  test("постера нема → заглушка «Без постера»", async ({ page }) => {
-    await open(page, cardOf({ poster: null }));
-    await expect(page.getByRole("img", { name: "Без постера" })).toBeVisible();
+  test("«esc» видно на кнопці закриття, яка має назву", async ({ page }) => {
+    await openTitle(page, cardOf());
+    const close = page.getByRole("button", { name: "Закрити", exact: true });
+    await expect(close).toContainText("esc");
   });
 
-  test("недоступний TorrServer названо над даними", async ({ page }) => {
-    await open(page, cardOf({ unavailable: ["torrserver"] }));
-    await expect(page.getByText(/TorrServer не відповідає/)).toBeVisible();
-  });
 });
 
-test.describe("картка: перемикач роздач", () => {
-  const two = () =>
-    cardOf({
-      releases: [
-        full({ id: "n", name: "Рік S02", tracker: "Toloka", hash: "n2", quality: "2160p" }),
-        full({ id: "o", name: "Рік S01", tracker: "Rutracker", hash: "o1", quality: "1080p", seeders: 7 }),
-      ],
-    });
-  const releases = (page: Page) => page.getByRole("group", { name: "Роздача", exact: true });
-
-  test("одна роздача → перемикача нема", async ({ page }) => {
-    await open(page, cardOf());
-    await expect(row(page, "Трекер")).toHaveText("Toloka");
-    await expect(releases(page)).toHaveCount(0);
-  });
-
-  test("кілька роздач → перемикач з усіма, вибрана перша", async ({ page }) => {
-    await open(page, two());
-    const buttons = releases(page).getByRole("button");
-    await expect(buttons).toHaveText(["Рік S02", "Рік S01"]);
-    await expect(buttons.nth(0)).toHaveAttribute("aria-pressed", "true");
-    await expect(buttons.nth(1)).toHaveAttribute("aria-pressed", "false");
-  });
-
-  test("вибір іншої роздачі міняє дані файлу й якість у шапці", async ({ page }) => {
-    await open(page, two());
-    await expect(row(page, "Трекер")).toHaveText("Toloka");
-    await expect(exact(page, "2160p")).toBeVisible();
-    const second = releases(page).getByRole("button", { name: "Рік S01" });
-    await second.click();
-    await expect(row(page, "Трекер")).toHaveText("Rutracker");
-    await expect(row(page, "Роздають")).toHaveText("7");
-    await expect(exact(page, "1080p")).toBeVisible();
-    await expect(second).toHaveAttribute("aria-pressed", "true");
-  });
-});
-
-const ROWS = [
-  "Відео",
-  "HDR",
+// Рядки, що видно одразу, і рядки під «Докладніше».
+const MAIN = ["Якість", "Джерело й розмір", "Відео", "Динамічний діапазон", "Аудіодоріжки", "Субтитри", "Тривалість"];
+const DETAILS = [
+  "Відеокодек",
+  "Роздільність",
+  "Частота кадрів",
   "Бітрейт відео",
   "Аудіо",
-  "Субтитри",
-  "Тривалість",
-  "Розмір",
+  "Формат субтитрів",
   "Назва роздачі",
   "Трекер",
+  "Хеш",
   "Роздають",
   "Качають",
   "Порада",
@@ -106,33 +78,46 @@ const ROWS = [
 ];
 
 test.describe("картка: вкладка «Файл»", () => {
-  test("вкладки «Нотатка», «Файл» та «Історія»", async ({ page }) => {
+  test("головне одразу: якість, джерело й розмір, відео, діапазон, звук, субтитри, тривалість", async ({ page }) => {
     await open(page, cardOf());
-    await expect(page.getByRole("tab")).toHaveText(["Нотатка", "Файл", "Історія"]);
-    await expect(page.getByRole("tab", { name: "Файл" })).toHaveAttribute("aria-selected", "true");
-  });
-
-  test("відео, HDR, бітрейт, тривалість і розмір", async ({ page }) => {
-    await open(page, cardOf());
-    await expect(row(page, "Відео")).toHaveText("hevc · 3840×2160 · 23,976 к/с");
-    await expect(row(page, "HDR")).toHaveText("HDR10");
-    await expect(row(page, "Бітрейт відео")).toHaveText("45 Мбіт/с");
+    await expect(row(page, "Якість")).toHaveText("2160p");
+    await expect(row(page, "Джерело й розмір")).toHaveText("Toloka · 54 ГБ");
+    await expect(row(page, "Відео")).toHaveText("hevc · 3840×2160");
+    await expect(row(page, "Динамічний діапазон")).toHaveText("HDR10");
+    await expect(row(page, "Аудіодоріжки")).toHaveText("UA, EN, DE");
+    await expect(row(page, "Субтитри")).toHaveText("UA");
     await expect(row(page, "Тривалість")).toHaveText("2:35:00");
-    await expect(row(page, "Розмір")).toHaveText("54 ГБ");
+    for (const label of MAIN) await expect(row(page, label), label).toBeVisible();
   });
 
-  test("усі аудіодоріжки, Atmos і DTS:X названо", async ({ page }) => {
+  test("решта схована під «Докладніше», доки його не відкрити", async ({ page }) => {
     await open(page, cardOf());
-    await expect(row(page, "Аудіо").getByRole("listitem")).toHaveText([
-      "UA · ac3 · 6 кан. · 640 кбіт/с",
-      "EN · truehd · 8 кан. · Dolby Atmos",
-      "DE · dts · 8 кан. · DTS:X",
-    ]);
+    await expect(more(page)).toHaveCount(1);
+    await expect(more(page)).not.toHaveAttribute("open", "");
+    await expect(row(page, "Трекер")).toBeHidden();
+    await expect(row(page, "Хеш")).toBeHidden();
+    await page.getByText("Докладніше", { exact: true }).click();
+    await expect(row(page, "Трекер")).toBeVisible();
+    await expect(row(page, "Хеш")).toBeVisible();
   });
 
-  test("субтитри списком", async ({ page }) => {
+  test("головне не лежить під «Докладніше»", async ({ page }) => {
     await open(page, cardOf());
-    await expect(row(page, "Субтитри").getByRole("listitem")).toHaveText(["UA · srt"]);
+    for (const label of MAIN) await expect(more(page).locator(`dt:text-is("${label}")`), label).toHaveCount(0);
+    for (const label of DETAILS) await expect(more(page).locator(`dt:text-is("${label}")`), label).toHaveCount(1);
+  });
+
+  test("відео докладно: кодек, роздільність, частота кадрів, бітрейт", async ({ page }) => {
+    await open(page, cardOf());
+    await expect(row(page, "Відеокодек")).toHaveText("hevc");
+    await expect(row(page, "Роздільність")).toHaveText("3840×2160");
+    await expect(row(page, "Частота кадрів")).toHaveText("23,976 к/с");
+    await expect(row(page, "Бітрейт відео")).toHaveText("45 Мбіт/с");
+  });
+
+  test("формат субтитрів списком", async ({ page }) => {
+    await open(page, cardOf());
+    await expect(row(page, "Формат субтитрів").getByRole("listitem")).toHaveText(["UA · srt"]);
   });
 
   test("роздача: назва, трекер, хеш, хто роздає й качає, порада, перевірка", async ({ page }) => {
@@ -157,13 +142,18 @@ test.describe("картка: вкладка «Файл»", () => {
 
   test("невідомі дані → «невідомо», а не нуль", async ({ page }) => {
     await open(page, cardOf({ releases: [bare()] }));
-    for (const label of ROWS) await expect(row(page, label), label).toHaveText("невідомо");
+    for (const label of [...MAIN, ...DETAILS]) {
+      if (label === "Хеш") continue; // хеш завжди відомий
+      await expect(row(page, label), label).toHaveText(/невідомо/);
+    }
   });
 
   test("порожній перелік доріжок → «немає», а не «невідомо»", async ({ page }) => {
     await open(page, cardOf({ releases: [full({ subtitles: [], audio: [] })] }));
     await expect(row(page, "Субтитри")).toHaveText("немає");
+    await expect(row(page, "Аудіодоріжки")).toHaveText("немає");
     await expect(row(page, "Аудіо")).toHaveText("немає");
+    await expect(row(page, "Формат субтитрів")).toHaveText("немає");
   });
 
   test("нуль, який справді виміряно, лишається нулем", async ({ page }) => {
@@ -177,56 +167,11 @@ test.describe("картка: вкладка «Файл»", () => {
     await expect(row(page, "Скачування завершено")).toContainText("ні");
   });
 
-  test("лише переглянуто: роздач нема → «Роздач немає»", async ({ page }) => {
-    await open(page, cardOf({ origin: "watched", releases: [], history: [], available: false, watched: true }));
-    await expect(exact(page, "Роздач немає")).toBeVisible();
-    await expect(exact(page, "Мови аудіо: невідомо")).toBeVisible();
-  });
-});
-
-test.describe("картка: вкладка «Історія»", () => {
-  test("дата, автор, канал і спосіб кожного додавання, новіші першими як у відповіді", async ({ page }) => {
-    await open(
-      page,
-      cardOf({
-        history: [
-          { at: "2026-01-03T12:00:00Z", who: "Влад", channel: "board", method: "download" },
-          { at: "2026-01-01T12:00:00Z", who: "Олена", channel: "telegram", method: "stream" },
-        ],
-      }),
-    );
-    await openHistory(page);
-    const rows = historyRows(page);
-    // Перший рядок — заголовки стовпців.
-    await expect(rows).toHaveCount(3);
-    await expect(rows.nth(1).getByRole("cell")).toHaveText([/^03\.01\.2026 \d\d:\d\d$/, "Влад", "Веб-борда", "Скачування"]);
-    await expect(rows.nth(2).getByRole("cell")).toHaveText([/^01\.01\.2026 \d\d:\d\d$/, "Олена", "Telegram", "Стрім"]);
+  test("файл показує активну версію, а не заміщену", async ({ page }) => {
+    const replaced = full({ id: "o", name: "Рік S01", hash: "o1", quality: "1080p", tracker: "Rutracker", replaced: true });
+    await open(page, cardOf({ releases: [replaced, full({ id: "n", name: "Рік S02", hash: "n2", quality: "2160p", tracker: "Toloka" })] }));
+    await expect(row(page, "Якість")).toHaveText("2160p");
+    await expect(row(page, "Трекер")).toHaveText("Toloka");
   });
 
-  test("канал старого запису, якого вже нема (notificator) → «Чат»", async ({ page }) => {
-    await open(page, cardOf({ history: [{ at: "2026-01-01T12:00:00Z", who: "Олена", channel: "notificator", method: "stream" }] }));
-    await openHistory(page);
-    await expect(historyRows(page).nth(1).getByRole("cell").nth(2)).toHaveText("Чат");
-  });
-
-  test("автор чи канал невідомі → «невідомо»", async ({ page }) => {
-    await open(page, cardOf({ history: [{ at: "2026-01-01T12:00:00Z", who: null, channel: null, method: "stream" }] }));
-    await openHistory(page);
-    const cells = historyRows(page).nth(1).getByRole("cell");
-    await expect(cells.nth(1)).toHaveText("невідомо");
-    await expect(cells.nth(2)).toHaveText("невідомо");
-  });
-
-  test("додано поза slate → історія каже про це", async ({ page }) => {
-    await open(page, cardOf({ origin: "outside", history: [] }));
-    await openHistory(page);
-    await expect(exact(page, "Додано поза slate: історії додавань нема.")).toBeVisible();
-    await expect(page.getByRole("table")).toHaveCount(0);
-  });
-
-  test("лише переглянуто → історія каже про це", async ({ page }) => {
-    await open(page, cardOf({ origin: "watched", releases: [], history: [] }));
-    await openHistory(page);
-    await expect(exact(page, "Лише переглянуто: тайтл не додавали через slate.")).toBeVisible();
-  });
 });

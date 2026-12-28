@@ -10,7 +10,6 @@ import { cardOf, full, JELLYFIN, nextPoll, openTitle, ready, type PlayReply } fr
 const JELLYFIN_SITE = "http://192.168.1.20:8096/";
 
 const answer = (play: Play): PlayReply => () => ({ json: play });
-const two = () => cardOf({ releases: [full({ id: "n", name: "Рік S02", hash: "n2" }), full({ id: "o", name: "Рік S01", hash: "o1" })] });
 const yes = ready({ transcode: "yes", reasons: ["браузер не вміє відео цього кодека", "браузер не вміє звук цього кодека"] });
 
 // Картка з підміненим «Відтворити». Повертає id роздач, про які борда питала, по порядку.
@@ -25,16 +24,16 @@ async function open(page: Page, card: TitleCard, reply: PlayReply = answer(ready
 
 const playLink = (page: Page) => page.getByRole("link", { name: "Відтворити", exact: true });
 const playButton = (page: Page) => page.getByRole("button", { name: "Відтворити", exact: true });
-const older = (page: Page) => page.getByRole("button", { name: "Рік S01", exact: true });
+const versions = (page: Page) => page.getByRole("group", { name: "Роздача", exact: true });
 const text = (page: Page, value: string) => page.getByText(value, { exact: true });
 // Роздача, що качається чи вже докачана.
-const loading = (percent: number, patch: Partial<Release> = {}): Release => full({ download: { percent, speed: 0, eta: null, remux: null }, ...patch });
+const loading = (percent: number, patch: Partial<Release> = {}): Release => full({ download: { percent, speed: 0, eta: null, remux: null, problem: null }, ...patch });
 
 // Тест 1: посилання.
-test.describe("картка: «Інформація»", () => {
+test.describe("картка: «TMDB»", () => {
   test("веде на сторінку твору в TMDB у новій вкладці", async ({ page }) => {
     await open(page, cardOf({ info_url: "https://www.themoviedb.org/movie/438631?language=uk-UA" }));
-    const link = page.getByRole("link", { name: "Інформація", exact: true });
+    const link = page.getByRole("link", { name: "TMDB", exact: true });
     await expect(link).toHaveAttribute("href", "https://www.themoviedb.org/movie/438631?language=uk-UA");
     await expect(link).toHaveAttribute("target", "_blank");
     await expect(link).toHaveAttribute("rel", /noopener/);
@@ -43,7 +42,7 @@ test.describe("картка: «Інформація»", () => {
   test("id твору нема → посилання на пошук TMDB за назвою, теж у новій вкладці", async ({ page }) => {
     const search = "https://www.themoviedb.org/search?query=%D0%94%D1%8E%D0%BD%D0%B0&language=uk-UA";
     await open(page, cardOf({ info_url: search }));
-    const link = page.getByRole("link", { name: "Інформація", exact: true });
+    const link = page.getByRole("link", { name: "TMDB", exact: true });
     await expect(link).toHaveAttribute("href", search);
     await expect(link).toHaveAttribute("target", "_blank");
   });
@@ -57,18 +56,35 @@ test.describe("картка: «Відтворити»", () => {
     await expect(playLink(page)).toHaveAttribute("rel", /noopener/);
   });
 
-  test("питає Jellyfin про вибрану роздачу", async ({ page }) => {
-    const asked = await open(page, two());
+  test("питає Jellyfin про активну версію, а вибору версії біля кнопки нема", async ({ page }) => {
+    const replaced = full({ id: "o", name: "Рік S01", hash: "o1", replaced: true });
+    const asked = await open(page, cardOf({ releases: [replaced, full({ id: "n", name: "Рік S02", hash: "n2" })] }));
     await expect(playLink(page)).toBeVisible();
+    await expect(versions(page)).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Рік S01", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Рік S02", exact: true })).toHaveCount(0);
     expect(asked).toEqual(["n"]);
   });
 
-  test("кілька роздач → відтворюється вибрана в перемикачі", async ({ page }) => {
-    const asked = await open(page, two(), (release) => ({ json: ready({ url: `http://192.168.1.20:8096/web/#/details?id=${release}` }) }));
+  test("«Відтворити» відкриває саме активну версію", async ({ page }) => {
+    const replaced = full({ id: "o", name: "Рік S01", hash: "o1", replaced: true });
+    await open(page, cardOf({ releases: [replaced, full({ id: "n", name: "Рік S02", hash: "n2" })] }), (release) => ({
+      json: ready({ url: `http://192.168.1.20:8096/web/#/details?id=${release}` }),
+    }));
     await expect(playLink(page)).toHaveAttribute("href", "http://192.168.1.20:8096/web/#/details?id=n");
-    await older(page).click();
-    await expect(playLink(page)).toHaveAttribute("href", "http://192.168.1.20:8096/web/#/details?id=o");
-    expect(asked).toEqual(["n", "o"]);
+  });
+
+  test("історичний тайтл без роздачі → «Знайти роздачу» замість «Відтворити»", async ({ page }) => {
+    const fetches = await recordFetches(page);
+    const asked = await open(page, cardOf({ origin: "watched", available: false, watched: true, releases: [], history: [] }));
+    await rendered(page);
+    await expect(page.getByRole("button", { name: "Знайти роздачу", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Інша роздача", exact: true })).toHaveCount(0);
+    await expect(playButton(page)).toHaveCount(0);
+    await expect(playLink(page)).toHaveCount(0);
+    await expect(text(page, "Уже немає на телевізорі")).toHaveCount(0);
+    expect(await fetches("GET", "/board/titles/t1/play")).toBe(0);
+    expect(asked).toEqual([]);
   });
 
   test("тайтла вже нема на телевізорі → кнопка неактивна з поясненням, Jellyfin не питають", async ({ page }) => {
@@ -144,12 +160,12 @@ test.describe("картка: «Відтворити»", () => {
     expect(asked).toEqual(["o"]);
   });
 
-  test("тайтл лише знайдено з листа очікування → кнопки «Відтворити» нема, «Інформація» є", async ({ page }) => {
+  test("тайтл лише знайдено з листа очікування → кнопки «Відтворити» нема, «TMDB» є", async ({ page }) => {
     const fetches = await recordFetches(page);
     const found = { id: "w1", rows: [{ n: 1, quality: "2160p WEB-DL", ua: true, size: 40_000_000_000, seeders: 12 }] };
     await open(page, cardOf({ origin: "found", found, available: false, releases: [], history: [] }));
     await rendered(page);
-    await expect(page.getByRole("link", { name: "Інформація", exact: true })).toBeVisible();
+    await expect(page.getByRole("link", { name: "TMDB", exact: true })).toBeVisible();
     await expect(playButton(page)).toHaveCount(0);
     await expect(playLink(page)).toHaveCount(0);
     await expect(text(page, "Уже немає на телевізорі")).toHaveCount(0);
@@ -229,18 +245,5 @@ test.describe("картка: попап про перекодування", () =
     await expect(dialog.getByText(/Невідомо, чи відтворить браузер цей файл без перекодування/)).toBeVisible();
     await expect(dialog.getByRole("link", { name: "Усе одно відкрити", exact: true })).toHaveAttribute("href", JELLYFIN);
     await expect(dialog.getByRole("button", { name: "Скасувати", exact: true })).toBeVisible();
-  });
-
-  test("попап належить вибраній роздачі", async ({ page, context }) => {
-    await mockServicePage(context, JELLYFIN_SITE);
-    const asked = await open(page, two(), (release) => ({ json: release === "o" ? yes : ready() }));
-    const tab = context.waitForEvent("page");
-    await playLink(page).click();
-    await (await tab).close();
-    await expect(page.getByRole("dialog")).toHaveCount(0);
-    await older(page).click();
-    await expect.poll(() => asked).toEqual(["n", "o"]);
-    await playLink(page).click();
-    await expect(page.getByRole("dialog", { name: "Потрібне перекодування" })).toBeVisible();
   });
 });

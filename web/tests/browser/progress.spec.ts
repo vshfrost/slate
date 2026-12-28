@@ -8,11 +8,10 @@ import { cardOf, full, nextPoll, openTitle } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
 
 const downloading = (percent: number, patch: Partial<Download> = {}): Release =>
-  full({ download: { percent, speed: 4_800_000, eta: 600, remux: null, ...patch } });
+  full({ download: { percent, speed: 4_800_000, eta: 600, remux: null, problem: null, ...patch } });
 
 const block = (page: Page) => page.getByRole("group", { name: "Скачування", exact: true });
 const inBlock = (page: Page, text: string) => block(page).getByText(text, { exact: true });
-const releases = (page: Page) => page.getByRole("group", { name: "Роздача", exact: true });
 const badge = (page: Page, name: string) => page.getByRole("img", { name, exact: true });
 
 test.describe("стіна: живий відсоток", () => {
@@ -84,18 +83,17 @@ test.describe("картка: прогрес скачування", () => {
     expect(reads).toHaveLength(2);
   });
 
-  test("оновлення не скидає вибрану роздачу", async ({ page }) => {
-    // Якість вибраної роздачі в новій відповіді інша: видно, що оновлення вже намальоване.
-    const two = (quality: string) => cardOf({ releases: [downloading(40), full({ id: "o", name: "Рік S01", hash: "o1", quality })] });
-    await stopClock(page);
-    let card = two("2160p");
-    const reads = await openTitle(page, card, () => card);
-    const other = releases(page).getByRole("button", { name: "Рік S01", exact: true });
-    await other.click();
-    card = two("1080p");
-    await nextPoll(page);
-    await expect(page.getByText("1080p", { exact: true })).toBeVisible();
-    await expect(other).toHaveAttribute("aria-pressed", "true");
-    expect(reads).toHaveLength(2);
+  test("помилка скачування → причина в сповіщенні блоку", async ({ page }) => {
+    const problem = { kind: "error" as const, reason: "qBittorrent: немає прав на запис у теку" };
+    await openTitle(page, cardOf({ releases: [downloading(40, { problem })] }));
+    await expect(block(page).getByRole("alert")).toContainText("qBittorrent: немає прав на запис у теку");
+    await expect(inBlock(page, "40%")).toBeVisible();
   });
+
+  test("зниклі файли й завис названі їхніми причинами", async ({ page }) => {
+    const problem = { kind: "stalled" as const, reason: "Понад 30 хвилин нема даних" };
+    await openTitle(page, cardOf({ releases: [downloading(63, { problem })] }));
+    await expect(block(page).getByRole("alert")).toContainText("Понад 30 хвилин нема даних");
+  });
+
 });

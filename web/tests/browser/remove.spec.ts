@@ -8,7 +8,7 @@ import { cardOf, full, nextPoll, openTitle } from "./support/title";
 const QUEUED = { status: 202, json: { status: "queued" } };
 
 const streaming = (patch: Partial<Release> = {}): Release => full({ streaming: true, ...patch });
-const downloaded = (patch: Partial<Release> = {}): Release => full({ download: { percent: 100, speed: 0, eta: 0, remux: "clean" }, ...patch });
+const downloaded = (patch: Partial<Release> = {}): Release => full({ download: { percent: 100, speed: 0, eta: 0, remux: "clean", problem: null }, ...patch });
 
 const button = (page: Page, name: string) => page.getByRole("button", { name, exact: true });
 const question = (page: Page, name: string) => page.getByRole("dialog", { name });
