@@ -38,6 +38,7 @@ from application.ports.waitlist import WaitFailed
 from application.search import replies as search_replies
 from application.series.register import RegisterSeries, StreamedSeries
 from application.stream import replies
+from application.stream.cleanup import StreamCleanup
 from application.stream.jobs import STREAM_CLEANUP_JOB
 from application.stream.measure import measure_payload
 from application.stream.naming import (
@@ -73,6 +74,12 @@ LOAD_SECONDS = 10.0
 ADD_SECONDS = 10.0
 FILES_LIMIT = timedelta(seconds=60)
 CLEANUP_RETRY = timedelta(minutes=1)
+
+
+def _replaces(payload: Mapping[str, JsonValue]) -> bool:
+    """Стрім замінює версію за рішенням листа очікування."""
+    auto = payload.get("auto")
+    return isinstance(auto, dict) and bool(auto.get("replaces"))
 
 
 class _Failed(Exception):
@@ -159,7 +166,7 @@ class StreamRelease:
             return
 
         if self.fulfilled is not None:
-            await self.fulfilled(payload)
+            await self.fulfilled({**payload, "info_hash": added.info_hash})
         await self.queue.enqueue(
             *measure_payload(view_id, added.info_hash, row, now),
             unique_key=f"measure:{view_id.hex}:0",
@@ -167,7 +174,9 @@ class StreamRelease:
         note = ""
         if added.series is not None:
             note = "\n" + await self.series.execute(added.series, record, row)
-        if not await self._clean_replaced():
+        # Заміна з листа очікування: стару прибирає `AutoDone`, коли Jellyfin побачить нову (до того її ще можна повернути).
+        replacing = _replaces(payload)
+        if not replacing and not await self._clean_replaced():
             await self.queue.enqueue(
                 STREAM_CLEANUP_JOB,
                 {},
@@ -177,7 +186,11 @@ class StreamRelease:
             note += "\n" + replies.OLD_NOT_REMOVED
         # Скачане, яке стрім покриває, прибирається лише тепер, коли `.strm` уже записано.
         # Власний `.torrent` про заміну не питає, тож скачаного не торкається.
-        if self.one_version is not None and "torrent_file" not in payload:
+        if (
+            self.one_version is not None
+            and "torrent_file" not in payload
+            and not replacing
+        ):
             await self.one_version.after_stream(added.info_hash)
         try:
             await self.media_server.refresh()
@@ -193,21 +206,9 @@ class StreamRelease:
 
     async def _clean_replaced(self) -> bool:
         """Торенти замінених стрімів із TorrServer; `False` — комусь не вдалося, мітка лишилась."""
-        async with self.viewing() as tx:
-            pending = await tx.viewing.pending_cleanup()
-        done = True
-        for info_hash in pending:
-            try:
-                # `.strm`, що ще веде сюди (збірка кількох сезонів), тримає торент.
-                if self.library is None or not await self.library.in_use(info_hash):
-                    await self.streamer.remove(info_hash)
-            except TorrentsUnavailable, LibraryUnavailable:
-                done = False
-                continue
-            async with self.viewing() as tx:
-                await tx.viewing.finish_cleanup(info_hash)
-                await tx.commit()
-        return done
+        return await StreamCleanup(
+            viewing=self.viewing, streamer=self.streamer, library=self.library
+        )()
 
     async def _say(self, sent: SentMessage, text: str) -> None:
         await self.messenger.edit(sent, MessageEdit(text=text))

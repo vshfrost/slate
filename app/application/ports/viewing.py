@@ -266,6 +266,10 @@ class ViewingRepository(Protocol):
         """
         ...
 
+    async def restore_streams(self, info_hashes: Collection[str]) -> None:
+        """Замінені стріми знову активні (заміну скасовано): торент у TorrServer прибирати не треба."""
+        ...
+
     async def pending_cleanup(self) -> list[str]:
         """hash роздач, чиї стріми всі замінені, а торент ще в TorrServer."""
         ...

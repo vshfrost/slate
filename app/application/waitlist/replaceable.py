@@ -21,4 +21,19 @@ class Replaceable:
 
     async def __call__(self, info_hash: str) -> bool:
         """`True` — твір роздачі чекає в листі з автододаванням: краща версія замінить цей файл сама."""
-        raise NotImplementedError
+        async with self.uow() as tx:
+            version = await tx.viewing.version_of(info_hash)
+            work = (
+                None
+                if version is None or version.work_id is None
+                else await tx.works.get(version.work_id)
+            )
+            if work is None or work.tmdb_id is None:
+                return False
+            entries = await tx.waitlist.all()
+        return any(
+            entry.kind == work.kind
+            and entry.tmdb_id == work.tmdb_id
+            and entry.conditions.auto_add
+            for entry in entries
+        )

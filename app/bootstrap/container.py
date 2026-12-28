@@ -82,6 +82,7 @@ from application.waitlist.check import DeliverWait, ScanWaitlist, WaitSearch
 from application.waitlist.clicks import WaitClicks
 from application.waitlist.desk import WaitDesk
 from application.waitlist.fulfil import FulfilWait
+from application.waitlist.replaceable import Replaceable
 from application.waitlist.show import WaitList
 from application.watched.clicks import WatchedClicks
 from application.watched.journal import LogList
@@ -166,6 +167,7 @@ class Container:
     scan_waitlist: ScanWaitlist
     check_waiting: WaitSearch
     deliver_wait: DeliverWait
+    auto_done: AutoDone
     scan_series: ScanSeries
     check_series: CheckSeries
     stale_question: StaleQuestion
@@ -371,6 +373,14 @@ def build_container(settings: Settings) -> Container:
         downloads=qbittorrent,
         media_server=jellyfin,
         files=media_files,
+        playback=JellyfinPlayback(
+            base_url=str(settings.jellyfin_url),
+            api_key=settings.jellyfin_api_key.get_secret_value(),
+        ),
+        queue=queue,
+        library=library,
+        one_version=one_version,
+        streamer=torrserver,
     )
     title_pick = build_title_pick(catalog, unit_of_work, messenger, queue, clock)
     search_clicks = SearchClicks(
@@ -484,6 +494,7 @@ def build_container(settings: Settings) -> Container:
                 messenger=messenger,
                 clock=clock,
                 viewing=unit_of_work,
+                replaceable=Replaceable(uow=unit_of_work),
             ),
             now_clicks=NowClicks(
                 streamer=torrserver,
@@ -631,6 +642,7 @@ def build_container(settings: Settings) -> Container:
             clock=clock,
             ids=UuidGenerator(),
         ),
+        auto_done=auto_done,
         deliver_wait=DeliverWait(
             uow=unit_of_work,
             searches=unit_of_work,
@@ -639,7 +651,11 @@ def build_container(settings: Settings) -> Container:
             profile=profile,
             space=search_space,
             auto=AutoAdd(
-                viewing=unit_of_work, downloads=qbittorrent, clicks=wait_clicks
+                viewing=unit_of_work,
+                downloads=qbittorrent,
+                clicks=wait_clicks,
+                one_version=one_version,
+                library=library,
             ),
         ),
         record_playback=RecordPlayback(uow=unit_of_work, ids=UuidGenerator()),

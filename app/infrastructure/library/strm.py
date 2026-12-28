@@ -88,6 +88,23 @@ class FilesystemStrmLibrary:
         except OSError:
             raise LibraryUnavailable(_NOT_REMOVED) from None
 
+    async def read(
+        self, paths: Sequence[tuple[str, ...]]
+    ) -> dict[tuple[str, ...], str]:
+        async with self._turn:
+            return await asyncio.to_thread(self._read, paths)
+
+    def _read(self, paths: Sequence[tuple[str, ...]]) -> dict[tuple[str, ...], str]:
+        try:
+            return {
+                segments: self._root.joinpath(*segments).read_text()
+                for segments in paths
+                if len(segments) >= _MIN_DEPTH
+                and not any(s in ("", ".", "..") or "/" in s for s in segments)
+            }
+        except OSError:
+            raise LibraryUnavailable(_NOT_REMOVED) from None
+
     async def remove_entries(self, paths: Sequence[tuple[str, ...]]) -> int:
         async with self._turn:
             return await asyncio.to_thread(self._remove_entries, paths)

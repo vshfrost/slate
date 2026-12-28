@@ -124,14 +124,24 @@ def item(torrent: DownloadTorrent, *, page: int) -> OutgoingMessage:
     )
 
 
+REPLACEABLE = "Тайтл чекає в листі очікування з автододаванням. Файл може бути замінений кращою версією."
+
+
 def confirm(
-    torrent: DownloadTorrent, *, files: int, until: int, page: int
+    torrent: DownloadTorrent,
+    *,
+    files: int,
+    until: int,
+    page: int,
+    replaceable: bool = False,
 ) -> OutgoingMessage:
     question = (
         f"Видалити «{_name(torrent)}» разом із файлами?"
         if files
         else f"Прибрати лише торент «{_name(torrent)}»? Файли лишаться на диску."
     )
+    if replaceable and not files:
+        question += "\n" + REPLACEABLE
     args: dict[str, str | int] = {
         "h": torrent.info_hash,
         "files": files,

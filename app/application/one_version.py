@@ -43,6 +43,10 @@ class OneVersionUnitOfWork(ViewingUnitOfWork, WorksUnitOfWork, Protocol):
     """Журнал і твори в одній транзакції."""
 
 
+class StateUnknown(Exception):
+    """Не вдалося дізнатись, чи файл версії зараз дивляться: Jellyfin, `.strm` чи qBittorrent мовчать."""
+
+
 class _Wait(Exception):
     """Нову версію ще не можна вважати готовою чи стару зараз не можна прибрати: повторити пізніше."""
 
@@ -109,6 +113,39 @@ class OneVersion:
             if present and not other_season and version.title not in titles:
                 titles.append(version.title)
         return titles
+
+    async def playing(self, versions: Collection[Version]) -> bool:
+        """Чи хтось зараз дивиться файли цих версій; `StateUnknown` — відповісти не вдалося, заміну краще відкласти."""
+        try:
+            for version in versions:
+                for name in await self._file_names(version):
+                    if await self.media_server.is_playing(name):
+                        return True
+        except (
+            _Wait,
+            MediaServerUnavailable,
+            LibraryUnavailable,
+            TorrentsUnavailable,
+        ):
+            raise StateUnknown from None
+        return False
+
+    async def _file_names(self, version: Version) -> list[str]:
+        if not version.downloaded:
+            if self.library is None:
+                return []
+            return [p[-1] for p in await self.library.entries(version.info_hash)]
+        torrent = (await self._torrents_or_wait()).get(version.info_hash)
+        content = (
+            torrent.content_path
+            if torrent is not None
+            else version.kept_path
+            if version.files_kept
+            else ""
+        )
+        if not content:
+            return []
+        return [p.rsplit("/", 1)[-1] for p, _ in await self._videos(content)]
 
     async def _settle(self, info_hash: str, step: int) -> None:
         async with self.viewing() as tx:

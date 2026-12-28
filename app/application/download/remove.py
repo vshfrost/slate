@@ -85,6 +85,9 @@ class DownloadClicks:
                         files=files,
                         until=now + int(CONFIRM_FOR.total_seconds()),
                         page=page,
+                        replaceable=files == 0
+                        and self.replaceable is not None
+                        and await self.replaceable(torrent.info_hash),
                     )
                 )
             elif files == 1:
