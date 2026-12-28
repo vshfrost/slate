@@ -144,7 +144,7 @@ function Details({ initial, skipped, onAgain }: { initial: TorrentView; skipped:
   const [timedOut, setTimedOut] = useState(false);
   const [error, setError] = useState<string | undefined>();
   const [busy, setBusy] = useState(false);
-  const [asking, setAsking] = useState<"stream" | "download" | null>(null);
+  const [asking, setAsking] = useState<Action | null>(null);
   const navigate = useNavigate();
   const live = polling(view);
 
@@ -186,7 +186,7 @@ function Details({ initial, skipped, onAgain }: { initial: TorrentView; skipped:
     );
   };
   // Є активна версія на телевізорі — спершу попереджаємо, що нова її замінить.
-  const act = (action: "stream" | "download") => {
+  const act = (action: Action) => {
     if (view.replaces) setAsking(action);
     else decide(action);
   };
@@ -262,7 +262,7 @@ function Details({ initial, skipped, onAgain }: { initial: TorrentView; skipped:
                 <Button variant={advised === "stream" && view.stage === "ready" ? "primary" : "secondary"} disabled={busy} onClick={() => { act("stream"); }} {...mark("stream")}>Стрімити</Button>
                 <Button variant={advised === "download" && view.stage === "ready" ? "primary" : "secondary"} disabled={busy || noDisk} onClick={() => { act("download"); }} {...mark("download")}>Скачати</Button>
               </div>
-              <Button variant="ghost" disabled={busy || waiting} onClick={() => { decide("auto"); }}>{waiting ? "Додамо після заміру" : "Виріши за мене"}</Button>
+              <Button variant="ghost" disabled={busy || waiting} onClick={() => { act("auto"); }}>{waiting ? "Додамо після заміру" : "Виріши за мене"}</Button>
             </div>
           )}
         </>
