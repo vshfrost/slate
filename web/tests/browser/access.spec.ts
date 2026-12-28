@@ -8,7 +8,9 @@ import {
   mockAccess,
   mockAccount,
   mockServicePage,
+  mockSettings,
   openedTabs,
+  openSettings,
   trackTabs,
   type Answer,
 } from "./support/account";
@@ -83,8 +85,10 @@ async function open(page: Page, context: BrowserContext, service: Service, { cou
   const visits = await mockServicePage(context, service.url);
   await mockAccess(page, service.path, service.url, answers);
   await mockAccount(page);
+  await mockSettings(page);
   await stopClock(page);
   await page.goto("/account");
+  await openSettings(page, "Сервіси");
   await expect(card(page, service)).toBeVisible();
   const sent = (method: string, path: string = service.path) => fetches(method, path);
   return { sent, visits };
@@ -242,8 +246,9 @@ for (const service of [PROWLARR, QBITTORRENT]) {
   test(`${service.unknown.why} → кнопки нема, є команда ${service.unknown.command}`, async ({ page }) => {
     await trackTabs(page);
     await mockAccount(page, service.unknown.account);
+    await mockSettings(page);
     await page.goto("/account");
-    const main = page.getByRole("main");
+    const main = await openSettings(page, "Сервіси");
     await expect(main.getByText(service.unknown.command, { exact: true })).toBeVisible();
     await expect(main.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);
     expect(await openedTabs(page)).toBe(0);

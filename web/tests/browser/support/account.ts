@@ -1,7 +1,8 @@
 import type { BrowserContext, Locator, Page } from "@playwright/test";
 
 import type { SaveBody } from "../../../src/account/settingsApi";
-import type { Account, Settings, SettingsData } from "../../../src/account/types";
+import type { Account, ServiceStatus, Settings, SettingsData } from "../../../src/account/types";
+import { recordFetches } from "./page";
 import { expect, mockGet } from "./test";
 
 // Помічники кабінету: налаштування, доступи до сервісів, вкладки.
@@ -23,6 +24,18 @@ export const SETTINGS: Settings = {
 
 const GB = 1024 ** 3;
 
+export const STATUSES: ServiceStatus[] = [
+  { id: "jellyfin", name: "Jellyfin", state: "ok", label: "працює", advice: null },
+  { id: "torrserver", name: "TorrServer", state: "ok", label: "працює", advice: null },
+  { id: "prowlarr", name: "Prowlarr", state: "ok", label: "працює", advice: null },
+  { id: "qbittorrent", name: "qBittorrent", state: "ok", label: "працює", advice: null },
+  { id: "telegram", name: "Telegram", state: "ok", label: "працює", advice: null },
+];
+
+// Стани сервісів з одним зміненим: `withStatus("jellyfin", { state: "down", label: "не відповідає", advice: "…" })`.
+export const withStatus = (id: string, patch: Partial<ServiceStatus>): ServiceStatus[] =>
+  STATUSES.map((status) => (status.id === id ? { ...status, ...patch } : status));
+
 export const account = (patch: Partial<Account> = {}): Account => ({
   version: "1.4.2",
   services: [
@@ -34,6 +47,8 @@ export const account = (patch: Partial<Account> = {}): Account => ({
   disk: { used_bytes: 20 * GB, limit_bytes: 70 * GB, free_bytes: 500 * GB, available_bytes: 50 * GB },
   telegram: { connected: true, group: "Кіно на двох", bot: { name: "Кадрик", username: "kadr_bot" }, command: null },
   settings: SETTINGS,
+  statuses: STATUSES,
+  next_checks: { waitlist: "2026-03-29T09:00:00+03:00", series: "2026-03-29T21:15:00+03:00" },
   problems: [],
   ...patch,
 });
@@ -161,3 +176,29 @@ export async function closeTab(page: Page, tab: Page): Promise<void> {
   await tab.close();
   await expect.poll(() => closedTabs(page)).toBe(before + 1);
 }
+
+const SETTINGS_PATH = "/board/settings";
+
+// Кабінет з підміненим API налаштувань. Повертає тіла збережень і лічильники читань і збережень.
+export async function openCabinet(page: Page, { patch = {}, form = {} }: { patch?: Partial<Account>; form?: { reads?: Answer[]; saves?: Answer[] } } = {}) {
+  const fetches = await recordFetches(page);
+  const saved = await mockSettings(page, form);
+  await mockAccount(page, patch);
+  await page.goto("/account");
+  await expect(page.getByRole("button", { name: "Налаштування", exact: true })).toBeVisible();
+  return { saved, reads: () => fetches("GET", SETTINGS_PATH), saves: () => fetches("PUT", SETTINGS_PATH) };
+}
+
+export const sectionIndex = (page: Page): Locator => page.getByRole("navigation", { name: "Розділи налаштувань" });
+
+// Шестерня → налаштування (якщо вони ще закриті), далі розділ з індексу.
+export async function openSettings(page: Page, section = "Пошук"): Promise<Locator> {
+  const gear = page.getByRole("button", { name: "Налаштування", exact: true });
+  if ((await gear.count()) > 0) await gear.click();
+  await expect(sectionIndex(page)).toBeVisible();
+  await sectionIndex(page).getByRole("button", { name: section, exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: section, exact: true })).toBeVisible();
+  return page.getByRole("main");
+}
+
+export const saveButton = (page: Page): Locator => page.getByRole("button", { name: "Зберегти", exact: true });
