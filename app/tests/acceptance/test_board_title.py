@@ -1,6 +1,7 @@
 """Кроки для features/board_title.feature."""
 
 import socket
+from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
 from pathlib import Path
@@ -108,7 +109,7 @@ def client(
     downloads: FakeDownloads,
     clock: FakeClock,
     playback: FakePlayback,
-) -> TestClient:
+) -> Iterator[TestClient]:
     # Зовнішні сервіси — фейки: мережі в BDD нема.
     monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: FakeCatalog())
     monkeypatch.setattr("bootstrap.container.TorrServer", lambda **_: streamer)
@@ -123,7 +124,11 @@ def client(
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
     )
-    return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
+    # `with` запускає lifespan, який закриває пул з'єднань застосунку.
+    with TestClient(
+        create_app(settings), base_url="http://192.168.1.20:8000"
+    ) as client:
+        yield client
 
 
 def _at(stamp: str) -> datetime:

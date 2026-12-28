@@ -1,15 +1,16 @@
 """Історія переглянутого з Jellyfin на AsyncSession того ж unit of work."""
 
 from dataclasses import asdict
+from datetime import datetime
 from typing import Literal, cast
 from uuid import UUID
 
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from application.ports.played import Played
+from application.ports.played import Play, Played
 from domain.identity.ids import UserId
-from infrastructure.db.played.tables import PlayedRow
+from infrastructure.db.played.tables import PlayedRow, PlayedVersionRow
 
 
 class SqlAlchemyPlayedRepository:
@@ -28,6 +29,34 @@ class SqlAlchemyPlayedRepository:
         await self._session.execute(
             update(PlayedRow).where(PlayedRow.id == played.id).values(**_values(played))
         )
+
+    async def has_play(
+        self, played_id: UUID, *, episode: int | None, at: datetime
+    ) -> bool:
+        found = await self._session.scalar(
+            select(PlayedVersionRow.id).where(
+                PlayedVersionRow.played_id == played_id,
+                PlayedVersionRow.episode == (episode or 0),
+                PlayedVersionRow.played_at == at,
+            )
+        )
+        return found is not None
+
+    async def add_play(self, play: Play) -> None:
+        version = play.version
+        self._session.add(
+            PlayedVersionRow(
+                id=play.id,
+                played_id=play.played_id,
+                episode=play.episode or 0,
+                played_at=play.played_at,
+                info_hash=None if version is None else version.info_hash,
+                quality=None if version is None else version.quality,
+                title=None if version is None else version.title,
+                downloaded=None if version is None else version.downloaded,
+            )
+        )
+        await self._session.flush()
 
     async def get(self, played_id: UUID) -> Played | None:
         row = await self._session.get(PlayedRow, played_id)

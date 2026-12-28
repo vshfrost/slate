@@ -698,3 +698,24 @@ def kept_views(portal: BlockingPortal, scratch_url: str, titles: str) -> None:
     assert _titles(portal, scratch_url, False) == sorted(
         re.findall(r'"([^"]*)"', titles)
     )
+
+
+@then(
+    parsers.parse('в таблиці played_versions {count:d} перегляд без версії на "{at}"')
+)
+def unknown_version_plays(
+    portal: BlockingPortal, scratch_url: str, count: int, at: str
+) -> None:
+    exists = _rows(portal, scratch_url, "SELECT to_regclass('played_versions')")
+    assert exists[0][0] is not None, "таблиці played_versions нема"
+    found = _rows(
+        portal,
+        scratch_url,
+        "SELECT count(*) FROM played_versions "
+        "WHERE info_hash IS NULL AND played_at = CAST(:at AS timestamptz)",
+        at=f"{at}+00",
+    )
+    assert found == [(count,)]
+    assert _rows(portal, scratch_url, "SELECT count(*) FROM played_versions") == [
+        (count,)
+    ]

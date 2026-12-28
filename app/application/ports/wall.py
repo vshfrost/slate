@@ -37,12 +37,34 @@ class WallAddition:
 class WallPlayed:
     """Запис «переглянуто» з Jellyfin; `work_id` `None` — твір невідомий."""
 
+    id: UUID
     work_id: UUID | None
     title: str
     year: int | None
     played_at: datetime
     season: int | None = None  # серіал: сезон запису
     last_episode: int | None = None  # серіал: остання додивлена серія сезону
+
+
+@dataclass(frozen=True, slots=True)
+class WallPlayVersion:
+    """Роздача, яку дивилися, як її бачили в мить перегляду; `replaced` — тепер її на телевізорі нема."""
+
+    info_hash: str  # нижній регістр
+    name: str
+    quality: str
+    downloaded: bool
+    replaced: bool
+
+
+@dataclass(frozen=True, slots=True)
+class WallPlay:
+    """Один перегляд (фільм чи серія); `version` `None` — версія невідома."""
+
+    season: int | None
+    episode: int | None
+    at: datetime
+    version: WallPlayVersion | None
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,6 +116,10 @@ class WallRepository(Protocol):
         ...
 
     async def played(self) -> list[WallPlayed]: ...
+
+    async def plays(self, played_ids: Collection[UUID]) -> list[WallPlay]:
+        """Перегляди цих записів «переглянуто», найновіші першими."""
+        ...
 
     async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
         """Стеження за цими роздачами (hash у нижньому регістрі)."""

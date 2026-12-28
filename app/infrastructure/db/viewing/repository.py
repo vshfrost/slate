@@ -1,7 +1,7 @@
 """Історія переглянутого й заміри швидкості на AsyncSession того ж unit of work."""
 
 from collections.abc import Collection, Sequence
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from sqlalchemy import ColumnElement, and_, func, or_, select, update
@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from application.ports.viewing import (
     JournalCard,
     JournalEntry,
+    PlayedVersion,
     UnfinishedDownload,
     UnlinkedView,
     Version,
@@ -19,7 +20,7 @@ from application.ports.viewing import (
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json, facts_to_json
-from domain.viewing.authorship import Addition
+from domain.viewing.authorship import Addition, names_season
 from domain.viewing.download_result import DownloadResult
 from domain.viewing.speed_calibration import SpeedSample
 from infrastructure.db.identity.tables import TelegramUserRow, UserRow
@@ -310,6 +311,52 @@ class SqlAlchemyViewingRepository:
             )
         )
 
+    async def retire_download(self, info_hash: str, *, at: datetime) -> None:
+        await self._session.execute(
+            update(ViewRow)
+            .where(
+                func.lower(ViewRow.info_hash) == info_hash.lower(),
+                ViewRow.downloaded,
+                ViewRow.retired_at.is_(None),
+            )
+            .values(retired_at=at)
+        )
+
+    async def version_at(
+        self, *, work_id: UUID, season: int | None, at: datetime
+    ) -> PlayedVersion | None:
+        rows = await self._session.scalars(
+            select(ViewRow).where(ViewRow.work_id == work_id, ViewRow.watched_at <= at)
+        )
+        # Найпізніший початок кожної роздачі, що вже діяла й ще не була замінена.
+        active: dict[tuple[str, bool], tuple[datetime, ViewRow]] = {}
+        for row in rows:
+            start = _active_from(row)
+            end = row.retired_at if row.downloaded else row.replaced_at
+            if (
+                start is None
+                or start > at
+                or (end is not None and end <= at)
+                or not _of_season(row, season)
+            ):
+                continue
+            key = (row.info_hash.lower(), row.downloaded)
+            if key not in active or start > active[key][0]:
+                active[key] = (start, row)
+        if not active:
+            return None
+        latest = max(start for start, _ in active.values())
+        newest = [row for start, row in active.values() if start == latest]
+        if len(newest) != 1:
+            return None  # дві версії з однаковим початком: не вгадуємо
+        row = newest[0]
+        return PlayedVersion(
+            info_hash=row.info_hash.lower(),
+            title=row.title,
+            quality=row.quality,
+            downloaded=row.downloaded,
+        )
+
     async def pending_cleanup(self) -> list[str]:
         other = ViewRow.__table__.alias("other")
         rows = await self._session.scalars(
@@ -343,6 +390,26 @@ class SqlAlchemyViewingRepository:
             .where(ViewRow.info_hash == info_hash, ViewRow.downloaded)
             .values(remux_result=result)
         )
+
+
+def _active_from(row: ViewRow) -> datetime | None:
+    """Коли роздача стала версією на телевізорі: стрім — від додавання, скачування — від кінця скачування."""
+    if not row.downloaded:
+        return row.watched_at
+    if row.download_complete is False:
+        return None  # скачування прибрали до кінця: версією не була
+    return row.watched_at + timedelta(seconds=row.download_seconds or 0)
+
+
+def _of_season(row: ViewRow, season: int | None) -> bool:
+    """Фільм — роздача фільму; сезон — роздача серіалу цього сезону (чи без названого сезону)."""
+    if season is None:
+        return not row.series
+    if not row.series:
+        return False
+    if row.season is not None:
+        return row.season == season
+    return names_season(row.title, season)
 
 
 def _version(row: ViewRow) -> Version:

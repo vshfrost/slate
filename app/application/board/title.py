@@ -5,7 +5,7 @@
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import datetime
 from typing import Literal
 
@@ -22,7 +22,7 @@ from application.board.wall import (
 from application.ports.notes import TitleNote
 from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import DownloadTorrent
-from application.ports.wall import WallRelease, WallSeries
+from application.ports.wall import WallPlay, WallRelease, WallSeries
 from application.search.board_view import SearchView, view_of
 from application.search.owned import Owned
 from domain.releases.download_problem import Problem
@@ -49,6 +49,32 @@ class LastPlayed:
     at: datetime
     season: int | None  # серіал: сезон найновішого перегляду
     episode: int | None  # серіал: остання додивлена серія
+
+
+@dataclass(frozen=True, slots=True)
+class PlayVersion:
+    """Роздача, яку дивилися, як її бачили в мить перегляду."""
+
+    hash: str
+    name: str
+    quality: str
+    method: Literal["stream", "download"]
+    replaced: bool  # тепер її на телевізорі нема
+
+
+@dataclass(frozen=True, slots=True)
+class PlayView:
+    at: datetime
+    season: int | None  # серіал: сезон перегляду
+    episode: int | None  # серіал: серія; None — фільм чи серія невідома
+
+
+@dataclass(frozen=True, slots=True)
+class PlayGroup:
+    """Перегляди однієї версії, найновіші першими; `version` `None` — «Версія невідома»."""
+
+    version: PlayVersion | None
+    views: list[PlayView]
 
 
 @dataclass(frozen=True, slots=True)
@@ -138,6 +164,7 @@ class TitleCard:
     running: bool  # серіал ще виходить за TVmaze; невідомо чи завершений — `False`
     last_played: LastPlayed | None
     note: TitleNote
+    plays: list[PlayGroup] = field(default_factory=list)
     info_url: str = ""
     tmdb_id: int | None = None
 
@@ -231,6 +258,7 @@ class BuildTitle:
             additions = await tx.wall.releases(entry.hashes)
             watches = {w.info_hash: w for w in await tx.wall.series(entry.hashes)}
             note = await tx.notes.get(entry.key)
+            plays = await tx.wall.plays(entry.played_ids)
         by_hash: dict[str, WallRelease] = {}
         for (
             addition
@@ -280,6 +308,7 @@ class BuildTitle:
             running=entry.work is not None and entry.work.running is True,
             last_played=_last_played(entry),
             note=note,
+            plays=_play_groups(plays),
         )
 
     async def _remux_states(
@@ -306,6 +335,32 @@ def _download(
         remux=remuxes.get(torrent.info_hash.lower()),
         problem=torrent.problem,
     )
+
+
+def _play_groups(plays: list[WallPlay]) -> list[PlayGroup]:
+    """Перегляди за версіями; групи й перегляди в них — найновіші першими, невідома версія — окрема група."""
+    groups: dict[tuple[str, bool] | None, list[WallPlay]] = {}
+    for play in sorted(plays, key=lambda p: (p.at, p.episode or 0), reverse=True):
+        version = play.version
+        key = None if version is None else (version.info_hash, version.downloaded)
+        groups.setdefault(key, []).append(play)
+    return [
+        PlayGroup(
+            version=None
+            if (version := items[0].version) is None
+            else PlayVersion(
+                hash=version.info_hash,
+                name=version.name,
+                quality=version.quality,
+                method="download" if version.downloaded else "stream",
+                replaced=version.replaced,
+            ),
+            views=[
+                PlayView(at=p.at, season=p.season, episode=p.episode) for p in items
+            ],
+        )
+        for items in groups.values()
+    ]
 
 
 def _last_played(entry: Entry) -> LastPlayed | None:

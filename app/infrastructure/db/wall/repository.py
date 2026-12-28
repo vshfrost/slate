@@ -1,20 +1,23 @@
 """Читання стіни борди на AsyncSession того ж unit of work: лише потрібні колонки, без копій постерів."""
 
 from collections.abc import Collection
+from uuid import UUID
 
-from sqlalchemy import func, select
+from sqlalchemy import and_, func, or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.wall import (
     WallAddition,
+    WallPlay,
     WallPlayed,
+    WallPlayVersion,
     WallRelease,
     WallSeries,
     WallWork,
 )
 from domain.releases.file_facts import facts_from_json
 from infrastructure.db.identity.tables import TelegramUserRow
-from infrastructure.db.played.tables import PlayedRow
+from infrastructure.db.played.tables import PlayedRow, PlayedVersionRow
 from infrastructure.db.series.tables import SeriesWatchRow
 from infrastructure.db.viewing.tables import ViewRow
 from infrastructure.db.waitlist.tables import WaitlistAddedRow
@@ -82,6 +85,7 @@ class SqlAlchemyWallRepository:
     async def played(self) -> list[WallPlayed]:
         rows = await self._session.execute(
             select(
+                PlayedRow.id,
                 PlayedRow.work_id,
                 PlayedRow.title,
                 PlayedRow.year,
@@ -92,15 +96,69 @@ class SqlAlchemyWallRepository:
         )
         return [
             WallPlayed(
-                work_id=row[0],
-                title=row[1],
-                year=row[2],
-                played_at=row[3],
-                season=row[4],
-                last_episode=row[5],
+                id=row[0],
+                work_id=row[1],
+                title=row[2],
+                year=row[3],
+                played_at=row[4],
+                season=row[5],
+                last_episode=row[6],
             )
             for row in rows
         ]
+
+    async def plays(self, played_ids: Collection[UUID]) -> list[WallPlay]:
+        if not played_ids:
+            return []
+        rows = (
+            await self._session.execute(
+                select(PlayedVersionRow, PlayedRow.season)
+                .join(PlayedRow, PlayedRow.id == PlayedVersionRow.played_id)
+                .where(PlayedVersionRow.played_id.in_(played_ids))
+                .order_by(
+                    PlayedVersionRow.played_at.desc(),
+                    PlayedVersionRow.episode.desc(),
+                    PlayedVersionRow.id,
+                )
+            )
+        ).all()
+        hashes = {play.info_hash for play, _ in rows if play.info_hash is not None}
+        active = await self._active(hashes)
+        return [
+            WallPlay(
+                season=season,
+                episode=play.episode or None,
+                at=play.played_at,
+                version=None
+                if play.info_hash is None
+                else WallPlayVersion(
+                    info_hash=play.info_hash.lower(),
+                    name=play.title or "",
+                    quality=play.quality or "",
+                    downloaded=bool(play.downloaded),
+                    replaced=(play.info_hash.lower(), bool(play.downloaded))
+                    not in active,
+                ),
+            )
+            for play, season in rows
+        ]
+
+    async def _active(self, info_hashes: Collection[str]) -> set[tuple[str, bool]]:
+        """(hash, скачування), що ще на телевізорі: стрім не замінено, скачування не прибрано заміною."""
+        if not info_hashes:
+            return set()
+        rows = await self._session.execute(
+            select(func.lower(ViewRow.info_hash), ViewRow.downloaded)
+            .where(
+                func.lower(ViewRow.info_hash).in_([h.lower() for h in info_hashes]),
+                or_(
+                    and_(~ViewRow.downloaded, ViewRow.replaced_at.is_(None)),
+                    and_(ViewRow.downloaded, ViewRow.retired_at.is_(None)),
+                ),
+            )
+            .distinct()
+        )
+        return {(row[0], bool(row[1])) for row in rows}
 
     async def series(self, info_hashes: Collection[str]) -> list[WallSeries]:
         if not info_hashes:

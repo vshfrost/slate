@@ -53,6 +53,8 @@ class ViewRow(Base):
     season: Mapped[int | None]
     # Стрім замінено новішим того самого фільму чи сезону; NULL — активний.
     replaced_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Скачану версію замінено чи прибрано з телевізора; NULL — активна чи час невідомо.
+    retired_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     # Торент замінених стрімів ще в TorrServer: прибирання не вдалося, воно повторюється.
     cleanup_pending: Mapped[bool] = mapped_column(server_default=false())
 
