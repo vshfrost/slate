@@ -58,7 +58,16 @@ export type LastPlayed = { at: string; season: number | null; episode: number | 
 export type Problem = { kind: "error" | "missing" | "stalled"; reason: string };
 export type Download = { percent: number; speed: number; eta: number | null; remux: string | null; problem: Problem | null };
 
-export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download" };
+// Роздача, яку додали цим записом історії: `null` — невідомо.
+export type HistoryRelease = {
+  name: string | null;
+  quality: string | null;
+  size: number | null;
+  tracker: string | null;
+  seeders: number | null;
+  audio_languages: string[] | null;
+};
+export type HistoryItem = { at: string; who: string | null; channel: string | null; method: "stream" | "download"; release?: HistoryRelease | null };
 
 // Перегляди за версіями: `version` — яка роздача була активна в мить перегляду, `null` — версія невідома.
 export type PlayVersion = { hash: string; name: string; quality: string; method: "stream" | "download"; replaced: boolean };
