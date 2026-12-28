@@ -1,6 +1,6 @@
 """Кроки для features/poster_dot*.feature: крапка «нове» на постері в Jellyfin."""
 
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import Any
 from uuid import UUID
@@ -14,6 +14,8 @@ from application.board.wall import BuildWall
 from application.dots.sync import SyncPosterDots
 from application.ports.library import MediaServerUnavailable
 from application.ports.playback import Found
+from application.ports.played import Played
+from application.ports.series import SeriesWatch
 from application.ports.viewing import View
 from application.ports.waitlist import WaitEntry
 from domain.identity.channel import Channel
@@ -31,9 +33,12 @@ scenarios(
     "features/poster_dot.feature",
     "features/poster_dot_foreign.feature",
     "features/poster_dot_failures.feature",
+    "features/poster_dot_episodes.feature",
+    "features/poster_dot_episodes_clear.feature",
 )
 
 _USER = UserId(UUID(int=1))
+_SHOW = "Dune Prophecy (2024)"
 _MARK = b"|dot"
 _FILL = (197, 154, 255)  # #c59aff
 _GREY = (128, 128, 128)
@@ -51,8 +56,10 @@ class DroppingImages(FakePosterImages):
 
     drop_next = False
 
-    async def write(self, item_id: str, data: bytes, content_type: str) -> str:
-        tag = await super().write(item_id, data, content_type)
+    async def write(
+        self, item_id: str, data: bytes, content_type: str, image: str = "Primary"
+    ) -> str:
+        tag = await super().write(item_id, data, content_type, image)
         if self.drop_next:
             self.drop_next = False
             raise MediaServerUnavailable("Jellyfin не відповідає")
@@ -325,6 +332,7 @@ def jellyfin_sees(playback: FakePlayback, link: str, item: str) -> None:
 
 
 @given(parsers.parse('Jellyfin бачить роздачу "{link}" як серіал "{item}"'))
+@when(parsers.parse('Jellyfin бачить роздачу "{link}" як серіал "{item}"'))
 def jellyfin_sees_series(playback: FakePlayback, link: str, item: str) -> None:
     playback.seen[info_hash_of(link)] = Found(item, "ep-" + item)
 
@@ -543,3 +551,292 @@ def dot_outline(images: DroppingImages) -> None:
         (round(x), y - round(0.15 * pixels.width)),
     ):
         assert pixels.at(*far) == _GREY
+
+
+# --- Крапка для нових серій ---
+
+
+def _episode_path(code: str) -> str:
+    return f"{_SHOW}/Season 01/{code}.strm"
+
+
+def _codes(listed: str) -> list[str]:
+    return [code.strip() for code in listed.split(",") if code.strip()]
+
+
+@given(parsers.parse('роздача "{link}" додана як серіал "{title}" "{at}" з борди'))
+def series_from_board(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    title: str,
+    at: str,
+) -> None:
+    _view(
+        portal,
+        uow,
+        world,
+        link=link,
+        title=title,
+        at=at,
+        kind="tv",
+        channel=Channel.BOARD,
+    )
+
+
+def _watch(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    fresh: list[str],
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            watch = SeriesWatch(
+                id=world.next_id(),
+                info_hash=info_hash_of(link),
+                release_title="Dune Prophecy S01",
+                torrent_url="",
+                name=_SHOW,
+                year=2024,
+                season=1,
+                have=4,
+                total=6,
+                added_at=_at("2026-01-01 10:00"),
+                changed_at=_at("2026-01-01 10:00"),
+                fresh=tuple(_episode_path(code) for code in fresh),
+            )
+            await tx.series.add(watch)
+            await tx.commit()
+
+    portal.call(save)
+
+
+@given(parsers.parse('за роздачею "{link}" стежимо сезон 1, нові серії "{codes}"'))
+@given(parsers.parse('за роздачею "{link}" стежимо сезон 1, нова серія "{codes}"'))
+def watching_with_new(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    codes: str,
+) -> None:
+    _watch(portal, uow, world, link, _codes(codes))
+
+
+@given(parsers.parse('за роздачею "{link}" стежимо сезон 1, нових серій нема'))
+def watching_without_new(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, link: str
+) -> None:
+    _watch(portal, uow, world, link, [])
+
+
+def _set_fresh(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, link: str, fresh: list[str]
+) -> None:
+    async def change() -> None:
+        async with uow() as tx:
+            (watch,) = [
+                w for w in await tx.series.all() if w.info_hash == info_hash_of(link)
+            ]
+            await tx.series.update(
+                replace(watch, fresh=tuple(_episode_path(c) for c in fresh))
+            )
+            await tx.commit()
+
+    portal.call(change)
+
+
+@when(parsers.parse('перевірка серіалу "{link}" прибрала нові серії'))
+def check_cleared(portal: BlockingPortal, uow: UnitOfWorkFactory, link: str) -> None:
+    _set_fresh(portal, uow, link, [])
+
+
+def _switch_release(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    new: str,
+    fresh: list[str],
+) -> None:
+    replaced(portal, uow, link)
+    _view(
+        portal,
+        uow,
+        world,
+        link=new,
+        title="Дюна: Пророцтво",
+        at="2026-01-02 10:00",
+        kind="tv",
+        channel=Channel.BOARD,
+    )
+
+    async def move() -> None:
+        async with uow() as tx:
+            (watch,) = [
+                w for w in await tx.series.all() if w.info_hash == info_hash_of(link)
+            ]
+            await tx.series.update(
+                replace(
+                    watch,
+                    info_hash=info_hash_of(new),
+                    fresh=tuple(_episode_path(c) for c in fresh),
+                )
+            )
+            await tx.commit()
+
+    portal.call(move)
+
+
+@when(parsers.parse('роздачу "{link}" оновлено новою "{new}" без нових серій'))
+def switched_without_new(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, link: str, new: str
+) -> None:
+    _switch_release(portal, uow, world, link, new, [])
+
+
+@when(
+    parsers.parse('роздачу "{link}" оновлено новою "{new}" з новими серіями "{codes}"')
+)
+def switched_with_new(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    world: World,
+    link: str,
+    new: str,
+    codes: str,
+) -> None:
+    _switch_release(portal, uow, world, link, new, _codes(codes))
+
+
+@given(parsers.parse('серіал "{title}" переглянуто повністю'))
+def fully_watched(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str
+) -> None:
+    async def record() -> None:
+        async with uow() as tx:
+            await tx.played.add(
+                Played(
+                    id=world.next_id(),
+                    key=f"season:{title}:1",
+                    kind="season",
+                    title=title,
+                    year=2024,
+                    season=1,
+                    last_episode=6,
+                    played_at=_at("2026-01-01 12:00"),
+                    work_id=world.works[title],
+                )
+            )
+            await tx.commit()
+
+    portal.call(record)
+
+
+@given(parsers.parse('у серіалу "{show}" є серії "{codes}" з картинками'))
+@when(parsers.parse('у серіалу "{show}" є серії "{codes}" з картинками'))
+def show_episodes(images: DroppingImages, show: str, codes: str) -> None:
+    images.episodes[show] = {}
+    for code in _codes(codes):
+        images.episodes[show][_episode_path(code)] = f"{show}-{code}"
+        images.put(f"{show}-{code}", _poster(code.lower()))
+
+
+@given(parsers.parse('у предмета "{item}" горизонтальна картинка "{name}"'))
+@given(parsers.parse('у серіалу "{item}" горизонтальна картинка "{name}"'))
+@when(parsers.parse('у серіалу "{item}" з\'являється горизонтальна картинка "{name}"'))
+def has_wide(images: DroppingImages, item: str, name: str) -> None:
+    images.put(item, _poster(name), image="Thumb")
+
+
+@given(parsers.parse('у серіалу "{item}" нема горизонтальної картинки'))
+def no_wide(images: DroppingImages, item: str) -> None:
+    images.put(item, None, image="Thumb")
+
+
+@given(parsers.parse('у серії "{code}" серіалу "{show}" нема картинки'))
+def no_episode_picture(images: DroppingImages, code: str, show: str) -> None:
+    images.put(f"{show}-{code}", None)
+
+
+@when(parsers.parse('у серії "{code}" серіалу "{show}" з\'являється картинка "{name}"'))
+def episode_picture_appears(
+    images: DroppingImages, code: str, show: str, name: str
+) -> None:
+    images.put(f"{show}-{code}", _poster(name))
+
+
+@when(
+    parsers.parse('у Jellyfin починають відтворювати серію "{code}" серіалу "{show}"')
+)
+def start_playing_code(images: DroppingImages, code: str, show: str) -> None:
+    images.now_playing = {show, f"{show}-{code}"}
+
+
+@then(parsers.parse('горизонтальна картинка предмета "{item}" — "{name}" з крапкою'))
+def wide_dotted(images: DroppingImages, item: str, name: str) -> None:
+    stored = images.posters[images.key(item, "Thumb")]
+    assert stored is not None
+    assert stored[0] == _poster(name) + _MARK
+
+
+@then(parsers.parse('горизонтальна картинка предмета "{item}" — оригінал "{name}"'))
+def wide_original(images: DroppingImages, item: str, name: str) -> None:
+    stored = images.posters[images.key(item, "Thumb")]
+    assert stored is not None
+    assert stored[0] == _poster(name)
+
+
+@then(parsers.parse('картинка серії "{code}" серіалу "{show}" — "{name}" з крапкою'))
+def episode_dotted(images: DroppingImages, code: str, show: str, name: str) -> None:
+    dotted(images, f"{show}-{code}", name)
+
+
+@then(parsers.parse('картинка серії "{code}" серіалу "{show}" — оригінал "{name}"'))
+def episode_original(images: DroppingImages, code: str, show: str, name: str) -> None:
+    original(images, f"{show}-{code}", name)
+
+
+@then(
+    parsers.parse('slate записав у горизонтальну картинку предмета "{item}" лише раз')
+)
+def wide_written_once(images: DroppingImages, item: str) -> None:
+    assert [i for i, _ in images.writes].count(images.key(item, "Thumb")) == 1
+
+
+def _new_episodes(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    title: str,
+) -> bool:
+    wall = BuildWall(uow=uow, streamer=streamer, downloads=downloads)
+    page = portal.call(lambda: wall.execute(offset=0, limit=10))
+    (state,) = [i.new_episodes for i in page.items if i.title == title]
+    return state
+
+
+@then(parsers.parse('на борді "{title}" є нові серії'))
+def board_has_new(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    title: str,
+) -> None:
+    assert _new_episodes(portal, uow, streamer, downloads, title)
+
+
+@then(parsers.parse('на борді "{title}" нових серій нема'))
+def board_has_no_new(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    downloads: FakeDownloads,
+    title: str,
+) -> None:
+    assert not _new_episodes(portal, uow, streamer, downloads, title)
