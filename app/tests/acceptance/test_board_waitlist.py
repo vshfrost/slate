@@ -421,6 +421,33 @@ def listed_auto(
     }
 
 
+@then(
+    parsers.parse(
+        'у списку "{title}" найкраща роздача {n:d} "{quality}" стрімом і ще {others:d}'
+    )
+)
+def listed_offer_with_others(
+    world: World, title: str, n: int, quality: str, others: int
+) -> None:
+    assert _listed(world, title)["offer"] == {
+        "n": n,
+        "quality": quality,
+        "method": "stream",
+        "others": others,
+    }
+
+
+@then(parsers.parse('у списку "{title}" найкраща роздача {n:d} "{quality}" стрімом'))
+def listed_offer(world: World, title: str, n: int, quality: str) -> None:
+    offer = _listed(world, title)["offer"]
+    assert (offer["n"], offer["quality"], offer["method"]) == (n, quality, "stream")
+
+
+@then(parsers.parse('у списку "{title}" нема найкращої роздачі'))
+def listed_no_offer(world: World, title: str) -> None:
+    assert _listed(world, title)["offer"] is None
+
+
 @then(parsers.parse('у списку "{title}" на етапі {stage} без автододавання'))
 def listed_without_auto(world: World, title: str, stage: str) -> None:
     item = _listed(world, title)
