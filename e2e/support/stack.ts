@@ -237,3 +237,9 @@ print(json.dumps([dict(zip(["kind", "title", "year", "season", "last_episode", "
   if (!result.ok) throw new Error(`не вдалося прочитати історію: ${result.output}`);
   return JSON.parse(result.output.trim().split("\n").at(-1)!) as PlayedRow[];
 }
+
+/** `bootstrap.import_legacy` у worker (там тека `.strm`) з порожньою історією; повертає звіт. */
+export function importWithoutHistory(): string {
+  const script = "mkdir -p /tmp/legacy && echo '| Дата |' > /tmp/legacy/watched.md && python -m bootstrap.import_legacy /tmp/legacy";
+  return execFileSync("docker", [...composeArgs, "exec", "-T", "worker", "sh", "-c", script], { encoding: "utf8" });
+}

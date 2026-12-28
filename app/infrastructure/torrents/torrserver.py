@@ -10,9 +10,11 @@ import time
 import urllib.error
 import urllib.request
 from collections.abc import Awaitable, Callable
+from datetime import UTC, datetime
 from typing import Any
 from urllib.parse import urlencode
 
+from application.ports.legacy import SavedTorrent
 from application.ports.torrent_files import STORED_LINK
 from application.ports.torrents import (
     TorrentFile,
@@ -59,6 +61,25 @@ class TorrServer:
             for t in answer
             if isinstance(t, dict) and t.get("hash")
         }
+
+    async def saved(self) -> list[SavedTorrent]:
+        """Торенти з тим, що зберегла база: для перенесення зі старого TorrServer."""
+        answer = await self._torrents({"action": "list"}, _CALL_TIMEOUT)
+        if not isinstance(answer, list):
+            raise TorrentsUnavailable("TorrServer відповів не списком")
+        return [
+            SavedTorrent(
+                info_hash=str(t["hash"]).lower(),
+                title=str(t.get("title") or ""),
+                poster=str(t.get("poster") or ""),
+                size=int(t.get("torrent_size") or 0),
+                added_at=datetime.fromtimestamp(t["timestamp"], UTC)
+                if t.get("timestamp")
+                else None,
+            )
+            for t in answer
+            if isinstance(t, dict) and t.get("hash")
+        ]
 
     async def load(self, link: str, within: float) -> TorrentSource:
         if link.startswith(STORED_LINK):
@@ -267,6 +288,7 @@ class TorrServer:
             with urllib.request.urlopen(request, timeout=timeout) as response:  # noqa: S310
                 return bytes(response.read(_MAX_BODY))
         except urllib.error.HTTPError as error:
+            error.close()
             if error.code == http.HTTPStatus.NOT_FOUND:
                 raise _NotFound("TorrServer не відповідає") from None
             reason = f"HTTP {error.code}"

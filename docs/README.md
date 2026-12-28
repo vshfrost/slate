@@ -14,7 +14,7 @@
 - [played.md](played.md) — вебхук Jellyfin: що пишеться в історію переглянутого, версія перегляду (яка роздача була активна), секрет, тіло запиту.
 - [jellyfin-play.md](jellyfin-play.md) — як відкрити тайтл у веб-клієнті Jellyfin, знайти його id і дізнатися про перекодування (`PlaybackInfo`).
 - [torrent-file.md](torrent-file.md) — свій `.torrent`: API, етапи заміру, порада, «Виріши за мене», прибирання.
-- [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent.
+- [import.md](import.md) — `python -m bootstrap.import_legacy`: перенесення даних torrserver-agent і живих стрімів, переїзд і відкат.
 - [series.md](series.md) — неповні серіали й `/series`: оновлення роздачі, мертві роздачі.
 - [setup.md](setup.md) — `slate setup`: майстер налаштування (мережа, теки, ufw, Jellyfin і користувач `tv`, кришка ноутбука, запуск служб), `slate tv`, `slate prowlarr`, `slate.env`, налаштування в базі, відповіді з файлу, як додати крок.
 - [monitoring.md](monitoring.md) — `GET /metrics`: стан, процесор і пам'ять апок та сервера для Prometheus, перезапуски (падіння й зависання TorrServer), черга й помилки задач, зв'язки з апками, активні роздачі, скачування й місце, збій збирача; підключення Prometheus і Grafana Cloud, дашборд і правила сповіщень (`infra/monitoring/`).

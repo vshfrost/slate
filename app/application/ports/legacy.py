@@ -5,10 +5,12 @@ from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Literal, Protocol
 
+from application.ports.library import StrmLibrary
 from application.ports.notes import NotesRepository
 from application.ports.played import PlayedRepository
 from application.ports.series import SeriesRepository
 from application.ports.settings import SettingsRepository
+from application.ports.torrents import TorrentFile
 from application.ports.unit_of_work import UnitOfWork
 from application.ports.users import UserRepository
 from application.ports.viewing import ViewingRepository
@@ -94,6 +96,35 @@ class LegacyData:
     samples: Sequence[LegacySample] = ()
     mapping: Sequence[LegacyMapping] = ()
     missing: Sequence[str] = ()  # імена файлів, яких у теці нема
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SavedTorrent:
+    """Торент, збережений у базі TorrServer."""
+
+    info_hash: str  # нижній регістр
+    title: str
+    poster: str
+    size: int  # байт; 0 — невідомо
+    added_at: datetime | None
+
+
+class SavedTorrents(Protocol):
+    """Стан старого TorrServer, перенесений у TorrServer slate; лише читання."""
+
+    async def saved(self) -> list[SavedTorrent]: ...
+
+    async def listed(self) -> dict[str, str]: ...
+
+    async def files(self, info_hash: str, within: float) -> list[TorrentFile]: ...
+
+
+class LegacyStrmLibrary(StrmLibrary, Protocol):
+    async def linked(
+        self, paths: Sequence[tuple[str, ...]]
+    ) -> dict[tuple[str, ...], str]:
+        """Які з цих `.strm` уже є: шлях → hash торента (порожньо — чужий файл)."""
+        ...
 
 
 class LegacyUnitOfWork(UnitOfWork, Protocol):

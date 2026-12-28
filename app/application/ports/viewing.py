@@ -125,6 +125,18 @@ class UnlinkedView:
     series: bool
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class UnhashedView:
+    """Перенесений зі старого агента запис стріму: hash роздачі невідомий."""
+
+    id: UUID
+    title: str
+    original_title: str | None
+    release_size: int | None
+    series: bool
+    work_id: UUID | None
+
+
 @dataclass(frozen=True, slots=True)
 class UnfinishedDownload:
     """Скачування в журналі, чий кінець ще не записано."""
@@ -210,6 +222,16 @@ class ViewingRepository(Protocol):
         ...
 
     async def set_work(self, view_id: UUID, work_id: UUID) -> None: ...
+
+    async def unhashed_streams(self) -> list[UnhashedView]:
+        """Записи стрімів без hash, найновіші першими."""
+        ...
+
+    async def bind_stream(
+        self, view_id: UUID, info_hash: str, *, series: bool, season: int | None
+    ) -> None:
+        """Запис без hash стає записом цієї роздачі."""
+        ...
 
     async def set_files_kept(self, info_hash: str, kept: bool, path: str = "") -> None:
         """Усі записи цієї роздачі (hash без урахування регістру): файли лишились чи прибрані.
