@@ -12,6 +12,16 @@ def small_poster_url(url: str) -> str:
     return url.replace(_FULL_SIZE, _SMALL_SIZE)
 
 
+def same_release(
+    torrent_title: str,
+    torrent_size: int,
+    record_title: str,
+    record_original: str,
+    record_size: int | None,
+) -> bool:
+    raise NotImplementedError
+
+
 def same_work(known: Work, facts: WorkFacts) -> bool:
     """Один твір: однакові id TMDB, а коли в одного id нема — назва, тип і (для фільму) рік.
 
