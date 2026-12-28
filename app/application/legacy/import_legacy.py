@@ -227,13 +227,17 @@ class ImportLegacy:
         skipped: list[str],
     ) -> Tally:
         added = []
+        # Роздача вже в історії (перенесена чи додана в slate): прибране в slate стеження не повертається.
+        in_history = {
+            a.info_hash.lower() for a in await tx.wall.additions() if a.info_hash
+        }
         for old in series:
             title = plain_title(old.title)
             if not old.torrent_url:
                 skipped.append(f"серіал «{title}»: нема лінку на .torrent топіка")
                 continue
             watch = SeriesWatch(
-                id=_id("series", old.info_hash),
+                id=legacy_id("series", old.info_hash),
                 info_hash=old.info_hash,
                 release_title=title,
                 torrent_url=old.torrent_url,
@@ -248,7 +252,7 @@ class ImportLegacy:
                 dead_at=None if old.dead is None else self._midnight(old.dead),
             )
             # slate міг уже замінити роздачу (інший hash) чи сам почати стежити.
-            known = any(
+            known = watch.info_hash in in_history or any(
                 other.id == watch.id
                 or other.info_hash == watch.info_hash
                 or (other.name, other.year, other.season)
@@ -285,7 +289,7 @@ class ImportLegacy:
                 continue
             entries.append(
                 WaitEntry(
-                    id=_id("wait", old.id),
+                    id=legacy_id("wait", old.id),
                     kind=match.kind,
                     tmdb_id=match.tmdb_id,
                     ua=work.ua,
@@ -306,7 +310,7 @@ class ImportLegacy:
             seen[key] += 1
             added.append(
                 await tx.viewing.add_sample(
-                    _id("speed", key, seen[key]), old.sample, old.measured_at
+                    legacy_id("speed", key, seen[key]), old.sample, old.measured_at
                 )
             )
         return _tally(added)
@@ -318,7 +322,7 @@ def _view_ids(views: Sequence[LegacyView]) -> list[UUID]:
     ids = []
     for view in views:
         seen[view.identity] += 1
-        ids.append(_id("view", view.identity, seen[view.identity]))
+        ids.append(legacy_id("view", view.identity, seen[view.identity]))
     return ids
 
 
@@ -365,7 +369,7 @@ async def _people(
     unknown = []
     for who in dict.fromkeys(view.who for view in views):
         if not who:
-            people[who] = UserId(_id("nobody"))
+            people[who] = UserId(legacy_id("nobody"))
             continue
         chat_user_id = users.get(who)
         user = (
@@ -403,7 +407,7 @@ async def _owner(
     return user.id
 
 
-def _id(*parts: object) -> UUID:
+def legacy_id(*parts: object) -> UUID:
     return uuid5(_NAMESPACE, "\n".join(str(part) for part in parts))
 
 

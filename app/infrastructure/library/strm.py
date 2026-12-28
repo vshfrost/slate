@@ -3,6 +3,8 @@
 import asyncio
 import contextlib
 import logging
+import os
+import shutil
 from collections.abc import Sequence
 from pathlib import Path
 
@@ -169,6 +171,7 @@ class FilesystemStrmLibrary:
                     (target, target.read_bytes() if target.is_file() else None)
                 )
                 _replace(target, content.encode())
+            self._hand_over([*created, *(path for path, _ in previous)])
             for path in stale:
                 previous.append((path, path.read_bytes()))
                 path.unlink()
@@ -179,6 +182,35 @@ class FilesystemStrmLibrary:
         for path in stale:
             self._prune(path.parent)
         return before
+
+    def _hand_over(self, paths: Sequence[Path]) -> None:
+        """Пише root (`slate setup import`): нові теки й файли віддаються власникові теки бібліотеки,
+        інакше worker не зможе їх міняти й прибирати."""
+        if os.geteuid() != 0:
+            return
+        owner = self._root.stat()
+        for path in paths:
+            shutil.chown(path, user=owner.st_uid, group=owner.st_gid)
+
+    async def linked(
+        self, paths: Sequence[tuple[str, ...]]
+    ) -> dict[tuple[str, ...], str]:
+        async with self._turn:
+            return await asyncio.to_thread(self._linked_paths, paths)
+
+    def _linked_paths(
+        self, paths: Sequence[tuple[str, ...]]
+    ) -> dict[tuple[str, ...], str]:
+        found = {}
+        try:
+            for segments in paths:
+                target = self._root.joinpath(*segments)
+                if target.is_file():
+                    line = target.read_text(errors="ignore")
+                    found[segments] = linked_hash(line) or ""
+        except OSError:
+            raise LibraryUnavailable(_FAILED) from None
+        return found
 
     def _linked(
         self, folders: Sequence[tuple[str, ...]], keep: set[tuple[str, ...]]

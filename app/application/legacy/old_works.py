@@ -79,6 +79,13 @@ class OldWorks:
                 found[subject] = await self._find(subject)
         return found
 
+    async def find(self, title: str, *, series: bool) -> WorkFacts | None:
+        """Твір за назвою запису чи торента; `None` — певного збігу нема.
+
+        Raises: CatalogUnavailable — каталог не відповів.
+        """
+        return await self._find(subject_of_title(title, series=series))
+
     async def by_id(self, kind: Kind, tmdb_id: int) -> WorkFacts | None:
         """Твір за id TMDB; `None` — каталог такого не знає."""
         match = await self.catalog.by_id(tmdb_id, kind)
@@ -101,7 +108,7 @@ class OldWorks:
                 linked.unlinked.append(view.title)
                 continue
             await tx.viewing.set_work(view.id, work.id)
-            await _keep_note(tx, release_head(view.title)[0], work)
+            await keep_note(tx, release_head(view.title)[0], work)
             linked.records += 1
             linked.works[work.id] = work
         for played in await tx.played.without_work():
@@ -111,7 +118,7 @@ class OldWorks:
                 linked.unlinked.append(f"{played.title}{year}")
                 continue
             await tx.played.set_work(played.id, work.id)
-            await _keep_note(tx, played.title, work)
+            await keep_note(tx, played.title, work)
             linked.records += 1
             linked.works[work.id] = work
         linked.unlinked = list(dict.fromkeys(linked.unlinked))
@@ -181,7 +188,7 @@ class OldWorks:
         return _facts(match, details)
 
 
-async def _keep_note(tx: LegacyUnitOfWork, name: str, work: Work) -> None:
+async def keep_note(tx: LegacyUnitOfWork, name: str, work: Work) -> None:
     """Нотатка тайтла, що мав лише назву запису, переходить до твору разом із записом."""
     await tx.notes.fold([f"name:{plain_name(name)}"], f"work:{work.id}")
 

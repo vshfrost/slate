@@ -1,10 +1,14 @@
 """Чи запис і нові дані — один твір; адреса малого постера."""
 
+from domain.releases.seasons import SEASON, season_of
 from domain.viewing.authorship import plain_name
+from domain.works.record_title import read_record_title
 from domain.works.work import Work, WorkFacts
 
 _FULL_SIZE = "/w500/"
 _SMALL_SIZE = "/w185/"
+# Старий агент записував розмір у ГБ з одним знаком після крапки.
+_SIZE_SLACK = 1024**3 // 10
 
 
 def small_poster_url(url: str) -> str:
@@ -19,7 +23,27 @@ def same_release(
     record_original: str,
     record_size: int | None,
 ) -> bool:
-    raise NotImplementedError
+    """Торент старого TorrServer і запис історії — одна роздача: назва, рік і розмір.
+
+    Роки й сезони порівнюються, лише коли названі з обох боків; запис без розміру не підходить жодному.
+    """
+    if record_size is None or abs(torrent_size - record_size) > _SIZE_SLACK:
+        return False
+    torrent = read_record_title(torrent_title)
+    record = read_record_title(record_title)
+    if torrent.year and record.year and torrent.year != record.year:
+        return False
+    if (
+        SEASON.search(torrent_title)
+        and SEASON.search(record_original)
+        and season_of(torrent_title) != season_of(record_original)
+    ):
+        return False
+    known = {
+        plain_name(name)
+        for name in (*record.names, *read_record_title(record_original).names)
+    }
+    return any(plain_name(name) in known for name in torrent.names if plain_name(name))
 
 
 def same_work(known: Work, facts: WorkFacts) -> bool:
