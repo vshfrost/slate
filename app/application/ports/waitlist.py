@@ -1,15 +1,19 @@
 """Порт листа очікування: тайтли, на які чекаємо кращу роздачу."""
 
-from collections.abc import Mapping
+from collections.abc import Awaitable, Callable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
+from application.ports.job_queue import JsonValue
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
 from domain.waitlist.conditions import DEFAULT_CONDITIONS, Conditions
+
+# Записує в лист очікування, чому роздачу не додано: дані задачі, текст і чи роздача не читається.
+WaitFailed = Callable[[Mapping[str, JsonValue], str, bool], Awaitable[None]]
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -23,6 +27,18 @@ class Offer:
     )
     # Повна видача перевірки, з якої взято роздачі; за нею борда показує картку знайденого. `None` — пропозиція старша.
     record: SearchRecord | None = None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Auto:
+    """Автододавання запису: що додається чи додано й чому не вдалося; роздачі, яких автоматично більше не беруть."""
+
+    state: Literal["adding", "better", "error"]
+    method: Literal["stream", "download"] = "stream"
+    quality: str = ""  # як на екрані: «4K HDR10»
+    others: int = 0  # скільки ще підхожих варіантів було
+    error: str = ""
+    refused: tuple[str, ...] = ()  # лінки роздач, які не читаються
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -52,6 +68,13 @@ class WaitEntry:
     checked_at: datetime | None = None
     # Чому остання перевірка не вдалася (текст без адрес і ключів); порожньо — вдалася.
     check_error: str = ""
+    # Автододавання; `None` — ще нічого не додавали.
+    auto: Auto | None = None
+
+    @property
+    def stage(self) -> Literal["waiting", "adding", "better", "error"]:
+        """Де запис у листі: чекає, додається, шукає краще чи не вдалося додати."""
+        raise NotImplementedError
 
     @property
     def name(self) -> str:

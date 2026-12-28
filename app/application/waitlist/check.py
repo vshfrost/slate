@@ -23,6 +23,7 @@ from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
 from application.settings.profile import CurrentProfile
 from application.waitlist import replies
+from application.waitlist.auto import AutoAdd
 from application.waitlist.choice import narrow, others, ranked
 from domain.identity.ids import UserId
 from domain.jobs.cron import daily
@@ -184,6 +185,7 @@ class DeliverWait:
     ids: IdGenerator
     profile: CurrentProfile
     space: SpaceLeft | None = None
+    auto: AutoAdd | None = None  # без нього лист лише пропонує
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Збій відправки в чат — повтор задачі; вдруге про ту саму перевірку не пишемо."""

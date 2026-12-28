@@ -34,6 +34,7 @@ from application.ports.torrents import (
     TorrentsUnavailable,
 )
 from application.ports.viewing import View, ViewingUnitOfWork
+from application.ports.waitlist import WaitFailed
 from application.search import replies as search_replies
 from application.series.register import RegisterSeries, StreamedSeries
 from application.stream import replies
@@ -107,6 +108,8 @@ class StreamRelease:
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
     works: LinkWork | None = None  # без нього додавання не звʼязується з твором
     one_version: OneVersion | None = None  # без нього скачане стрім не замінює
+    # Записує в лист очікування, чому роздачу не додано (текст, чи вона не читається).
+    failed: WaitFailed | None = None
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) переписує ті самі файли й не дублює історію."""

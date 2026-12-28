@@ -33,6 +33,7 @@ from application.ports.torrents import (
     TorrentsUnavailable,
 )
 from application.ports.viewing import View, ViewingUnitOfWork
+from application.ports.waitlist import WaitFailed
 from application.remux.run import AutoRemux
 from application.search import replies as search_replies
 from application.series.progress import Placed, analyze_season
@@ -90,6 +91,8 @@ class DownloadRelease:
     # Прибирає запис листа очікування, коли роздачу додано.
     fulfilled: Callable[[Mapping[str, JsonValue]], Awaitable[None]] | None = None
     works: LinkWork | None = None  # без нього додавання не звʼязується з твором
+    # Записує в лист очікування, чому роздачу не додано (текст, чи вона не читається).
+    failed: WaitFailed | None = None
     # Перевірка місця й додавання — по одному: інакше двоє разом перевищили б ліміт.
     turn: AbstractAsyncContextManager[object] = field(default_factory=nullcontext)
 
