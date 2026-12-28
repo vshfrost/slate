@@ -35,6 +35,7 @@ scenarios(
     "features/poster_dot_failures.feature",
     "features/poster_dot_episodes.feature",
     "features/poster_dot_episodes_clear.feature",
+    "features/poster_dot_episodes_guard.feature",
 )
 
 _USER = UserId(UUID(int=1))
