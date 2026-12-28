@@ -43,6 +43,7 @@ from domain.releases.library import (
 from domain.releases.ownership import CHECK_TITLE
 from domain.releases.seasons import SEASON
 from domain.releases.stream_title import WorkNames
+from domain.series.updates import plain_title
 from domain.works.match import same_release
 from domain.works.record_title import read_record_title
 from domain.works.release_head import release_head
@@ -98,8 +99,13 @@ class TransferStreams:
             }
             watched = {w.info_hash for w in await tx.series.everything()}
         # Спершу роздачі, за якими стежимо, далі новіші: за ними лишається `.strm` фільму чи серії.
+        # Мітки старого агента («🆕 +N», «❗») — не частина назви; у TorrServer вона лишається як є.
         queue = sorted(
-            (t for t in saved if t.title != CHECK_TITLE),
+            (
+                replace(t, title=plain_title(t.title))
+                for t in saved
+                if t.title != CHECK_TITLE
+            ),
             key=lambda t: (
                 t.info_hash in watched,
                 t.added_at or datetime.min.replace(tzinfo=UTC),

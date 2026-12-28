@@ -23,11 +23,20 @@ DROPIN_TEXT = """[Service]
 IOAccounting=yes
 IPAccounting=yes
 """
+# Екземпляр Postgres сам у `system-postgresql.slice`: після `daemon-reload` мережа повертається лише тоді, коли в тій
+# самій групі стартує інша служба. У `system.slice` це щохвилини робить `slate-torrserver-watch`.
+POSTGRES_DROPIN_TEXT = """[Service]
+Slice=system.slice
+IOAccounting=yes
+IPAccounting=yes
+"""
 _DROPIN_MODE = 0o644
 _UNIT_DIR = "/etc/systemd/system"
 # Лічильники, яких systemd не віддає (`[not set]`), поки облік у службі не діє.
-_PROBE = "--property=Id,ActiveState,IOReadBytes,IPIngressBytes"
+_PROBE = "--property=Id,ActiveState,ControlGroup,IOReadBytes,IPIngressBytes"
 _NOT_SET = "[not set]"
+# Групу Postgres systemd міняє лише з перезапуску; поки екземпляр у старій, мережа після `daemon-reload` не повертається.
+_OLD_POSTGRES_GROUP = "/system-postgresql.slice/"
 
 
 def dropin_path(unit: str) -> str:
@@ -50,7 +59,8 @@ def accounted_units(slate_units: Sequence[str]) -> tuple[str, ...]:
 def write_dropins(host: Host, slate_units: Sequence[str]) -> None:
     """Пише доповнення; юніти перечитує викликач (`reload_units`)."""
     for unit in accounted_units(slate_units):
-        host.write_file(dropin_path(unit), DROPIN_TEXT, mode=_DROPIN_MODE)
+        text = POSTGRES_DROPIN_TEXT if unit == POSTGRES_TEMPLATE else DROPIN_TEXT
+        host.write_file(dropin_path(unit), text, mode=_DROPIN_MODE)
 
 
 def units_to_restart(host: Host, slate_units: Sequence[str]) -> tuple[str, ...]:
@@ -78,11 +88,16 @@ def units_to_restart(host: Host, slate_units: Sequence[str]) -> tuple[str, ...]:
         )
         if properties.get("ActiveState") != "active":
             continue
-        if _NOT_SET in (
+        # `[no data]` — тимчасово після `daemon-reload`, облік діє: перезапуск не потрібен.
+        unit = properties["Id"]
+        in_old_group = unit in instances and _OLD_POSTGRES_GROUP in properties.get(
+            "ControlGroup", ""
+        )
+        if in_old_group or _NOT_SET in (
             properties.get("IOReadBytes"),
             properties.get("IPIngressBytes"),
         ):
-            stale.append(properties["Id"])
+            stale.append(unit)
     return tuple(stale)
 
 

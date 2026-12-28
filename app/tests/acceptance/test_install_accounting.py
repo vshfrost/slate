@@ -121,6 +121,21 @@ def postgres_running(host: FakeHost, unit: str) -> None:
     host.running.add(unit)
 
 
+@given(parsers.parse('Postgres працює як "{unit}" у групі "{group}" з обліком'))
+def postgres_counting(host: FakeHost, unit: str, group: str) -> None:
+    host.postgres_instances.append(unit)
+    host.running.add(unit)
+    host.counting.add(unit)
+    host.slices[unit] = group
+
+
+@given(parsers.parse('служби працюють з обліком: "{units}"'))
+def running_with_accounting(host: FakeHost, units: str) -> None:
+    for unit in units.split(", "):
+        host.running.add(unit)
+        host.counting.add(unit)
+
+
 @when("виконують slate install")
 def install_once(install: Callable[[], None]) -> None:
     install()

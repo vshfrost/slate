@@ -485,6 +485,12 @@ def record_is_series(
     assert found == [(True, season)]
 
 
+@then(parsers.parse('запис історії називається "{title}"'))
+def record_is_titled(portal: BlockingPortal, engine: AsyncEngine, title: str) -> None:
+    [row] = rows(portal, engine, "SELECT title, original_title FROM views")
+    assert (row.title, row.original_title) == (title, title)
+
+
 @then(parsers.parse("стежень за серіалами: {count:d}"))
 def watches_count(portal: BlockingPortal, engine: AsyncEngine, count: int) -> None:
     [found] = rows(portal, engine, "SELECT count(*) AS n FROM series_watches")

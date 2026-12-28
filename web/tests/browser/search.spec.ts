@@ -193,7 +193,10 @@ test.describe("пошук у мережі: результати", () => {
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
     await expect(item.getByText(STABLE, { exact: true })).toBeVisible();
-    await expect(item.getByText("Є 150 Мбіт/с · потрібно 17,9 Мбіт/с · 20 ГБ", { exact: true })).toBeVisible();
+    await expect(item.getByText("WEB-DL · 20 ГБ", { exact: true })).toBeVisible();
+    await item.getByRole("button", { expanded: false }).click();
+    await expect(item.getByText("Доступно 150 Мбіт/с", { exact: true })).toBeVisible();
+    await expect(item.getByText("Потрібно 17,9 Мбіт/с", { exact: true })).toBeVisible();
     await expect(item.getByText("стрім", { exact: true })).toBeVisible();
     await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
   });
@@ -216,7 +219,9 @@ test.describe("пошук у мережі: результати", () => {
     const unknown = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", have_mbps: null, need_mbps: null });
     await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [unknown] }] }));
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await expect(item.getByText("Є невідомо · потрібно невідомо · 20 ГБ", { exact: true })).toBeVisible();
+    await item.getByRole("button", { expanded: false }).click();
+    await expect(item.getByText("Доступно невідомо", { exact: true })).toBeVisible();
+    await expect(item.getByText("Потрібно невідомо", { exact: true })).toBeVisible();
     await expect(item.getByText(STABLE)).toHaveCount(0);
   });
 

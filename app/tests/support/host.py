@@ -41,6 +41,10 @@ class FakeHost:
         self.running: set[str] = set()
         self.counting: set[str] = set()
         self.postgres_instances: list[str] = []
+        # Група (slice), у якій працює служба; Postgres від apt стартує в `system-postgresql.slice`.
+        self.slices: dict[str, str] = {}
+        # Служби, що після `daemon-reload` ще віддають `[no data]` (облік діє, лічильника поки нема).
+        self.no_data: set[str] = set()
 
     def user_exists(self, name: str) -> bool:
         return name in self.users
@@ -78,6 +82,7 @@ class FakeHost:
 
     def reload_units(self) -> None:
         self.calls.append("reload")
+        self.no_data = set(self.counting)
 
     def enable_units(self, names: Sequence[str]) -> None:
         for name in names:
@@ -107,8 +112,13 @@ class FakeHost:
     def _launch(self, name: str) -> None:
         self.running.add(name)
         self.counting.discard(name)
-        if accounting_dropin(name) in self.files:
+        self.no_data.discard(name)
+        dropin = self.files.get(accounting_dropin(name))
+        if dropin is not None:
             self.counting.add(name)
+        if name.startswith("postgresql@"):
+            moved = dropin is not None and "Slice=system.slice" in dropin
+            self.slices[name] = "system.slice" if moved else "system-postgresql.slice"
 
     def file_exists(self, path: str) -> bool:
         return path in self.files
@@ -148,10 +158,18 @@ class FakeHost:
         for unit in units:
             active = unit in self.running
             counted = unit in self.counting
+            value = "[no data]" if unit in self.no_data else "0"
+            slice_name = self.slices.get(unit, "system.slice")
+            group = (
+                f"/system.slice/{unit}"
+                if slice_name == "system.slice"
+                else f"/system.slice/{slice_name}/{unit}"
+            )
             blocks.append(
                 f"Id={unit}\nActiveState={'active' if active else 'inactive'}\n"
-                f"IOReadBytes={'0' if counted else '[not set]'}\n"
-                f"IPIngressBytes={'0' if counted else '[not set]'}\n"
+                f"ControlGroup={group}\n"
+                f"IOReadBytes={value if counted else '[not set]'}\n"
+                f"IPIngressBytes={value if counted else '[not set]'}\n"
             )
         return "\n".join(blocks)
 
