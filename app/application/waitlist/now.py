@@ -7,7 +7,7 @@ from uuid import UUID
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue
 from application.ports.waitlist import WaitlistUnitOfWork
-from application.waitlist.check import WAIT_CHECK_JOB, check_payload
+from application.waitlist.check_job import WAIT_CHECK_JOB, check_payload
 from domain.shared.errors import NotFound
 
 NO_ENTRY = "Запису вже нема в листі"

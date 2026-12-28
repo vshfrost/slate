@@ -24,7 +24,7 @@ from application.search import replies as search_replies
 from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
 from application.settings.profile import CurrentProfile
-from application.waitlist import replies
+from application.waitlist import check_job, replies
 from application.waitlist.auto import AutoAdd
 from application.waitlist.choice import narrow, others, ranked
 from domain.identity.ids import UserId
@@ -33,18 +33,14 @@ from domain.waitlist.conditions import needs_language
 from domain.waitlist.wait_picks import improved, in_season, legacy_quality, quality_of
 
 WAIT_SCAN_JOB = "wait_scan"
-WAIT_CHECK_JOB = "wait_check"
+WAIT_CHECK_JOB = (
+    check_job.WAIT_CHECK_JOB
+)  # задача перевірки запису: її вид і дані — в `check_job`
+check_payload = check_job.check_payload
 # Перевірка триває хвилини й навантажує трекери й TorrServer: тайтли йдуть із паузою,
 # щоб лист не зайняв усі місця воркера.
 SPACING = timedelta(minutes=5)
 NO_LANGUAGE = "Жодної мови запису нема в налаштуваннях: вибери мову"
-
-
-def check_payload(entry: WaitEntry) -> dict[str, JsonValue]:
-    return {
-        "wait_id": entry.id.hex,
-        "user_id": None if entry.user_id is None else str(entry.user_id),
-    }
 
 
 @dataclass(frozen=True, kw_only=True)

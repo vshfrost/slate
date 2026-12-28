@@ -26,6 +26,8 @@ class BoardEvent:
     version: int = 1  # зростає з кожною правкою
     notice: NoticeKind | None = None  # `None` — у дзвіночок не потрапляє
     read_at: datetime | None = None  # коли дзвіночок відкрили; `None` — нове
+    # Чим закрито питання сповіщення (з якого каналу); `None` — ще відкрите.
+    resolved: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -61,6 +63,14 @@ class BoardRepository(Protocol):
 
     async def read_notices(self, *, now: datetime) -> None:
         """Усе непрочитане стає прочитаним: прочитане спільне для всіх."""
+        ...
+
+    async def resolve(self, event_id: UUID, resolution: str) -> bool:
+        """Закриває питання події; `False` — його вже закрито (чи події нема): виграє один."""
+        ...
+
+    async def reopen(self, event_id: UUID) -> None:
+        """Знімає закриття, коли дія не вдалася."""
         ...
 
     async def drop_notice(self, event_id: UUID) -> bool:

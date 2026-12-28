@@ -24,16 +24,19 @@ from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobAbandoned, JobQueue, JsonValue
 from application.ports.messenger import (
+    Button,
     MessageEdit,
     Messenger,
     MessengerUnavailable,
     OutgoingMessage,
     SentMessage,
+    SubjectKind,
 )
 from domain.identity.channel import Channel
 
 DELIVER_JOB = "channel_deliver"
 EVENT_PREFIX = "evt-"  # id повідомлення від Broadcast; усе інше — id, що дав сам канал
+EVENT_ARG = "e"  # дані кнопок листа очікування: з якої події (сповіщення) кнопка; за нею дію закривають в обох каналах
 RETRY_BASE = timedelta(seconds=30)
 RETRY_MAX = timedelta(hours=1)
 GIVE_UP = timedelta(hours=24)  # довше канал не чекаємо: подія лишається на борді
@@ -139,13 +142,14 @@ class Broadcast:
             if self.delivery is not None and not only_board
             else []
         )
+        event_id = self.ids.new()
         event = BoardEvent(
-            id=self.ids.new(),
+            id=event_id,
             created_at=self.clock.now(),
             title=message.title,
             text=message.text,
             image=message.image,
-            buttons=message.buttons,
+            buttons=_tagged(message, event_id),
             mention=message.mention,
             keyboard_button=message.keyboard_button,
             subject=message.subject,
@@ -175,6 +179,19 @@ class Broadcast:
             await tx.commit()
         if event is not None and self.delivery is not None:
             await self.delivery.deliver(event.id)
+
+
+def _tagged(message: OutgoingMessage, event_id: UUID) -> tuple[tuple[Button, ...], ...]:
+    """Кнопки листа очікування знають свою подію: відповідь в одному каналі закриває дію в іншому."""
+    if message.subject is None or message.subject.kind is not SubjectKind.WAITLIST:
+        return message.buttons
+    return tuple(
+        tuple(
+            replace(button, args={**button.args, EVENT_ARG: event_id.hex})
+            for button in row
+        )
+        for row in message.buttons
+    )
 
 
 def _external(origin: Channel | None) -> bool:

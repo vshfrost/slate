@@ -48,6 +48,8 @@ class BoardEventRow(Base):
     # Вид сповіщення дзвіночка; `None` — подія лише для чату. Прочитане спільне для всіх.
     notice: Mapped[str | None] = mapped_column(String(16))
     read_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    # Чим закрито питання сповіщення; `None` — ще відкрите.
+    resolved: Mapped[str | None] = mapped_column(Text)
 
 
 class BoardDeliveryRow(Base):

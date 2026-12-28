@@ -14,7 +14,7 @@ from application.board.author import BoardAuthor
 from application.ports.media import TitleMatch
 from application.ports.waitlist import CheckState, WaitEntry
 from application.waitlist import replies
-from application.waitlist.choice import narrow, ranked
+from application.waitlist.best import best_of
 from application.waitlist.desk import WaitDesk
 from domain.identity.access import Action
 from domain.waitlist.conditions import Conditions, needs_language, searchable
@@ -114,30 +114,15 @@ def _check(state: CheckState) -> CheckBody:
 
 def _offer(entry: WaitEntry) -> OfferBody | None:
     """Найкраща роздача знайденого. Номер — місце в повній видачі, як у `WaitDesk.order`."""
-    offer = entry.offer
-    if not entry.found or offer is None or not offer.rows:
+    best = best_of(entry)
+    if best is None:
         return None
-    record = offer.record
-    if record is None:
-        row, n, stream, others = offer.rows[0], 1, True, len(offer.rows) - 1
-    else:
-        picks = ranked(narrow(record, entry.conditions), entry.conditions)
-        chosen = next((pick for pick in picks if pick.stream), None) or next(
-            iter(picks), None
-        )
-        if chosen is None:
-            return None
-        row, n, stream, others = (
-            record.rows[chosen.index],
-            chosen.index + 1,
-            chosen.stream,
-            len(picks) - 1,
-        )
+    row = best.row
     return OfferBody(
-        n=n,
+        n=best.n,
         quality=" ".join(p for p in (row.res, row.source, row.hdr) if p),
-        method="stream" if stream else "download",
-        others=others,
+        method="stream" if best.stream else "download",
+        others=best.others,
     )
 
 
