@@ -296,6 +296,9 @@ test.describe("вихід із незбереженими змінами", () =>
   });
 
   test("оновлення сторінки зі змінами питає браузер", async ({ page }) => {
+    // Chromium питає сторінку лише тоді, коли вже знає про її слухача, а звістка про щойно доданий може відстати
+    // від reload. Порожній слухач від старту сторінки прибирає цю гонку; чи питати, і далі вирішує застосунок.
+    await page.addInitScript(() => { window.addEventListener("beforeunload", () => undefined); });
     await dirty(page);
     const asked = page.waitForEvent("dialog");
     void page.reload({ waitUntil: "commit" }).catch(() => undefined);
