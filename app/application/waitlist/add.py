@@ -19,6 +19,7 @@ from application.waitlist import replies
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 from domain.search.releases import other_language, split_year
+from domain.waitlist.conditions import initial
 from domain.waitlist.confirm_title import sure_match
 
 
@@ -40,8 +41,7 @@ class AddToWaitlist:
     messenger: Messenger
     clock: Clock
     ids: IdGenerator
-    # З них беруться початкові умови нового запису.
-    settings: CurrentSettings | None = None
+    settings: CurrentSettings  # з них беруться початкові умови нового запису
 
     async def propose(self, record: SearchRecord) -> Proposal:
         """Нічого не додає: який твір запропонувати людині за запитом пошуку.
@@ -133,6 +133,7 @@ class AddToWaitlist:
         self, match: TitleMatch, user_id: UserId, chosen_season: int | None
     ) -> WaitEntry:
         work = await self.catalog.details(match)
+        current = await self.settings.current()
         season = chosen_season
         if season is None and match.kind == "tv":
             season = await self.catalog.newest_season(match.tmdb_id)
@@ -147,6 +148,11 @@ class AddToWaitlist:
             season=season,
             added_at=self.clock.now(),
             user_id=user_id,
+            conditions=initial(
+                languages=current.languages,
+                min_quality=current.min_quality,
+                screeners=current.screeners,
+            ),
         )
 
     async def _poster(self, match: TitleMatch, work: WorkDetails) -> str | None:

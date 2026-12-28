@@ -9,7 +9,7 @@ from uuid import UUID
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.ids import UserId
-from domain.waitlist.conditions import Conditions
+from domain.waitlist.conditions import DEFAULT_CONDITIONS, Conditions
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -44,8 +44,8 @@ class WaitEntry:
     offer: Offer | None = None
     user_id: UserId | None = None  # хто додав; None — записаний до появи авторів
     poster: str | None = None  # https-адреса постера TMDB; None — нема
-    # Умови очікування цього запису; `None` — ще не задано.
-    conditions: Conditions | None = None
+    # Умови очікування цього запису: їх записує `AddToWaitlist` із налаштувань на мить додавання.
+    conditions: Conditions = DEFAULT_CONDITIONS
     # Лічильник правок умов і сезону: правка зі старою версією — конфлікт, чужі зміни не перезаписуються.
     version: int = 0
 
@@ -74,6 +74,10 @@ class WaitlistRepository(Protocol):
 
     async def save(self, entry: WaitEntry) -> None:
         """Міняє `qualities`, `checking`, `offer`; прибраний запис не відновлює."""
+        ...
+
+    async def change(self, entry: WaitEntry) -> None:
+        """Записує умови, сезон і версію запису, а при зміні сезону — і скинуті якості, перевірку й пропозицію."""
         ...
 
     async def remove(self, entry_id: UUID) -> None: ...

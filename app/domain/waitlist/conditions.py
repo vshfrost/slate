@@ -7,6 +7,9 @@
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
+from domain.shared.errors import InvalidValue
+
 RESOLUTIONS = ("720p", "1080p", "4K")
 RANGES = ("SDR", "HDR", "Dolby Vision")
 # `cam` — екранка (так само називає її розбір назви роздачі).
@@ -32,7 +35,13 @@ def initial(
     auto_add: bool = True,
 ) -> Conditions:
     """Умови нового запису з поточних налаштувань."""
-    raise NotImplementedError
+    return Conditions(
+        resolutions=RESOLUTIONS[RESOLUTIONS.index(min_quality) :],
+        ranges=RANGES,
+        sources=SOURCES if screeners else SOURCES[1:],
+        languages=tuple(dict.fromkeys(languages)),
+        auto_add=auto_add,
+    )
 
 
 def choose(wanted: Conditions, *, available: Sequence[str]) -> Conditions:
@@ -40,14 +49,37 @@ def choose(wanted: Conditions, *, available: Sequence[str]) -> Conditions:
 
     `InvalidValue` з назвою поля: категорія порожня, значення чуже чи мова поза `available` (мови з налаштувань).
     """
-    raise NotImplementedError
+    return Conditions(
+        resolutions=_pick("resolutions", wanted.resolutions, RESOLUTIONS),
+        ranges=_pick("ranges", wanted.ranges, RANGES),
+        sources=_pick("sources", wanted.sources, SOURCES),
+        languages=_pick("languages", wanted.languages, available),
+        auto_add=wanted.auto_add,
+    )
 
 
 def searchable(conditions: Conditions, available: Sequence[str]) -> tuple[str, ...]:
     """Мови запису, що ще є в налаштуваннях (`available`), у порядку налаштувань: лише їх шукаємо."""
-    raise NotImplementedError
+    return tuple(code for code in available if code in conditions.languages)
 
 
 def needs_language(conditions: Conditions, available: Sequence[str]) -> bool:
     """Жодної мови запису в налаштуваннях не лишилось: запис просить вибрати мову."""
-    raise NotImplementedError
+    return not searchable(conditions, available)
+
+
+def _pick(field: str, values: Sequence[str], allowed: Sequence[str]) -> tuple[str, ...]:
+    if not values:
+        raise InvalidValue(field, f"Вибери хоча б одне значення: {', '.join(allowed)}")
+    for value in values:
+        if value not in allowed:
+            raise InvalidValue(
+                field, f"«{value}» не підходить, вибирай із: {', '.join(allowed)}"
+            )
+    return tuple(value for value in allowed if value in values)
+
+
+# Умови запису, створеного без налаштувань (лише тести й міграція ззовні): типові налаштування.
+DEFAULT_CONDITIONS = initial(
+    languages=DEFAULT_LANGUAGES, min_quality=DEFAULT_MIN_QUALITY, screeners=False
+)

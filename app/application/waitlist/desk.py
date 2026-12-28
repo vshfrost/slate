@@ -1,4 +1,4 @@
-"""Лист очікування з борди: список лише незнайденого, додавання за назвою, прибрати, «Ще чекаємо», знайдене.
+"""Лист очікування з борди: список усіх записів зі станом, додавання за назвою, умови запису, прибрати, «Ще чекаємо», знайдене.
 
 Знайдене — запис листа з роздачами від перевірки (`WaitEntry.found`): його показує стіна, а не цей розділ.
 Саме нічого не додається: стрім чи скачування лише після рішення людини.
@@ -20,8 +20,8 @@ from application.waitlist.show import WaitList
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.shared.errors import Conflict, InvalidValue, NotFound
-from domain.waitlist.conditions import Conditions
+from domain.shared.errors import Conflict, InvalidValue, NotFound, StaleVersion
+from domain.waitlist.conditions import Conditions, choose
 
 MAX_QUERY = 200
 NO_QUERY = "Напиши назву"
@@ -30,6 +30,8 @@ NO_ROW = "Такої роздачі нема"
 NO_OFFER = "Пропозиція застаріла: знайдене змінилось"
 NO_POSTER = "Постера нема"
 STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще раз"
+NO_SEASON = "Сезон можна вибрати лише для серіалу"
+SEASON_TAKEN = "Цей сезон уже в листі очікування"
 
 
 @dataclass(frozen=True, slots=True)
@@ -45,17 +47,16 @@ class WaitDesk:
     clicks: WaitClicks
     listing: WaitList
     posters: Posters
-    settings: CurrentSettings | None = None
+    settings: CurrentSettings
 
     async def items(self) -> list[WaitEntry]:
-        """Лише те, чого ще чекаємо: найдавніші першими."""
+        """Усі записи зі станом (`WaitEntry.found`), також ті, для яких уже щось знайдено: найдавніші першими."""
         async with self.uow() as tx:
-            entries = await tx.waitlist.all()
-        return [entry for entry in entries if not entry.found]
+            return await tx.waitlist.all()
 
     async def languages(self) -> tuple[str, ...]:
         """Мови з налаштувань у їхньому порядку: лише з них запис вибирає мови."""
-        raise NotImplementedError
+        return (await self.settings.current()).languages
 
     async def change_conditions(
         self,
@@ -68,8 +69,24 @@ class WaitDesk:
         """Умови (і сезон серіалу, якщо вказано) запису, який людина бачила у `version`.
 
         Хтось змінив запис раніше — `StaleVersion`, чужі зміни не перезаписано. Сезон, що вже є в листі, — `Conflict`.
+        Інший сезон — це інша перевірка: збережені якості, перевірку й пропозицію попереднього сезону скидаємо.
         """
-        raise NotImplementedError
+        conditions = choose(wanted, available=await self.languages())
+        async with self.uow() as tx:
+            entry = await tx.waitlist.get(entry_id, for_update=True)
+            if entry is None:
+                raise NotFound(NO_ENTRY)
+            if entry.version != version:
+                raise StaleVersion(version, entry.version)
+            changed = replace(entry, conditions=conditions, version=version + 1)
+            if season is not None and season != entry.season:
+                _check_season(entry, season, await tx.waitlist.all())
+                changed = replace(
+                    changed, season=season, qualities={}, checking=None, offer=None
+                )
+            await tx.waitlist.change(changed)
+            await tx.commit()
+        return changed
 
     async def proposal(self, text: str) -> Proposal:
         return await self.waiting.propose_query(_query(text))
@@ -138,3 +155,17 @@ def _query(text: str) -> str:
     if not query:
         raise InvalidValue("query", NO_QUERY)
     return query
+
+
+def _check_season(entry: WaitEntry, season: int, entries: list[WaitEntry]) -> None:
+    if entry.kind != "tv":
+        raise InvalidValue("season", NO_SEASON)
+    if season < 1:
+        raise InvalidValue("season", "Сезон — число від 1")
+    if any(
+        other.id != entry.id
+        and (other.kind, other.tmdb_id, other.season)
+        == (entry.kind, entry.tmdb_id, season)
+        for other in entries
+    ):
+        raise Conflict(SEASON_TAKEN)

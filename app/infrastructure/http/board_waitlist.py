@@ -1,6 +1,6 @@
-"""Лист очікування з борди: список, додавання за назвою, «Прибрати», «Ще чекаємо», роздачі знайденого, постер.
+"""Лист очікування з борди: список, додавання за назвою, умови запису, «Прибрати», «Ще чекаємо», роздачі знайденого, постер.
 
-Знайдене в список не потрапляє: його показує стіна (`board_titles.py`). Помилки — тіло slate з `errors.py`.
+Список віддає всі записи зі станом, зокрема знайдені (`state`); їх показує й стіна (`board_titles.py`). Помилки — тіло slate з `errors.py`.
 """
 
 from datetime import datetime
@@ -16,9 +16,18 @@ from application.ports.waitlist import WaitEntry
 from application.waitlist import replies
 from application.waitlist.desk import WaitDesk
 from domain.identity.access import Action
+from domain.waitlist.conditions import Conditions, needs_language, searchable
 
 DAY = 24 * 3600
 POSTER = "/board/waitlist/{}/poster"
+
+
+class ConditionsView(BaseModel):
+    resolutions: list[str]
+    ranges: list[str]
+    sources: list[str]
+    languages: list[str]  # лише ті, що ще є в налаштуваннях, у їхньому порядку
+    auto_add: bool
 
 
 class WaitItemBody(BaseModel):
@@ -29,10 +38,15 @@ class WaitItemBody(BaseModel):
     kind: Literal["movie", "tv"]
     poster: str | None  # адреса постера на slate; `None` — нема
     added_at: datetime
+    state: Literal["waiting", "found"]  # found — уже є роздачі, людина ще не вирішила
+    version: int  # версія для правки умов
+    needs_language: bool  # жодної мови запису в налаштуваннях: потрібно вибрати мову
+    conditions: ConditionsView
 
 
 class WaitListBody(BaseModel):
     items: list[WaitItemBody]
+    languages: list[str]  # мови з налаштувань у їхньому порядку: з них людина вибирає
 
 
 class AddBody(BaseModel):
@@ -55,7 +69,7 @@ class ConditionsBody(BaseModel):
     season: StrictInt | None = None  # лише серіал; не вказано — сезон не змінюється
 
 
-def _item(entry: WaitEntry) -> WaitItemBody:
+def _item(entry: WaitEntry, languages: tuple[str, ...]) -> WaitItemBody:
     return WaitItemBody(
         id=entry.id.hex,
         title=entry.name,
@@ -64,6 +78,16 @@ def _item(entry: WaitEntry) -> WaitItemBody:
         kind=entry.kind,
         poster=POSTER.format(entry.id.hex) if entry.poster else None,
         added_at=entry.added_at,
+        state="found" if entry.found else "waiting",
+        version=entry.version,
+        needs_language=needs_language(entry.conditions, languages),
+        conditions=ConditionsView(
+            resolutions=list(entry.conditions.resolutions),
+            ranges=list(entry.conditions.ranges),
+            sources=list(entry.conditions.sources),
+            languages=list(searchable(entry.conditions, languages)),
+            auto_add=entry.conditions.auto_add,
+        ),
     )
 
 
@@ -84,7 +108,11 @@ def install_board_waitlist(
 
     @router.get("", response_model=WaitListBody)
     async def items() -> WaitListBody:
-        return WaitListBody(items=[_item(entry) for entry in await desk.items()])
+        languages = await desk.languages()
+        return WaitListBody(
+            items=[_item(entry, languages) for entry in await desk.items()],
+            languages=list(languages),
+        )
 
     @router.get("/proposal")
     async def proposal(query: Annotated[str, Query()]) -> dict[str, Any]:
@@ -115,7 +143,19 @@ def install_board_waitlist(
 
     @router.put("/{entry_id}/conditions", response_model=WaitItemBody)
     async def conditions(entry_id: UUID, body: ConditionsBody) -> WaitItemBody:
-        raise NotImplementedError
+        entry = await desk.change_conditions(
+            entry_id,
+            version=body.version,
+            wanted=Conditions(
+                resolutions=tuple(body.resolutions),
+                ranges=tuple(body.ranges),
+                sources=tuple(body.sources),
+                languages=tuple(body.languages),
+                auto_add=body.auto_add,
+            ),
+            season=body.season,
+        )
+        return _item(entry, await desk.languages())
 
     @router.delete("/{entry_id}", status_code=204)
     async def remove(entry_id: UUID) -> Response:
