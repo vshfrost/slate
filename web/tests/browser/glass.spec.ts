@@ -216,7 +216,7 @@ test.describe("поле", () => {
     await openBoard(page);
     await dropOnPage(page, torrentFile());
     const dialog = await readFile(page);
-    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    await dialog.getByRole("button", { name: "Інший тайтл" }).click();
     const field = dialog.getByRole("textbox", { name: "Назва твору", exact: true });
     const look = await style(field, ["height", "border-top-left-radius", "backdrop-filter", "font-size", "font-weight"]);
     within(px(look["height"] ?? ""), 52);

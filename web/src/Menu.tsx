@@ -42,8 +42,9 @@ export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notic
       {count > 0 && <span aria-hidden="true" className="key-count">{count > 99 ? "99+" : count}</span>}
     </button>
   );
-  const link = (to: string, name: string, icon: IconName, current: boolean) => (
-    <Link to={to} aria-label={name} aria-current={current ? "page" : undefined} className={KEY}>
+  // state — що передати екрану: плюс просить його одразу відкрити вибір файлу.
+  const link = (to: string, name: string, icon: IconName, current: boolean, state?: { pick: true }) => (
+    <Link to={to} state={state} aria-label={name} aria-current={current ? "page" : undefined} className={KEY}>
       <Icon name={icon} />
     </Link>
   );
@@ -53,7 +54,7 @@ export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notic
       <nav aria-label="Меню" className="menu">
         {panelButton("Пошук", "magnifying-glass", 0, pathname.startsWith("/search/"))}
         {link("/", "Головна", "squares-four", pathname === "/" || pathname.startsWith("/title/"))}
-        {link("/add", "Додати роздачу", "plus", pathname === "/add")}
+        {link("/add", "Додати роздачу", "plus", pathname === "/add", { pick: true })}
         {link("/wait", "Лист очікування", "clock", pathname === "/wait")}
         {panelButton("Сповіщення", "bell", notices?.unread ?? unread)}
         {link("/account", "Кабінет", "user", pathname === "/account")}

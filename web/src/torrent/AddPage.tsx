@@ -1,14 +1,16 @@
 import { useEffect, useRef, useState, type ChangeEvent, type ReactNode, type SubmitEvent } from "react";
 import { Link, useLocation, useNavigate } from "react-router";
 
+import { Icon } from "../icons/Icon";
 import { ApiError } from "../search/api";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
 import { NoPoster } from "../ui/NoPoster";
-import { Progress } from "../ui/Progress";
+import { Flow } from "../waitlist/Waves";
 import { choose, findWorks, loadTorrent, pickWork, uploadTorrent } from "./api";
 import { fileSize, named, speed } from "./format";
 import type { Action, TorrentView, TorrentWork } from "./types";
+import "./torrent.css";
 
 const POLL_MS = 1500; // доки замір іде, питаємо стан раз на 1,5 с
 const EXPIRE_MS = 15 * 60 * 1000; // стільки сервер тримає файл без вибору
@@ -48,10 +50,10 @@ function polling(view: TorrentView): boolean {
 }
 
 type Session = { key: number; file: File; skipped: number };
-type Dropped = { files?: File[] } | null;
+type Dropped = { files?: File[]; pick?: boolean } | null;
 
-// Екран «Додати роздачу» (/add): вибрати чи перетягнути файл, побачити, що в ньому, і вибрати спосіб.
-// Файл, скинутий на іншу сторінку, приходить у `location.state.files`.
+// Екран «Додати роздачу» (/add) на весь розмір: вибрати чи перетягнути файл, побачити, що в ньому, і вибрати спосіб.
+// Файл, скинутий на іншу сторінку, приходить у `location.state.files`; плюс у меню приходить з `pick` — вибір файлу відкриваємо одразу.
 export function AddPage() {
   const location = useLocation();
   const { key } = location;
@@ -60,6 +62,7 @@ export function AddPage() {
   const [seen, setSeen] = useState<string | null>(null);
   const input = useRef<HTMLInputElement>(null);
   const pick = useRef<HTMLButtonElement>(null);
+  const asked = useRef<string | null>(null);
 
   const take = (files: File[]) => {
     const [first] = files;
@@ -71,6 +74,13 @@ export function AddPage() {
     take(dropped);
   }
 
+  const picking = state?.pick === true;
+  useEffect(() => {
+    if (!picking || asked.current === key) return;
+    asked.current = key;
+    input.current?.click();
+  }, [picking, key]);
+
   useEffect(() => {
     if (session === null) pick.current?.focus();
   }, [session]);
@@ -78,24 +88,33 @@ export function AddPage() {
   const choosing = () => { input.current?.click(); };
 
   return (
-    <section aria-labelledby="add-title" className="page-top px-8 pb-8">
-      <h1 id="add-title" className="font-heading text-3xl">Додати роздачу</h1>
+    <section aria-labelledby="add-title" className="add-screen">
+      <h1 id="add-title" className="sr-only">Додати роздачу</h1>
       <input ref={input} type="file" accept=".torrent" hidden aria-label="Файл .torrent"
         onChange={(event: ChangeEvent<HTMLInputElement>) => {
           take(Array.from(event.target.files ?? []));
           event.target.value = "";
         }} />
-      <div className="mt-6 grid max-w-3xl gap-6">
-        {session === null ? (
-          <div className="grid justify-items-start gap-4">
-            <p className="text-muted">Перетягни .torrent на будь-яку сторінку або вибери файл. Файл читає сервер, у браузері він не лишається.</p>
-            <Button ref={pick} variant="primary" onClick={choosing}>Вибрати файл</Button>
-          </div>
-        ) : (
-          <Intake key={session.key} file={session.file} skipped={session.skipped} onPick={choosing} onAgain={() => { setSession(null); }} />
-        )}
-      </div>
+      {session === null ? (
+        <Stage>
+          <span data-symbol="" aria-hidden="true" className="add-symbol"><Icon name="download-simple" size={46} /></span>
+          <p data-stage-text="" className="add-text">Перетягни .torrent на будь-яку сторінку або вибери файл. Файл читає сервер, у браузері він не лишається.</p>
+          <Button ref={pick} variant="primary" onClick={choosing}>Вибрати файл</Button>
+        </Stage>
+      ) : (
+        <Intake key={session.key} file={session.file} skipped={session.skipped} onPick={choosing} onAgain={() => { setSession(null); }} />
+      )}
     </section>
+  );
+}
+
+// Етап посередині екрана; flow — хвилі під ним, коли щось читається.
+function Stage({ children, flow = false }: { children: ReactNode; flow?: boolean }) {
+  return (
+    <div data-stage="" className="add-stage">
+      {children}
+      {flow && <Flow className="add-flow" />}
+    </div>
   );
 }
 
@@ -127,14 +146,14 @@ function Intake({ file, skipped, onPick, onAgain }: { file: File; skipped: numbe
 
   if (state.kind === "refused") {
     return (
-      <div className="grid justify-items-start gap-4">
-        <h2 className="text-xl">Не вдалося відкрити</h2>
-        <p role="alert" className="text-danger">{state.text}</p>
+      <Stage>
+        <h2 className="add-stage-title">Не вдалося відкрити</h2>
+        <p role="alert" className="add-text text-danger">{state.text}</p>
         <Button variant="primary" onClick={onPick}>Вибрати інший файл</Button>
-      </div>
+      </Stage>
     );
   }
-  if (state.kind === "uploading") return <p role="status" className="text-muted">Читаємо файл…</p>;
+  if (state.kind === "uploading") return <Stage flow><p role="status" className="add-text">Читаємо файл…</p></Stage>;
   return <Details initial={state.view} skipped={skipped} onAgain={onAgain} />;
 }
 
@@ -197,136 +216,176 @@ function Details({ initial, skipped, onAgain }: { initial: TorrentView; skipped:
   const mark = (action: "stream" | "download") => (advised === action && view.stage === "ready" ? { "data-recommended": "true" } : {});
   const noDisk = !view.fits;
   const have = view.owned !== null;
-  const measured = step(view) < 0;
+  const current = step(view);
+  const measured = current < 0;
+
+  const controls = asking !== null ? (
+    <div className="add-ask">
+      <p role="alert">{REPLACE}</p>
+      <div className="add-actions">
+        <Button variant="primary" disabled={busy} onClick={() => { decide(asking); }}>Замінити</Button>
+        <Button onClick={() => { setAsking(null); }}>Скасувати</Button>
+      </div>
+    </div>
+  ) : (
+    <div className="add-actions">
+      <Button variant={advised === "stream" && view.stage === "ready" ? "primary" : "secondary"} disabled={busy} onClick={() => { act("stream"); }} {...mark("stream")}>Стрімити</Button>
+      <Button variant={advised === "download" && view.stage === "ready" ? "primary" : "secondary"} disabled={busy || noDisk} onClick={() => { act("download"); }} {...mark("download")}>Скачати</Button>
+      <Button variant="ghost" disabled={busy || waiting} onClick={() => { act("auto"); }}>{waiting ? "Додамо після заміру" : "Виріши за мене"}</Button>
+    </div>
+  );
+
+  // Поки йде замір — етап посередині екрана, вибір лишається доступним; постер і панель з'являються, коли замір скінчився.
+  if (!measured && !expired) {
+    return (
+      <Stage flow>
+        <small className="add-eyebrow">{view.name}</small>
+        <ol className="add-steps">
+          {STEPS.map(([stage, label], index) => (
+            <li key={stage} aria-current={index === current ? "step" : undefined} className={index === current ? "add-text" : "add-text add-step-later"}>{label}</li>
+          ))}
+        </ol>
+        <small className="text-muted">{`Етап ${String(current + 1)} з ${String(STEPS.length)}`}</small>
+        {skipped > 0 && <small className="text-muted">{`Взято лише перший файл, ще ${String(skipped)} пропущено`}</small>}
+        {stale && <p className="text-danger">Не вдалося оновити стан</p>}
+        {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
+        {have ? (
+          <>
+            <h3 className="add-verdict">Уже додано</h3>
+            <p className="add-text">{view.owned}</p>
+            {view.card !== null && <Link to={`/title/${view.card}`} className="btn btn-primary">Відкрити картку</Link>}
+          </>
+        ) : controls}
+      </Stage>
+    );
+  }
 
   return (
-    <div className="grid min-w-0 gap-6">
-      <section className="grid min-w-0 gap-1">
-        <strong className="[overflow-wrap:anywhere]">{view.name}</strong>
-        <p className="text-muted">{fileSize(view.size)}</p>
-        {skipped > 0 && <p className="text-muted">{`Взято лише перший файл, ще ${String(skipped)} пропущено`}</p>}
-        <details className="mt-2">
-          <summary className="cursor-pointer text-accent-light">{`Файли роздачі · ${String(view.files.length)}`}</summary>
-          <ul className="mt-2 grid gap-1">
-            {view.files.map((item) => (
-              <li key={item.path} className="flex min-w-0 justify-between gap-4 text-sm">
-                <span className="min-w-0 [overflow-wrap:anywhere]">{item.path}</span>
-                <span className="shrink-0 text-muted">{fileSize(item.size)}</span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      </section>
+    <div className="add-result">
+      <div data-poster="" className="add-poster">
+        <Cover work={view.work} />
+      </div>
+      <div data-panel="" className="add-panel">
+        <Work view={view} locked={view.choice !== null || expired} onPicked={setView} />
 
-      <Work view={view} locked={view.choice !== null || expired} onPicked={setView} />
-
-      <section className="grid gap-1">
-        <p>{view.fits ? "Вміститься на диску" : "Не влізе на диск — скачати не можна"}</p>
-        {view.short !== null && <p className="text-danger">{`Бракує ${fileSize(view.short)}`}</p>}
-      </section>
-
-      {expired ? (
-        <section className="grid justify-items-start gap-3 rounded-card border border-line p-4">
-          <p>{EXPIRED}</p>
-          <Button variant="primary" onClick={onAgain}>Додати знову</Button>
+        <section className="add-file">
+          <strong className="[overflow-wrap:anywhere]">{view.name}</strong>
+          <p className="text-muted">{fileSize(view.size)}</p>
+          {skipped > 0 && <p className="text-muted">{`Взято лише перший файл, ще ${String(skipped)} пропущено`}</p>}
+          <details className="mt-2">
+            <summary className="cursor-pointer text-accent-light">{`Файли роздачі · ${String(view.files.length)}`}</summary>
+            <ul className="mt-2 grid gap-1">
+              {view.files.map((item) => (
+                <li key={item.path} className="flex min-w-0 justify-between gap-4 text-sm">
+                  <span className="min-w-0 [overflow-wrap:anywhere]">{item.path}</span>
+                  <span className="shrink-0 text-muted">{fileSize(item.size)}</span>
+                </li>
+              ))}
+            </ul>
+          </details>
         </section>
-      ) : have ? (
-        <section className="grid justify-items-start gap-3 rounded-card border border-line p-4">
-          <h3 className="text-lg">Уже додано</h3>
-          <p>{view.owned}</p>
-          {view.card !== null && <Link to={`/title/${view.card}`} className="btn btn-primary">Відкрити картку</Link>}
-        </section>
-      ) : (
-        <>
-          {measured && (
-            <dl className="grid grid-cols-[max-content_1fr] gap-x-6 gap-y-1">
-              <dt className="text-muted">Швидкість</dt>
-              <dd>{speed(view.measured_mbps)}</dd>
-              <dt className="text-muted">Для перегляду потрібно</dt>
-              <dd>{speed(view.bitrate_mbps)}</dd>
-            </dl>
-          )}
-          <Advice view={view} stale={stale} />
-          {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
-          {asking !== null ? (
-            <div className="grid gap-3">
-              <p role="alert">{REPLACE}</p>
-              <div className="flex flex-wrap gap-2">
-                <Button variant="primary" disabled={busy} onClick={() => { decide(asking); }}>Замінити</Button>
-                <Button onClick={() => { setAsking(null); }}>Скасувати</Button>
-              </div>
+
+        {expired ? (
+          <section className="add-advice add-decide">
+            <p className="add-text">{EXPIRED}</p>
+            <div className="add-actions"><Button variant="primary" onClick={onAgain}>Додати знову</Button></div>
+          </section>
+        ) : have ? (
+          <section className="add-advice add-decide">
+            <h3 data-advice="" className="add-verdict">Уже додано</h3>
+            <p data-reason="" className="add-text">{view.owned}</p>
+            {view.card !== null && (
+              <div className="add-actions"><Link to={`/title/${view.card}`} className="btn btn-primary">Відкрити картку</Link></div>
+            )}
+          </section>
+        ) : (
+          <>
+            <section data-metrics="" className="add-metrics">
+              <small className="add-eyebrow">Умови перегляду</small>
+              <dl>
+                <div><dt>Місце на диску</dt><dd>{view.fits ? "Вміститься на диску" : "Не влізе на диск — скачати не можна"}</dd></div>
+                {view.short !== null && <div><dt>Нестача</dt><dd className="text-danger">{`Бракує ${fileSize(view.short)}`}</dd></div>}
+                <div><dt>Швидкість</dt><dd>{speed(view.measured_mbps)}</dd></div>
+                <div><dt>Для перегляду потрібно</dt><dd>{speed(view.bitrate_mbps)}</dd></div>
+              </dl>
+              <Rail got={view.measured_mbps} need={view.bitrate_mbps} />
+            </section>
+            <div className="add-decide">
+              <Advice view={view} stale={stale} />
+              {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
+              {controls}
             </div>
-          ) : (
-            <div className="grid gap-2">
-              <div className="grid grid-cols-2 gap-2">
-                <Button variant={advised === "stream" && view.stage === "ready" ? "primary" : "secondary"} disabled={busy} onClick={() => { act("stream"); }} {...mark("stream")}>Стрімити</Button>
-                <Button variant={advised === "download" && view.stage === "ready" ? "primary" : "secondary"} disabled={busy || noDisk} onClick={() => { act("download"); }} {...mark("download")}>Скачати</Button>
-              </div>
-              <Button variant="ghost" disabled={busy || waiting} onClick={() => { act("auto"); }}>{waiting ? "Додамо після заміру" : "Виріши за мене"}</Button>
-            </div>
-          )}
-        </>
-      )}
+          </>
+        )}
+      </div>
+    </div>
+  );
+}
+
+// Смуга під рядками: виміряна швидкість і мітка потрібної; шкала з запасом 12%.
+function Rail({ got, need }: { got: number | null; need: number | null }) {
+  if (got === null || need === null) return null;
+  const scale = Math.max(got, need, 1) * 1.12;
+  return (
+    <div data-rail="" aria-hidden="true" className="add-rail">
+      <b style={{ width: `${String((got * 100) / scale)}%` }} />
+      <i style={{ left: `${String((need * 100) / scale)}%` }} />
     </div>
   );
 }
 
 function Advice({ view, stale }: { view: TorrentView; stale: boolean }) {
-  const current = step(view);
   let body: ReactNode;
-  if (current >= 0) {
-    body = (
-      <>
-        <ol className="grid gap-1">
-          {STEPS.map(([stage, label], index) => (
-            <li key={stage} aria-current={index === current ? "step" : undefined} className={index === current ? "text-accent-light" : "text-muted"}>{label}</li>
-          ))}
-        </ol>
-        <Progress label="Етап заміру" value={((current + 1) / STEPS.length) * 100} />
-        <small className="text-muted">{`Етап ${String(current + 1)} з ${String(STEPS.length)}`}</small>
-      </>
-    );
-  } else if (view.stage === "ready" && view.advice !== null) {
+  if (view.stage === "ready" && view.advice !== null) {
     const kind = recommended(view.advice);
     body = (
       <>
-        <h3 className="text-lg">{kind === "stream" ? "Радимо стрімити" : kind === "download" ? "Радимо скачати" : view.advice}</h3>
-        {view.why !== null && <p>{view.why}</p>}
+        <h3 data-advice="" className="add-verdict">{kind === "stream" ? "Радимо стрімити" : kind === "download" ? "Радимо скачати" : view.advice}</h3>
+        {view.why !== null && <p data-reason="" className="add-text">{view.why}</p>}
       </>
     );
   } else if (view.stage === "failed") {
     body = (
       <>
-        <h3 className="text-lg">Замір не вдався</h3>
-        {view.reason !== null && <p>{view.reason}</p>}
-        <p className="text-muted">Поради нема — вибери сам.</p>
+        <h3 data-advice="" className="add-verdict">Замір не вдався</h3>
+        {view.reason !== null && <p data-reason="" className="add-text">{view.reason}</p>}
+        <p className="add-text text-muted">Поради нема — вибери сам.</p>
       </>
     );
   } else if (view.stage === "chosen") {
-    body = <p>{view.choice === "stream" ? "Стрім додається" : view.choice === "download" ? "Скачування додається" : "Додаємо…"}</p>;
+    body = <p className="add-text">{view.choice === "stream" ? "Стрім додається" : view.choice === "download" ? "Скачування додається" : "Додаємо…"}</p>;
   } else {
-    body = <p>Виміряти швидкість не вдалось. Поради нема — вибери сам.</p>;
+    body = <p className="add-text">Виміряти швидкість не вдалось. Поради нема — вибери сам.</p>;
   }
   return (
-    <section aria-live="polite" className="grid gap-2 rounded-card border border-line p-4">
+    <section aria-live="polite" className="add-advice">
       {body}
-      {view.note !== null && <p>{view.note}</p>}
+      {view.note !== null && <p className="add-text">{view.note}</p>}
       {view.auto && view.note !== null && <p className="text-muted">Для автоматичного вибору бракує даних. Вибери спосіб сам.</p>}
       {stale && <p className="text-danger">Не вдалося оновити стан</p>}
     </section>
   );
 }
 
-// Постер твору; нема — «Без постера», як на стіні.
-function Poster({ work, className, testId }: { work: TorrentWork; className: string; testId?: string }) {
-  return work.poster === null ? (
-    <NoPoster className={className} data-testid={testId} />
+// Великий постер твору; нема — «Без постера», як на стіні.
+function Cover({ work }: { work: TorrentWork | null }) {
+  return work?.poster == null ? (
+    <NoPoster className="h-full" data-testid="work-poster" />
   ) : (
-    <img src={work.poster} alt="" className={`aspect-[2/3] object-cover ${className}`} data-testid={testId} loading="lazy" />
+    <img src={work.poster} alt="" className="h-full w-full object-cover" data-testid="work-poster" />
   );
 }
 
-// Знайдений твір і «Інший твір»: пошук за назвою в каталозі й вибір з варіантів.
+// Мала обкладинка в списку варіантів.
+function Poster({ work, className }: { work: TorrentWork; className: string }) {
+  return work.poster === null ? (
+    <NoPoster className={className} />
+  ) : (
+    <img src={work.poster} alt="" className={`aspect-[2/3] object-cover ${className}`} loading="lazy" />
+  );
+}
+
+// Назва знайденого твору й «Інший тайтл»: пошук за назвою в каталозі й вибір з варіантів.
 function Work({ view, locked, onPicked }: { view: TorrentView; locked: boolean; onPicked: (view: TorrentView) => void }) {
   const [open, setOpen] = useState(false);
   const [query, setQuery] = useState("");
@@ -351,19 +410,15 @@ function Work({ view, locked, onPicked }: { view: TorrentView; locked: boolean; 
   };
 
   return (
-    <section className="grid gap-2">
-      <div className="flex items-center justify-between gap-4">
-        <div className="flex min-w-0 items-center gap-3">
-          {current !== null && <Poster work={current} className="w-16 shrink-0 rounded-card" testId="work-poster" />}
-          <div className="grid min-w-0">
-            <small className="text-muted">Знайдений твір</small>
-            {current !== null ? <strong>{named(current)}</strong> : <strong>{view.doubt ? "Не певні, що це за твір" : "Твір не впізнано"}</strong>}
-          </div>
-        </div>
-        {!open && <Button variant="ghost" disabled={locked} onClick={() => { setOpen(true); }}>Інший твір</Button>}
+    <header className="add-head">
+      <small className="add-eyebrow">Роздача з файлу</small>
+      <h2 data-title="" className="add-title">{current !== null ? named(current) : view.doubt ? "Не певні, що це за твір" : "Твір не впізнано"}</h2>
+      <div className="add-identity">
+        {current !== null && <p>{current.kind === "tv" ? "Серіал" : "Фільм"}</p>}
+        {!open && <Button variant="ghost" disabled={locked} onClick={() => { setOpen(true); }}>Інший тайтл</Button>}
       </div>
       {open && (
-        <div className="grid gap-2">
+        <div className="add-other">
           <form onSubmit={search} className="grid gap-2">
             <Field label="Назва твору" data-autofocus autoComplete="off" value={query} onChange={(event) => { setQuery(event.target.value); }} />
             <Button type="submit" disabled={query.trim() === ""}>Знайти</Button>
@@ -380,6 +435,6 @@ function Work({ view, locked, onPicked }: { view: TorrentView; locked: boolean; 
           {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
         </div>
       )}
-    </section>
+    </header>
   );
 }

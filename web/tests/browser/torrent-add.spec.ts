@@ -125,7 +125,7 @@ test.describe("тайтл не впізнано", () => {
       await expect(addScreen(page).getByText("Твір не впізнано")).toBeVisible();
       return addScreen(page);
     })();
-    await button(screen, "Інший твір").click();
+    await button(screen, "Інший тайтл").click();
     await screen.getByRole("textbox", { name: "Назва твору" }).fill("Початок");
     await screen.getByRole("textbox", { name: "Назва твору" }).press("Enter");
     await button(screen, "Початок світу (1999)").click();
@@ -147,6 +147,17 @@ test.describe("роздача вже є", () => {
     await expect(button(screen, "Виріши за мене")).toHaveCount(0);
     await screen.getByRole("link", { name: "Відкрити картку" }).click();
     await expect(page).toHaveURL(/\/title\/abc-1$/);
+  });
+
+  test("замір іще йде — «Уже додано» замість вибору способу", async ({ page }) => {
+    await mockTorrent(page, { owned: "✅ вже на стрімі", card: "abc-1", stage: "connecting" });
+    await openBoard(page);
+    await dropOnPage(page, torrentFile());
+    const screen = addScreen(page);
+    await expect(screen.getByText("Уже додано")).toBeVisible();
+    await expect(button(screen, "Стрімити")).toHaveCount(0);
+    await expect(button(screen, "Скачати")).toHaveCount(0);
+    await expect(button(screen, "Виріши за мене")).toHaveCount(0);
   });
 
   test("картки не знайдено — «Уже додано» без посилання", async ({ page }) => {
@@ -358,7 +369,7 @@ test.describe("клавіатура й назви", () => {
       expect(outline.style).not.toBe("none");
       expect(outline.width).toBeGreaterThanOrEqual(2);
     }
-    expect(reached).toEqual(expect.arrayContaining(["Інший твір", "Стрімити", "Скачати", "Виріши за мене"]));
+    expect(reached).toEqual(expect.arrayContaining(["Інший тайтл", "Стрімити", "Скачати", "Виріши за мене"]));
     await button(screen, "Стрімити").focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/$/);

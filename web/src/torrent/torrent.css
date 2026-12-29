@@ -16,3 +16,211 @@
   box-shadow: 0 12px 50px #0003;
   color: #f2f2f4;
 }
+
+/* Екран «Додати роздачу» на весь розмір, як у макеті (docs/web-board, «Додавання .torrent»). Меню лежить над ним. */
+.add-screen {
+  --poster: min(46vw, calc((100dvh - 10px) * 2 / 3));
+  --text: clamp(16px, 1.42vw, 23px);
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  overflow: hidden;
+  background: var(--color-bg);
+}
+
+/* Етап посередині: значок, пояснення, клавіша чи хвилі. */
+.add-stage {
+  display: grid;
+  height: 100%;
+  align-content: center;
+  justify-items: center;
+  gap: 14px;
+  padding: calc(var(--edge) + var(--key) + var(--gap)) 6vw 40px;
+  text-align: center;
+}
+.add-stage-title {
+  font-size: clamp(34px, 3.8vw, 68px);
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+}
+.add-text {
+  max-width: 740px;
+  color: #c5c2cf;
+  font-size: var(--text);
+  letter-spacing: -0.012em;
+  line-height: 1.38;
+  overflow-wrap: anywhere;
+}
+.add-stage .text-danger {
+  color: var(--color-danger);
+}
+.add-symbol {
+  display: grid;
+  width: 90px;
+  height: 90px;
+  place-items: center;
+  margin: 4px 0 8px;
+  border: 1px solid #ffffff20;
+  border-radius: 24px;
+  color: #d9c6ff;
+  background-color: var(--glass-fill);
+  background-image: var(--glass-sheen);
+  -webkit-backdrop-filter: var(--lens);
+  backdrop-filter: var(--lens);
+  box-shadow: var(--rim);
+}
+.add-steps {
+  display: grid;
+  gap: 6px;
+}
+.add-step-later {
+  color: var(--color-muted);
+}
+.add-flow {
+  width: min(590px, 58vw);
+  height: 70px;
+  margin: 18px auto 0;
+}
+
+/* Результат: постер ліворуч на всю висоту, праворуч панель (поля й проміжок 5 px). */
+.add-result {
+  display: grid;
+  grid-template-columns: var(--poster) minmax(0, 1fr);
+  gap: 5px;
+  height: 100dvh;
+  padding: 5px;
+}
+.add-poster {
+  width: var(--poster);
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+}
+.add-panel {
+  display: flex;
+  flex-direction: column;
+  gap: clamp(16px, 2.7dvh, 36px);
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 clamp(22px, 2.7vw, 56px) clamp(22px, 2.7vw, 56px);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+@media (orientation: portrait) {
+  .add-result {
+    --poster: 37vw;
+  }
+  .add-poster {
+    align-self: start;
+    height: auto;
+    aspect-ratio: 2 / 3;
+  }
+}
+/* Початок під рядком клавіш меню. */
+.add-head {
+  padding-top: calc(var(--edge) + var(--key) + var(--gap) - 5px);
+}
+.add-eyebrow {
+  display: block;
+  color: var(--color-accent-light);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.add-title {
+  margin: 8px 0 0;
+  font-size: clamp(34px, 3.8vw, 68px);
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+}
+.add-identity {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 12px;
+  margin-top: 8px;
+}
+.add-identity p {
+  color: #c5c2cf;
+  font-size: var(--text);
+}
+.add-other {
+  display: grid;
+  gap: 8px;
+  margin-top: 12px;
+}
+.add-file {
+  display: grid;
+  gap: 4px;
+  padding: 17px 0;
+  border-block: 1px solid #ffffff20;
+}
+
+/* Умови перегляду: рядок — назва ліворуч, значення праворуч; під ними смуга 5 px. */
+.add-metrics dl > div {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: 20px;
+  padding: 7px 0;
+  color: #c8c4d2;
+  font-size: clamp(15px, 1.24vw, 22px);
+  font-variant-numeric: tabular-nums;
+}
+.add-metrics dd {
+  color: #fff;
+  text-align: right;
+}
+.add-rail {
+  position: relative;
+  height: 5px;
+  margin: 10px 0;
+  border-radius: 6px;
+  background: #ffffff16;
+}
+.add-rail b {
+  display: block;
+  height: 100%;
+  border-radius: inherit;
+  background: linear-gradient(90deg, #6a28d7, #d1adff);
+}
+.add-rail i {
+  position: absolute;
+  top: -4px;
+  width: 2px;
+  height: 13px;
+  background: #fff;
+}
+
+/* Порада й дії: порада — великим заголовком, причина під нею, дії в один ряд. */
+.add-advice {
+  display: grid;
+  gap: 6px;
+}
+.add-decide {
+  display: grid;
+  gap: 16px;
+  margin-top: auto;
+}
+.add-verdict {
+  font-size: clamp(22px, 2.2vw, 40px);
+  letter-spacing: -0.026em;
+}
+.add-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10px;
+}
+.add-actions > * {
+  flex: 1 1 auto;
+}
+.add-ask {
+  display: grid;
+  gap: 10px;
+}
+.add-stage .add-actions {
+  justify-content: center;
+}

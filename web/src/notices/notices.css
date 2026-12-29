@@ -23,7 +23,8 @@
   border-bottom: 1px solid #ffffff23;
 }
 .window-side h2 {
-  font-size: 28px;
+  font-size: 32px;
+  letter-spacing: -0.026em;
   line-height: 1.1;
 }
 /* Фокус у панелі видно завжди, і коли його щойно переніс код (після «Прибрати»), а не клавіша. */
@@ -45,8 +46,13 @@
   }
 }
 .notice-group .caption {
-  margin: 20px 8px 6px;
-  color: var(--color-accent-light);
+  margin: 23px 6px 6px;
+  color: #dec8ff;
+  font-family: var(--font-body);
+  font-size: 12px;
+  font-weight: 500;
+  letter-spacing: 0.065em;
+  line-height: 1.3;
 }
 .notice-row {
   padding: 0 6px;
@@ -66,8 +72,8 @@
   align-items: center;
   flex: 1;
   min-width: 0;
-  gap: 14px;
-  padding: 12px 0;
+  gap: 15px;
+  padding: 14px 0;
   text-align: left;
   line-height: 1.3;
 }
@@ -96,34 +102,41 @@
   object-fit: cover;
 }
 .notice-copy {
-  display: grid;
-  gap: 3px;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 4px;
   min-width: 0;
+  color: #e0dfe7;
+  font-size: 15px;
+  letter-spacing: -0.008em;
   overflow-wrap: anywhere;
 }
-.notice-meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px 8px;
-  font-size: 12px;
-  color: var(--color-muted);
+.notice-copy time {
+  margin-top: 2px;
+  color: #bbb9c5;
+  font-size: 13px;
   font-variant-numeric: tabular-nums;
 }
-.notice-new {
-  padding: 0 8px;
-  border-radius: 9999px;
-  background: var(--color-accent-light);
-  color: var(--color-bg);
-}
 .notice-title {
-  font-size: 17px;
-  font-weight: 600;
-  line-height: 1.2;
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  color: #fff;
+  font-family: var(--font-heading);
+  font-size: 18px;
+  font-weight: 700;
+  letter-spacing: -0.012em;
+  line-height: 1.15;
 }
-.notice-text {
-  font-size: 14px;
-  color: var(--color-muted);
+/* Крапка нового (токени макета): обвід 2 px і сяйво не міняють її розмір. */
+.notice-dot {
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-radius: 50%;
+  background: #c59aff;
+  box-shadow: 0 0 0 2px #24163abb, 0 0 10px #843affba;
 }
 .notice-dismiss {
   flex: none;
