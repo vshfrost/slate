@@ -46,6 +46,15 @@ test.describe("заголовок і клавіша закриття", () => {
     within(px(css["font-size"]), 32);
   });
 
+  test("закриває клавіша «esc» 52×52", async ({ page }) => {
+    const panel = await open(page);
+    const close = panel.getByRole("button", { name: "Закрити сповіщення", exact: true });
+    await expect(close).toHaveText("esc");
+    const found = await box(close);
+    within(found.width, 52);
+    within(found.height, 52);
+  });
+
 });
 
 test.describe("рядок", () => {
@@ -88,6 +97,11 @@ test.describe("рядок", () => {
     expect(found.x).toBeGreaterThanOrEqual(title.x + title.width - 1);
     expect(found.y).toBeGreaterThanOrEqual(title.y - 2);
     expect(found.y + found.height).toBeLessThanOrEqual(title.y + title.height + 2);
+  });
+
+  test("прочитане — без крапки", async ({ page }) => {
+    const panel = await open(page);
+    await expect(row(panel, "Старе").getByRole("img", { name: "Нове", exact: true })).toHaveCount(0);
   });
 
 });
