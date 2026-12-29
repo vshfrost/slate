@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "react-router";
 
 import { Icon } from "../icons/Icon";
@@ -16,6 +16,17 @@ import type { Account, SettingsData } from "./types";
 
 const CHANGED = "Налаштування вже змінили деінде. Ваші зміни не втрачено: перевірте їх і збережіть ще раз.";
 const LOAD_FAILED = "Не вдалося завантажити налаштування";
+
+// Пояснення під заголовком розділу.
+const LEADS: Record<Section, string> = {
+  "Пошук": "Шукаємо роздачі цими мовами; чим вище мова, тим важливіша. Порядок міняють перетягуванням або кнопками.",
+  "Розклад": "Щоденні перевірки листа очікування й нових серій за вибраним часовим поясом.",
+  "Трекери": "Додавати трекери й входити в них треба в Prowlarr: slate лише вмикає чи вимикає їх для пошуку.",
+  "Завантаження": "Менший ліміт нічого не видаляє: нові скачування чекають, поки місця стане.",
+  "Відтворення": "Що вміє телевізор і що slate готує зі скачаного.",
+  "Сервіси": "Сервіси, до яких підключений slate, і його версія.",
+};
+const pad = (number: number): string => String(number).padStart(2, "0");
 
 // Шестерня під кнопкою кабінету в меню: у налаштуваннях називається «Огляд» і веде назад.
 export function Gear({ settings, onClick }: { settings: boolean; onClick: () => void }) {
@@ -90,6 +101,7 @@ function Editor({ account, first, close, saved, section: opened }: { account: Ac
   const [saving, setSaving] = useState(false);
   const [leaving, setLeaving] = useState(false);
   const busy = useRef(false);
+  const id = useId();
 
   const dirty = isDirty(draft, data);
   const mine = mistakes(draft, data.trackers !== null);
@@ -172,27 +184,30 @@ function Editor({ account, first, close, saved, section: opened }: { account: Ac
   };
 
   return (
-    <div className="grid gap-6">
+    <div className="st">
       <Gear settings onClick={() => { if (dirty) setLeaving(true); else close(); }} />
-      <div className="grid gap-6 lg:grid-cols-[15rem_minmax(0,1fr)]">
-        <nav aria-label="Розділи налаштувань" className="flex flex-wrap content-start gap-2 lg:grid">
-          {SECTIONS.map((name) => (
-            <button key={name} type="button" aria-current={name === section ? "true" : undefined} aria-label={broken.has(name) ? `${name} — є помилка` : undefined}
+      <div className="st-grid">
+        <nav aria-label="Розділи налаштувань" className="st-index">
+          {SECTIONS.map((name, at) => (
+            <button key={name} type="button" aria-current={name === section ? "true" : undefined} aria-label={broken.has(name) ? `${name} — є помилка` : name}
               onClick={() => { setSection(name); }}
-              className={`btn justify-start gap-2 ${broken.has(name) ? "text-danger" : ""}`}>
-              <span className="flex items-center gap-2">
+              className={broken.has(name) ? "st-bad" : undefined}>
+              <small aria-hidden="true">{pad(at + 1)}</small>
+              <span className="flex items-center gap-3">
                 {name}
-                {broken.has(name) && <Icon name="warning-circle" size={18} />}
+                {broken.has(name) && <Icon name="warning-circle" size={24} />}
               </span>
             </button>
           ))}
         </nav>
-        <section className="glass grid min-w-0 content-start gap-6 rounded-panel p-6">
-          <h2 className="text-2xl">{section}</h2>
+        <section aria-labelledby={`${id}-title`} className="st-main">
+          <small className="st-count">{`${pad(SECTIONS.indexOf(section) + 1)} / ${pad(SECTIONS.length)}`}</small>
+          <h2 id={`${id}-title`} className="st-h2">{section}</h2>
+          <p className="st-lead">{LEADS[section]}</p>
           <Body section={section} account={account} draft={draft} errors={errors} change={change} data={data} />
-          {notice !== null && <p role="alert" className="text-danger">{notice}</p>}
-          <footer className="flex flex-wrap items-center justify-between gap-4 border-t border-line pt-4">
-            <p role="status" className="text-muted">{done && !dirty ? "Збережено" : dirty ? "Є незбережені зміни" : ""}</p>
+          {notice !== null && <p role="alert" className="mt-4 text-danger">{notice}</p>}
+          <footer className="st-foot">
+            <p role="status" className="st-about !m-0">{done && !dirty ? "Збережено" : dirty ? "Є незбережені зміни" : ""}</p>
             <div className="flex gap-2">
               <Button disabled={!dirty || saving} onClick={() => { setDraft(draftOf(data)); setServerErrors({}); setNotice(null); }}>Скасувати зміни</Button>
               <Button variant="primary" disabled={!dirty || saving || Object.keys(mine).length > 0} onClick={() => { void save(); }}>Зберегти</Button>

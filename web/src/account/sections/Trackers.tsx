@@ -1,7 +1,7 @@
 import { useProwlarr } from "../../prowlarr/ProwlarrAccess";
 import { Icon } from "../../icons/Icon";
 import { Button } from "../../ui/Button";
-import { Switch } from "../../ui/Switch";
+import { Toggle } from "../Rows";
 import type { ProwlarrButton } from "../types";
 import type { SectionProps } from "./props";
 
@@ -19,17 +19,16 @@ export function Trackers({ draft, errors, change, data, prowlarr }: SectionProps
       {trackers === null ? (
         <p className="text-danger">Prowlarr не відповідає: трекери змінити не можна.</p>
       ) : (
-        <ul aria-label="Трекери" className="grid gap-1">
+        <ul aria-label="Трекери">
           {trackers.map((name) => (
-            <li key={name} className="rounded-card border border-line bg-surface px-4">
-              <Switch label={name} checked={draft.enabled.includes(name)} onChange={() => { toggle(name); }} />
+            <li key={name} className="st-line">
+              <Toggle label={name} checked={draft.enabled.includes(name)} onChange={() => { toggle(name); }} />
             </li>
           ))}
         </ul>
       )}
       {errors["trackers"] !== undefined && <p role="alert" className="text-danger">{errors["trackers"]}</p>}
       <div className="grid gap-2">
-        <p className="text-muted">Додавати трекери й входити в них треба в Prowlarr: slate лише вмикає чи вимикає їх для пошуку.</p>
         {prowlarr.available ? (
           <div className="flex flex-wrap gap-2">
             <Button disabled={trackers === null} onClick={open}>
@@ -42,7 +41,7 @@ export function Trackers({ draft, errors, change, data, prowlarr }: SectionProps
         ) : (
           <>
             <p className="text-muted">Відкрити Prowlarr з борди не вийде. На сервері виконайте команду</p>
-            <code className="rounded-card bg-surface px-3 py-2">{prowlarr.command}</code>
+            <code className="st-code">{prowlarr.command}</code>
           </>
         )}
         {error !== null && <p role="alert" className="text-danger">{error}</p>}
