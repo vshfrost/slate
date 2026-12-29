@@ -18,17 +18,22 @@ const PATHS = CYCLES.map((cycles, i) => {
   return points.join("");
 });
 
-// Хвилі під вступом на всю ширину: заповнення градієнтом спадає, чим ближче перевірка. Під «зменшення руху» вони стоять (styles.css).
-export function Waves({ next }: { next: string | null }) {
-  const { left } = useLeft(next);
-  const level = left === null ? 0.5 : Math.min(1, Math.max(0, left / DAY));
-  const threads = (
+// П'ять ниток хвиль; кольору й заливки не ставить — це робить обгортка (<g stroke=…>).
+export function Threads() {
+  return (
     <>
       {PATHS.map((d, i) => (
         <path key={d} d={d} opacity={OPACITY[i]} style={{ "--drift": `${String(SECONDS[i] ?? 20)}s`, "--way": i % 2 === 0 ? "normal" : "reverse" } as CSSProperties} />
       ))}
     </>
   );
+}
+
+// Хвилі під вступом на всю ширину: заповнення градієнтом спадає, чим ближче перевірка. Під «зменшення руху» вони стоять (styles.css).
+export function Waves({ next }: { next: string | null }) {
+  const { left } = useLeft(next);
+  const level = left === null ? 0.5 : Math.min(1, Math.max(0, left / DAY));
+  const threads = <Threads />;
   return (
     <div data-waves="" aria-hidden="true" className="waves">
       <svg viewBox="0 0 500 100" preserveAspectRatio="none" fill="none" aria-hidden="true">

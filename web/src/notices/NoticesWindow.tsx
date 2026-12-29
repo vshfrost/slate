@@ -202,13 +202,13 @@ function Body({ notice, isNew }: { notice: Notice; isNew: boolean }) {
     <>
       <Art notice={notice} />
       <span className="notice-copy">
-        <span className="notice-meta">
-          <span>{KIND_LABEL[notice.kind]}</span>
-          <time dateTime={notice.at}>{when(notice.at)}</time>
-          {isNew && <span className="notice-new">Нове</span>}
+        <span className="sr-only">{KIND_LABEL[notice.kind]}</span>
+        <span className="notice-title">
+          <span>{notice.title}</span>
+          {isNew && <span role="img" aria-label="Нове" className="notice-dot" />}
         </span>
-        <span className="notice-title">{notice.title}</span>
         {notice.text !== "" && <span className="notice-text">{notice.text}</span>}
+        <time dateTime={notice.at}>{when(notice.at)}</time>
       </span>
     </>
   );
