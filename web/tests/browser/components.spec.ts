@@ -6,6 +6,7 @@ import { GB, openBoard } from "./support/search";
 import { expect, mockSend, test } from "./support/test";
 import { cardOf, full, openTitle } from "./support/title";
 import { entry, openWaitlist } from "./support/waitlist";
+import { dropOnPage, mockTorrent, readFile, torrentFile } from "./support/torrent";
 import { item, mockWall, wallLinks } from "./support/wall";
 
 // Спільні елементи (src/ui) там, де їх бачить людина: клавіатура, підписи й назви для читача екрана.
@@ -47,12 +48,15 @@ test.describe("кнопка", () => {
 
 test.describe("поле", () => {
   test("підпис пов'язаний з полем: клік по підпису ставить у нього курсор", async ({ page }) => {
+    await mockTorrent(page, {});
     await openBoard(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
-    const field = page.getByRole("textbox", { name: "Що шукати" });
+    await dropOnPage(page, torrentFile());
+    const dialog = await readFile(page);
+    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    const field = dialog.getByRole("textbox", { name: "Назва твору" });
     await field.blur();
     await expect(field).not.toBeFocused();
-    await page.getByText("Що шукати", { exact: true }).click();
+    await dialog.getByText("Назва твору", { exact: true }).click();
     await expect(field).toBeFocused();
     await page.keyboard.type("Початок");
     await expect(field).toHaveValue("Початок");

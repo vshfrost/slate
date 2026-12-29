@@ -24,10 +24,10 @@ test.describe("вікно", () => {
     return { close: control("Закрити"), first: control("Залишитися"), last: control("Зберегти") };
   }
 
-  test("має назву, заголовок і кнопку «Закрити»", async ({ page }) => {
+  test("має назву й кнопку «Закрити»", async ({ page }) => {
     await openBoard(page);
     await lens(page).click();
-    await expect(panel(page).getByRole("heading", { name: "Пошук" })).toBeVisible();
+    await expect(panel(page)).toBeVisible();
     await expect(panel(page).getByRole("button", { name: "Закрити" })).toBeVisible();
     await expect(panel(page).getByRole("textbox", { name: "Що шукати" })).toBeVisible();
   });

@@ -18,7 +18,7 @@ const PATHS = CYCLES.map((cycles, i) => {
   return points.join("");
 });
 
-// П'ять ниток хвиль; кольору й заливки не ставить — це робить обгортка (<g stroke=…>).
+// Нитки хвиль: однакові на листі очікування й у пошуку.
 export function Threads() {
   return (
     <>
@@ -33,7 +33,6 @@ export function Threads() {
 export function Waves({ next }: { next: string | null }) {
   const { left } = useLeft(next);
   const level = left === null ? 0.5 : Math.min(1, Math.max(0, left / DAY));
-  const threads = <Threads />;
   return (
     <div data-waves="" aria-hidden="true" className="waves">
       <svg viewBox="0 0 500 100" preserveAspectRatio="none" fill="none" aria-hidden="true">
@@ -45,8 +44,8 @@ export function Waves({ next }: { next: string | null }) {
           </linearGradient>
           <clipPath id="wait-progress"><rect x="0" y="0" width={500 * level} height="100" /></clipPath>
         </defs>
-        <g stroke="#84749c" opacity="0.46">{threads}</g>
-        <g stroke="url(#wait-violet)" clipPath="url(#wait-progress)">{threads}</g>
+        <g stroke="#84749c" opacity="0.46"><Threads /></g>
+        <g stroke="url(#wait-violet)" clipPath="url(#wait-progress)"><Threads /></g>
       </svg>
     </div>
   );

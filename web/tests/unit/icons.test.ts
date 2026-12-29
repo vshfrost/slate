@@ -18,8 +18,8 @@ describe("іконки Phosphor Regular", () => {
     expect(code).toContain('viewBox="0 0 256 256"');
   });
 
-  it("`<svg` є лише в компоненті іконки (і в рамці перетягування Edge та хвилях листа очікування, що не іконки): власних контурів нема", () => {
-    const own = Object.entries(sources).filter(([path, text]) => text.includes("<svg") && !path.includes("/icons/") && !path.endsWith("/torrent/Edge.tsx") && !path.endsWith("/waitlist/Waves.tsx")).map(([path]) => path);
+  it("`<svg` є лише в компоненті іконки (і в рамці перетягування Edge та хвилях листа очікування й пошуку, що не іконки): власних контурів нема", () => {
+    const own = Object.entries(sources).filter(([path, text]) => text.includes("<svg") && !path.includes("/icons/") && !path.endsWith("/torrent/Edge.tsx") && !path.endsWith("/waitlist/Waves.tsx") && !path.endsWith("/search/Flow.tsx")).map(([path]) => path);
     expect(own).toEqual([]);
   });
 

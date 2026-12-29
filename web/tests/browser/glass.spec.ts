@@ -4,6 +4,7 @@ import { expect, test } from "./support/test";
 import { openBoard } from "./support/search";
 import { openCabinet, openSettings } from "./support/account";
 import { cardOf, openTitle } from "./support/title";
+import { dropOnPage, mockTorrent, readFile, torrentFile } from "./support/torrent";
 import { builder, entry, openBuilder } from "./support/waitlist";
 
 // Кнопки, поля, перемикач, вибір, вкладки й вікна як у макеті (docs/web-board): обчислені стилі при 1440×900, допуск ±2 px.
@@ -211,9 +212,12 @@ test.describe("перемикач", () => {
 
 test.describe("поле", () => {
   test("поле — скляна клавіша: від 52 px, радіус 23%, скло меню", async ({ page }) => {
+    await mockTorrent(page, {});
     await openBoard(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
-    const field = page.getByRole("textbox", { name: "Що шукати", exact: true });
+    await dropOnPage(page, torrentFile());
+    const dialog = await readFile(page);
+    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    const field = dialog.getByRole("textbox", { name: "Назва твору", exact: true });
     const look = await style(field, ["height", "border-top-left-radius", "backdrop-filter", "font-size", "font-weight"]);
     within(px(look["height"] ?? ""), 52);
     within(px(look["border-top-left-radius"] ?? ""), 52 * 0.23, 1);
