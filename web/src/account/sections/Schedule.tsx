@@ -2,6 +2,7 @@ import { useId } from "react";
 
 import { Icon } from "../../icons/Icon";
 import { Button } from "../../ui/Button";
+import { Line } from "../Rows";
 import type { SectionProps } from "./props";
 
 const ZONES: [string, string][] = [
@@ -34,8 +35,8 @@ function TimeGroup({ group, draft, errors, change }: SectionProps & { group: Gro
   const only = times.length === 1;
   const set = (next: string[]) => { change({ [group.key]: next }); };
   return (
-    <section aria-labelledby={`${id}-title`} className="grid gap-3">
-      <h3 id={`${id}-title`} className="text-lg">{group.title}</h3>
+    <section aria-labelledby={`${id}-title`} className="st-block grid gap-3">
+      <h3 id={`${id}-title`} className="st-h3">{group.title}</h3>
       <ul aria-label={group.title} className="grid gap-2">
         {times.map((time, index) => {
           const key = `${group.key}.${String(index)}`;
@@ -71,17 +72,16 @@ function TimeGroup({ group, draft, errors, change }: SectionProps & { group: Gro
 export function Schedule(props: SectionProps) {
   const id = useId();
   const { draft, errors, change } = props;
+  const error = errors["timezone"];
   return (
-    <div className="grid gap-8">
-      {GROUPS.map((group) => <TimeGroup key={group.key} group={group} {...props} />)}
-      <div className="grid gap-2">
-        <label htmlFor={`${id}-zone`} className="text-muted">Часовий пояс</label>
-        <select id={`${id}-zone`} className="field !w-auto" value={draft.timezone} aria-invalid={errors["timezone"] === undefined ? undefined : true}
-          aria-describedby={errors["timezone"] === undefined ? undefined : `${id}-zone-error`} onChange={(event) => { change({ timezone: event.target.value }); }}>
+    <div>
+      <Line title="Часовий пояс" about="Усі перевірки щодня · 24 год" htmlFor={`${id}-zone`} error={error === undefined ? undefined : error}>
+        <select id={`${id}-zone`} className="field !w-auto" value={draft.timezone} aria-invalid={error === undefined ? undefined : true}
+          aria-describedby={error === undefined ? undefined : `${id}-zone-error`} onChange={(event) => { change({ timezone: event.target.value }); }}>
           {withZone(draft.timezone).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
         </select>
-        {errors["timezone"] !== undefined && <p id={`${id}-zone-error`} role="alert" className="text-danger">{errors["timezone"]}</p>}
-      </div>
+      </Line>
+      {GROUPS.map((group) => <TimeGroup key={group.key} group={group} {...props} />)}
     </div>
   );
 }

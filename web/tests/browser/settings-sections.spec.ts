@@ -24,7 +24,7 @@ const timeValues = (page: Page, group: string) => times(page, group).evaluateAll
 test("шість розділів в індексі, у порядку з макета, відкритий — «Пошук»", async ({ page }) => {
   await open(page, "Пошук");
   const names = await sectionIndex(page).getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.textContent));
-  expect(names).toEqual(["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"]);
+  expect(names).toEqual(["01Пошук", "02Розклад", "03Трекери", "04Завантаження", "05Відтворення", "06Сервіси"]);
   await expect(sectionIndex(page).getByRole("button", { name: "Пошук", exact: true })).toHaveAttribute("aria-current", "true");
   await expect(sectionIndex(page).getByRole("button", { name: "Розклад", exact: true })).not.toHaveAttribute("aria-current");
 });
@@ -110,11 +110,11 @@ test.describe("пошук: мови", () => {
   });
 });
 
-test("пошук: мінімальна якість лише з 4K, 1080p і 720p, екранки — перемикач", async ({ page }) => {
+test("пошук: мінімальна якість — клавіші 720p, 1080p і 4K, екранки — перемикач", async ({ page }) => {
   await open(page, "Пошук", { form: withSettings({ min_quality: "720p", screeners: true }) });
-  const quality = page.getByRole("combobox", { name: "Найнижча якість" });
-  await expect(quality).toHaveValue("720p");
-  expect(await quality.getByRole("option").allTextContents()).toEqual(["4K", "1080p", "720p"]);
+  const quality = page.getByRole("group", { name: "Найнижча якість", exact: true });
+  expect(await quality.getByRole("button").allTextContents()).toEqual(["720p", "1080p", "4K"]);
+  await expect(quality.getByRole("button", { name: "720p", exact: true })).toHaveAttribute("aria-pressed", "true");
   const screeners = page.getByRole("switch", { name: "Шукати екранки" });
   await expect(screeners).toBeChecked();
   await screeners.click();
