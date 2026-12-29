@@ -2,6 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { expect, test } from "./support/test";
 import { openBoard } from "./support/search";
+import { openCabinet, openSettings } from "./support/account";
 import { cardOf, openTitle } from "./support/title";
 import { builder, entry, openBuilder } from "./support/waitlist";
 
@@ -122,7 +123,8 @@ test.describe("вибраний варіант і вкладка", () => {
     const pressed = await style(on, ["background-color", "border-top-color", "height", "border-top-left-radius"]);
     near(pressed["background-color"] ?? "", SELECTED_BG);
     near(pressed["border-top-color"] ?? "", SELECTED_BORDER);
-    within(px(pressed["height"] ?? ""), 52);
+    // Клавіші умов тайтла — 47 px (макет), а не 52 px, як решта клавіш.
+    within(px(pressed["height"] ?? ""), 47);
     expect((await style(off, ["background-color"]))["background-color"]).not.toBe(pressed["background-color"]);
     await off.click();
     await expect(off).toHaveAttribute("aria-pressed", "true");
@@ -164,31 +166,46 @@ test.describe("закриття", () => {
 });
 
 test.describe("перемикач", () => {
+  // Повзунок лишився в кабінеті; в умовах тайтла автододавання — клавіша (waitlist-screen.spec.ts).
+  const screeners = (page: Page) => page.getByRole("switch", { name: "Шукати екранки" });
+
   test("повзунок 56×32 зі склом, ціль для дотику від 44 px, роль switch лишається", async ({ page }) => {
-    await openBuilder(page, [entry()]);
-    const toggle = builder(page).getByRole("switch", { name: "Автододавання" });
-    await expect(toggle).toBeChecked();
+    await openCabinet(page);
+    await openSettings(page, "Пошук");
+    const toggle = screeners(page);
+    await expect(toggle).not.toBeChecked();
     const box = await toggle.boundingBox();
     within(box?.width, 56);
     within(box?.height, 32);
     const look = await style(toggle, ["appearance", "backdrop-filter", "border-top-left-radius"]);
     expect(look["appearance"]).toBe("none");
     expect(look["backdrop-filter"]).toContain("blur(16px)");
-    // Вікно ще з'являється (масштаб 0,98 → 1): розмір міряємо, коли анімація скінчилась.
     const label = toggle.locator("xpath=ancestor::label[1]");
     await expect.poll(async () => (await label.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(44);
     await toggle.click();
-    await expect(toggle).not.toBeChecked();
-    await toggle.press("Space");
     await expect(toggle).toBeChecked();
+    await toggle.press("Space");
+    await expect(toggle).not.toBeChecked();
   });
 
   test("увімкнений повзунок фіолетовий, як вибрана клавіша", async ({ page }) => {
-    await openBuilder(page, [entry()]);
-    const toggle = builder(page).getByRole("switch", { name: "Автододавання" });
-    await expect(toggle).toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
-    await toggle.click();
+    await openCabinet(page);
+    await openSettings(page, "Пошук");
+    const toggle = screeners(page);
     await expect(toggle).not.toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
+    await toggle.click();
+    await expect(toggle).toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
+  });
+
+  test("автододавання в умовах тайтла — клавіша 47 px з роллю switch, увімкнена фіолетова", async ({ page }) => {
+    await openBuilder(page, [entry()]);
+    const key = builder(page).getByRole("switch", { name: "Автододавання" });
+    await expect(key).toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
+    within((await key.boundingBox())?.height, 47);
+    await key.click();
+    await expect(key).not.toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
+    await key.press("Space");
+    await expect(key).toBeChecked();
   });
 });
 

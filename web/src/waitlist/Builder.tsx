@@ -4,9 +4,9 @@ import { useBlocker } from "react-router";
 import { Icon } from "../icons/Icon";
 import { ApiError } from "../search/api";
 import { Button } from "../ui/Button";
+import { CloseKey } from "../ui/CloseKey";
 import { NoPoster } from "../ui/NoPoster";
 import { Choice } from "../ui/Choice";
-import { Switch } from "../ui/Switch";
 import { Window } from "../ui/Window";
 import { checkNow, keepWaiting, orderRow, removeEntry, saveConditions } from "./api";
 import { copyOf, isDirty, languageName, merged, RANGES, RESOLUTIONS, SOURCES, toggled } from "./draft";
@@ -183,16 +183,17 @@ export function Builder({ item, languages, onClose, reload, onRemoved, changed }
 
   return (
     <>
-      <Window title={item.title} wide onClose={() => { if (dirty) setAsk({ kind: "close" }); else leave(onClose); }}>
-        <div className="grid gap-6 sm:grid-cols-[minmax(7rem,12rem)_minmax(0,1fr)]">
-          <div>
-            {item.poster === null ? <NoPoster className="rounded-card" /> : <img src={item.poster} alt="" className="aspect-[2/3] w-full rounded-card object-cover" />}
+      <Window title={item.title} screen onClose={() => { if (dirty) setAsk({ kind: "close" }); else leave(onClose); }}>
+        <div className="builder">
+          <div data-poster="" className="builder-poster">
+            {item.poster === null ? <NoPoster className="h-full" /> : <img src={item.poster} alt="" className="h-full w-full object-cover" />}
           </div>
-          <div className="grid min-w-0 content-start gap-4">
-            <p className="text-muted">
-              {item.year !== null && <span>{`${String(item.year)} · `}</span>}
-              {`Додано ${date(item.added_at)}`}
-            </p>
+          <div data-panel="" className="builder-panel">
+            <header className="builder-head">
+              <small data-eyebrow="" className="builder-eyebrow">{item.year === null ? "Лист очікування" : `Лист очікування · ${String(item.year)}`}</small>
+              <h2 className="builder-title">{item.title}</h2>
+              <p data-state="" className="builder-state">{`Додано ${date(item.added_at)}`}</p>
+            </header>
 
             {item.season !== null && (
               <div role="group" aria-label="Сезон" className="flex items-center gap-2">
@@ -234,18 +235,6 @@ export function Builder({ item, languages, onClose, reload, onRemoved, changed }
               <p role="alert" className="text-danger">Жодної мови запису немає в налаштуваннях. Вибери хоча б одну мову.</p>
             )}
 
-            <Checks legend="Роздільність" all={RESOLUTIONS} chosen={draft.resolutions} onChange={(next) => { change({ resolutions: next }); }} />
-            <Checks legend="Діапазон" all={RANGES} chosen={draft.ranges} onChange={(next) => { change({ ranges: next }); }} />
-            <Checks legend="Джерело" all={SOURCES} chosen={draft.sources} onChange={(next) => { change({ sources: next }); }} />
-            <Checks legend="Мови аудіо" all={languages.map((code): [string, string] => [code, languageName(code)])} chosen={draft.languages} onChange={(next) => { change({ languages: next }); }} />
-            <Switch label="Автододавання" checked={draft.auto_add} onChange={(event) => { change({ auto_add: event.target.checked }); }} />
-
-            <footer className="flex flex-wrap items-center justify-between gap-3 border-t border-line pt-3">
-              <p role="status" className="text-muted">{dirty ? "Є незбережені зміни" : done ? "Збережено" : ""}</p>
-              <Button variant="primary" disabled={!dirty || busy || needsLanguage} onClick={() => { void save(); }}>Зберегти</Button>
-            </footer>
-            {notice !== null && <p role="alert" className="text-danger">{notice}</p>}
-
             {checking && (
               <div className="grid gap-2">
                 <p>{total > 0 ? `Перевіряємо: ${String(checked)} з ${String(total)}` : "Перевіряємо…"}</p>
@@ -258,12 +247,9 @@ export function Builder({ item, languages, onClose, reload, onRemoved, changed }
             )}
             {!checking && item.check.last_checked_at !== null && <p className="text-muted">{`Остання перевірка: ${new Date(item.check.last_checked_at).toLocaleString("uk-UA", { day: "numeric", month: "long", hour: "2-digit", minute: "2-digit" })}`}</p>}
 
-            {/* Сталі місця, завжди в межах вікна: підтвердження стає на місце кнопок, нічого не зсуваючи. */}
+            {/* Сталі місця під станом запису: підтвердження стає на місце клавіш, нічого не зсуваючи. */}
             <div className="builder-actions">
-              <p className="min-h-[3.5rem] text-muted" aria-live="polite">
-                {stopping ? `Припинити стеження за «${item.title}»? Додана роздача лишиться.` : dirty ? "Спершу збережемо зміни умов." : ""}
-              </p>
-              <div role="group" aria-label="Дії" className="grid grid-cols-2 gap-2">
+              <div role="group" aria-label="Дії" className="builder-keys">
                 {stopping ? (
                   <>
                     <Button disabled={busy} onClick={() => { setStopping(false); }}>Скасувати</Button>
@@ -276,9 +262,37 @@ export function Builder({ item, languages, onClose, reload, onRemoved, changed }
                   </>
                 )}
               </div>
+              <p className="builder-hint" aria-live="polite">
+                {stopping ? `Припинити стеження за «${item.title}»? Додана роздача лишиться.` : dirty ? "Спершу збережемо зміни умов." : ""}
+              </p>
             </div>
+
+            <Checks legend="Роздільність" all={RESOLUTIONS} chosen={draft.resolutions} onChange={(next) => { change({ resolutions: next }); }} />
+            <Checks legend="Діапазон" all={RANGES} chosen={draft.ranges} onChange={(next) => { change({ ranges: next }); }} />
+            <Checks legend="Джерело" all={SOURCES} chosen={draft.sources} onChange={(next) => { change({ sources: next }); }} />
+            <Checks legend="Мови аудіо" all={languages.map((code): [string, string] => [code, languageName(code)])} chosen={draft.languages} onChange={(next) => { change({ languages: next }); }} />
+            <section data-section="" className="cond">
+              <div className="flex items-center justify-between gap-3">
+                <h3 data-section-title="" className="cond-title">Автододавання</h3>
+                <button type="button" role="switch" aria-checked={draft.auto_add} aria-label="Автододавання" className="btn" onClick={() => { change({ auto_add: !draft.auto_add }); }}>
+                  {draft.auto_add ? "Увімкнено" : "Вимкнено"}
+                </button>
+              </div>
+              <p className="mt-2 text-muted">
+                {draft.auto_add
+                  ? `Спершу стрім, інакше скачування. Після перевірки нової версії залишимо лише найкращу${item.season === null ? "" : " для цього сезону"}.`
+                  : "Про збіг повідомимо й чекатимемо твого рішення."}
+              </p>
+            </section>
+
+            <footer className="builder-save">
+              <p role="status" className="text-muted">{dirty ? "Є незбережені зміни" : done ? "Збережено" : ""}</p>
+              <Button variant="primary" disabled={!dirty || busy || needsLanguage} onClick={() => { void save(); }}>Зберегти</Button>
+            </footer>
+            {notice !== null && <p role="alert" className="text-danger">{notice}</p>}
           </div>
         </div>
+        <CloseKey fixed onClick={() => { if (dirty) setAsk({ kind: "close" }); else leave(onClose); }} />
       </Window>
       {question && (
         <Window title="Незбережені зміни" onClose={stay}>

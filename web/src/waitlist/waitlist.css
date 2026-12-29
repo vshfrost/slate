@@ -187,13 +187,93 @@
   font-size: clamp(14px, 1.2vw, 20px);
 }
 
+/* Умови тайтла на весь екран: постер ліворуч на всю висоту, праворуч панель (як повна картка: поля й проміжок 5 px). */
+.builder {
+  --poster: min(48vw, calc((100dvh - 10px) * 2 / 3));
+  --wk: clamp(44px, 5.25dvh, 49px);
+  --wi: clamp(18px, 2.4vw, 48px);
+  display: grid;
+  grid-template-columns: var(--poster) minmax(0, 1fr);
+  gap: 5px;
+  height: 100dvh;
+  padding: 5px;
+}
+.builder-poster {
+  width: var(--poster);
+  height: 100%;
+  overflow: hidden;
+  border-radius: var(--radius-panel);
+}
+.builder-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+  min-width: 0;
+  min-height: 0;
+  overflow-x: hidden;
+  overflow-y: auto;
+  padding: 0 var(--wi) var(--wi);
+  border-radius: var(--radius-panel);
+  background: var(--color-surface);
+  overflow-wrap: anywhere;
+  scrollbar-width: thin;
+}
+/* Клавіші панелі — 47 px (макет); клавіша «Закрити» лежить поза панеллю й лишається 52 px. */
+.builder-panel .btn {
+  --btn: var(--wk);
+}
+/* Початок під рядком клавіш меню, праворуч місце під «Закрити». */
+.builder-head {
+  padding: calc(var(--edge) + var(--key) + var(--gap) - 5px) calc(52px + var(--gap) + var(--edge)) 0 0;
+}
+.builder-eyebrow {
+  display: block;
+  color: var(--color-accent-light);
+  font-size: 11px;
+  letter-spacing: 0.04em;
+}
+.builder-title {
+  margin: 8px 0 0;
+  font-size: clamp(30px, min(3.55vw, 5.3dvh), 62px);
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+}
+.builder-state {
+  margin: 6px 0 0;
+  color: #bfbccc;
+  font-size: 15px;
+  letter-spacing: -0.008em;
+  line-height: 1.35;
+}
+
+/* Дії під станом запису: дві клавіші в ряд на сталих місцях, під ними місце під питання, щоб нічого не зсувалося. */
 .builder-actions {
-  position: sticky;
-  bottom: -24px;
-  margin: 0 -24px -24px;
-  padding: 8px 24px 24px;
-  background: #1f1e26f2;
-  border-top: 1px solid var(--color-line);
+  display: grid;
+  gap: 8px;
+}
+.builder-keys {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 190px));
+  gap: 8px;
+}
+.builder-hint {
+  min-height: 4.05em;
+  margin: 0;
+  color: var(--color-muted);
+  line-height: 1.35;
+}
+
+/* «Зберегти» під останнім полем, праворуч. */
+.builder-save {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  padding-top: 4px;
+}
+.builder-save > p {
+  margin-right: auto;
 }
 
 /* Старі значки: плитки листа очікування під стіною. */

@@ -398,9 +398,13 @@ kbd {
   animation: window-in 220ms cubic-bezier(0.19, 0.85, 0.22, 1);
 }
 
-/* Конструктор умов листа очікування: постер і умови поруч. */
-.window-wide {
-  width: min(56rem, 100%);
+/* Екран на весь розмір поверх сторінки (умови тайтла): тло як у повної картки, меню лежить над ним. */
+.screen-backdrop {
+  background: radial-gradient(120% 80% at 20% 0%, #35343f 0%, var(--color-bg) 70%);
+}
+.screen-window {
+  height: 100%;
+  outline: none;
 }
 
 @keyframes window-in {
@@ -507,13 +511,44 @@ kbd {
 .btn[aria-pressed="true"],
 .btn[aria-selected="true"],
 .btn[aria-current="true"],
+.btn[role="switch"][aria-checked="true"],
 .btn[aria-pressed="true"]:hover:not(:disabled),
 .btn[aria-selected="true"]:hover:not(:disabled),
-.btn[aria-current="true"]:hover:not(:disabled) {
+.btn[aria-current="true"]:hover:not(:disabled),
+.btn[role="switch"][aria-checked="true"]:hover:not(:disabled) {
   color: #fbf8ff;
   background-color: #5820b9a6;
   border-color: #ccadff78;
   box-shadow: var(--rim), var(--on-glow);
+}
+
+/* Секція умов (`.cond`): лінія зверху, заголовок Manrope й клавіші в ряд. */
+.cond {
+  min-width: 0;
+  margin: 0;
+  padding: clamp(11px, 1.8dvh, 22px) 0 0;
+  border: 0;
+  border-top: 1px solid var(--color-line);
+}
+.cond-legend {
+  float: left;
+  width: 100%;
+  padding: 0;
+}
+.cond-title {
+  margin: 0;
+  font-family: var(--font-heading);
+  font-size: clamp(16px, 1.3vw, 23px);
+  font-weight: 700;
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+}
+.cond-keys {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding-top: 10px;
+  clear: both;
 }
 
 /* Закрити екран, картку чи вікно: клавіша 52×52 з «esc». Закріплена — праворуч під меню. */
