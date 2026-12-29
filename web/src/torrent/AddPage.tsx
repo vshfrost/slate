@@ -249,7 +249,13 @@ function Details({ initial, skipped, onAgain }: { initial: TorrentView; skipped:
         {skipped > 0 && <small className="text-muted">{`Взято лише перший файл, ще ${String(skipped)} пропущено`}</small>}
         {stale && <p className="text-danger">Не вдалося оновити стан</p>}
         {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
-        {controls}
+        {have ? (
+          <>
+            <h3 className="add-verdict">Уже додано</h3>
+            <p className="add-text">{view.owned}</p>
+            {view.card !== null && <Link to={`/title/${view.card}`} className="btn btn-primary">Відкрити картку</Link>}
+          </>
+        ) : controls}
       </Stage>
     );
   }
