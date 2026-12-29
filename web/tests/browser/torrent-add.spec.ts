@@ -149,6 +149,17 @@ test.describe("роздача вже є", () => {
     await expect(page).toHaveURL(/\/title\/abc-1$/);
   });
 
+  test("замір іще йде — «Уже додано» замість вибору способу", async ({ page }) => {
+    await mockTorrent(page, { owned: "✅ вже на стрімі", card: "abc-1", stage: "connecting" });
+    await openBoard(page);
+    await dropOnPage(page, torrentFile());
+    const screen = addScreen(page);
+    await expect(screen.getByText("Уже додано")).toBeVisible();
+    await expect(button(screen, "Стрімити")).toHaveCount(0);
+    await expect(button(screen, "Скачати")).toHaveCount(0);
+    await expect(button(screen, "Виріши за мене")).toHaveCount(0);
+  });
+
   test("картки не знайдено — «Уже додано» без посилання", async ({ page }) => {
     await mockTorrent(page, { owned: "✅ вже на стрімі", card: null });
     await openBoard(page);
