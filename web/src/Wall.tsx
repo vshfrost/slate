@@ -1,20 +1,15 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { loadWall, reloadWall, type Narrow, type WallItem, type WallPage } from "./api";
+import { loadWall, reloadWall, type WallItem, type WallPage } from "./api";
 import { Icon } from "./icons/Icon";
 import { OUTAGES } from "./outages";
 import { POLL_MS } from "./poll";
-import { FILTERS, isNarrowed, matchesWords, useNarrow } from "./search/narrow";
-import { useStartSearch } from "./search/useStartSearch";
 import { preloadCard, withinWait } from "./title/preload";
 import { canAnimate, openCard } from "./transition";
-import { Badge } from "./ui/Badge";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { NoPoster } from "./ui/NoPoster";
-import { loadWaitlist } from "./waitlist/api";
-import type { WaitItem } from "./waitlist/types";
 import "./wall.css";
 
 type State =
@@ -27,24 +22,21 @@ type State =
 // Головний екран: стіна постерів усього, що є в slate; довга стіна підвантажується під час прокрутки.
 export function Wall() {
   const [attempt, setAttempt] = useState(0);
-  const { applied } = useNarrow();
   return (
     <section aria-labelledby="wall-title">
       <h1 id="wall-title" className="sr-only">
         Тайтли
       </h1>
-      {/* key: повтор чи інший пошук чи фільтр перемонтовує завантаження, без ручного скидання стану. */}
-      <WallData key={`${String(attempt)}|${applied.filter}|${applied.q}`} narrow={applied} retry={() => { setAttempt(attempt + 1); }} />
+      {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
+      <WallData key={attempt} retry={() => { setAttempt(attempt + 1); }} />
     </section>
   );
 }
 
-function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
+function WallData({ retry }: { retry: () => void }) {
   const [state, setState] = useState<State>({ kind: "loading" });
-  // Збіги з листа очікування: лише коли є запит; `null` — ще читаємо.
   // Тайтли, чию картку відкрили: крапка «нове» зникає одразу, не чекаючи наступного оновлення стіни.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
-  const [waitMatches, setWaitMatches] = useState<WaitItem[] | null>(narrow.q === "" ? [] : null);
   const busy = useRef(false);
   const signal = useRef<AbortSignal | null>(null);
   const loaded = useRef(0);
@@ -56,7 +48,7 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
     const current = signal.current;
     if (current === null || busy.current) return;
     busy.current = true;
-    loadWall(loaded.current, current, undefined, narrow).then(
+    loadWall(loaded.current, current).then(
       (page) => {
         busy.current = false;
         shown.current = true;
@@ -80,7 +72,7 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
         setState((s) => (s.kind === "ready" ? { ...s, more: "error" } : { kind: "error" }));
       },
     );
-  }, [narrow]);
+  }, []);
 
   // Стіна жива: відсотки скачування, значок «доступно» й прибрані (також з Telegram) тайтли оновлюються самі.
   // Оновлюється вже підвантажене, без зайвого: прокрутка й підвантаження не збиваються.
@@ -97,7 +89,7 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
         if (loaded.current > 0) request(false);
       };
       // Порожню стіну читаємо з першої частини: перечитувати в ній нема чого.
-      (loaded.current === 0 ? loadWall(0, current, undefined, narrow) : reloadWall(loaded.current, current, narrow)).then(
+      (loaded.current === 0 ? loadWall(0, current) : reloadWall(loaded.current, current)).then(
         (page) => {
           if (page !== null) {
             loaded.current = page.items.length;
@@ -114,7 +106,7 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
       );
     }, POLL_MS);
     return () => { clearInterval(timer); };
-  }, [request, narrow]);
+  }, [request]);
 
   const loadMore = useCallback(() => {
     setState((s) => (s.kind === "ready" ? { ...s, more: "loading" } : s));
@@ -133,16 +125,6 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
     };
   }, [request]);
 
-  useEffect(() => {
-    if (narrow.q === "") return;
-    const controller = new AbortController();
-    loadWaitlist(controller.signal).then(
-      (list) => { setWaitMatches(list.filter((entry) => matchesWords(`${entry.title} ${String(entry.year ?? "")}`, narrow.q))); },
-      () => { if (!controller.signal.aborted) setWaitMatches([]); },
-    );
-    return () => { controller.abort(); };
-  }, [narrow.q]);
-
   const sentinel = useRef<HTMLDivElement>(null);
   const waiting = state.kind === "ready" && state.more === "idle" && state.raw < state.page.total;
   const count = state.kind === "ready" ? state.page.items.length : 0;
@@ -159,22 +141,11 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
     return () => { observer.disconnect(); };
   }, [waiting, count, loadMore]);
 
-  const narrowed = isNarrowed(narrow);
-  const total = state.kind === "ready" ? state.page.total : 0;
-  const waitGroup = waitMatches !== null && waitMatches.length > 0 ? <WaitGroup items={waitMatches} /> : null;
-
   switch (state.kind) {
     case "loading":
       return <EmptyState>Завантаження…</EmptyState>;
     case "empty":
-      if (!narrowed) return <EmptyState>Тут поки нічого немає</EmptyState>;
-      return (
-        <>
-          <NarrowBar narrow={narrow} total={0} />
-          {waitGroup}
-          {waitMatches !== null && waitMatches.length === 0 && <NoMatches query={narrow.q} />}
-        </>
-      );
+      return <EmptyState>Тут поки нічого немає</EmptyState>;
     case "error":
       return (
         <div role="alert" className="flex items-center gap-4 px-8 py-8 text-danger">
@@ -185,7 +156,6 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
     case "ready":
       return (
         <>
-          {narrowed && <NarrowBar narrow={narrow} total={total} />}
           {state.page.unavailable.length > 0 && (
             <div className="px-8 pt-4 text-muted">
               {state.page.unavailable.map((source) => (
@@ -210,63 +180,9 @@ function WallData({ retry, narrow }: { retry: () => void; narrow: Narrow }) {
               <Button onClick={() => { loadMore(); }}>Повторити</Button>
             </div>
           )}
-          {waitGroup}
         </>
       );
   }
-}
-
-// Над звуженою стіною: що саме діє й скільки знайдено; хрестик скидає і пошук, і фільтр.
-function NarrowBar({ narrow, total }: { narrow: Narrow; total: number }) {
-  const { reset } = useNarrow();
-  const label = [
-    narrow.filter === "all" ? null : FILTERS.find((filter) => filter.code === narrow.filter)?.label,
-    narrow.q === "" ? null : `«${narrow.q}»`,
-    String(total),
-  ].filter((part) => part != null).join(" · ");
-  return (
-    <div className="flex items-center gap-4 px-8 pt-6 text-muted">
-      <p>{label}</p>
-      <Button variant="ghost" aria-label="Скинути пошук та фільтри" onClick={reset}>
-        <Icon name="x" size={18} />
-      </Button>
-    </div>
-  );
-}
-
-// Нічого не знайдено: так і сказано. Із запитом є вихід — шукати в мережі.
-function NoMatches({ query }: { query: string }) {
-  const { start, busy, error } = useStartSearch(() => undefined);
-  const { panelOpen } = useNarrow();
-  if (query === "") return <EmptyState>Немає таких тайтлів</EmptyState>;
-  return (
-    <div className="grid justify-items-center gap-4">
-      <EmptyState>Збігів немає</EmptyState>
-      {/* Під відкритим вікном пошуку така кнопка вже є в самому вікні. */}
-      {!panelOpen && <Button variant="primary" disabled={busy} onClick={() => { start(query); }}>Знайти в мережі</Button>}
-      {error !== undefined && <p role="alert" className="text-danger">{error}</p>}
-    </div>
-  );
-}
-
-// Збіги з листа очікування — окремою групою під стіною; у картку їм іти нікуди, тож вони відкривають умови запису, а закриття вертає на стіну.
-function WaitGroup({ items }: { items: WaitItem[] }) {
-  return (
-    <section aria-labelledby="wall-wait" className="pt-8">
-      <h2 id="wall-wait" className="px-8 pb-2 font-heading text-xl">{`Лист очікування · ${String(items.length)}`}</h2>
-      <ul aria-label="Лист очікування" className="wall">
-        {items.map((entry) => (
-          <li key={entry.id}>
-            <Link to={{ pathname: "/wait", search: `?entry=${encodeURIComponent(entry.id)}` }} state={{ from: "/" }} className="wall-card">
-              {entry.poster === null ? <NoPoster className="wall-poster" /> : <img src={entry.poster} alt="" className="wall-poster" loading="lazy" />}
-              <span className="wall-title">{entry.title}</span>
-              <span className="wall-badges"><Badge state="waiting" /></span>
-            </Link>
-          </li>
-        ))}
-      </ul>
-    </section>
-  );
 }
 
 // Що малювати на постері: один значок за пріоритетом — помилка, скачування, нове, переглянуто.
