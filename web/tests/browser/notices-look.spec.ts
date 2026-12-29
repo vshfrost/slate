@@ -121,7 +121,7 @@ test.describe("розміри, цілі, контраст, фокус", () => {
       const report = await page.evaluate(() => ({
         page: document.documentElement.scrollWidth <= document.documentElement.clientWidth,
         clipped: [...document.querySelectorAll('[role="dialog"] li *')]
-          .filter((node) => node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== "visible")
+          .filter((node) => !node.classList.contains("sr-only") && node.scrollWidth > node.clientWidth + 1 && getComputedStyle(node).overflowX !== "visible")
           .map((node) => node.className),
         outside: [...document.querySelectorAll('[role="dialog"] li *')]
           .filter((node) => {

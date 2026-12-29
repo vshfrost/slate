@@ -127,7 +127,7 @@ test.describe("читання й замір", () => {
     await dropOnPage(page, torrentFile());
     const waves = addScreen(page).locator("[data-waves] path").first();
     await expect(waves).toBeAttached();
-    expect((await style(waves, ["animation-name"]))["animation-name"]).toBe("none");
+    await expect.poll(async () => (await style(waves, ["animation-name"]))["animation-name"]).toBe("none");
   });
 });
 
