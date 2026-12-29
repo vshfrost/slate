@@ -6,7 +6,7 @@ import { ApiError } from "../search/api";
 import { Button } from "../ui/Button";
 import { Field } from "../ui/Field";
 import { NoPoster } from "../ui/NoPoster";
-import { Threads } from "../waitlist/Waves";
+import { Flow } from "../waitlist/Waves";
 import { choose, findWorks, loadTorrent, pickWork, uploadTorrent } from "./api";
 import { fileSize, named, speed } from "./format";
 import type { Action, TorrentView, TorrentWork } from "./types";
@@ -113,20 +113,7 @@ function Stage({ children, flow = false }: { children: ReactNode; flow?: boolean
   return (
     <div data-stage="" className="add-stage">
       {children}
-      {flow && (
-        <div data-waves="" aria-hidden="true" className="waves add-flow">
-          <svg viewBox="0 0 500 100" preserveAspectRatio="none" fill="none" aria-hidden="true">
-            <defs>
-              <linearGradient id="add-violet" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="500" y2="0">
-                <stop stopColor="#8444f4" />
-                <stop offset="0.5" stopColor="#d5bbff" />
-                <stop offset="1" stopColor="#9556ff" />
-              </linearGradient>
-            </defs>
-            <g stroke="url(#add-violet)"><Threads /></g>
-          </svg>
-        </div>
-      )}
+      {flow && <Flow className="add-flow" />}
     </div>
   );
 }

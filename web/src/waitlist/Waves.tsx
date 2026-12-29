@@ -51,3 +51,21 @@ export function Waves({ next }: { next: string | null }) {
     </div>
   );
 }
+
+// Хвилі без заповнення, що спадає, — під етапом на екрані «Додати роздачу»: усі нитки градієнтом.
+export function Flow({ className = "" }: { className?: string }) {
+  return (
+    <div data-waves="" aria-hidden="true" className={`waves ${className}`}>
+      <svg viewBox="0 0 500 100" preserveAspectRatio="none" fill="none" aria-hidden="true">
+        <defs>
+          <linearGradient id="flow-violet" gradientUnits="userSpaceOnUse" x1="0" y1="0" x2="500" y2="0">
+            <stop stopColor="#8444f4" />
+            <stop offset="0.5" stopColor="#d5bbff" />
+            <stop offset="1" stopColor="#9556ff" />
+          </linearGradient>
+        </defs>
+        <g stroke="url(#flow-violet)"><Threads /></g>
+      </svg>
+    </div>
+  );
+}
