@@ -642,6 +642,229 @@ kbd {
   cursor: not-allowed;
 }
 
+/* Налаштування кабінету за макетом docs/web-board: великий список розділів ліворуч, вміст без картки праворуч, рядки з лініями. */
+.st {
+  --stroke: #ffffff1a;
+  --about: #b3b1bc;
+  font-variant-numeric: tabular-nums lining-nums;
+}
+.st-grid {
+  --w: min(88vw, calc(1800px - 12vw));
+  display: grid;
+  grid-template-columns: 34% minmax(0, 1fr);
+  gap: 6vw;
+  align-items: start;
+  width: min(var(--w), 100%);
+  margin: clamp(24px, 5dvh, 60px) auto 0;
+}
+.st-grid > * {
+  min-width: 0;
+}
+.st-index {
+  position: sticky;
+  top: calc(var(--nav-space) + 8px);
+  display: grid;
+  align-content: start;
+}
+.st-index button {
+  position: relative;
+  display: flex;
+  align-items: baseline;
+  gap: clamp(12px, 1.5vw, 25px);
+  width: 100%;
+  padding: clamp(11px, 1.9dvh, 27px) 0;
+  border-bottom: 1px solid var(--stroke);
+  color: #93919d;
+  font-family: var(--font-body);
+  font-size: clamp(26px, 3.12vw, 57px);
+  font-weight: 500;
+  line-height: normal;
+  letter-spacing: -0.024em;
+  text-align: left;
+  cursor: pointer;
+}
+.st-index button:hover,
+.st-index button[aria-current="true"] {
+  color: #fff;
+}
+.st-index button.st-bad {
+  color: var(--color-danger);
+}
+.st-index small {
+  flex: none;
+  color: inherit;
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+.st-index button[aria-current="true"] small {
+  color: var(--color-accent);
+}
+.st-index button[aria-current="true"]::after {
+  content: "";
+  position: absolute;
+  inset: auto 0 -1px;
+  height: 2px;
+  background: linear-gradient(90deg, #c59aff, #753bdf 66%, transparent);
+  box-shadow: 0 3px 12px #894cea38;
+}
+.st-main {
+  padding-bottom: 18px;
+}
+.st-count {
+  display: block;
+  color: var(--color-accent);
+  font-size: 11px;
+  letter-spacing: 0.08em;
+}
+.st-h2 {
+  margin: 10px 0 14px;
+  font-size: clamp(36px, 3.8vw, 64px);
+  letter-spacing: -0.035em;
+  line-height: 1.13;
+}
+.st-h3 {
+  margin: 0;
+  font-size: clamp(21px, 1.8vw, 32px);
+  letter-spacing: -0.012em;
+  line-height: 1.12;
+}
+.st-lead,
+.st-about {
+  color: var(--about);
+  font-size: clamp(15px, 1.15vw, 19px);
+  letter-spacing: -0.008em;
+  line-height: 1.4;
+}
+.st-lead {
+  margin: 6px 0 clamp(18px, 3dvh, 36px);
+}
+.st-about {
+  display: block;
+  margin-top: 6px;
+}
+.st-title {
+  display: block;
+  font-family: var(--font-body);
+  font-size: clamp(17px, 1.44vw, 24px);
+  font-weight: 500;
+  letter-spacing: -0.012em;
+  line-height: 1.25;
+}
+.st-small {
+  flex: none;
+  color: var(--about);
+  font-size: 13px;
+  font-weight: 500;
+  letter-spacing: 0;
+}
+/* Рядок: назва з поясненням ліворуч, керування праворуч, лінія знизу. */
+.st-line {
+  padding: 16px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.st-block {
+  padding: 24px 0;
+  border-bottom: 1px solid var(--stroke);
+}
+.st-toggle {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  min-height: 44px;
+}
+label.st-toggle {
+  cursor: pointer;
+}
+.st-text {
+  display: block;
+  flex: 1;
+  min-width: 0;
+}
+.st-number {
+  width: 105px;
+  flex: none;
+  text-align: right;
+}
+.st-open {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 15px;
+  width: 100%;
+  min-height: 44px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.st-open svg {
+  flex: none;
+  color: var(--color-accent);
+}
+.st-code {
+  display: block;
+  padding: 10px 0;
+  overflow-wrap: anywhere;
+}
+/* Мова: ручка, номер, назва, код і три клавіші; лінія знизу. */
+.st-lang {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 6px 10px 0;
+  border-bottom: 1px solid var(--stroke);
+  user-select: none;
+}
+.st-lang .st-title {
+  flex: 1;
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+.st-handle {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 44px;
+  color: #bfb8cc;
+  cursor: grab;
+}
+.st-mini {
+  --btn: 44px;
+  flex: none;
+  width: 44px;
+  padding: 0;
+}
+.st-foot {
+  position: sticky;
+  bottom: 0;
+  z-index: 3;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 16px;
+  margin-top: 8px;
+  padding: 14px 0 20px;
+  border-top: 1px solid var(--stroke);
+  background: #19191cf2;
+  box-shadow: 0 14px 0 #19191c, 0 -10px 25px #19191c88;
+  -webkit-backdrop-filter: blur(18px);
+  backdrop-filter: blur(18px);
+}
+@media (max-width: 1050px) {
+  .st-grid {
+    --w: 92vw;
+    grid-template-columns: 30% minmax(0, 1fr);
+    gap: 4vw;
+  }
+  .st-index button {
+    gap: 9px;
+    font-size: clamp(24px, 3vw, 31px);
+  }
+}
+
 /* Браузер без розмиття фону: скло стає майже непрозорим, тож текст і клавіші лишаються читабельними. */
 @supports not ((backdrop-filter: blur(1px)) or (-webkit-backdrop-filter: blur(1px))) {
   .key,

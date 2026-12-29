@@ -2,8 +2,8 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { Icon } from "../../icons/Icon";
 import { Button } from "../../ui/Button";
-import { Switch } from "../../ui/Switch";
 import { LANGUAGES, QUALITIES, languageName } from "../languages";
+import { Toggle } from "../Rows";
 import type { SectionProps } from "./props";
 
 type Move = { code: string; way: "up" | "down" };
@@ -44,9 +44,7 @@ export function Search({ draft, errors, change }: SectionProps) {
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
-        <h3 className="text-lg">Мови</h3>
-        <p className="text-muted">Шукаємо роздачі цими мовами; чим вище мова, тим важливіша. Порядок міняють перетягуванням або кнопками.</p>
-        <ul ref={list} aria-label="Мови пошуку" aria-describedby={errors["languages"] === undefined ? undefined : `${id}-languages`} className="grid gap-2">
+        <ul ref={list} aria-label="Мови пошуку" aria-describedby={errors["languages"] === undefined ? undefined : `${id}-languages`}>
           {draft.languages.map((code, index) => (
             <li key={code} data-language={code} draggable
               onDragStart={() => { setDragged(index); }}
@@ -57,17 +55,19 @@ export function Search({ draft, errors, change }: SectionProps) {
                 setDragged(null);
               }}
               onDragEnd={() => { setDragged(null); }}
-              className={`flex items-center gap-3 rounded-card border border-line bg-surface px-3 py-1 ${dragged === index ? "opacity-50" : ""}`}>
-              <Icon name="dots-six-vertical" size={20} className="shrink-0 text-muted" />
-              <span className="min-w-0 flex-1">{languageName(code)}</span>
-              <Button data-move="up" disabled={index === 0} aria-label={`Вище ${languageName(code)}`} className="!px-3 min-w-[44px]" onClick={() => { step(index, "up"); }}>
+              className={`st-lang ${dragged === index ? "opacity-50" : ""}`}>
+              <span className="st-handle"><Icon name="dots-six-vertical" size={22} /></span>
+              <small className="st-small">{String(index + 1).padStart(2, "0")}</small>
+              <b className="st-title">{languageName(code)}</b>
+              <small className="st-small">{code.toUpperCase()}</small>
+              <Button data-move="up" disabled={index === 0} aria-label={`Вище ${languageName(code)}`} className="st-mini" onClick={() => { step(index, "up"); }}>
                 <Icon name="arrow-up" size={18} />
               </Button>
-              <Button data-move="down" disabled={index === draft.languages.length - 1} aria-label={`Нижче ${languageName(code)}`} className="!px-3 min-w-[44px]"
+              <Button data-move="down" disabled={index === draft.languages.length - 1} aria-label={`Нижче ${languageName(code)}`} className="st-mini"
                 onClick={() => { step(index, "down"); }}>
                 <Icon name="arrow-down" size={18} />
               </Button>
-              <Button disabled={only} aria-label={`Прибрати ${languageName(code)}`} className="!px-3 min-w-[44px]"
+              <Button disabled={only} aria-label={`Прибрати ${languageName(code)}`} className="st-mini"
                 onClick={() => { change({ languages: draft.languages.filter((one) => one !== code) }); }}>
                 <Icon name="x" size={18} />
               </Button>
@@ -87,15 +87,18 @@ export function Search({ draft, errors, change }: SectionProps) {
         </div>
       </div>
 
-      <div className="grid gap-2">
-        <label htmlFor={`${id}-quality`} className="text-muted">Найнижча якість</label>
-        <select id={`${id}-quality`} className="field !w-auto" value={draft.quality} aria-invalid={errors["quality"] === undefined ? undefined : true}
-          aria-describedby={errors["quality"] === undefined ? undefined : `${id}-quality-error`} onChange={(event) => { change({ quality: event.target.value }); }}>
-          {QUALITIES.map((quality) => <option key={quality} value={quality}>{quality}</option>)}
-        </select>
+      <section className="grid gap-3">
+        <h3 id={`${id}-quality`} className="st-h3">Найнижча якість</h3>
+        <div role="group" aria-labelledby={`${id}-quality`} aria-describedby={errors["quality"] === undefined ? undefined : `${id}-quality-error`} className="flex flex-wrap gap-2">
+          {[...QUALITIES].reverse().map((quality) => (
+            <Button key={quality} aria-pressed={draft.quality === quality} onClick={() => { change({ quality }); }}>{quality}</Button>
+          ))}
+        </div>
         {errors["quality"] !== undefined && <p id={`${id}-quality-error`} role="alert" className="text-danger">{errors["quality"]}</p>}
+      </section>
+      <div className="st-line">
+        <Toggle label="Шукати екранки" about="Включати записи з кінозалу в результати пошуку." checked={draft.screeners} onChange={(event) => { change({ screeners: event.target.checked }); }} />
       </div>
-      <Switch label="Шукати екранки" checked={draft.screeners} onChange={(event) => { change({ screeners: event.target.checked }); }} />
     </div>
   );
 }

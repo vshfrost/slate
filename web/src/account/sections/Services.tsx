@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
 
+import { Icon } from "../../icons/Icon";
 import { useProwlarr } from "../../prowlarr/ProwlarrAccess";
 import { useQBittorrent } from "../../qbittorrent/QBittorrentAccess";
 import { Facts } from "../Facts";
@@ -16,20 +17,23 @@ function AccessCard({ name, about, button, access }: { name: string; about: stri
   const { open, error } = access;
   if (!button.available) {
     return (
-      <div className="glass grid gap-2 rounded-panel p-6">
-        <h3 className="text-xl">{name}</h3>
-        <p className="text-muted">Відкрити з борди не вийде. На сервері виконайте команду</p>
-        <code className="rounded-card bg-surface px-3 py-2">{button.command}</code>
+      <div className="st-line">
+        <h3 className="st-title">{name}</h3>
+        <p className="st-about">Відкрити з борди не вийде. На сервері виконайте команду</p>
+        <code className="st-code mt-2">{button.command}</code>
       </div>
     );
   }
   return (
-    <div className="grid gap-2">
-      <button type="button" onClick={open} aria-label={`${name} · відкрити в новій вкладці`} className="glass grid gap-2 rounded-panel p-6 text-left">
-        <h3 className="text-xl">{name}</h3>
-        <p className="text-muted">{about}</p>
+    <div className="st-line">
+      <button type="button" onClick={open} aria-label={`${name} · відкрити в новій вкладці`} className="st-open">
+        <span className="st-text">
+          <h3 className="st-title">{name}</h3>
+          <p className="st-about">{about}</p>
+        </span>
+        <Icon name="arrow-up-right" size={24} />
       </button>
-      {error !== null && <p role="alert" className="text-danger">{error}</p>}
+      {error !== null && <p role="alert" className="mt-2 text-danger">{error}</p>}
     </div>
   );
 }
@@ -51,14 +55,14 @@ function Telegram({ account, status }: { account: Account; status: ServiceStatus
     body = (
       <>
         <p>Не підключено. На сервері виконайте команду</p>
-        <code className="rounded-card bg-surface px-3 py-2">{telegram.command}</code>
+        <code className="st-code">{telegram.command}</code>
       </>
     );
   }
   return (
-    <section aria-label="Telegram" className="glass grid gap-3 rounded-panel p-6">
+    <section aria-label="Telegram" className="st-line grid gap-3">
       <div className="flex items-center justify-between gap-4">
-        <h3 className="text-xl">Telegram</h3>
+        <h3 className="st-title">Telegram</h3>
         {status !== undefined && <strong className="font-medium">{status.label}</strong>}
       </div>
       {body}
@@ -71,20 +75,24 @@ export function Services({ account }: { account: Account }) {
   const prowlarr = useProwlarr();
   const qbittorrent = useQBittorrent();
   return (
-    <div className="grid gap-6">
-      <Facts rows={[["Версія slate", account.version]]} />
-      <div className="grid gap-4 md:grid-cols-2">
-        {account.services.map((service) => (
-          <a key={service.id} href={service.url} target="_blank" rel="noopener noreferrer" aria-label={`${service.name} · відкрити в новій вкладці`}
-            className="glass grid gap-2 rounded-panel p-6">
-            <h3 className="text-xl">{service.name}</h3>
-            <p className="text-muted">{service.description}</p>
+    <div>
+      {account.services.map((service) => (
+        <div key={service.id} className="st-line">
+          <a href={service.url} target="_blank" rel="noopener noreferrer" aria-label={`${service.name} · відкрити в новій вкладці`} className="st-open">
+            <span className="st-text">
+              <h3 className="st-title">{service.name}</h3>
+              <p className="st-about">{service.description}</p>
+            </span>
+            <Icon name="arrow-up-right" size={24} />
           </a>
-        ))}
-        <AccessCard name="Prowlarr" about={PROWLARR_ABOUT} button={account.prowlarr} access={prowlarr} />
-        <AccessCard name="qBittorrent" about={QBITTORRENT_ABOUT} button={account.qbittorrent} access={qbittorrent} />
-      </div>
+        </div>
+      ))}
+      <AccessCard name="Prowlarr" about={PROWLARR_ABOUT} button={account.prowlarr} access={prowlarr} />
+      <AccessCard name="qBittorrent" about={QBITTORRENT_ABOUT} button={account.qbittorrent} access={qbittorrent} />
       <Telegram account={account} status={account.statuses.find((one) => one.id === "telegram")} />
+      <div className="st-line">
+        <Facts rows={[["Версія slate", account.version]]} />
+      </div>
     </div>
   );
 }
