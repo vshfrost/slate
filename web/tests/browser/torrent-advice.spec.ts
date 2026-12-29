@@ -213,9 +213,9 @@ test.describe("помилки файлу: кожна зі своїм поясн�
   });
 });
 
-test.describe("«Інший твір»: збої", () => {
+test.describe("«Інший тайтл»: збої", () => {
   async function searchByTitle(page: Page, dialog: Locator, query: string): Promise<void> {
-    await dialog.getByRole("button", { name: "Інший твір" }).click();
+    await dialog.getByRole("button", { name: "Інший тайтл" }).click();
     const field = page.getByRole("textbox", { name: "Назва твору" });
     await field.fill(query);
     await field.press("Enter");
@@ -240,7 +240,7 @@ test.describe("«Інший твір»: збої", () => {
   });
 
   test("збій опитування стану — «Не вдалося оновити стан», вибір лишається", async ({ page }) => {
-    await mockTorrent(page, {});
+    await mockTorrent(page, { stage: "ready", auto: true });
     // Пізніша підміна GET перекриває опитування з mockTorrent: завантаження вдале, стан — ні.
     await mockGet(page, FILE_PATH, "offline");
     await stopClock(page);

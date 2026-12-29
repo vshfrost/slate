@@ -125,7 +125,7 @@ test.describe("тайтл не впізнано", () => {
       await expect(addScreen(page).getByText("Твір не впізнано")).toBeVisible();
       return addScreen(page);
     })();
-    await button(screen, "Інший твір").click();
+    await button(screen, "Інший тайтл").click();
     await screen.getByRole("textbox", { name: "Назва твору" }).fill("Початок");
     await screen.getByRole("textbox", { name: "Назва твору" }).press("Enter");
     await button(screen, "Початок світу (1999)").click();
@@ -358,7 +358,7 @@ test.describe("клавіатура й назви", () => {
       expect(outline.style).not.toBe("none");
       expect(outline.width).toBeGreaterThanOrEqual(2);
     }
-    expect(reached).toEqual(expect.arrayContaining(["Інший твір", "Стрімити", "Скачати", "Виріши за мене"]));
+    expect(reached).toEqual(expect.arrayContaining(["Інший тайтл", "Стрімити", "Скачати", "Виріши за мене"]));
     await button(screen, "Стрімити").focus();
     await page.keyboard.press("Enter");
     await expect(page).toHaveURL(/\/$/);

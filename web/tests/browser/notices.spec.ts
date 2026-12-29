@@ -99,7 +99,7 @@ test.describe("дзвіночок: вікно", () => {
     const dialog = await openBell(page, "Сповіщення, нових: 1");
     await expect.poll(() => server.writes).toEqual([READ]);
     await expect(bell(page)).not.toContainText(/\d/);
-    await expect(dialog.getByText("Нове", { exact: true })).toHaveCount(1);
+    await expect(dialog.getByRole("img", { name: "Нове", exact: true })).toHaveCount(1);
     await nextPoll(page);
     await expect.poll(() => server.reads).toBeGreaterThanOrEqual(2);
     await rendered(page);
@@ -115,7 +115,7 @@ test.describe("дзвіночок: вікно", () => {
     await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
     const dialog = await openBell(page);
     await expect(dialog.getByRole("button", { name: /^Скачано/ })).toBeVisible();
-    await expect(dialog.getByText("Нове", { exact: true })).toHaveCount(0);
+    await expect(dialog.getByRole("img", { name: "Нове", exact: true })).toHaveCount(0);
     await expect(bell(page)).not.toContainText(/\d/);
     expect(server.writes).toEqual([READ]);
   });
@@ -125,14 +125,14 @@ test.describe("дзвіночок: вікно", () => {
     await stopClock(page);
     await openBoard(page);
     const first = await openBell(page, "Сповіщення, нових: 1");
-    await expect(first.getByText("Нове", { exact: true })).toHaveCount(1);
+    await expect(first.getByRole("img", { name: "Нове", exact: true })).toHaveCount(1);
     await expect(bell(page)).not.toContainText(/\d/);
     await first.getByRole("button", { name: "Закрити" }).click();
     await expect(first).toHaveCount(0);
     await nextPoll(page);
     const second = await openBell(page);
     await expect(second.getByRole("button", { name: /^Скачано/ })).toBeVisible();
-    await expect(second.getByText("Нове", { exact: true })).toHaveCount(0);
+    await expect(second.getByRole("img", { name: "Нове", exact: true })).toHaveCount(0);
   });
 });
 

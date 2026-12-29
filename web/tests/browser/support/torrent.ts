@@ -32,7 +32,7 @@ export const torrentView = (patch: Partial<TorrentView> = {}): TorrentView => ({
   work: work(),
   doubt: false,
   options: [work()],
-  stage: "connecting",
+  stage: "unmeasured",
   measured_mbps: null,
   bitrate_mbps: null,
   advice: null,
