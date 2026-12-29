@@ -116,24 +116,24 @@ test.describe("клавіатура", () => {
 
   test("вибраний постер завжди видно: ряд іде за стрілками й назад", async ({ page }) => {
     await search(page, MANY);
-    const visible = async (name: string) => {
+    const visible = async (name: RegExp) => {
       const inside = await option(page, name).evaluate((node) => {
         const one = node.getBoundingClientRect();
         const list = (node.parentElement as HTMLElement).getBoundingClientRect();
         return one.left >= list.left - 1 && one.right <= list.right + 1;
       });
-      expect(inside, name).toBe(true);
+      expect(inside, String(name)).toBe(true);
     };
     await field(page).press("End");
     for (let n = 2; n <= 10; n++) {
       await page.keyboard.press("ArrowRight");
-      await expect(option(page, `Дюна ${String(n)}`)).toHaveAttribute("aria-selected", "true");
-      await visible(`Дюна ${String(n)}`);
+      await expect(option(page, new RegExp(`^Дюна ${String(n)} `))).toHaveAttribute("aria-selected", "true");
+      await visible(new RegExp(`^Дюна ${String(n)} `));
     }
     for (let n = 9; n >= 1; n--) {
       await page.keyboard.press("ArrowLeft");
-      await expect(option(page, `Дюна ${String(n)}`)).toHaveAttribute("aria-selected", "true");
-      await visible(`Дюна ${String(n)}`);
+      await expect(option(page, new RegExp(`^Дюна ${String(n)} `))).toHaveAttribute("aria-selected", "true");
+      await visible(new RegExp(`^Дюна ${String(n)} `));
     }
   });
 
