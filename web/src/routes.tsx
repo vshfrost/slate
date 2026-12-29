@@ -7,7 +7,6 @@ import { Menu } from "./Menu";
 import { useNotices } from "./notices/useNotices";
 import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
-import { NarrowProvider } from "./search/narrow";
 import { SearchPage } from "./search/SearchPage";
 import { Section } from "./Section";
 import { TitlePage } from "./title/TitlePage";
@@ -52,19 +51,17 @@ function Layout() {
     // Доступ до Prowlarr і qBittorrent живе над розділами: сигнал не зупиняється, коли кабінет закрито.
     <ProwlarrAccessProvider>
       <QBittorrentAccessProvider>
-        <NarrowProvider>
-          <Menu unread={notices.unread} notices={notices} />
-          {/* Меню лежить поверх вмісту; екрани без перекриття (кабінет, лист очікування) мають відступ .page-top. */}
-          <main className="min-h-screen">
-            {onWall && added !== undefined && <AddedNotice added={added} />}
-            {(onWall || (onTitle && wallSeen)) && (
-              <div inert={onTitle} aria-hidden={onTitle || undefined}>
-                <Wall />
-              </div>
-            )}
-            <Outlet />
-          </main>
-        </NarrowProvider>
+        <Menu unread={notices.unread} notices={notices} />
+        {/* Меню лежить поверх вмісту; екрани без перекриття (кабінет, лист очікування) мають відступ .page-top. */}
+        <main className="min-h-screen">
+          {onWall && added !== undefined && <AddedNotice added={added} />}
+          {(onWall || (onTitle && wallSeen)) && (
+            <div inert={onTitle} aria-hidden={onTitle || undefined}>
+              <Wall />
+            </div>
+          )}
+          <Outlet />
+        </main>
       </QBittorrentAccessProvider>
     </ProwlarrAccessProvider>
   );

@@ -4,7 +4,7 @@ import type { WaitItem } from "../../src/waitlist/types";
 import { spyWrites } from "./support/page";
 import { expect, mockGet, mockSend, test } from "./support/test";
 import { cardOf, openTitle } from "./support/title";
-import { item as wallItem, mockWall, wallLinks } from "./support/wall";
+import { mockWall } from "./support/wall";
 import { builder, CONDITIONS, entry, LANGUAGES, openBuilder, openWaitlist, WAITLIST } from "./support/waitlist";
 
 // Дії над записом, помилки, повернення, розміри й клавіатура (SL-199, частина 3).
@@ -225,22 +225,6 @@ test.describe("повернення туди, звідки відкрито", ()
     await builder(page, "Матриця").getByRole("button", { name: "Закрити", exact: true }).click();
     await expect(page).toHaveURL("/title/t1");
     await expect(page.getByRole("heading", { level: 1, name: "Матриця" })).toBeVisible();
-  });
-
-  test("з пошуку на стіні: закриття повертає на стіну, пошук лишається", async ({ page }) => {
-    const walls = [wallItem(1, { id: "dune", title: "Дюна", year: 2021 })];
-    await mockWall(page, walls);
-    await mockGet(page, WAITLIST, { json: { items: [entry({ id: "w1", title: "Дюна: Частина третя", year: 2027 })], languages: LANGUAGES } });
-    await page.goto("/");
-    await expect(wallLinks(page)).toHaveCount(1);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
-    await page.getByRole("textbox", { name: "Що шукати" }).fill("дюна");
-    await page.keyboard.press("Escape");
-    await page.getByRole("region", { name: /^Лист очікування/ }).getByRole("link", { name: /Дюна: Частина третя/ }).click();
-    await expect(builder(page, "Дюна: Частина третя")).toBeVisible();
-    await builder(page, "Дюна: Частина третя").getByRole("button", { name: "Закрити", exact: true }).click();
-    await expect(page).toHaveURL("/");
-    await expect(page.getByRole("region", { name: /^Лист очікування/ })).toBeVisible();
   });
 
   test("запису нема (вже прибрано) — пояснення й «Закрити», а не порожнє вікно", async ({ page }) => {

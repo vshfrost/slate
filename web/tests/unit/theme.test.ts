@@ -173,7 +173,7 @@ describe("тема: стилі по екранах", () => {
   const screens: [string, string[]][] = [
     ["wall.css", [".wall", ".wall-card", ".wall-mark"]],
     ["title.css", [".title-card", ".title-grid", ".title-poster"]],
-    ["search.css", [".sheet", ".sheet-head", ".title-option"]],
+    ["search.css", [".sheet", ".sheet-head", ".match"]],
     ["waitlist.css", [".wait-row", ".wait-tile", ".waves", ".builder-actions"]],
     ["notices.css", [".window-side", ".notice-row", ".notice-art"]],
     ["torrent.css", [".dropzone", ".dropzone-sheet"]],
