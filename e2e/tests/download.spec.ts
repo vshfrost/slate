@@ -42,9 +42,9 @@ test("«Скачати» качає послідовно, /now показує п
   await searchFor(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
-  // Файл завеликий для стріму за 2 с відео: рядок радить «⬇️ скачати», і номер скачує одразу.
-  await expect.poll(async () => (await result()).filter((call) => text(call.body).includes("⬇️ скачати")).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await result()).at(-1)!, "1");
+  // Файл завеликий для стріму за 2 с відео: кнопка ⬇️ є, і вона скачує одразу.
+  await expect.poll(async () => (await result()).filter((call) => text(call.body).includes("⬇️")).length, wait).toBeGreaterThan(0);
+  await telegram.pressWith(USER_ID, (await result()).at(-1)!, "⬇️");
   // Лише своє скачування: правка попереднього тесту може дійти вже після reset.
   await expect.poll(async () => (await calls(/^editMessage/, "⬇️ качаю")).filter((c) => text(c.body).includes(id)).length, wait).toBeGreaterThan(0);
 
@@ -85,9 +85,9 @@ test("скачаний mp4 з moov у кінці ремукситься на м�
   await searchFor(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
-  // Файл завеликий для стріму за 2 с відео: рядок радить «⬇️ скачати», і номер скачує одразу.
-  await expect.poll(async () => (await result()).filter((call) => text(call.body).includes("⬇️ скачати")).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await result()).at(-1)!, "1");
+  // Файл завеликий для стріму за 2 с відео: кнопка ⬇️ є, і вона скачує одразу.
+  await expect.poll(async () => (await result()).filter((call) => text(call.body).includes("⬇️")).length, wait).toBeGreaterThan(0);
+  await telegram.pressWith(USER_ID, (await result()).at(-1)!, "⬇️");
   await expect.poll(async () => (await calls(/^editMessage/, "⬇️ качаю")).filter((c) => text(c.body).includes(id)).length, wait).toBeGreaterThan(0);
 
   putDownload("fakes/slow.mp4", file);

@@ -59,7 +59,7 @@ export const reader = {
 /** Чекає на повідомлення бота з `fragment` у тексті. */
 export async function sentWith(fragment: string): Promise<TelegramCall> {
   const found = async () =>
-    (await telegram.calls()).find((call) => call.method === "sendMessage" && String(call.body["text"]).includes(fragment));
+    (await telegram.calls()).find((call) => (call.method === "sendMessage" || call.method === "sendRichMessage") && String(call.body["text"]).includes(fragment));
   await expect.poll(found, wait).toBeTruthy();
   return (await found())!;
 }
@@ -68,7 +68,7 @@ export async function sentWith(fragment: string): Promise<TelegramCall> {
 export async function titleList(query: string): Promise<TelegramCall> {
   const found = async () =>
     (await telegram.calls())
-      .filter((call) => call.method === "sendMessage" && String(call.body["text"]).includes(`«${query}»`))
+      .filter((call) => (call.method === "sendMessage" || call.method === "sendRichMessage") && String(call.body["text"]).includes(`«${query}»`))
       .filter((call) => (call.body["reply_markup"]?.inline_keyboard ?? []).length > 0)
       .at(-1);
   await expect.poll(found, wait).toBeTruthy();

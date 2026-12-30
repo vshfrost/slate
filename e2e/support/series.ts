@@ -34,7 +34,7 @@ export async function streamIncompleteSeries(id: string, release: string): Promi
   await searchFor(USER_ID, id);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await result()).at(-1)!, "1");
+  await telegram.pressWith(USER_ID, (await result()).at(-1)!, "▶️");
   const watched = async () => (await calls(/^editMessage/, "📺 серіал неповний (2 з 10)")).filter((call) => text(call.body).includes(id));
   await expect.poll(async () => (await watched()).length, wait).toBeGreaterThan(0);
 }

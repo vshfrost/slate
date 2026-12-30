@@ -36,6 +36,50 @@ let refused = [];
 /** @type {unknown[]} */
 let menus = [];
 
+/** Тіло multipart/form-data: текстові поля; JSON-поля (rich_message) розбираються, файли відкидаються. */
+function multipart(buffer, contentType) {
+  const boundary = /boundary=(.+)$/.exec(contentType)?.[1];
+  const body = {};
+  if (!boundary) return body;
+  for (const part of buffer.toString("latin1").split(`--${boundary}`)) {
+    const match = /name="([^"]+)"(; filename="[^"]*")?[^]*?\r\n\r\n([^]*)\r\n$/.exec(part);
+    if (!match || match[2]) continue;
+    const value = Buffer.from(match[3], "latin1").toString("utf8");
+    try {
+      body[match[1]] = match[1] === "chat_id" ? value : JSON.parse(value);
+    } catch {
+      body[match[1]] = value;
+    }
+  }
+  return body;
+}
+
+/** Картка (rich_message) для тестів: текст — HTML без тегів (підписи кнопок у квадратних дужках, рядком на ряд), кнопки — як inline_keyboard (по ряду на tg-button-row). */
+function flattenRich(body) {
+  const html = String(body.rich_message?.html ?? "");
+  const rows = [...html.matchAll(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>/g)].map((row) =>
+    [...row[1].matchAll(/<tg-button\b([^>]*)>([^]*?)<\/tg-button>/g)].map((button) => ({
+      text: unescape(button[2]),
+      callback_data: unescape(/data="([^"]*)"/.exec(button[1])?.[1] ?? ""),
+      ...(/style="primary"/.test(button[1]) ? { style: "primary" } : {}),
+    })),
+  );
+  const text = unescape(
+    html
+      .replace(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>/g, (_row, buttons) =>
+        `\n${[...buttons.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ")}\n`)
+      .replace(/<img[^>]*>/g, "")
+      .replace(/<[^>]+>/g, "\n"),
+  )
+    .split("\n")
+    .map((line) => line.trim())
+    .filter(Boolean)
+    .join("\n");
+  return { ...body, text, reply_markup: { inline_keyboard: rows }, poster: /<img /.test(html) };
+}
+
+const unescape = (text) => text.replaceAll("&lt;", "<").replaceAll("&gt;", ">").replaceAll("&quot;", '"').replaceAll("&amp;", "&");
+
 function send(res, status, payload) {
   const text = JSON.stringify(payload);
   res.writeHead(status, { "content-type": "application/json", "content-length": Buffer.byteLength(text) });
@@ -67,6 +111,7 @@ function telegram(res, method, body) {
     case "getUpdates":
       return getUpdates(res, body);
     case "sendMessage":
+    case "sendRichMessage":
     case "sendPhoto":
       return send(res, 200, { ok: true, result: sent(body) });
     case "editMessageText":
@@ -128,7 +173,9 @@ createServer((req, res) => {
     const path = new URL(req.url ?? "/", "http://fake").pathname;
     let body = {};
     try {
-      body = chunks.length > 0 ? JSON.parse(Buffer.concat(chunks).toString("utf8")) : {};
+      const raw = Buffer.concat(chunks);
+      const type = String(req.headers["content-type"] ?? "");
+      body = type.startsWith("multipart/form-data") ? multipart(raw, type) : chunks.length > 0 ? JSON.parse(raw.toString("utf8")) : {};
     } catch {
       return send(res, 400, { ok: false, error_code: 400, description: "Bad Request: invalid JSON" });
     }
@@ -170,6 +217,7 @@ createServer((req, res) => {
       return send(res, failure.status, { ok: false, error_code: failure.status, description: "Fake Telegram failure" });
     }
     // message_id — id надісланого повідомлення: кнопку під ним тест натискає саме з ним.
+    if (body.rich_message) body = flattenRich(body);
     const call = { method: match[2], body, message_id: /^send/.test(match[2]) ? messageId + 1 : Number(body.message_id) };
     if (match[2] !== "getUpdates") requests.push(call);
     return telegram(res, match[2], body);
