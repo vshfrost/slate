@@ -52,18 +52,23 @@ test("«Скачати» качає послідовно, /now показує п
   expect(form).toMatchObject({ category: "slate", sequentialDownload: "true", firstLastPiecePrio: "true", rename: name });
 
   await telegram.say(USER_ID, "/now");
-  const list = await shown(/^send/, "готово з початку 50%");
-  expect(text(list.body)).toContain(`⬇️ ${name} · 0% · готово з початку 50% · — · ETA — · 1 ГБ`);
-  // Номер беремо з рядка свого скачування.
-  const number = new RegExp(`(\\d+)\\. ⬇️ ${name.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")}`).exec(text(list.body))![1];
+  const list = await shown(/^send/, `⬇️ Фільм ${id}, 2021`);
+  expect(text(list.body)).toContain("Завантажується");
+  await telegram.press(USER_ID, list, `⬇️ Фільм ${id}, 2021`);
+  const card = await shown(/^send/, `⬇️ Фільм ${id} (2021)`);
+  expect(text(card.body)).toContain("Готово з початку 50%");
 
   const before = await jellyfin.refreshes();
   await qbittorrent.torrent(hash, 1);
   await expect.poll(async () => (await calls(/^send/, name)).filter((c) => text(c.body).includes("готово в Jellyfin")).length, { timeout: 70_000 }).toBe(1);
   expect(await jellyfin.refreshes()).toBe(before + 1);
 
-  await telegram.press(USER_ID, list, `🗑 ${number}`);
-  await telegram.press(USER_ID, await shown(/^send/, "Що прибрати"), "лише торент");
+  // Докачане перейшло в «Доступно до перегляду»: список правиться сам.
+  const done = await shown(/^editMessage/, `💾 Фільм ${id}, 2021`);
+  expect(text(done.body)).toContain("Доступно до перегляду");
+  await telegram.press(USER_ID, done, `💾 Фільм ${id}, 2021`);
+  const downloaded = await shown(/^send/, `💾 Фільм ${id} (2021)`);
+  await telegram.press(USER_ID, downloaded, "🗑 Лише торент");
   const question = await shown(/^send/, "Прибрати лише торент");
   expect((await qbittorrent.state()).deleted).toEqual([]);
   await telegram.press(USER_ID, question, "Так");

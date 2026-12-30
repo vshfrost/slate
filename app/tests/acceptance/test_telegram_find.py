@@ -332,8 +332,9 @@ def now_for_admins(monkeypatch: pytest.MonkeyPatch) -> None:
 
 @then(parsers.parse('останнє повідомлення бота починається з "{start}"'))
 def last_starts_with(bot: Bot, start: str) -> None:
-    assert bot.sent(), "бот нічого не надіслав"
-    assert bot.sent()[-1].startswith(f"<b>{start}</b>"), bot.sent()
+    rich = bot.api.bodies("sendRichMessage")
+    assert rich, "бот нічого не надіслав rich-повідомленням"
+    assert rich[-1]["rich_message"]["html"].startswith(f"<h3>{start}</h3>"), rich
 
 
 @then(parsers.parse('бот не питав "{question}"'))

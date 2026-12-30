@@ -24,7 +24,7 @@ const shown = async (method: RegExp, fragment: string, fits: (call: TelegramCall
   return (await found()).at(-1)!;
 };
 
-test("/now показує стрім, а «🗑» після «Так» прибирає торент, .strm і перечитує Jellyfin", async () => {
+test("/now показує стрім таблицею, а «🗑 Прибрати» в картці після «Так» прибирає торент, .strm і перечитує Jellyfin", async () => {
   const id = uniqueMarker("now").replaceAll("-", "");
   const hash = createHash("sha1").update(id).digest("hex");
   const release = `${id} 2021 1080p WEB-DL Ukr`;
@@ -46,9 +46,11 @@ test("/now показує стрім, а «🗑» після «Так» приб
 
   await telegram.say(USER_ID, "/now");
   const list = await shown(/^send/, `▶️ Фільм ${id}`);
-  // Номер беремо з рядка свого стріму.
-  const number = new RegExp(`(\\d+)\\. ▶️ Фільм ${id}`).exec(text(list.body))![1];
-  await telegram.press(USER_ID, list, `🗑 ${number}`);
+  expect(text(list.body)).toContain("Доступно до перегляду");
+  expect(text(list.body)).not.toContain("slate · info");
+  await telegram.press(USER_ID, list, `▶️ Фільм ${id}, 2021`);
+  const card = await shown(/^send/, `▶️ Фільм ${id} (2021)`);
+  await telegram.press(USER_ID, card, "🗑 Прибрати");
   const question = await shown(/^send/, "Прибрати зі стріму");
   expect(Object.keys(strmFiles())).toContain(file);
   const before = await jellyfin.refreshes();

@@ -32,6 +32,7 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.now_view import plain
 from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
@@ -290,7 +291,13 @@ def _quoted(values: str) -> list[str]:
 
 @then(parsers.parse('останнє повідомлення каже "{fragment}"'))
 def last_says(messenger: FakeMessenger, fragment: str) -> None:
-    assert fragment in messenger.sent[-1].text
+    assert fragment in plain(messenger.sent[-1].text)
+
+
+@then(parsers.parse('заголовок останнього повідомлення "{title}"'))
+def last_title(messenger: FakeMessenger, title: str) -> None:
+    assert messenger.sent[-1].title == title
+    assert messenger.sent[-1].card is not None
 
 
 @then(parsers.re(r"кнопки останнього повідомлення: (?P<labels>.+)$"))
