@@ -41,6 +41,8 @@ class BoardEventRow(Base):
     buttons: Mapped[list[Any]] = mapped_column(JSONB, server_default=sql_text("'[]'"))
     mention: Mapped[UUID | None]
     keyboard_button: Mapped[str | None] = mapped_column(Text)
+    # Картка пошуку для Telegram: `[{"kind", "text", "buttons": [{"text", "action", "args", "primary"}]}]`.
+    card: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
     # Вид і id пошуку чи запису, за якими борда покаже дані.
     subject_kind: Mapped[str | None] = mapped_column(String(16))
     subject_id: Mapped[str | None] = mapped_column(String(64))

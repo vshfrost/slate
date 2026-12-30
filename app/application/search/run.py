@@ -22,6 +22,7 @@ from application.ports.media import (
     WorkDetails,
 )
 from application.ports.messenger import (
+    CardBlock,
     MessageEdit,
     Messenger,
     NoticeKind,
@@ -112,8 +113,13 @@ class Found:
     screeners: bool = False
 
 
-def _fingerprint(title: str, text: str, buttons: replies.Keyboard) -> str:
-    return hashlib.sha256(repr((title, text, buttons)).encode()).hexdigest()
+def _fingerprint(
+    title: str,
+    text: str,
+    buttons: replies.Keyboard,
+    card: tuple[CardBlock, ...],
+) -> str:
+    return hashlib.sha256(repr((title, text, buttons, card)).encode()).hexdigest()
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -141,7 +147,8 @@ class DeliverSearch:
             record = replace(record, space_left=left, space_counted=counted)
             title = replies.results_title(record)
             text, buttons = replies.results(record)
-            shown = _fingerprint(title, text, buttons)
+            card = replies.results_card(record)
+            shown = _fingerprint(title, text, buttons, card)
             # Звертання лише до автора з чату, і лише коли пошук завершено: правки Telegram не сповіщає.
             author = None if record.channel is Channel.BOARD else record.user_id
             done = not replies.is_checking(record)
@@ -150,7 +157,7 @@ class DeliverSearch:
                 if record.shown != shown:
                     await self.messenger.edit(
                         SentMessage(record.message_id),
-                        MessageEdit(title=title, text=text, buttons=buttons),
+                        MessageEdit(title=title, text=text, buttons=buttons, card=card),
                     )
                     record = replace(record, shown=shown)
                     await tx.searches.save(record)
@@ -169,6 +176,7 @@ class DeliverSearch:
                     title=title,
                     text=text,
                     buttons=buttons,
+                    card=card,
                     image=None if record.match is None else record.match.poster,
                     mention=author if done else None,
                     subject=Subject(SubjectKind.SEARCH, record.id.hex),

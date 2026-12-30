@@ -10,7 +10,9 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.board import BoardEvent, Delivery
 from application.ports.messenger import (
+    BlockKind,
     Button,
+    CardBlock,
     MessageEdit,
     NoticeKind,
     Subject,
@@ -37,6 +39,7 @@ class SqlAlchemyBoardRepository:
                 buttons=_buttons_json(event.buttons),
                 mention=None if event.mention is None else event.mention.value,
                 keyboard_button=event.keyboard_button,
+                card=_card_json(event.card),
                 subject_kind=None if event.subject is None else event.subject.kind,
                 subject_id=None if event.subject is None else event.subject.id,
                 version=event.version,
@@ -67,6 +70,8 @@ class SqlAlchemyBoardRepository:
             row.image = change.image
         if change.buttons is not None:
             row.buttons = _buttons_json(change.buttons)
+        if change.card is not None:
+            row.card = _card_json(change.card)
         if change.notice is not None:
             # Правка, що робить подію сповіщенням, робить його й новим.
             row.notice = change.notice.value
@@ -165,11 +170,52 @@ class SqlAlchemyBoardRepository:
         )
 
 
+def _button_json(button: Button) -> dict[str, Any]:
+    return {
+        "text": button.text,
+        "action": button.action.value,
+        "args": dict(button.args),
+        "primary": button.primary,
+    }
+
+
 def _buttons_json(rows: tuple[tuple[Button, ...], ...]) -> list[list[dict[str, Any]]]:
+    return [[_button_json(b) for b in row] for row in rows]
+
+
+def _card_json(card: tuple[CardBlock, ...] | None) -> list[dict[str, Any]] | None:
+    if card is None:
+        return None
     return [
-        [{"text": b.text, "action": b.action.value, "args": dict(b.args)} for b in row]
-        for row in rows
+        {
+            "kind": block.kind.value,
+            "text": block.text,
+            "buttons": [_button_json(b) for b in block.buttons],
+        }
+        for block in card
     ]
+
+
+def _button(data: dict[str, Any]) -> Button:
+    return Button(
+        data["text"],
+        Action(data["action"]),
+        data["args"],
+        primary=bool(data.get("primary", False)),
+    )
+
+
+def _card(rows: list[dict[str, Any]] | None) -> tuple[CardBlock, ...] | None:
+    if rows is None:
+        return None
+    return tuple(
+        CardBlock(
+            BlockKind(block["kind"]),
+            block["text"],
+            tuple(_button(b) for b in block["buttons"]),
+        )
+        for block in rows
+    )
 
 
 def _event(row: BoardEventRow) -> BoardEvent:
@@ -182,12 +228,10 @@ def _event(row: BoardEventRow) -> BoardEvent:
         title=row.title,
         text=row.text,
         image=row.image,
-        buttons=tuple(
-            tuple(Button(b["text"], Action(b["action"]), b["args"]) for b in line)
-            for line in row.buttons
-        ),
+        buttons=tuple(tuple(_button(b) for b in line) for line in row.buttons),
         mention=None if row.mention is None else UserId(row.mention),
         keyboard_button=row.keyboard_button,
+        card=_card(row.card),
         subject=subject,
         version=row.version,
         notice=None if row.notice is None else NoticeKind(row.notice),
