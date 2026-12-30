@@ -152,6 +152,7 @@ class Broadcast:
             buttons=_tagged(message, event_id),
             mention=message.mention,
             keyboard_button=message.keyboard_button,
+            card=message.card,
             subject=message.subject,
             notice=message.notice,
         )
@@ -216,6 +217,7 @@ def _outgoing(event: BoardEvent) -> OutgoingMessage:
         mention=event.mention,
         keyboard_button=event.keyboard_button,
         subject=event.subject,
+        card=event.card,
     )
 
 
@@ -225,6 +227,7 @@ def _edit(event: BoardEvent) -> MessageEdit:
         text=event.text,
         image=event.image,
         buttons=event.buttons or None,
+        card=event.card,
     )
 
 

@@ -8,7 +8,9 @@ from dataclasses import dataclass, replace
 
 from application.chat.commands import FIND_BUTTON
 from application.ports.messenger import (
+    BlockKind,
     Button,
+    CardBlock,
     OutgoingMessage,
     Subject,
     SubjectKind,
@@ -690,3 +692,80 @@ def _keyboard(record: SearchRecord, entries: Sequence[Entry]) -> Keyboard:
     ]
     keyboard.append((Button("⏳ Чекати", Action.WAIT, {"search": search}),))
     return tuple(keyboard)
+
+
+DOWNLOAD_HEADING = "Найкраще для скачування"
+OR_HEADING = "Або"
+_WHOLE_GB = 10  # від цього розміру на кнопці гігабайти без десяткових
+
+
+def _short_screen(row: SearchRow) -> str:
+    """Якість для кнопки: «4K DV»; у тексті лишається повна назва."""
+    return screen_text(row).replace("Dolby Vision", "DV")
+
+
+def _button_size(size: int) -> str:
+    if size >= _WHOLE_GB * 1024**3:
+        return f"{round(size / 1024**3)} ГБ"
+    return size_text(size)
+
+
+def _card_button(record: SearchRecord, entry: Entry) -> Button:
+    row = record.rows[entry.index]
+    args: dict[str, str | int] = {"search": record.id.hex, "n": entry.index + 1}
+    if entry.mark == STREAM_MARK:
+        tip = row.advice.split(" ", 1)[1]
+        text = f"{_short_screen(row)} · {STREAM_MARK} {tip}"
+        return Button(text, Action.STREAM, args, primary=True)
+    text = f"{_short_screen(row)} · {DOWNLOAD_MARK} {_button_size(row.size)}"
+    return Button(text, Action.DOWNLOAD, args)
+
+
+def _card_blocks(record: SearchRecord, layout: Layout) -> list[CardBlock]:
+    blocks: list[CardBlock] = []
+
+    def text(value: str) -> None:
+        blocks.append(CardBlock(BlockKind.TEXT, value))
+
+    def doubtful_name(entry: Entry) -> None:
+        row = record.rows[entry.index]
+        if row.doubt:
+            text(f"{entry.mark} {_name(row.title, 120)}")
+
+    for (title, entries), index, missing in zip(
+        layout.groups, layout.tight, layout.no_4k, strict=True
+    ):
+        blocks.append(CardBlock(BlockKind.HEADING, title))
+        if entries:
+            buttons = tuple(_card_button(record, e) for e in entries)
+            blocks.append(CardBlock(BlockKind.BUTTONS, buttons=buttons))
+        for entry in entries:
+            doubtful_name(entry)
+        if missing:
+            text(NO_4K_STREAM)
+        if index is not None:
+            text(space_line(record, record.rows[index]))
+    if (best := layout.best) is not None:
+        blocks.append(CardBlock(BlockKind.HEADING, DOWNLOAD_HEADING))
+        button = _card_button(record, best)
+        blocks.append(CardBlock(BlockKind.BUTTONS, buttons=(button,)))
+        doubtful_name(best)
+    if not blocks:
+        text(nothing_shown(record))
+    return blocks
+
+
+def results_card(record: SearchRecord) -> tuple[CardBlock, ...]:
+    """Картка видачі для Telegram: за кожною мовою її кнопки, а не номери в тексті."""
+    layout = build_layout(record)
+    blocks = _card_blocks(record, layout)
+    if record.trailers:
+        blocks.append(CardBlock(BlockKind.TEXT, f"трейлери: {record.trailers}"))
+    blocks += [CardBlock(BlockKind.TEXT, f"⚠️ {note}") for note in record.notes]
+    if is_checking(record):
+        blocks.append(CardBlock(BlockKind.TEXT, CHECKING))
+    if layout.groups or layout.best is not None:
+        blocks.append(CardBlock(BlockKind.HEADING, OR_HEADING))
+    wait = Button("⏳ Чекати", Action.WAIT, {"search": record.id.hex})
+    blocks.append(CardBlock(BlockKind.BUTTONS, buttons=(wait,)))
+    return tuple(blocks)

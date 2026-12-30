@@ -51,15 +51,16 @@ test("назва в чаті → підтвердження → результа
   await searchFor(USER_ID, query);
 
   await expect.poll(async () => (await sent()).join()).toContain(`Зрозумів, шукаю ${query}`);
-  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
-  const photo = (await telegram.calls()).find((c) => c.method === "sendPhoto")!;
-  expect(photo.body["photo"]).toBe("https://image.tmdb.org/t/p/w500/dune.jpg");
-  const result = String(photo.body["caption"]);
+  const card = async () => (await telegram.calls()).find((c) => c.method === "sendRichMessage" && String(c.body["text"]).includes(other));
+  await expect.poll(card, { timeout: 20_000 }).toBeTruthy();
+  const photo = (await card())!;
+  const result = String(photo.body["text"]);
   expect(result).toContain("трейлери: 1");
   expect(result).toContain("Українською");
   expect(result).toContain("▶️ стрім");
+  expect(result).not.toContain("slate · info");
   const labels = photo.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
-  expect(labels).toEqual(["1", "⏳ Чекати"]);
+  expect(labels).toEqual([expect.stringContaining("▶️ стрім"), "⏳ Чекати"]);
   expect(await acknowledgementEdits(query)).toEqual([]);
 
   const asked = (await prowlarr.requests()).filter((r) => r.query === query || r.query === other);
@@ -130,14 +131,14 @@ test("/find → «Що шукати?» → відповідь → результ
   await pickFirst(USER_ID, await titleList(query));
 
   await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
-  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendPhoto"), { timeout: 20_000 }).toBeTruthy();
+  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendRichMessage"), { timeout: 20_000 }).toBeTruthy();
   const calls = await telegram.calls();
   const acknowledged = calls.findIndex((c) => String(c.body["text"]).includes(`Зрозумів, шукаю ${query}`));
-  const result = calls.findIndex((c) => c.method === "sendPhoto");
+  const result = calls.findIndex((c) => c.method === "sendRichMessage");
   expect(result).toBeGreaterThan(acknowledged);
-  expect(String(calls[result]!.body["caption"])).toContain("Українською");
+  expect(String(calls[result]!.body["text"])).toContain("Українською");
   const labels = calls[result]!.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);
-  expect(labels).toEqual(["1", "⏳ Чекати"]);
+  expect(labels).toEqual([expect.stringContaining("▶️ стрім"), "⏳ Чекати"]);
   // Підтвердження лишається як було: результат його не переписує.
   const edits = calls.filter((c) => c.method.startsWith("editMessage") && c.message_id === calls[acknowledged]!.message_id);
   expect(edits).toEqual([]);

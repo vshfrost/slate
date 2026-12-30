@@ -42,7 +42,7 @@ Prowlarr, чи показує ТВ Dolby Vision і (на ноутбуці) чи 
 | `api` (після `telegram`) | відкриває API slate для домашньої мережі: порт (типово 8000), `SLATE_API_HOST=0.0.0.0`, `ufw allow from <LAN> to any port <порт> proto tcp`; зайнятий порт → пояснення, нічого не міняється | `SLATE_API_HOST`, `SLATE_API_PORT` (бере `SLATE_LAN_IP` і `SLATE_LAN_CIDR` з `network`) |
 | `qbittorrent` | логін, пароль (випадковий) і тека збереження; конфіг пишеться до старту; перевірка входом і списком торентів | `SLATE_QBIT_URL`, `SLATE_QBIT_USER`, `SLATE_QBIT_PASSWORD`, `SLATE_QBIT_SAVE_PATH` (+ `SLATE_QBIT_PROXY_PORT`, якщо відома локальна мережа) |
 | `torrserver` | адреса й кеш через API TorrServer; перевірка запитом списку торентів | `SLATE_TORRSERVER_URL`, `SLATE_TORRSERVER_CACHE_MB` |
-| `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопка «🔎 Знайти» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
+| `telegram` | у загальному проході спершу «Підключити Telegram?» (типово ні); токен бота (`getMe`), пошук групи за командою в ній, кнопки «🔎 Знайти» і «🍿 Що є» | `SLATE_TELEGRAM_BOT_TOKEN`, `SLATE_TELEGRAM_CHAT_ID`, `SLATE_CHAT_CHANNEL`, `SLATE_BOOTSTRAP_USERS` |
 | `prowlarr` | ключ Prowlarr із його `config.xml`, FlareSolverr як проксі, трекери зі списку (Enter — позначені), за бажанням Toloka й UATorrent | `SLATE_PROWLARR_URL`, `SLATE_PROWLARR_API_KEY` (+ `SLATE_PROWLARR_USER`, `SLATE_PROWLARR_PASSWORD`, `SLATE_PROWLARR_PROXY_PORT`, якщо вхід задав slate) |
 | `jellyfin` | стартовий майстер Jellyfin через API (адмін, мова), бібліотеки, ключ API для slate, користувач `tv` для телевізора (з групуванням розділів) | `SLATE_JELLYFIN_URL`, `SLATE_JELLYFIN_API_KEY`; адмін, якого створив майстер: `SLATE_JELLYFIN_ADMIN_USER`, `SLATE_JELLYFIN_ADMIN_PASSWORD` |
 | `webhook` | плагін Webhook у Jellyfin: ставиться й налаштовується слати «переглянуто» у slate; секрет генерується | `SLATE_JELLYFIN_WEBHOOK_SECRET` |
@@ -220,7 +220,7 @@ slate працює без Telegram: борда й API не потребують 
 5. Пишуться `SLATE_TELEGRAM_CHAT_ID` (id групи), `SLATE_CHAT_CHANNEL=telegram` і автор команди в
    `SLATE_BOOTSTRAP_USERS` як `<id>:admin` (наявні записи лишаються, запис того ж id стає admin). Користувачі потрапляють у
    базу командою `python -m bootstrap.users`.
-6. Майстер надсилає в групу повідомлення з [кнопкою «🔎 Знайти»](chat.md#кнопка--знайти). Telegram не прийняв — крок
+6. Майстер надсилає в групу повідомлення з [кнопками «🔎 Знайти» і «🍿 Що є»](chat.md#кнопки-під-полем-вводу). Telegram не прийняв — крок
    не падає: кнопка з'явиться з першою відповіддю бота.
 7. Окремий `slate setup telegram` наприкінці радить `slate setup launch`: решта служб читає нові налаштування лише після
    перезапуску.

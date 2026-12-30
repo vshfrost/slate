@@ -24,7 +24,7 @@ export async function stream(work: { title: string; ua: string; release: string;
   await searchFor(USER_ID, query);
   const result = async () => (await calls(/^(send|editMessage)/, "Українською")).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await result()).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await result()).at(-1)!, "1");
+  await telegram.pressWith(USER_ID, (await result()).at(-1)!, "▶️");
   // Лише свій стрім: правка попереднього тесту може дійти вже після reset.
   const added = async () => (await calls(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin")).filter((call) => text(call.body).includes(query));
   await expect.poll(async () => (await added()).length, wait).toBeGreaterThan(0);

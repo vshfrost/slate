@@ -7,7 +7,7 @@ from contextlib import contextmanager
 from dataclasses import dataclass
 from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
-from application.chat.commands import FIND_BUTTON
+from application.chat.commands import FIND_BUTTON, NOW_BUTTON
 from application.install.qbittorrent_port import PORT_KEY as QBIT_PORT
 from application.install.service_units import QBITTORRENT_PORT
 from application.install.services import API, ENV_FILE, MIGRATE, TELEGRAM, WORKER
@@ -278,7 +278,10 @@ _SILENCE_HINT = (
     "Команда не дійшла. Перевір: бот доданий у групу; ти пишеш саме в групу, а не боту в особисті; "
     "команда — {command}; у бота нема webhook."
 )
-_BUTTON_TEXT = f"Бот налаштований. Щоб шукати, натисни «{FIND_BUTTON}» під полем вводу."
+_BUTTON_TEXT = (
+    f"Бот налаштований. Щоб шукати, натисни «{FIND_BUTTON}» під полем вводу, "
+    f"а щоб побачити, що є, — «{NOW_BUTTON}»."
+)
 
 
 def _positive_int(message: str) -> Validator:
@@ -553,7 +556,7 @@ def _telegram_step(
             f"Група {message.chat_id} записана, {message.author_name} (id {message.author_id}) — admin."
         )
         try:
-            telegram.show_button(token, message.chat_id, _BUTTON_TEXT, FIND_BUTTON)
+            telegram.show_button(token, message.chat_id, _BUTTON_TEXT)
         except SetupError as error:
             ctx.say(
                 f"⚠️ Кнопку «{FIND_BUTTON}» показати не вдалося: {error}. "

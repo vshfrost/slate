@@ -13,9 +13,18 @@ _MENU = (
     ("log", Action.LOG, "Журнал додавань"),
     ("series", Action.SERIES, "Серіали, за якими стежимо"),
 )
-# Кнопка під полем вводу: натискання приходить звичайним повідомленням з цим текстом.
+# Кнопки під полем вводу: натискання приходить звичайним повідомленням з текстом кнопки.
 FIND_BUTTON = "🔎 Знайти"
+NOW_BUTTON = "🍿 Що є"
+MAIN_BUTTONS = (FIND_BUTTON, NOW_BUTTON)
+# Текст кнопки → команда, яку вона замінює.
+_BUTTON_COMMANDS = {FIND_BUTTON: "/find", NOW_BUTTON: "/now"}
 _COMMANDS = {f"/{name}": action for name, action, _ in _MENU}
+
+
+def button_command(text: str) -> str | None:
+    """Команда, яку замінює кнопка під полем вводу; `None` — текст не кнопка."""
+    return _BUTTON_COMMANDS.get(text.strip())
 
 
 def parse_command(text: str) -> Action | None:

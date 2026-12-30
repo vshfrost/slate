@@ -201,13 +201,15 @@ def run_searches(bot: Bot, portal: BlockingPortal, clock: FakeClock) -> None:
 
 @then(parsers.parse('людина {sender:d} отримала результат пошуку "{query}"'))
 def got_result(bot: Bot, sender: int, query: str) -> None:
+    # Результат — картка: rich-повідомлення, назва в H3, тег автора першим абзацом.
+    cards = [body["rich_message"]["html"] for body in bot.api.bodies("sendRichMessage")]
     found = [
-        body
-        for body in bot.sent()
-        if body.startswith(f'<a href="tg://user?id={sender}">')
-        and f"<b>🔎 {query}</b>" in body
+        html
+        for html in cards
+        if f'<p><a href="tg://user?id={sender}">' in html
+        and f"<h3>🔎 {query}</h3>" in html
     ]
-    assert len(found) == 1, bot.sent()
+    assert len(found) == 1, cards
 
 
 @then("бот мовчить")
@@ -278,7 +280,7 @@ def presses_note(bot: Bot, sender: int) -> None:
 _FIND = "🔎 Знайти"
 # Без `selective`: клавіатуру бачать усі учасники групи.
 _KEYBOARD = {
-    "keyboard": [[{"text": _FIND}]],
+    "keyboard": [[{"text": _FIND}, {"text": "🍿 Що є"}]],
     "is_persistent": True,
     "resize_keyboard": True,
 }
@@ -290,14 +292,14 @@ def runs_idle(bot: Bot) -> None:
     bot.run()
 
 
-@then("останнє повідомлення бота показує кнопку «🔎 Знайти» всім")
+@then("останнє повідомлення бота показує кнопки «🔎 Знайти» і «🍿 Що є» всім")
 def last_has_button(bot: Bot) -> None:
     assert bot.api.delivered, "бот нічого не надіслав"
     body = bot.api.delivered[-1][1]
     assert body.get("reply_markup") == _KEYBOARD, body
 
 
-@then("кожне повідомлення бота показує кнопку «🔎 Знайти» всім")
+@then("кожне повідомлення бота показує кнопки «🔎 Знайти» і «🍿 Що є» всім")
 def all_have_button(bot: Bot) -> None:
     markups = [body.get("reply_markup") for _, body in bot.api.delivered]
     assert markups == [_KEYBOARD, _KEYBOARD], bot.sent()
@@ -312,6 +314,39 @@ _KEYBOARD_MESSAGE = 900
 def presses_find(bot: Bot, sender: int) -> None:
     queue_message(bot, sender, _FIND, reply_to=_KEYBOARD_MESSAGE)
     bot.run()
+
+
+@when(parsers.parse("людина {sender:d} натискає «🍿 Що є»"))
+def presses_now(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "🍿 Що є", reply_to=_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@given("/now дозволено лише admin")
+def now_for_admins(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(
+        "application.chat.use_cases.ACTION_ROLES",
+        {**ACTION_ROLES, Action.NOW: Role.ADMIN},
+    )
+
+
+@then(parsers.parse('останнє повідомлення бота починається з "{start}"'))
+def last_starts_with(bot: Bot, start: str) -> None:
+    assert bot.sent(), "бот нічого не надіслав"
+    assert bot.sent()[-1].startswith(f"<b>{start}</b>"), bot.sent()
+
+
+@then(parsers.parse('бот не питав "{question}"'))
+def never_asked(bot: Bot, question: str) -> None:
+    assert not [body for body in bot.sent() if question in body], bot.sent()
+
+
+@then("жодне повідомлення бота не прибирає кнопки під полем вводу")
+def keyboard_kept(bot: Bot) -> None:
+    assert bot.api.delivered, "бот нічого не надіслав"
+    for _, body in bot.api.delivered:
+        markup = body.get("reply_markup", {})
+        assert not {"force_reply", "remove_keyboard"} & set(markup), body
 
 
 @given(

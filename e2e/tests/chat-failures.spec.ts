@@ -27,10 +27,10 @@ test("Telegram відмовляє або не відповідає під час
   const droppedList = await askFor(USER_ID, dropped);
   await telegram.reset();
 
-  await faults.refuse(["sendMessage"], 403);
+  await faults.refuse(["sendMessage", "sendRichMessage"], 403);
   await pickFirst(USER_ID, refusedList);
   await expect.poll(() => failed(refused), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
-  await faults.drop(["sendMessage"]);
+  await faults.drop(["sendMessage", "sendRichMessage"]);
   await pickFirst(USER_ID, droppedList);
   await expect.poll(() => failed(dropped), { timeout: 20_000 }).toBeGreaterThanOrEqual(2);
   expect(await telegram.texts()).toEqual([]);

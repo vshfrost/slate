@@ -19,8 +19,8 @@ const remux = (guid: string) => ({
 });
 
 const resultCaption = async () => {
-  const photo = (await telegram.calls()).find((c) => c.method === "sendPhoto");
-  return photo ? String(photo.body["caption"]) : "";
+  const card = (await telegram.calls()).find((c) => c.method === "sendRichMessage");
+  return card ? String(card.body["text"]) : "";
 };
 
 test("тривалість фільму з Wikidata за IMDb-id: порада рахує бітрейт, запит несе User-Agent slate", async () => {

@@ -57,7 +57,7 @@ test("magnet-роздача перевіряється без збереженн
   const found = await search([release("Film 2024 1080p WEB-DL", { magnetUrl: `magnet:?xt=urn:btih:${hash}`, infoHash: hash })]);
 
   await expect.poll(async () => (await found("▶️ стрім")).length, wait).toBeGreaterThan(0);
-  await telegram.press(USER_ID, (await found("▶️ стрім")).at(-1)!, "1");
+  await telegram.pressWith(USER_ID, (await found("▶️ стрім")).at(-1)!, "▶️");
   await expect.poll(async () => (await found("✅ качається 42%")).length, wait).toBe(1);
   const mine = (await torrserver.requests()).filter((r) => r.hash === hash);
   // Замір швидкості: прогрів буфера й запити стану — між списком файлів і прибиранням.

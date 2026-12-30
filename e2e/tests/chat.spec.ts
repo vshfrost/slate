@@ -53,7 +53,7 @@ test("натискання кнопки доходить до сценарію: 
 
   const own = (call: TelegramCall) => text(call.body).includes(query);
   await searchFor(USER_ID, query);
-  await telegram.press(USER_ID, await shown(/^send/, "Українською", own), "1");
+  await telegram.pressWith(USER_ID, await shown(/^send/, "Українською", own), "▶️");
 
   await shown(/^editMessage/, "▶️ додано, за хвилину буде в Jellyfin", own);
   expect(Object.keys(strmFiles())).toContain(`movies/${query} (2021)/${query} (2021).strm`);

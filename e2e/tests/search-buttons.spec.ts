@@ -16,8 +16,6 @@ const wait = { timeout: 30_000 };
 const STREAM_BASE = "http://tv-lan.e2e.test:8090"; // SLATE_STREAM_BASE_URL з infra/e2e.env
 
 const text = (call: TelegramCall) => String(call.body["caption"] ?? call.body["text"] ?? "");
-/** Текст повідомлення без шапки (тег автора, заголовок, «slate · info»). */
-const content = (call: TelegramCall) => text(call).split("slate · info\n\n")[1];
 const labels = (call: TelegramCall): string[] =>
   (call.body["reply_markup"]?.inline_keyboard ?? []).flat().map((button: { text: string }) => button.text);
 /** Виклики з `fragment` і `own`: стек спільний, тож чужі повідомлення пропускаємо. */
@@ -71,8 +69,8 @@ test("видача лише з груп: решта роздач без кноп
     (await telegram.calls()).filter((c) => c.message_id === first.message_id && /^(send|editMessage)/.test(c.method)).at(-1)!;
   await expect.poll(async () => text(await latest()), wait).not.toContain("⏳ Перевірка триває");
   const result = await latest();
-  expect(content(result)).toBe("Українською\n1. 1080p · ▶️ стрім");
-  expect(labels(result)).toEqual(["1", "⏳ Чекати"]);
+  expect(text(result)).toContain("Українською\n[1080p · ▶️ стрім]");
+  expect(labels(result)).toEqual(["1080p · ▶️ стрім", "⏳ Чекати"]);
 
   expect((await prowlarr.requests()).filter((r) => r.query === query)).toHaveLength(1);
   expect(await streamed(hash)).toEqual([]);

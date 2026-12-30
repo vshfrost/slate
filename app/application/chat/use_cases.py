@@ -10,7 +10,7 @@ from uuid import UUID
 
 from application.chat import replies
 from application.chat.commands import (
-    FIND_BUTTON,
+    button_command,
     command_argument,
     parse_command,
 )
@@ -162,9 +162,8 @@ class HandleChatMessage(_ChatUseCase):
         message_id: str | None,
         reply_to: str | None,
     ) -> None:
-        # Натискання кнопки під полем вводу — те саме, що `/find` без назви.
-        if text.strip() == FIND_BUTTON:
-            text = "/find"
+        # Натискання кнопки під полем вводу — те саме, що її команда: `/find` без назви чи `/now`.
+        text = button_command(text) or text
         if not text.lstrip().startswith("/"):
             await self._chatter(person, text, reply_to)
             return

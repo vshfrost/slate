@@ -41,7 +41,9 @@ from application.played.record import PlaybackEvent, RecordPlayback
 from application.ports.job_queue import Job
 from application.ports.media import MovieRuntimes, TitleMatch, WorkDetails
 from application.ports.messenger import (
+    BlockKind,
     Button,
+    CardBlock,
     MessengerUnavailable,
     NoticeKind,
     OutgoingMessage,
@@ -1074,6 +1076,35 @@ def stored(portal: BlockingPortal, engine: AsyncEngine, links: str) -> None:
 @then(parsers.parse('надісланий результат досі містить "{fragment}"'))
 def sent_result_has(messenger: FakeMessenger, fragment: str) -> None:
     assert fragment in _result_now(messenger)
+
+
+def _card_now(messenger: FakeMessenger) -> tuple[CardBlock, ...]:
+    """Картка повідомлення з результатом з урахуванням правок."""
+    message_id, message = _result_message(messenger)
+    cards = [message.card] + [
+        c.card for sent, c in messenger.edits if sent.id == message_id and c.card
+    ]
+    assert cards[-1] is not None, "результат не картка"
+    return cards[-1]
+
+
+@then(parsers.parse('результат — картка з постером "{poster}" і заголовком "{title}"'))
+def result_is_card(messenger: FakeMessenger, poster: str, title: str) -> None:
+    _, message = _result_message(messenger)
+    assert message.card is not None, "результат не картка"
+    assert (message.title, message.image) == (title, poster)
+
+
+@then(parsers.re(r"заголовки картки результату: (?P<names>.+)$"))
+def card_headings(messenger: FakeMessenger, names: str) -> None:
+    headings = [b.text for b in _card_now(messenger) if b.kind is BlockKind.HEADING]
+    assert headings == _quoted(names)
+
+
+@then(parsers.re(r"кнопки картки результату: (?P<labels>.+)$"))
+def card_buttons(messenger: FakeMessenger, labels: str) -> None:
+    texts = [b.text for block in _card_now(messenger) for b in block.buttons]
+    assert texts == _quoted(labels)
 
 
 @then(parsers.parse('результат містить "{fragment}"'))

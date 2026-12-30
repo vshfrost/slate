@@ -73,6 +73,13 @@ export const telegram = {
     if (!button) throw new Error(`нема кнопки ${label}`);
     await control(`${FAKE_TELEGRAM_URL}/__press`, { user_id: userId, name, message_id: call.message_id, data: button.callback_data });
   },
+  /** Натискає першу кнопку, у підписі якої є `fragment` (у картці пошуку підписи несуть назву якості: «4K · ▶️ стрім»). */
+  async pressWith(userId: number, call: TelegramCall, fragment: string, name?: string): Promise<void> {
+    const buttons: { text: string; callback_data: string }[] = call.body["reply_markup"].inline_keyboard.flat();
+    const button = buttons.find((b) => b.text.includes(fragment));
+    if (!button) throw new Error(`нема кнопки з ${fragment}`);
+    await control(`${FAKE_TELEGRAM_URL}/__press`, { user_id: userId, name, message_id: call.message_id, data: button.callback_data });
+  },
   async calls(): Promise<TelegramCall[]> {
     const response = await fetch(`${FAKE_TELEGRAM_URL}/__requests`);
     return ((await response.json()) as { requests: TelegramCall[] }).requests;
@@ -80,7 +87,7 @@ export const telegram = {
   /** Тексти повідомлень (sendMessage, підписи sendPhoto), які бот надіслав у чат. */
   async texts(): Promise<string[]> {
     return (await telegram.calls())
-      .filter((call) => call.method === "sendMessage" || call.method === "sendPhoto")
+      .filter((call) => call.method === "sendMessage" || call.method === "sendRichMessage" || call.method === "sendPhoto")
       .map((call) => String(call.body["text"] ?? call.body["caption"] ?? ""));
   },
 };

@@ -172,8 +172,8 @@ class TelegramBots(Protocol):
         """
         ...
 
-    def show_button(self, token: str, chat_id: str, text: str, button: str) -> None:
-        """Надсилає в групу `text` із постійною кнопкою `button` під полем вводу для всіх.
+    def show_button(self, token: str, chat_id: str, text: str) -> None:
+        """Надсилає в групу `text` із двома постійними кнопками під полем вводу для всіх: пошук і «Що є».
 
         Telegram не прийняв → `SetupError`.
         """
