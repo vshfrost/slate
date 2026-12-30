@@ -727,6 +727,11 @@ def _card_blocks(record: SearchRecord, layout: Layout) -> list[CardBlock]:
     def text(value: str) -> None:
         blocks.append(CardBlock(BlockKind.TEXT, value))
 
+    def doubtful_name(entry: Entry) -> None:
+        row = record.rows[entry.index]
+        if row.doubt:
+            text(f"{entry.mark} {_name(row.title, 120)}")
+
     for (title, entries), index, missing in zip(
         layout.groups, layout.tight, layout.no_4k, strict=True
     ):
@@ -735,8 +740,7 @@ def _card_blocks(record: SearchRecord, layout: Layout) -> list[CardBlock]:
             buttons = tuple(_card_button(record, e) for e in entries)
             blocks.append(CardBlock(BlockKind.BUTTONS, buttons=buttons))
         for entry in entries:
-            if record.rows[entry.index].doubt:
-                text(f"{entry.mark} {_name(record.rows[entry.index].title, 120)}")
+            doubtful_name(entry)
         if missing:
             text(NO_4K_STREAM)
         if index is not None:
@@ -745,6 +749,7 @@ def _card_blocks(record: SearchRecord, layout: Layout) -> list[CardBlock]:
         blocks.append(CardBlock(BlockKind.HEADING, DOWNLOAD_HEADING))
         button = _card_button(record, best)
         blocks.append(CardBlock(BlockKind.BUTTONS, buttons=(button,)))
+        doubtful_name(best)
     if not blocks:
         text(nothing_shown(record))
     return blocks
