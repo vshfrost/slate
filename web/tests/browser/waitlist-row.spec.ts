@@ -28,6 +28,7 @@ const group = (page: Page, name: string) => page.getByRole("button", { name: new
 const previous = (page: Page) => page.getByRole("button", { name: "Попередні постери", exact: true });
 const following = (page: Page) => page.getByRole("button", { name: "Наступні постери", exact: true });
 const scrolled = (page: Page) => row(page).evaluate((node) => node.scrollLeft);
+const atEnd = (page: Page) => row(page).evaluate((node) => node.scrollLeft + node.clientWidth >= node.scrollWidth - 1);
 
 test.describe("групи", () => {
   test.use({ viewport: { width: 1440, height: 900 } });
@@ -120,8 +121,9 @@ test.describe("клавіші гортання", () => {
     // Без плавної прокрутки: кожен крок завершується одразу.
     await page.emulateMedia({ reducedMotion: "reduce" });
     await openWaitlist(page, many(8));
-    await expect(following(page)).toBeVisible();
-    for (let step = 0; step < 8 && (await following(page).isEnabled()); step++) {
+    // Клавіша вмикається й вимикається вже після заміру ряду, тож кінець ряду бачимо з прокрутки, а не з її стану.
+    await expect(following(page)).toBeEnabled();
+    for (let step = 0; step < 8 && !(await atEnd(page)); step++) {
       const before = await scrolled(page);
       await following(page).click();
       await expect.poll(() => scrolled(page)).toBeGreaterThan(before);
