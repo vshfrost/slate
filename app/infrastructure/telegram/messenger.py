@@ -1,11 +1,12 @@
 """Адаптер Messenger на Telegram Bot API (свій бот slate).
 
-Вигляд повідомлення: HTML, «slate · info», ліміти 4096 і 1024. Bot API не вміє
+Вигляд повідомлення: HTML, «slate · info», ліміти 4096 і 1024; результат пошуку — картка (`card.py`). Bot API не вміє
 часткових правок, тож slate памʼятає, що зараз у кожному повідомленні, і дані його кнопок
 (`ChatMessageRepository`); `SentMessage.id` — ключ цього запису. Токен стоїть в адресі запиту, тому
 ні помилки HTTP-клієнта, ні відповідь Telegram далі адаптера й у лог не йдуть.
 """
 
+import asyncio
 import hashlib
 import html
 import json
@@ -20,6 +21,7 @@ from application.ports.chat_messages import ChatMessagesUnitOfWork
 from application.ports.clock import Clock
 from application.ports.messenger import (
     Button,
+    CardBlock,
     MessageEdit,
     MessengerUnavailable,
     OutgoingMessage,
@@ -27,7 +29,9 @@ from application.ports.messenger import (
 )
 from application.ports.users import IdentityUnitOfWork
 from domain.identity.ids import UserId
-from infrastructure.telegram.api import request
+from infrastructure.media.poster_frame import UNREADABLE, poster_frame
+from infrastructure.telegram import card
+from infrastructure.telegram.api import Body, download, multipart, request
 from infrastructure.telegram.keyboard import reply_keyboard
 
 logger = logging.getLogger(__name__)
@@ -40,6 +44,7 @@ CAPTION_LIMIT = 1024  # те саме для підпису фото
 TITLE_LIMIT = 300
 NAME_LIMIT = 64
 ELLIPSIS = "…"
+POSTER_LIMIT = 10 * 1024 * 1024  # більший файл за постер не вважаємо
 _TAG = re.compile(r"<[^>]*>")  # лише наші теги: усе від застосунку екрановане
 
 type State = dict[str, Any]
@@ -71,6 +76,8 @@ class TelegramMessenger:
 
     async def send(self, message: OutgoingMessage) -> SentMessage:
         key = secrets.token_urlsafe(12)
+        if message.card is not None:
+            return await self._send_card(key, message, message.card)
         keyboard, buttons = _keyboard(key, message.buttons)
         state: State = {
             "title": message.title,
@@ -87,7 +94,7 @@ class TelegramMessenger:
         fits = _visible_length(rendered) <= CAPTION_LIMIT
         markup = _markup(keyboard)
         if not keyboard and message.keyboard_button is not None:
-            markup = reply_keyboard(message.keyboard_button)
+            markup = reply_keyboard()
         if message.image is not None:
             photo: dict[str, Any] = {"photo": message.image}
             if fits:
@@ -129,6 +136,9 @@ class TelegramMessenger:
         if stored is None:
             raise MessengerUnavailable("Telegram: повідомлення невідоме чи застаріле")
         old = dict(stored)
+        if old.get("rich"):
+            await self._edit_card(sent.id, old, change)
+            return
         new = dict(old)
         for name in ("title", "text", "image"):
             if (value := getattr(change, name)) is not None:
@@ -153,6 +163,89 @@ class TelegramMessenger:
             if content_changed:
                 await self._edit_text(new, rendered)
         await self._save(sent.id, new)
+
+    async def _send_card(
+        self, key: str, message: OutgoingMessage, blocks: tuple[CardBlock, ...]
+    ) -> SentMessage:
+        """Картка — одне rich-повідомлення; клавіатури під полем вводу вона не несе: правка її не дозволяє."""
+        callbacks, buttons = _card_callbacks(key, blocks)
+        state: State = {
+            "title": message.title,
+            "text": message.text,
+            "image": message.image,
+            "mention": await self._mention(message.mention),
+            "buttons": [],
+            "photo_id": None,
+            "text_id": None,
+            "rich": True,
+            "card": card.serialize(blocks, callbacks),
+            "html": "",
+        }
+        # Дані кнопок є ще до відправки: їх можуть натиснути одразу.
+        await self._save(key, state, buttons)
+        reply = await self._reply(message.reply_to)
+        result = await self._rich("sendRichMessage", reply, state)
+        state["text_id"] = _message_id(result)
+        await self._save(key, state)
+        return SentMessage(id=key)
+
+    async def _edit_card(self, key: str, old: State, change: MessageEdit) -> None:
+        new = dict(old)
+        for name in ("title", "text", "image"):
+            if (value := getattr(change, name)) is not None:
+                new[name] = value
+        buttons: dict[str, Mapping[str, str | int]] = {}
+        if change.card is not None:
+            callbacks, buttons = _card_callbacks(key, change.card)
+            new["card"] = card.serialize(change.card, callbacks)
+        shown = ("title", "card", "image")
+        if all(new[name] == old[name] for name in shown):
+            return
+        if buttons:
+            await self._save(key, old, buttons)
+        await self._rich("editMessageText", {"message_id": new["text_id"]}, new)
+        await self._save(key, new)
+
+    async def _rich(
+        self, method: str, extra: dict[str, Any], state: State
+    ) -> dict[str, Any]:
+        """Картка з постером; нема постера, не завантажився чи Telegram його не взяв — без нього."""
+        poster = await self._poster(state["image"])
+
+        async def attempt(with_poster: bytes | None) -> dict[str, Any]:
+            rendered = card.render(
+                state["title"],
+                state["card"],
+                state["mention"],
+                poster=with_poster is not None,
+            )
+            body = extra | card.body(rendered, poster=with_poster is not None)
+            files = (
+                None if with_poster is None else {"poster": ("poster.jpg", with_poster)}
+            )
+            result = await self._call(method, body, files)
+            state["html"] = rendered
+            return result
+
+        try:
+            return await attempt(poster)
+        except _PictureRefused:
+            if poster is None:
+                raise
+            logger.warning("Telegram не взяв постер: картка йде без нього")
+            return await attempt(None)
+
+    async def _poster(self, url: str | None) -> bytes | None:
+        if url is None:
+            return None
+        image = await download(url, wait_seconds=TIMEOUT_SECONDS, limit=POSTER_LIMIT)
+        if image is None:
+            return None
+        try:
+            return await asyncio.to_thread(poster_frame, image)
+        except UNREADABLE:
+            logger.warning("Постер не картинка: картка йде без нього")
+            return None
 
     async def _edit_text_message(
         self, new: State, rendered: str, content_changed: bool, image_changed: bool
@@ -202,14 +295,23 @@ class TelegramMessenger:
         return await self._post_message("sendMessage", _html(rendered) | markup)
 
     async def _post_message(self, method: str, body: dict[str, Any]) -> int:
-        result = await self._call(method, body)
-        message_id = result.get("message_id")
-        if not isinstance(message_id, int):
-            raise MessengerUnavailable("Telegram не повернув id повідомлення")
-        return message_id
+        return _message_id(await self._call(method, body))
 
-    async def _call(self, method: str, body: dict[str, Any]) -> dict[str, Any]:
-        data = json.dumps({"chat_id": self._chat_id, **body}).encode("utf-8")
+    async def _call(
+        self,
+        method: str,
+        body: dict[str, Any],
+        files: Mapping[str, tuple[str, bytes]] | None = None,
+    ) -> dict[str, Any]:
+        data: bytes | Body
+        if files:
+            fields = {
+                name: value if isinstance(value, str) else json.dumps(value)
+                for name, value in {"chat_id": self._chat_id, **body}.items()
+            }
+            data = multipart(fields, files)
+        else:
+            data = json.dumps({"chat_id": self._chat_id, **body}).encode("utf-8")
         for attempt in range(1, ATTEMPTS + 1):
             status, answer = await request(
                 self._token,
@@ -294,13 +396,38 @@ def _keyboard(
     for row in rows:
         keys: list[dict[str, str]] = []
         for button in row:
-            data = {"action": button.action.value, **button.args}
-            digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode())
-            callback_data = f"{key}.{digest.hexdigest()[:16]}"
+            callback_data, data = _callback(key, button)
             buttons[callback_data] = data
             keys.append({"text": button.text, "callback_data": callback_data})
         keyboard.append(keys)
     return keyboard, buttons
+
+
+def _callback(key: str, button: Button) -> tuple[str, dict[str, str | int]]:
+    data: dict[str, str | int] = {"action": button.action.value, **button.args}
+    digest = hashlib.sha256(json.dumps(data, sort_keys=True).encode())
+    return f"{key}.{digest.hexdigest()[:16]}", data
+
+
+def _card_callbacks(
+    key: str, blocks: tuple[CardBlock, ...]
+) -> tuple[dict[int, list[str]], dict[str, Mapping[str, str | int]]]:
+    """Ключі кнопок за номером блоку й дані за ключами."""
+    callbacks: dict[int, list[str]] = {}
+    buttons: dict[str, Mapping[str, str | int]] = {}
+    for index, block in enumerate(blocks):
+        for button in block.buttons:
+            callback_data, data = _callback(key, button)
+            callbacks.setdefault(index, []).append(callback_data)
+            buttons[callback_data] = data
+    return callbacks, buttons
+
+
+def _message_id(result: dict[str, Any]) -> int:
+    message_id = result.get("message_id")
+    if not isinstance(message_id, int):
+        raise MessengerUnavailable("Telegram не повернув id повідомлення")
+    return message_id
 
 
 def _render(state: State) -> str:
