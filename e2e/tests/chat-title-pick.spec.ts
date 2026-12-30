@@ -11,12 +11,12 @@ const labels = (call: TelegramCall): string[] =>
   call.body["reply_markup"].inline_keyboard.flat().map((button: { text: string }) => button.text);
 const asked = async (query: string) => (await prowlarr.requests()).filter((request) => request.query === query);
 
-test("/find показує тайтл кнопкою, трекерів питають лише після вибору", async () => {
+test("/find показує тайтл у таблиці, трекерів питають лише після вибору", async () => {
   const query = uniqueMarker("дюна");
   await catalog.title({ query, id: newTmdbId(), title: query, runtime: 166, release_date: "2021-09-15" });
 
   const list = await askFor(USER_ID, query);
-  expect(labels(list)).toEqual([`${query}, 2021, фільм`]);
+  expect(labels(list)).toEqual([`🎞 ${query}, 2021, фільм`]);
   expect(await asked(query)).toEqual([]);
 
   await pickFirst(USER_ID, list);
