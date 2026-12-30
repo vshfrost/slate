@@ -2,12 +2,14 @@
 
 from typing import Any
 
+from application.chat.commands import MAIN_BUTTONS
 
-def reply_keyboard(button: str) -> dict[str, Any]:
-    """Постійна клавіатура з одним рядком; без `selective` — для всіх учасників групи."""
+
+def reply_keyboard() -> dict[str, Any]:
+    """Постійна клавіатура з одним рядком із двох кнопок; без `selective` — для всіх учасників групи."""
     return {
         "reply_markup": {
-            "keyboard": [[{"text": button}]],
+            "keyboard": [[{"text": button} for button in MAIN_BUTTONS]],
             "is_persistent": True,
             "resize_keyboard": True,
         }

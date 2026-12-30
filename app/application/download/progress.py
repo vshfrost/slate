@@ -14,10 +14,10 @@ _BUSY = (RemuxState.WAITING, RemuxState.ANALYZING, RemuxState.REMUXING)
 
 
 async def own_downloads(downloads: Downloads) -> list[DownloadTorrent]:
-    """Скачування slate: спершу ті, що качаються."""
+    """Скачування slate: спершу повністю скачані, далі ті, що ще качаються."""
     return sorted(
         (t for t in await downloads.torrents() if t.category == DOWNLOAD_CATEGORY),
-        key=lambda t: (t.progress >= 1, t.name, t.info_hash),
+        key=lambda t: (t.progress < 1, t.name, t.info_hash),
     )
 
 

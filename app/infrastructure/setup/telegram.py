@@ -46,8 +46,8 @@ class BotApi:
             raise SetupError("Telegram відповів без даних бота")
         return BotInfo(username=str(me.get("username") or ""))
 
-    def show_button(self, token: str, chat_id: str, text: str, button: str) -> None:
-        body = {"chat_id": chat_id, "text": text, **reply_keyboard(button)}
+    def show_button(self, token: str, chat_id: str, text: str) -> None:
+        body = {"chat_id": chat_id, "text": text, **reply_keyboard()}
         status, _ = self._call(token, "sendMessage", body, 10.0)
         self._expect_ok(status, "sendMessage")
 
