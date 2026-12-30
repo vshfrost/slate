@@ -15,6 +15,7 @@ _MENU = (
 )
 # Кнопка під полем вводу: натискання приходить звичайним повідомленням з цим текстом.
 FIND_BUTTON = "🔎 Знайти"
+NOW_BUTTON = "🍿 Що є"
 _COMMANDS = {f"/{name}": action for name, action, _ in _MENU}
 
 

@@ -6,7 +6,13 @@ from datetime import datetime
 from typing import Protocol
 from uuid import UUID
 
-from application.ports.messenger import Button, MessageEdit, NoticeKind, Subject
+from application.ports.messenger import (
+    Button,
+    CardBlock,
+    MessageEdit,
+    NoticeKind,
+    Subject,
+)
 from application.ports.unit_of_work import UnitOfWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
@@ -23,6 +29,7 @@ class BoardEvent:
     mention: UserId | None = None
     keyboard_button: str | None = None
     subject: Subject | None = None
+    card: tuple[CardBlock, ...] | None = None
     version: int = 1  # зростає з кожною правкою
     notice: NoticeKind | None = None  # `None` — у дзвіночок не потрапляє
     read_at: datetime | None = None  # коли дзвіночок відкрили; `None` — нове

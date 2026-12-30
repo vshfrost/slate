@@ -270,7 +270,7 @@ def send_refused(telegram: FakeTelegram) -> None:
 
 @then(
     parsers.parse(
-        "бот надіслав у групу {chat:d} повідомлення з кнопкою «🔎 Знайти» для всіх"
+        "бот надіслав у групу {chat:d} повідомлення з кнопками «🔎 Знайти» і «🍿 Що є» для всіх"
     )
 )
 def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
@@ -278,7 +278,7 @@ def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
     sent = telegram.api.bodies("sendMessage")
     assert [str(body["chat_id"]) for body in sent] == [str(chat)]
     assert sent[0]["reply_markup"] == {
-        "keyboard": [[{"text": "🔎 Знайти"}]],
+        "keyboard": [[{"text": "🔎 Знайти"}, {"text": "🍿 Що є"}]],
         "is_persistent": True,
         "resize_keyboard": True,
     }

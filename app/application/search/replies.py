@@ -9,6 +9,7 @@ from dataclasses import dataclass, replace
 from application.chat.commands import FIND_BUTTON
 from application.ports.messenger import (
     Button,
+    CardBlock,
     OutgoingMessage,
     Subject,
     SubjectKind,
@@ -690,3 +691,8 @@ def _keyboard(record: SearchRecord, entries: Sequence[Entry]) -> Keyboard:
     ]
     keyboard.append((Button("⏳ Чекати", Action.WAIT, {"search": search}),))
     return tuple(keyboard)
+
+
+def results_card(record: SearchRecord) -> tuple[CardBlock, ...]:
+    """Картка видачі для Telegram: за кожною мовою її кнопки, а не номери в тексті."""
+    raise NotImplementedError

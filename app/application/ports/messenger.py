@@ -21,6 +21,23 @@ class Button:
     action: Action
     # Додаткові дані кнопки (який пошук, яка сторінка), повертаються разом з `action`.
     args: Mapping[str, str | int] = field(default_factory=dict)
+    # Синя кнопка в картці Telegram (`style="primary"`); решта нейтральні. Борда й списки колір не беруть.
+    primary: bool = False
+
+
+class BlockKind(StrEnum):
+    HEADING = "heading"  # назва групи (H5)
+    TEXT = "text"  # абзац
+    BUTTONS = "buttons"  # один ряд кнопок на всю ширину
+
+
+@dataclass(frozen=True, slots=True)
+class CardBlock:
+    """Блок картки: заголовок, абзац або ряд кнопок. Картку показує лише Telegram; решта каналів бере `title`, `text` і `buttons`."""
+
+    kind: BlockKind
+    text: str = ""
+    buttons: tuple[Button, ...] = ()
 
 
 class SubjectKind(StrEnum):
@@ -67,6 +84,8 @@ class OutgoingMessage:
     local: bool = False
     subject: Subject | None = None
     notice: NoticeKind | None = None  # показати в дзвіночку борди
+    # Rich-вигляд для Telegram: `title` стає H3, `image` — постером; `text` і `buttons` лишаються для решти каналів.
+    card: tuple[CardBlock, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -82,6 +101,7 @@ class MessageEdit:
     notice: NoticeKind | None = (
         None  # правка робить подію сповіщенням (помилка додавання)
     )
+    card: tuple[CardBlock, ...] | None = None
 
 
 @dataclass(frozen=True, slots=True)
