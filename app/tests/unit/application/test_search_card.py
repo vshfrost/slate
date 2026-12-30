@@ -6,7 +6,7 @@ from application.ports.messenger import BlockKind, Button, CardBlock
 from application.ports.searches import SearchRow
 from application.search import replies
 from domain.identity.access import Action
-from tests.support.search_rows import GB, TOO_SLOW, checked, pending, record
+from tests.support.search_rows import GB, TOO_FEW, TOO_SLOW, checked, pending, record
 
 SEARCH = record().id.hex
 WAIT = Button("⏳ Чекати", Action.WAIT, {"search": SEARCH})
@@ -71,6 +71,7 @@ def test_a_language_without_stream_has_only_the_download_button() -> None:
     assert card == (
         UKRAINIAN,
         row_of((download(1, "4K · ⬇️ 30 ГБ"),)),
+        text_of("4K для стріму нема"),
         OR,
         WAITING,
     )
@@ -144,7 +145,7 @@ def test_without_buttons_the_language_has_its_name_and_the_space_text() -> None:
 
 
 def test_a_stream_without_4k_says_so_under_the_button() -> None:
-    found = record(checked(res="1080p"), checked(res="2160p", advice=TOO_SLOW))
+    found = record(checked(res="1080p"), checked(res="2160p", advice=TOO_FEW))
     card = replies.results_card(found)
     assert card[0:2] == (UKRAINIAN, row_of((stream(1, "1080p · ▶️ стрім"),)))
     assert text_of("4K для стріму нема") in card

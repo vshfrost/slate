@@ -201,13 +201,15 @@ def run_searches(bot: Bot, portal: BlockingPortal, clock: FakeClock) -> None:
 
 @then(parsers.parse('людина {sender:d} отримала результат пошуку "{query}"'))
 def got_result(bot: Bot, sender: int, query: str) -> None:
+    # Результат — картка: rich-повідомлення, назва в H3, тег автора першим абзацом.
+    cards = [body["rich_message"]["html"] for body in bot.api.bodies("sendRichMessage")]
     found = [
-        body
-        for body in bot.sent()
-        if body.startswith(f'<a href="tg://user?id={sender}">')
-        and f"<b>🔎 {query}</b>" in body
+        html
+        for html in cards
+        if f'<p><a href="tg://user?id={sender}">' in html
+        and f"<h3>🔎 {query}</h3>" in html
     ]
-    assert len(found) == 1, bot.sent()
+    assert len(found) == 1, cards
 
 
 @then("бот мовчить")
