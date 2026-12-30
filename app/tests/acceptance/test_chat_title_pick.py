@@ -425,6 +425,25 @@ def presses_title_again(world: World, talk: Talk, name: str, label: str) -> None
     _press(world, talk, name, talk.pressed[label])
 
 
+@when(
+    parsers.parse(
+        '"{name}" тисне кнопку зі списку, надісланого до оновлення, на тайтл {tmdb_id:d}'
+    )
+)
+def presses_old_list(world: World, talk: Talk, name: str, tmdb_id: int) -> None:
+    # Дані кнопки такі, якими їх зберегла версія slate зі списком кнопок.
+    data: dict[str, object] = {
+        "action": _PICK_ACTION,
+        "pick": "0ld11st",
+        "user": str(_last_table(world).mention),
+        "at": int(world.clock.now().timestamp()),
+        "q": "Дюна",
+        "id": tmdb_id,
+        "kind": "movie",
+    }
+    _press(world, talk, name, data)
+
+
 @when(parsers.parse('"{name}" тисне ту саму кнопку "{label}" ще раз'))
 def presses_again(world: World, talk: Talk, name: str, label: str) -> None:
     _press(world, talk, name, talk.pressed[label])

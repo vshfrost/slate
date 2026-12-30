@@ -213,6 +213,17 @@ def send_long_list(world: World, portal: BlockingPortal) -> None:
     _send(world, portal, _list((f"{LONG}, 2021, фільм",), "Довга"))
 
 
+@given("надіслано старий список тайтлів кнопками")
+def send_old_list(world: World, portal: BlockingPortal) -> None:
+    old = OutgoingMessage(
+        title="🔎 Що саме шукаємо?",
+        text="Знайшов у каталозі:\n\n1. Black Rabbit, фільм",
+        buttons=((_pick(11, "Black Rabbit, фільм", cell=False),),),
+    )
+    _send(world, portal, old)
+    assert world.calls() == ["sendMessage"]
+
+
 @given("надіслане старе повідомлення з номерами")
 def send_old(world: World, portal: BlockingPortal) -> None:
     old = OutgoingMessage(
@@ -263,6 +274,20 @@ def card_has_table(world: World) -> None:
     html = _rich(world)["rich_message"]["html"]
     assert html.count("<tr>") == 2
     assert "<tg-button-row>" not in html
+
+
+@then(
+    parsers.parse(
+        'за ключем старої кнопки списку slate віддає дію "{action}" з даними тайтла {tmdb_id:d}'
+    )
+)
+def old_list_button(
+    world: World, portal: BlockingPortal, action: str, tmdb_id: int
+) -> None:
+    body = world.api.bodies("sendMessage")[0]
+    key = body["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    data = _data(world, portal, key)
+    assert data == {"action": action, **_pick(tmdb_id, "", cell=False).args}
 
 
 @then("картка йде без постера")
