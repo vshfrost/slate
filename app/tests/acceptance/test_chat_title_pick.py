@@ -16,7 +16,7 @@ from starlette.testclient import TestClient
 
 from application.chat.use_cases import ChatPerson
 from application.ports.media import TitleMatch
-from application.ports.messenger import Button, OutgoingMessage
+from application.ports.messenger import BlockKind, Button, OutgoingMessage
 from application.ports.waitlist import WaitEntry
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.start import SEARCH_JOB
@@ -41,6 +41,7 @@ scenarios(
     "features/chat_title_pick.feature",
     "features/chat_title_pick_failures.feature",
     "features/chat_title_pick_clicks.feature",
+    "features/chat_title_table.feature",
 )
 
 
@@ -177,6 +178,38 @@ def _last_list(world: World) -> OutgoingMessage:
     return lists[-1]
 
 
+def _tables(world: World) -> list[OutgoingMessage]:
+    """Повідомлення зі списком тайтлів у вигляді таблиці Telegram."""
+    return [
+        message
+        for message in world.channel.sent
+        if any(b.kind is BlockKind.TABLE for b in message.card or ())
+    ]
+
+
+def _last_table(world: World) -> OutgoingMessage:
+    tables = _tables(world)
+    assert tables, [(m.title, m.card) for m in world.channel.sent]
+    return tables[-1]
+
+
+def _cells(message: OutgoingMessage) -> list[Button]:
+    return [
+        button
+        for block in message.card or ()
+        if block.kind is BlockKind.TABLE
+        for button in block.buttons
+    ]
+
+
+def _find_cell(world: World, label: str) -> Button:
+    cells = [cell for message in _tables(world) for cell in _cells(message)]
+    for cell in reversed(cells):
+        if cell.text == label:
+            return cell
+    raise AssertionError(f"назви «{label}» нема: {[c.text for c in cells]}")
+
+
 def _find_button(world: World, label: str) -> Button:
     for message in reversed(world.channel.sent):
         for button in _buttons(message):
@@ -272,6 +305,27 @@ def catalog_offers(world: World, query: str, items: str) -> None:
     _offer(world.catalog, query, found)
 
 
+@given(
+    parsers.parse(
+        'каталог на "{query}" пропонує "{name}" без року фільм з id {tmdb_id:d}'
+    )
+)
+def catalog_offers_yearless(world: World, query: str, name: str, tmdb_id: int) -> None:
+    _offer(
+        world.catalog,
+        query,
+        [
+            TitleMatch(
+                tmdb_id=tmdb_id,
+                kind="movie",
+                title=name,
+                year=None,
+                imdb_id=f"tt{tmdb_id}",
+            )
+        ],
+    )
+
+
 @given(parsers.parse('каталог на "{query}" віддає {count:d} різних тайтлів'))
 def catalog_gives_many(world: World, query: str, count: int) -> None:
     _offer(
@@ -357,6 +411,18 @@ def presses(world: World, talk: Talk, name: str, label: str) -> None:
     data = _data(_find_button(world, label))
     talk.pressed[label] = data
     _press(world, talk, name, data)
+
+
+@when(parsers.parse('"{name}" тисне назву "{label}"'))
+def presses_title(world: World, talk: Talk, name: str, label: str) -> None:
+    data = _data(_find_cell(world, label))
+    talk.pressed[label] = data
+    _press(world, talk, name, data)
+
+
+@when(parsers.parse('"{name}" тисне ту саму назву "{label}" ще раз'))
+def presses_title_again(world: World, talk: Talk, name: str, label: str) -> None:
+    _press(world, talk, name, talk.pressed[label])
 
 
 @when(parsers.parse('"{name}" тисне ту саму кнопку "{label}" ще раз'))
@@ -468,6 +534,61 @@ def sees_buttons(world: World, name: str, labels: str) -> None:
     expected = [part.strip().strip('"') for part in labels.split('", "')]
     shown = [b.text for b in _buttons(_last_list(world))]
     assert shown == expected, shown
+
+
+@then(parsers.parse('список тайтлів — картка із заголовком "{title}"'))
+def list_is_card(world: World, title: str) -> None:
+    assert _last_table(world).title == title
+
+
+@then(parsers.parse('в картці списку є абзац "{text_}"'))
+def card_has_paragraph(world: World, text_: str) -> None:
+    blocks = _last_table(world).card or ()
+    assert text_ in [b.text for b in blocks if b.kind is BlockKind.TEXT]
+
+
+@then(parsers.parse("таблиця списку має клітинки: {labels}"))
+def table_cells(world: World, labels: str) -> None:
+    expected = [part.strip().strip('"') for part in labels.split('", "')]
+    assert [c.text for c in _cells(_last_table(world))] == expected
+
+
+@then(parsers.parse("таблиця списку має {count:d} клітинок"))
+def table_count(world: World, count: int) -> None:
+    assert len(_cells(_last_table(world))) == count
+
+
+@then("кожна клітинка таблиці — посилання")
+def cells_are_links(world: World) -> None:
+    cells = _cells(_last_table(world))
+    assert cells
+    assert all(c.link and not c.primary for c in cells)
+
+
+@then(parsers.parse('в картці списку нема тексту "{fragment}"'))
+def card_lacks_text(world: World, fragment: str) -> None:
+    blocks = _last_table(world).card or ()
+    assert not [b.text for b in blocks if fragment in b.text]
+
+
+@then("в картці списку нема кнопок під таблицею")
+def card_has_only_the_table(world: World) -> None:
+    kinds = [b.kind for b in _last_table(world).card or ()]
+    assert BlockKind.BUTTONS not in kinds
+    assert kinds[-1] is BlockKind.TABLE
+
+
+@then(parsers.parse('список тайтлів згадує "{name}"'))
+def list_mentions(world: World, name: str) -> None:
+    mention = _last_table(world).mention
+    assert mention is not None
+
+    async def read() -> str | None:
+        async with world.container.unit_of_work() as tx:
+            identity = await tx.users.chat_identity(mention)
+        return identity[1] if identity else None
+
+    assert world.client.portal.call(read) == name  # type: ignore[union-attr]
 
 
 @then(parsers.parse('"{name}" бачить {count:d} кнопок тайтлів'))
