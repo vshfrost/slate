@@ -1,11 +1,11 @@
-"""«🗑» біля стріму: питання в чаті, а прибирання — задачею воркера (теку `.strm` має лише він)."""
+"""Картка стріму, «🗑 Прибрати» й питання в чаті; прибирання — задачею воркера (теку `.strm` має лише він)."""
 
 from collections.abc import Mapping
 from dataclasses import dataclass
 from datetime import timedelta
 
 from application.library_refresh import refresh_or_later
-from application.now import replies
+from application.now import replies, view
 from application.now.show import NowList
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
@@ -14,7 +14,7 @@ from application.ports.library import (
     MediaServer,
     StrmLibrary,
 )
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.messenger import Messenger, SentMessage
 from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
 from domain.identity.access import Action
 from domain.releases.ownership import CHECK_TITLE
@@ -33,42 +33,63 @@ class NowClicks:
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
+        if data.get("v") != view.VIEW:  # кнопка `/now` старого вигляду
+            await self.messenger.send(view.message(view.STALE_BUTTON))
+            return True
         page = data.get("p", 1)
         if action is Action.NOW:
             await self.listing.show(page if type(page) is int else 1)
             return True
-        info_hash, until = data.get("h"), data.get("until")
+        info_hash = data.get("h")
         if not isinstance(info_hash, str) or not info_hash or type(page) is not int:
             return False
+        if action is Action.STREAM_CARD:
+            await self._open(info_hash, page=page)
+            return True
         now = int(self.clock.now().timestamp())
         if action is Action.DROP:
             await self._ask(
                 info_hash, until=now + int(CONFIRM_FOR.total_seconds()), page=page
             )
             return True
+        return await self._confirmed(info_hash, data.get("until"), now=now)
+
+    async def _confirmed(self, info_hash: str, until: object, *, now: int) -> bool:
+        """«Так»: ставить прибирання, якщо питання не застаріло."""
         if type(until) is not int:
             return False
         if now >= until:
-            await self.messenger.send(replies.message(replies.STALE))
+            await self.messenger.send(view.message(replies.STALE))
             return True
-        sent = await self.messenger.send(replies.message(replies.REMOVING))
+        sent = await self.messenger.send(view.message(replies.REMOVING))
         await self.queue.enqueue(
             STREAM_REMOVE_JOB, {"h": info_hash, "message_id": sent.id}
         )
         return True
 
-    async def _ask(self, info_hash: str, *, until: int, page: int) -> None:
+    async def _title(self, info_hash: str) -> str | None:
+        """Назва стріму; `None` — його вже нема чи TorrServer не відповів (людині сказано)."""
         try:
             title = (await self.streamer.listed()).get(info_hash)
         except TorrentsUnavailable:
-            await self.messenger.send(replies.message(replies.UNAVAILABLE))
-            return
+            await self.messenger.send(view.message(replies.UNAVAILABLE))
+            return None
         if title is None or title == CHECK_TITLE:
-            await self.messenger.send(replies.message(replies.GONE))
-            return
-        await self.messenger.send(
-            replies.confirm(info_hash, title or info_hash, until=until, page=page)
-        )
+            await self.messenger.send(view.message(replies.GONE))
+            return None
+        return title or info_hash
+
+    async def _open(self, info_hash: str, *, page: int) -> None:
+        title = await self._title(info_hash)
+        if title is not None:
+            await self.messenger.send(replies.stream_card(info_hash, title, page=page))
+
+    async def _ask(self, info_hash: str, *, until: int, page: int) -> None:
+        title = await self._title(info_hash)
+        if title is not None:
+            await self.messenger.send(
+                replies.confirm(info_hash, title, until=until, page=page)
+            )
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -122,4 +143,4 @@ class RemoveStream:
 
     async def _say(self, sent: SentMessage | None, text: str) -> None:
         if sent is not None:
-            await self.messenger.edit(sent, MessageEdit(text=text))
+            await self.messenger.edit(sent, view.edit(text))

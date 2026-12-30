@@ -7,14 +7,12 @@ import hashlib
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 
-from application.download import replies as download_replies
 from application.download.progress import (
     REFRESH_EVERY,
-    from_start,
     own_downloads,
     remux_progress,
 )
-from application.now import replies
+from application.now import replies, view
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.messenger import (
@@ -44,7 +42,8 @@ class _Snapshot:
 
     @property
     def digest(self) -> str:
-        shown = repr((self.message.text, self.message.buttons))
+        message = self.message
+        shown = repr((message.title, message.text, message.buttons, message.card))
         return hashlib.sha256(shown.encode()).hexdigest()
 
 
@@ -66,6 +65,10 @@ class NowList:
 
     async def refresh(self, payload: Mapping[str, JsonValue]) -> None:
         """Править те саме повідомлення; без змін не чіпає його."""
+        if (
+            payload.get("v") != view.VIEW
+        ):  # `/now` старого вигляду більше не править себе
+            return
         message_id, shown = str(payload["message_id"]), str(payload["shown"])
         step, page = int(str(payload["step"])) + 1, int(str(payload["page"]))
         latest = await self.queue.newest(NOW_WATCH_JOB)
@@ -79,9 +82,10 @@ class NowList:
             await self.messenger.edit(
                 SentMessage(message_id),
                 MessageEdit(
+                    title=snapshot.message.title,
                     text=snapshot.message.text,
-                    # Прибрати кнопки не можна: замість застарілих — «Оновити».
-                    buttons=snapshot.message.buttons or replies.reload_buttons(page),
+                    buttons=snapshot.message.buttons,
+                    card=snapshot.message.card,
                 ),
             )
         if snapshot.active:
@@ -108,29 +112,15 @@ class NowList:
                 ),
                 key=lambda s: (s[1], s[0]),
             )
-        starts: dict[str, int | None] = {}
         try:
             downloads = await own_downloads(self.downloads)
-            view = replies.page_of(len(streams) + len(downloads), page)
-            first = max(0, view.start - len(streams))
-            last = max(0, view.stop - len(streams))
-            for torrent in downloads[first:last]:
-                starts[torrent.info_hash] = await from_start(self.downloads, torrent)
         except TorrentsUnavailable:
             downloads, downloads_down = [], True
             warnings.append(replies.NO_DOWNLOADS)
         steps, busy = await remux_progress(self.remuxes, downloads)
         active = busy or any(t.progress < 1 for t in downloads)
-        lines = [
-            (
-                t.info_hash,
-                download_replies.line(
-                    t, starts.get(t.info_hash), steps.get(t.info_hash, "")
-                ),
-            )
-            for t in downloads
-        ]
-        message = replies.listing(streams, lines, warnings, page=page)
+        rows = [replies.DownloadRow(t, steps.get(t.info_hash, "")) for t in downloads]
+        message = replies.listing(streams, rows, warnings, page=page)
         return _Snapshot(message, active, downloads_down)
 
     async def _schedule(
@@ -138,7 +128,13 @@ class NowList:
     ) -> None:
         await self.queue.enqueue(
             kind,
-            {"message_id": message_id, "step": step, "page": page, "shown": shown},
+            {
+                "message_id": message_id,
+                "step": step,
+                "page": page,
+                "shown": shown,
+                "v": view.VIEW,
+            },
             unique_key=f"now:{message_id}:{step}",
             run_at=self.clock.now() + REFRESH_EVERY,
         )

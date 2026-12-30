@@ -5,11 +5,14 @@ from dataclasses import dataclass
 from datetime import timedelta
 
 from application.download import replies
+from application.download.progress import from_start
 from application.library_refresh import refresh_or_later
+from application.now import replies as now_replies
+from application.now import view
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.library import DownloadsFolder, MediaServer
-from application.ports.messenger import MessageEdit, Messenger, SentMessage
+from application.ports.messenger import Messenger, SentMessage
 from application.ports.torrents import Downloads, DownloadTorrent, TorrentsUnavailable
 from application.ports.viewing import ViewingUnitOfWork
 from domain.identity.access import Action
@@ -34,6 +37,36 @@ async def mark_files(
         await tx.commit()
 
 
+@dataclass(frozen=True, slots=True)
+class _Click:
+    info_hash: str
+    page: int
+    files: int = 0
+    until: int | None = None
+    part: bool = False  # недокачане: «🗑 Прибрати» в картці завантаження
+
+
+def _parse(action: Action, data: Mapping[str, object]) -> _Click | None:
+    """`None` — дані кнопки хибні."""
+    info_hash, page, files = data.get("h"), data.get("p"), data.get("files")
+    if not isinstance(info_hash, str) or not info_hash or type(page) is not int:
+        return None
+    if action is Action.ITEM:
+        return _Click(info_hash, page)
+    if type(files) is not int or files not in (0, 1):
+        return None
+    until = data.get("until")
+    if action is Action.REMOVE_YES and type(until) is not int:
+        return None
+    return _Click(
+        info_hash,
+        page,
+        files,
+        until if type(until) is int else None,
+        part=data.get("part") == 1,
+    )
+
+
 @dataclass(frozen=True, kw_only=True)
 class DownloadClicks:
     downloads: Downloads
@@ -46,61 +79,68 @@ class DownloadClicks:
 
     async def execute(self, action: Action, data: Mapping[str, object]) -> bool:
         """`False` — дані кнопки хибні."""
-        info_hash, files, until = data.get("h"), data.get("files"), data.get("until")
-        page = data.get("p")  # сторінка `/now`, з якої натиснули
-        if page is None:  # кнопка зі списку `/downloads`, якого вже нема
+        if data.get("p") is None:  # кнопка зі списку `/downloads`, якого вже нема
             await self._say(replies.OLD_LIST)
             return True
-        if not isinstance(info_hash, str) or not info_hash or not isinstance(page, int):
-            return False
-        if action is not Action.ITEM and (
-            type(files) is not int or files not in (0, 1)
-        ):
+        if data.get("v") != view.VIEW:  # кнопка `/now` старого вигляду
+            await self._say(view.STALE_BUTTON)
+            return True
+        click = _parse(action, data)
+        if click is None:
             return False
         now = int(self.clock.now().timestamp())
-        if action is Action.REMOVE_YES:
-            if type(until) is not int:
-                return False
-            if now >= until:
-                await self._say(replies.STALE)
-                return True
+        if action is Action.REMOVE_YES and now >= (click.until or 0):
+            await self._say(replies.STALE)
+            return True
         try:
             # Категорію перевіряємо на кожному кроці: чужий торент не чіпаємо.
             torrent = next(
                 (
                     t
                     for t in await self.downloads.torrents()
-                    if t.info_hash == info_hash and t.category == DOWNLOAD_CATEGORY
+                    if t.info_hash == click.info_hash
+                    and t.category == DOWNLOAD_CATEGORY
                 ),
                 None,
             )
             if torrent is None:
                 await self._say(replies.GONE)
-            elif action is Action.ITEM:
-                await self.messenger.send(replies.item(torrent, page=page))
-            elif type(files) is int and action is Action.REMOVE:
-                await self.messenger.send(
-                    replies.confirm(
-                        torrent,
-                        files=files,
-                        until=now + int(CONFIRM_FOR.total_seconds()),
-                        page=page,
-                        replaceable=files == 0
-                        and self.replaceable is not None
-                        and await self.replaceable(torrent.info_hash),
-                    )
-                )
-            elif files == 1:
-                # Файли видаляє worker: лише він бачить теку скачувань.
-                sent = await self.messenger.send(replies.message(replies.REMOVING))
-                await self.queue.enqueue(
-                    DOWNLOAD_REMOVE_JOB, {"h": info_hash, "message_id": sent.id}
-                )
             else:
-                await self._drop_torrent(torrent)
+                await self._act(action, click, torrent, now=now)
         except TorrentsUnavailable:
             await self._say(replies.UNAVAILABLE)
         return True
+
+    async def _act(
+        self, action: Action, click: _Click, torrent: DownloadTorrent, *, now: int
+    ) -> None:
+        if action is Action.ITEM or (click.part and torrent.progress >= 1):
+            # Недокачане докачалось, поки людина вибирала: нічого не видаляємо.
+            await self._card(torrent, click.page)
+        elif action is Action.REMOVE:
+            removal = replies.Removal(
+                click.files,
+                part=click.part,
+                replaceable=click.files == 0
+                and self.replaceable is not None
+                and await self.replaceable(torrent.info_hash),
+            )
+            until = now + int(CONFIRM_FOR.total_seconds())
+            await self.messenger.send(
+                replies.confirm(torrent, removal, until=until, page=click.page)
+            )
+        elif click.files == 1:
+            # Файли видаляє worker: лише він бачить теку скачувань.
+            sent = await self.messenger.send(view.message(replies.REMOVING))
+            await self.queue.enqueue(
+                DOWNLOAD_REMOVE_JOB, {"h": click.info_hash, "message_id": sent.id}
+            )
+        else:
+            await self._drop_torrent(torrent)
+
+    async def _card(self, torrent: DownloadTorrent, page: int) -> None:
+        start = await from_start(self.downloads, torrent)
+        await self.messenger.send(now_replies.download_card(torrent, start, page=page))
 
     async def _drop_torrent(self, torrent: DownloadTorrent) -> None:
         """Лише торент: файли лишаються, скачане повністю тримає тайтл «доступним» на борді."""
@@ -112,7 +152,7 @@ class DownloadClicks:
         await self._say(replies.removed(torrent.name, files=0))
 
     async def _say(self, text: str) -> None:
-        await self.messenger.send(replies.message(text))
+        await self.messenger.send(view.message(text))
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -161,4 +201,4 @@ class RemoveDownload:
 
     async def _say(self, sent: SentMessage | None, text: str) -> None:
         if sent is not None:
-            await self.messenger.edit(sent, MessageEdit(text=text))
+            await self.messenger.edit(sent, view.edit(text))

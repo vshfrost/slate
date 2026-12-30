@@ -25,6 +25,8 @@ class Button:
     primary: bool = False
     # Назва-посилання в картці Telegram (`style="link"`): без рамки, довгий текст переноситься.
     link: bool = False
+    # Опис під назвою в клітинці таблиці Telegram; в інших місцях порожній.
+    note: str = ""
 
 
 class BlockKind(StrEnum):

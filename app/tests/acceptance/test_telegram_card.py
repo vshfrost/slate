@@ -263,6 +263,23 @@ def request_lacks(world: World, word: str) -> None:
     assert word not in _rich(world)
 
 
+@when("надсилаємо таблицю з описом клітинки")
+def send_note_table(world: World, portal: BlockingPortal) -> None:
+    cell = Button(
+        "▶️ Тор <3>, 2011",
+        Action.TITLE,
+        {"id": 1},
+        link=True,
+        note="Стрім · 4K · UA",
+    )
+    message = OutgoingMessage(
+        title="🍿 Що є",
+        text="",
+        card=(CardBlock(BlockKind.TABLE, buttons=(cell,)),),
+    )
+    _send(world, portal, message)
+
+
 @then("в HTML картки є повна довга назва в клітинці")
 def long_name_whole(world: World) -> None:
     html = _rich(world)["rich_message"]["html"]

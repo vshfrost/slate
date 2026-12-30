@@ -302,7 +302,7 @@ _SEARCH_BUTTONS = frozenset(
 _DOWNLOAD_BUTTONS = frozenset({Action.ITEM, Action.REMOVE, Action.REMOVE_YES})
 
 
-_NOW_BUTTONS = frozenset({Action.NOW, Action.DROP, Action.DROP_YES})
+_NOW_BUTTONS = frozenset({Action.NOW, Action.STREAM_CARD, Action.DROP, Action.DROP_YES})
 
 _WAIT_BUTTONS = frozenset(
     {

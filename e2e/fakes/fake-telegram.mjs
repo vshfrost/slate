@@ -69,8 +69,12 @@ function flattenRich(body) {
   );
   const text = unescape(
     html
-      .replace(/<td>([^]*?)<\/td>/g, (_cell, buttons) =>
-        `\n${[...buttons.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ")}\n`)
+      .replace(/<td>([^]*?)<\/td>/g, (_cell, content) => {
+        const buttons = [...content.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ");
+        // Опис клітинки стоїть після кнопки через <br>.
+        const note = content.replace(/<tg-button\b[^>]*>[^]*?<\/tg-button>/g, "").replace(/<br\s*\/?>/g, "\n");
+        return `\n${buttons}\n${note}\n`;
+      })
       .replace(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>/g, (_row, buttons) =>
         `\n${[...buttons.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ")}\n`)
       .replace(/<img[^>]*>/g, "")

@@ -1,5 +1,6 @@
 """Тексти «▶️ Стрім»."""
 
+from application.now import view
 from application.ports.messenger import Button, OutgoingMessage
 from domain.identity.access import Action
 
@@ -49,7 +50,7 @@ def replace_question(titles: list[str], *, search: str, number: int) -> Outgoing
         buttons=(
             (
                 Button("Так", Action.STREAM_YES, {"search": search, "n": number}),
-                Button("Ні", Action.NOW, {"p": 1}),
+                Button("Ні", Action.NOW, view.args(p=1)),
             ),
         ),
     )

@@ -1274,7 +1274,7 @@ def telegram_removes_torrent(
         viewing=uow,
     )
     until = int(clock.now().timestamp()) + 600
-    data = {"h": info_hash_of(link), "files": 0, "p": 1, "until": until}
+    data = {"h": info_hash_of(link), "files": 0, "p": 1, "until": until, "v": 2}
     assert portal.call(clicks.execute, Action.REMOVE_YES, data) is True
 
 

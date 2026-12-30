@@ -371,7 +371,7 @@ def question_in_telegram(
             "a" * 40, "Dune", until=1, page=1
         ),
         "прибрати скачування": lambda: download_replies.confirm(
-            _torrent(), files=1, until=1, page=1
+            _torrent(), download_replies.Removal(1), until=1, page=1
         ),
         "чи це той фільм у листі": lambda: waitlist_replies.confirm(
             TitleMatch(tmdb_id=1, kind="movie", title="Dune", year=2021), None, USER

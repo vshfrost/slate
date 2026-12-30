@@ -31,6 +31,7 @@ def serialize(blocks: tuple[CardBlock, ...], callbacks: dict[int, list[str]]) ->
                     "callback_data": key,
                     "primary": b.primary,
                     "link": b.link,
+                    "note": b.note,
                 }
                 for b, key in zip(block.buttons, callbacks.get(i, []), strict=True)
             ],
@@ -82,12 +83,18 @@ def _row(buttons: list[dict[str, Any]]) -> list[str]:
 
 
 def _table(buttons: list[dict[str, Any]]) -> list[str]:
-    """Один стовпець із рамками: кнопка на клітинку, довга назва переноситься."""
+    """Один стовпець із рамками: кнопка на клітинку, довга назва переноситься, під нею опис."""
     return [
         "<table bordered>",
-        *(f"<tr><td>{_button(b)}</td></tr>" for b in buttons),
+        *(f"<tr><td>{_button(b)}{_note(b)}</td></tr>" for b in buttons),
         "</table>",
     ]
+
+
+def _note(button: dict[str, Any]) -> str:
+    """Опис клітинки другим рядком; у стані повідомлень, надісланих до оновлення, його нема."""
+    note = button.get("note", "")
+    return f"<br>{html.escape(note, quote=False)}" if note else ""
 
 
 def _button(button: dict[str, Any]) -> str:

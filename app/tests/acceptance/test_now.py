@@ -1,4 +1,4 @@
-"""Кроки для features/now_list, now_refresh, now_download_remove і now_numbers."""
+"""Кроки для features/now_list, now_refresh, now_download_remove і now_cards."""
 
 from collections.abc import Mapping
 from dataclasses import replace
@@ -26,11 +26,16 @@ from application.now.remove import NowClicks
 from application.now.show import NOW_REFRESH_JOB, NOW_WATCH_JOB, NowList
 from application.ports.job_queue import Job, JsonValue
 from application.ports.library import MediaServerUnavailable
-from application.ports.messenger import Button, OutgoingMessage
+from application.ports.messenger import (
+    Button,
+    CardBlock,
+    OutgoingMessage,
+)
 from application.ports.remux import Remux
 from application.search.clicks import SearchClicks
 from application.search.owned import OwnedLookup
 from application.search.start import StartSearch
+from domain.identity.access import Action
 from domain.identity.role import Role
 from domain.identity.user import ChatUserId
 from domain.releases.download_problem import TorrentState
@@ -43,6 +48,16 @@ from tests.support.clock import FakeClock
 from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.now_view import (
+    NBSP,
+    card_buttons,
+    card_of,
+    cells,
+    current,
+    everything,
+    paragraphs,
+    plain,
+)
 from tests.support.series import series_list
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 from tests.support.waitlist import add_to_waitlist, wait_clicks, wait_list
@@ -52,7 +67,7 @@ scenarios(
     "features/now_list.feature",
     "features/now_refresh.feature",
     "features/now_download_remove.feature",
-    "features/now_numbers.feature",
+    "features/now_cards.feature",
 )
 
 GB = 1024**3
@@ -195,6 +210,11 @@ def streaming(streamer: FakeStreamer, name: str) -> None:
     streamer.torrents[info_hash_of(name)] = name
 
 
+@when(parsers.parse('стрім "{name}" зник із TorrServer'))
+def stream_gone(streamer: FakeStreamer, name: str) -> None:
+    del streamer.torrents[info_hash_of(name)]
+
+
 @given(parsers.parse("на стрімі {count:d} фільмів"))
 def many_streams(streamer: FakeStreamer, count: int) -> None:
     for n in range(count):
@@ -266,36 +286,115 @@ def _last(messenger: FakeMessenger) -> OutgoingMessage:
     return messenger.sent[-1]
 
 
+def _last_card(messenger: FakeMessenger) -> tuple[str, tuple[CardBlock, ...]]:
+    return _last(messenger).title, card_of(_last(messenger))
+
+
 @then(parsers.parse('відповідь містить "{fragment}"'))
 def contains(messenger: FakeMessenger, fragment: str) -> None:
-    assert fragment in _last(messenger).text
+    assert fragment in plain(_last(messenger).text)
 
 
 @then(parsers.parse('відповідь не містить "{fragment}"'))
 def lacks(messenger: FakeMessenger, fragment: str) -> None:
-    assert fragment not in _last(messenger).text
+    assert fragment not in plain(_last(messenger).text)
 
 
-@then(parsers.parse('рядок {number:d} містить "{fragment}"'))
-def line_contains(messenger: FakeMessenger, number: int, fragment: str) -> None:
-    lines = [
-        line
-        for line in _last(messenger).text.splitlines()
-        if line.startswith(f"{number}. ")
+@then(
+    parsers.re(
+        r'заголовок (?:списку|картки|останнього повідомлення) "(?P<title>[^"]+)"$'
+    )
+)
+def card_title(messenger: FakeMessenger, title: str) -> None:
+    assert _last_card(messenger)[0] == title
+
+
+def _quoted_list(values: str) -> list[str]:
+    return [value.strip().strip('"') for value in values.split('", "')]
+
+
+@then(parsers.re(r"абзаци (?:списку|картки): (?P<texts>.+)$"))
+def paragraphs_are(messenger: FakeMessenger, texts: str) -> None:
+    shown = [plain(text) for text in paragraphs(_last_card(messenger)[1])]
+    assert shown == _quoted_list(texts)
+
+
+@then(parsers.parse('останній абзац списку "{text}"'))
+def last_paragraph(messenger: FakeMessenger, text: str) -> None:
+    assert plain(paragraphs(_last_card(messenger)[1])[-1]) == text
+
+
+@then(
+    parsers.parse(
+        'в блоці "{heading}" клітинка {number:d}: "{label}" з описом "{note}"'
+    )
+)
+def cell_is(
+    messenger: FakeMessenger, heading: str, number: int, label: str, note: str
+) -> None:
+    found = cells(_last_card(messenger)[1], heading)
+    assert len(found) >= number, f"клітинки {number} у блоці «{heading}» нема"
+    assert (plain(found[number - 1].text), plain(found[number - 1].note)) == (
+        label,
+        note,
+    )
+
+
+@then(parsers.parse('в блоці "{heading}" {count:d} клітинок'))
+def cell_count(messenger: FakeMessenger, heading: str, count: int) -> None:
+    assert len(cells(_last_card(messenger)[1], heading)) == count
+
+
+@then(parsers.parse('блоку "{heading}" нема'))
+def no_block(messenger: FakeMessenger, heading: str) -> None:
+    assert heading not in paragraphs(_last_card(messenger)[1])
+
+
+@then("у списку нема кнопок")
+def list_has_no_buttons(messenger: FakeMessenger) -> None:
+    assert card_buttons(_last_card(messenger)[1]) == []
+    assert _last(messenger).buttons == ()
+
+
+@then(parsers.parse('у списку нема "{fragment}"'))
+def list_lacks(messenger: FakeMessenger, fragment: str) -> None:
+    title, card = _last_card(messenger)
+    assert fragment not in everything(title, card)
+    assert fragment not in plain(_last(messenger).text)
+
+
+@then(
+    parsers.parse(
+        'в описі клітинки {number:d} блоку "{heading}" "{pair}" не розривається'
+    )
+)
+def note_keeps_pair(
+    messenger: FakeMessenger, number: int, heading: str, pair: str
+) -> None:
+    note = cells(_last_card(messenger)[1], heading)[number - 1].note
+    assert pair.replace(" ", NBSP) in note, repr(note)
+
+
+def _paging(messenger: FakeMessenger) -> list[str]:
+    return [
+        b.text for b in card_buttons(_last_card(messenger)[1]) if b.action is Action.NOW
     ]
-    assert len(lines) == 1, f"рядка {number} нема"
-    assert fragment in lines[0]
 
 
-@then(parsers.re(r"кнопки під списком: (?P<labels>.+)$"))
-def list_buttons(messenger: FakeMessenger, labels: str) -> None:
-    expected = [value.strip().strip('"') for value in labels.split(",")]
-    assert [b.text for row in _last(messenger).buttons for b in row] == expected
+@then("кнопки гортання відсутні")
+def no_paging(messenger: FakeMessenger) -> None:
+    assert _paging(messenger) == []
 
 
-@then(parsers.parse("під списком {count:d} кнопок"))
-def button_count(messenger: FakeMessenger, count: int) -> None:
-    assert sum(len(row) for row in _last(messenger).buttons) == count
+@then(parsers.re(r"кнопки гортання: (?P<labels>.+)$"))
+def paging(messenger: FakeMessenger, labels: str) -> None:
+    assert _paging(messenger) == _quoted_list(labels)
+
+
+@then(parsers.re(r"кнопки картки: (?P<labels>.+)$"))
+def card_buttons_are(messenger: FakeMessenger, labels: str) -> None:
+    shown = [b.text for b in card_buttons(_last_card(messenger)[1])]
+    assert shown == _quoted_list(labels)
 
 
 @given(
@@ -376,20 +475,30 @@ def worker_refreshes(
     portal.call(run)
 
 
-def _view(messenger: FakeMessenger, number: int) -> tuple[str, list[str]]:
-    """Що зараз у повідомленні: надіслане з усіма правками."""
-    message = messenger.sent[number - 1]
-    shown, keyboard = message.text, message.buttons
-    for sent, change in messenger.edits:
-        if sent.id == f"m{number}":
-            shown = shown if change.text is None else change.text
-            keyboard = keyboard if change.buttons is None else change.buttons
-    return shown, [b.text for row in keyboard for b in row]
-
-
 @then(parsers.parse('повідомлення {number:d} показує "{fragment}"'))
 def message_shows(messenger: FakeMessenger, number: int, fragment: str) -> None:
-    assert fragment in _view(messenger, number)[0]
+    title, card = current(messenger, number)
+    assert fragment in everything(title, card)
+
+
+@then(
+    parsers.parse('повідомлення {number:d} має в блоці "{heading}" клітинку "{label}"')
+)
+def message_has_cell(
+    messenger: FakeMessenger, number: int, heading: str, label: str
+) -> None:
+    card = current(messenger, number)[1]
+    assert [plain(b.text) for b in cells(card, heading)] == [label]
+
+
+@then(parsers.parse('повідомлення {number:d} без блоку "{heading}"'))
+def message_lacks_block(messenger: FakeMessenger, number: int, heading: str) -> None:
+    assert heading not in paragraphs(current(messenger, number)[1])
+
+
+@then(parsers.parse("повідомлення {number:d} без кнопок"))
+def message_without_buttons(messenger: FakeMessenger, number: int) -> None:
+    assert card_buttons(current(messenger, number)[1]) == []
 
 
 @then(parsers.parse("повідомлення {number:d} не редагували"))
@@ -398,13 +507,64 @@ def not_edited(messenger: FakeMessenger, number: int) -> None:
     assert [s.id for s, _ in messenger.edits if s.id == f"m{number}"] == []
 
 
-def _quoted(values: str) -> list[str]:
-    return [value.strip().strip('"') for value in values.split('", "')]
+@given("повідомлення /now старого вигляду")
+def old_now(
+    portal: BlockingPortal,
+    messenger: FakeMessenger,
+    queue: PostgresJobQueue,
+    clock: FakeClock,
+) -> None:
+    """Список зі старими кнопками й задачею оновлення без ознаки нового вигляду."""
+
+    async def send() -> None:
+        sent = await messenger.send(
+            OutgoingMessage(title="📺 Зараз", text="1. ⬇️ Heat", local=True)
+        )
+        payload: dict[str, JsonValue] = {
+            "message_id": sent.id,
+            "step": 1,
+            "page": 1,
+            "shown": "old",
+        }
+        await queue.enqueue(
+            NOW_WATCH_JOB,
+            payload,
+            unique_key=f"now:{sent.id}:1",
+            run_at=clock.now() + timedelta(seconds=10),
+        )
+
+    portal.call(send)
 
 
-@then(parsers.re(r"кнопки повідомлення (?P<number>\d+): (?P<labels>.+)$"))
-def message_buttons(messenger: FakeMessenger, number: str, labels: str) -> None:
-    assert _view(messenger, int(number))[1] == _quoted(labels)
+@when(parsers.parse('людина тисне кнопку старого /now "{action}" для "{name}"'))
+def presses_old(
+    portal: BlockingPortal,
+    clicks: HandleChatClick,
+    clock: FakeClock,
+    action: str,
+    name: str,
+) -> None:
+    """Дані кнопки, надісланої до нового вигляду: без ознаки версії."""
+    data = {
+        "action": action,
+        "h": info_hash_of(name),
+        "p": 1,
+        "files": 1,
+        "until": int(clock.now().timestamp()) + 600,
+    }
+    portal.call(clicks.execute, ChatPerson("1002"), data)
+
+
+@given(
+    parsers.parse(
+        '"{name}" качається {speed:d} МБ/с, ще {eta:d} с, з початку {start:d}%'
+    )
+)
+def with_speed(
+    downloads: FakeDownloads, name: str, speed: int, eta: int, start: int
+) -> None:
+    _set(downloads, name, speed=speed * 1024**2, eta=eta)
+    downloads.from_start[info_hash_of(name)] = start
 
 
 @then("оновлення /now не заплановане")
@@ -442,13 +602,18 @@ def presses(
 
 @then(parsers.parse('останнє повідомлення каже "{fragment}"'))
 def last_says(messenger: FakeMessenger, fragment: str) -> None:
-    assert fragment in messenger.sent[-1].text
+    assert fragment in plain(messenger.sent[-1].text)
 
 
-@then(parsers.re(r"під списком кнопки: (?P<labels>.+)$"))
-def buttons_under(messenger: FakeMessenger, labels: str) -> None:
+@then(parsers.re(r"кнопки останнього повідомлення: (?P<labels>.+)$"))
+def last_buttons(messenger: FakeMessenger, labels: str) -> None:
     buttons = [b.text for row in messenger.sent[-1].buttons for b in row]
-    assert buttons == _quoted(labels)
+    assert buttons == _quoted_list(labels)
+
+
+@then(parsers.re(r"торенти на стрімі: (?P<names>.+)$"))
+def torrents_left(streamer: FakeStreamer, names: str) -> None:
+    assert sorted(streamer.torrents.values()) == sorted(_quoted_list(names))
 
 
 @then("з qBittorrent нічого не видалено")
@@ -584,7 +749,7 @@ def on_disk(downloads: FakeDownloads, disk: Path, path: str, name: str) -> None:
 @then(parsers.re(r"у теці скачувань лише файли: (?P<paths>.+)$"))
 def disk_files(disk: Path, paths: str) -> None:
     found = [p.relative_to(disk).as_posix() for p in disk.rglob("*") if p.is_file()]
-    assert sorted(found) == sorted(_quoted(paths))
+    assert sorted(found) == sorted(_quoted_list(paths))
 
 
 @then("у теці скачувань нема жодного файлу")
