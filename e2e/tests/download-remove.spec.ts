@@ -12,7 +12,8 @@ test.beforeEach(async () => {
 });
 
 const wait = { timeout: 30_000 };
-const text = (call: TelegramCall) => String(call.body["caption"] ?? call.body["text"] ?? "");
+// Число й одиниця в тексті розділені нерозривним пробілом: порівнюємо зі звичайним.
+const text = (call: TelegramCall) => String(call.body["caption"] ?? call.body["text"] ?? "").replaceAll("\u00a0", " ");
 const labels = (call: TelegramCall): string[] =>
   (call.body["reply_markup"]?.inline_keyboard ?? []).flat().map((button: { text: string }) => button.text);
 /** `count`-й виклик із `fragment`: чекає, поки він надійде. */

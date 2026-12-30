@@ -27,7 +27,7 @@ from application.now.show import NowList
 from application.one_version import ONE_VERSION_JOB, OneVersion
 from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
-from application.ports.messenger import OutgoingMessage
+from application.ports.messenger import Button, OutgoingMessage
 from application.ports.playback import Found
 from application.ports.searches import SearchRecord
 from application.ports.torrents import TorrentFile
@@ -473,8 +473,14 @@ def _offers(world: World) -> list[OutgoingMessage]:
     return [m for m in world.messenger.sent if m.title.endswith(OFFER_END)]
 
 
+def _buttons(message: OutgoingMessage) -> list[Button]:
+    """Кнопки під повідомленням і кнопки rich-картки: клітинки таблиць теж."""
+    rows = [button for row in message.buttons for button in row]
+    return rows + [b for block in message.card or () for b in block.buttons]
+
+
 def _labels(message: OutgoingMessage) -> list[str]:
-    return [button.text for row in message.buttons for button in row]
+    return [button.text for button in _buttons(message)]
 
 
 def _quoted(values: str) -> list[str]:
@@ -488,7 +494,7 @@ def _press(
     message: OutgoingMessage,
     label: str,
 ) -> None:
-    button = next(b for row in message.buttons for b in row if b.text == label)
+    button = next(b for b in _buttons(message) if b.text == label)
     data = {"action": button.action.value, **button.args}
     portal.call(world.clicks().execute, ChatPerson(person), data)
 
