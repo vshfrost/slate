@@ -3,7 +3,7 @@
 from dataclasses import replace
 
 from application.ports.messenger import BlockKind, Button, CardBlock
-from application.ports.searches import SearchRow
+from application.ports.searches import SearchRecord, SearchRow
 from application.search import replies
 from domain.identity.access import Action
 from tests.support.search_rows import GB, TOO_FEW, TOO_SLOW, checked, pending, record
@@ -229,3 +229,12 @@ def test_only_the_stream_button_is_blue() -> None:
     card: tuple[CardBlock, ...] = replies.results_card(found)
     blue = [b.action for block in card for b in block.buttons if b.primary]
     assert blue == [Action.STREAM]
+
+
+def test_results_keep_the_old_text_and_numbers_for_the_board_and_other_channels() -> (
+    None
+):
+    found: SearchRecord = record(checked(res="2160p"))
+    text, keyboard = replies.results(found)
+    assert text == "Українською\n1. 4K · ▶️ стрім"
+    assert [b.text for row in keyboard for b in row] == ["1", "⏳ Чекати"]
