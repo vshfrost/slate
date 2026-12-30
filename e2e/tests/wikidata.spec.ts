@@ -19,7 +19,7 @@ const remux = (guid: string) => ({
 });
 
 const resultCaption = async () => {
-  const card = (await telegram.calls()).find((c) => c.method === "sendRichMessage");
+  const card = (await telegram.calls()).find((c) => c.method === "sendRichMessage" && !String(c.body["text"]).includes("Що саме шукаємо?"));
   return card ? String(card.body["text"]) : "";
 };
 
