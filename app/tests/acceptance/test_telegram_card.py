@@ -183,7 +183,7 @@ def send_without_poster(world: World, portal: BlockingPortal) -> None:
 @given("надіслане старе повідомлення з номерами")
 def send_old(world: World, portal: BlockingPortal) -> None:
     old = OutgoingMessage(
-        title=TITLE, text="Українською\n1. 4K · ▶️ стрім", buttons=NUMBERED
+        title=TITLE, text="Українською\n1. 1080p · ▶️ стрім", buttons=NUMBERED
     )
     _send(world, portal, old)
     assert world.calls() == ["sendMessage"]

@@ -132,10 +132,18 @@ def _body(request: urllib.request.Request) -> dict[str, Any]:
             files[name] = payload
             continue
         value = part.get_content()
-        body[name] = json.loads(value) if value[:1] in ("[", "{") else value
+        # Поля multipart — рядки; JSON і числа повертаємо, як у JSON-запиті, крім id чату.
+        body[name] = value if name == "chat_id" else _decoded(value)
     if files:
         body["__files__"] = files
     return body
+
+
+def _decoded(value: str) -> Any:
+    try:
+        return json.loads(value)
+    except ValueError:
+        return value
 
 
 def refusal(status: int, description: str, **extra: Any) -> Answer:
