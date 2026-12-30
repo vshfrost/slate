@@ -195,6 +195,21 @@ def test_doubtful_names_trailers_warnings_and_checking_stay_text() -> None:
     assert text_of("⏳ Перевірка триває") in card
 
 
+def test_a_doubtful_best_download_has_its_name_under_the_button() -> None:
+    best = checked(res="2160p", advice=TOO_SLOW, langs="eng", title="Dune 2021 2160p")
+    found = record(
+        checked(res="1080p", langs="ukr"),
+        replace(best, doubt=True),
+        languages=("uk",),
+    )
+    card = replies.results_card(found)
+    heading = card.index(CardBlock(BlockKind.HEADING, "Найкраще для скачування"))
+    assert card[heading + 1 : heading + 3] == (
+        row_of((download(2, "4K · ⬇️ 10 ГБ"),)),
+        text_of("⬇️ Dune 2021 2160p"),
+    )
+
+
 def test_every_card_button_does_what_its_number_did() -> None:
     found = record(
         checked(res="1080p"),
