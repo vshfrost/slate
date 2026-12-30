@@ -33,6 +33,7 @@ from tests.support.clock import FakeClock
 from tests.support.jobs import snapshots
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
+from tests.support.now_view import plain
 from tests.support.remux import ContentProbe, Tools
 from tests.support.torrents import FakeDownloads, FakeStreamer
 
@@ -335,7 +336,7 @@ def peeking(
 
     async def peek() -> None:
         await listing.show()
-        world.seen.append(world.messenger.sent.pop().text)
+        world.seen.append(plain(world.messenger.sent.pop().text))
 
     world.probe.on_probe = peek
 
@@ -531,7 +532,7 @@ def _list_text(
     clock: FakeClock,
 ) -> str:
     portal.call(_listing(world, uow, queue, clock).show)
-    return world.messenger.sent.pop().text
+    return plain(world.messenger.sent.pop().text)
 
 
 @then(parsers.parse('у списку "{fragment}"'))

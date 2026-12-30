@@ -611,6 +611,11 @@ def last_buttons(messenger: FakeMessenger, labels: str) -> None:
     assert buttons == _quoted_list(labels)
 
 
+@then(parsers.re(r"торенти на стрімі: (?P<names>.+)$"))
+def torrents_left(streamer: FakeStreamer, names: str) -> None:
+    assert sorted(streamer.torrents.values()) == sorted(_quoted_list(names))
+
+
 @then("з qBittorrent нічого не видалено")
 def nothing_removed(downloads: FakeDownloads, messenger: FakeMessenger) -> None:
     assert len(messenger.sent) > 1, "кнопка нічого не відповіла"
