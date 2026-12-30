@@ -69,7 +69,8 @@ function flattenRich(body) {
       .replace(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>/g, (_row, buttons) =>
         `\n${[...buttons.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ")}\n`)
       .replace(/<img[^>]*>/g, "")
-      .replace(/<[^>]+>/g, "\n"),
+      // Посилання на людину лишається тегом: тест перевіряє, що картку відкриває тег автора.
+      .replace(/<(?!\/?a\b)[^>]+>/g, "\n"),
   )
     .split("\n")
     .map((line) => line.trim())
@@ -211,13 +212,13 @@ createServer((req, res) => {
     const match = /^\/bot([^/]+)\/([A-Za-z]+)$/.exec(path);
     if (!match) return send(res, 404, { ok: false, error_code: 404, description: "Not Found" });
     if (match[1] !== token) return send(res, 401, { ok: false, error_code: 401, description: "Unauthorized" });
+    if (body.rich_message) body = flattenRich(body);
     if (failure.methods.includes(match[2])) {
       refused.push({ method: match[2], body });
       if (failure.drop) return req.socket.destroy();
       return send(res, failure.status, { ok: false, error_code: failure.status, description: "Fake Telegram failure" });
     }
     // message_id — id надісланого повідомлення: кнопку під ним тест натискає саме з ним.
-    if (body.rich_message) body = flattenRich(body);
     const call = { method: match[2], body, message_id: /^send/.test(match[2]) ? messageId + 1 : Number(body.message_id) };
     if (match[2] !== "getUpdates") requests.push(call);
     return telegram(res, match[2], body);
