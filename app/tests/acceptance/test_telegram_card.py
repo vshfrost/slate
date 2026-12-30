@@ -71,6 +71,28 @@ NUMBERED = (
 )
 
 
+LONG = "Дуже довга назва фільму, яка не вміщається в одну кнопку Telegram навіть у два рядки"
+
+
+def _pick(tmdb_id: int, text: str, *, cell: bool) -> Button:
+    args: dict[str, str | int] = {"pick": "p1", "user": "2001", "at": 0, "q": "q"}
+    args |= {"id": tmdb_id, "kind": "movie"}
+    return Button(text, Action.TITLE, args, link=cell)
+
+
+def _list(names: tuple[str, ...], query: str) -> OutgoingMessage:
+    cells = tuple(_pick(11 + n, f"🎞 {name}", cell=True) for n, name in enumerate(names))
+    return OutgoingMessage(
+        title="🔎 Що саме шукаємо?",
+        text="Знайшов у каталозі",
+        buttons=tuple((_pick(11, name, cell=False),) for name in names),
+        card=(
+            CardBlock(BlockKind.TEXT, f"Знайшов у каталозі за «{query}»:"),
+            CardBlock(BlockKind.TABLE, buttons=cells),
+        ),
+    )
+
+
 @dataclass
 class World:
     api: FakeBotApi
@@ -180,6 +202,28 @@ def send_without_poster(world: World, portal: BlockingPortal) -> None:
     _send(world, portal, _card(None))
 
 
+@when("надсилаємо список тайтлів")
+def send_list(world: World, portal: BlockingPortal) -> None:
+    names = ("Black Rabbit, фільм", "Тор <3> & Локі, 2011, фільм")
+    _send(world, portal, _list(names, "a<b>&c"))
+
+
+@when("надсилаємо список з довгою назвою")
+def send_long_list(world: World, portal: BlockingPortal) -> None:
+    _send(world, portal, _list((f"{LONG}, 2021, фільм",), "Довга"))
+
+
+@given("надіслано старий список тайтлів кнопками")
+def send_old_list(world: World, portal: BlockingPortal) -> None:
+    old = OutgoingMessage(
+        title="🔎 Що саме шукаємо?",
+        text="Знайшов у каталозі:\n\n1. Black Rabbit, фільм",
+        buttons=((_pick(11, "Black Rabbit, фільм", cell=False),),),
+    )
+    _send(world, portal, old)
+    assert world.calls() == ["sendMessage"]
+
+
 @given("надіслане старе повідомлення з номерами")
 def send_old(world: World, portal: BlockingPortal) -> None:
     old = OutgoingMessage(
@@ -204,6 +248,46 @@ def card_with_poster(world: World, docstring: str) -> None:
     assert rich["media"] == POSTER_MEDIA
     assert "poster" in body["__files__"]
     assert "slate · info" not in rich["html"]
+
+
+@then("картка йде в групу бота без постера з HTML:")
+def card_without_poster_html(world: World, docstring: str) -> None:
+    body = _rich(world)
+    assert body["chat_id"] == CHAT
+    assert "media" not in body["rich_message"]
+    assert _normal(body["rich_message"]["html"]) == docstring
+
+
+@then(parsers.parse('в запиті нема "{word}"'))
+def request_lacks(world: World, word: str) -> None:
+    assert word not in _rich(world)
+
+
+@then("в HTML картки є повна довга назва в клітинці")
+def long_name_whole(world: World) -> None:
+    html = _rich(world)["rich_message"]["html"]
+    assert f"🎞 {LONG}, 2021, фільм</tg-button></td>" in html
+
+
+@then("в картці є таблиця на два рядки")
+def card_has_table(world: World) -> None:
+    html = _rich(world)["rich_message"]["html"]
+    assert html.count("<tr>") == 2
+    assert "<tg-button-row>" not in html
+
+
+@then(
+    parsers.parse(
+        'за ключем старої кнопки списку slate віддає дію "{action}" з даними тайтла {tmdb_id:d}'
+    )
+)
+def old_list_button(
+    world: World, portal: BlockingPortal, action: str, tmdb_id: int
+) -> None:
+    body = world.api.bodies("sendMessage")[0]
+    key = body["reply_markup"]["inline_keyboard"][0][0]["callback_data"]
+    data = _data(world, portal, key)
+    assert data == {"action": action, **_pick(tmdb_id, "", cell=False).args}
 
 
 @then("картка йде без постера")

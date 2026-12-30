@@ -23,12 +23,15 @@ class Button:
     args: Mapping[str, str | int] = field(default_factory=dict)
     # Синя кнопка в картці Telegram (`style="primary"`); решта нейтральні. Борда й списки колір не беруть.
     primary: bool = False
+    # Назва-посилання в картці Telegram (`style="link"`): без рамки, довгий текст переноситься.
+    link: bool = False
 
 
 class BlockKind(StrEnum):
     HEADING = "heading"  # назва групи (H5)
     TEXT = "text"  # абзац
     BUTTONS = "buttons"  # один ряд кнопок на всю ширину
+    TABLE = "table"  # таблиця з рамками на один стовпець: кнопка на клітинку
 
 
 @dataclass(frozen=True, slots=True)

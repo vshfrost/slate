@@ -131,10 +131,12 @@ test("/find → «Що шукати?» → відповідь → результ
   await pickFirst(USER_ID, await titleList(query));
 
   await expect.poll(async () => (await telegram.texts()).join()).toContain(`Зрозумів, шукаю ${query}`);
-  await expect.poll(async () => (await telegram.calls()).find((c) => c.method === "sendRichMessage"), { timeout: 20_000 }).toBeTruthy();
+  const isResult = (c: { method: string; body: Record<string, any> }) =>
+    c.method === "sendRichMessage" && !String(c.body["text"]).includes("Що саме шукаємо?");
+  await expect.poll(async () => (await telegram.calls()).find(isResult), { timeout: 20_000 }).toBeTruthy();
   const calls = await telegram.calls();
   const acknowledged = calls.findIndex((c) => String(c.body["text"]).includes(`Зрозумів, шукаю ${query}`));
-  const result = calls.findIndex((c) => c.method === "sendRichMessage");
+  const result = calls.findIndex(isResult);
   expect(result).toBeGreaterThan(acknowledged);
   expect(String(calls[result]!.body["text"])).toContain("Українською");
   const labels = calls[result]!.body["reply_markup"].inline_keyboard.flat().map((b: { text: string }) => b.text);

@@ -26,7 +26,12 @@ def serialize(blocks: tuple[CardBlock, ...], callbacks: dict[int, list[str]]) ->
             "kind": block.kind.value,
             "text": block.text,
             "buttons": [
-                {"text": b.text, "callback_data": key, "primary": b.primary}
+                {
+                    "text": b.text,
+                    "callback_data": key,
+                    "primary": b.primary,
+                    "link": b.link,
+                }
                 for b, key in zip(block.buttons, callbacks.get(i, []), strict=True)
             ],
         }
@@ -51,6 +56,8 @@ def render(
             lines.append(f"<h5>{html.escape(block['text'], quote=False)}</h5>")
         elif kind is BlockKind.TEXT:
             lines.append(f"<p>{html.escape(block['text'], quote=False)}</p>")
+        elif kind is BlockKind.TABLE:
+            lines += _table(block["buttons"])
         else:
             lines += _row(block["buttons"])
     return "\n".join(lines)
@@ -74,8 +81,22 @@ def _row(buttons: list[dict[str, Any]]) -> list[str]:
     ]
 
 
+def _table(buttons: list[dict[str, Any]]) -> list[str]:
+    """Один стовпець із рамками: кнопка на клітинку, довга назва переноситься."""
+    return [
+        "<table bordered>",
+        *(f"<tr><td>{_button(b)}</td></tr>" for b in buttons),
+        "</table>",
+    ]
+
+
 def _button(button: dict[str, Any]) -> str:
-    style = ' style="primary"' if button["primary"] else ""
+    # Ключа `link` нема в стані повідомлень, надісланих до оновлення.
+    style = ""
+    if button["primary"]:
+        style = ' style="primary"'
+    elif button.get("link"):
+        style = ' style="link"'
     text = html.escape(button["text"], quote=False)
     key = html.escape(button["callback_data"])
     return f'<tg-button type="callback_data"{style} data="{key}">{text}</tg-button>'

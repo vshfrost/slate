@@ -54,18 +54,23 @@ function multipart(buffer, contentType) {
   return body;
 }
 
-/** Картка (rich_message) для тестів: текст — HTML без тегів (підписи кнопок у квадратних дужках, рядком на ряд), кнопки — як inline_keyboard (по ряду на tg-button-row). */
+/** Картка (rich_message) для тестів: текст — HTML без тегів (підписи кнопок у квадратних дужках, рядком на ряд), кнопки — як inline_keyboard (по ряду на tg-button-row і по ряду на клітинку таблиці). */
 function flattenRich(body) {
   const html = String(body.rich_message?.html ?? "");
-  const rows = [...html.matchAll(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>/g)].map((row) =>
-    [...row[1].matchAll(/<tg-button\b([^>]*)>([^]*?)<\/tg-button>/g)].map((button) => ({
+  const keyboard = (row) =>
+    [...row.matchAll(/<tg-button\b([^>]*)>([^]*?)<\/tg-button>/g)].map((button) => ({
       text: unescape(button[2]),
       callback_data: unescape(/data="([^"]*)"/.exec(button[1])?.[1] ?? ""),
       ...(/style="primary"/.test(button[1]) ? { style: "primary" } : {}),
-    })),
+      ...(/style="link"/.test(button[1]) ? { style: "link" } : {}),
+    }));
+  const rows = [...html.matchAll(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>|<td>([^]*?)<\/td>/g)].map((row) =>
+    keyboard(row[1] ?? row[2]),
   );
   const text = unescape(
     html
+      .replace(/<td>([^]*?)<\/td>/g, (_cell, buttons) =>
+        `\n${[...buttons.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ")}\n`)
       .replace(/<tg-button-row[^>]*>([^]*?)<\/tg-button-row>/g, (_row, buttons) =>
         `\n${[...buttons.matchAll(/<tg-button\b[^>]*>([^]*?)<\/tg-button>/g)].map((b) => `[${b[1]}]`).join(" ")}\n`)
       .replace(/<img[^>]*>/g, "")
