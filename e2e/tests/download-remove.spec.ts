@@ -32,7 +32,7 @@ test("«🗑 З файлами»: «Ні» не видаляє нічого, «�
   /** Від списку `/now` до питання про видалення з файлами. */
   const ask = async (list: TelegramCall, count: number) => {
     await telegram.press(USER_ID, list, `💾 ${name}`);
-    const card = await shown(/^send/, "Скачано · 1 ГБ", count);
+    const card = await shown(/^send/, "лишиться на диску й у Jellyfin", count);
     expect(labels(card)).toEqual(["🗑 З файлами", "🗑 Лише торент", "← До списку"]);
     await telegram.press(USER_ID, card, "🗑 З файлами");
     const question = await shown(/^send/, confirmation, count);
