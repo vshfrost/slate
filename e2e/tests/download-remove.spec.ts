@@ -23,6 +23,14 @@ async function shown(method: RegExp, fragment: string, count = 1): Promise<Teleg
   return (await found()).at(-1)!;
 }
 
+/** `count`-й список `/now`: від картки, що теж має «💾 назва», його відрізняє кнопка з назвою. */
+async function listed(button: string, count: number): Promise<TelegramCall> {
+  const found = async () =>
+    (await telegram.calls()).filter((c) => /^send/.test(c.method) && labels(c).includes(button));
+  await expect.poll(async () => (await found()).length, wait).toBe(count);
+  return (await found()).at(-1)!;
+}
+
 test("«🗑 З файлами»: «Ні» не видаляє нічого, «Так» видаляє торент разом із файлами", async () => {
   const name = uniqueMarker("remove");
   const hash = createHash("sha1").update(name).digest("hex");
@@ -41,10 +49,10 @@ test("«🗑 З файлами»: «Ні» не видаляє нічого, «�
   };
 
   await telegram.say(USER_ID, "/now");
-  const question = await ask(await shown(/^send/, `💾 ${name}`), 1);
+  const question = await ask(await listed(`💾 ${name}`, 1), 1);
   await telegram.press(USER_ID, question, "Ні");
   // «Ні» показує свіжий список: скачування на місці.
-  const list = await shown(/^send/, `💾 ${name}`, 2);
+  const list = await listed(`💾 ${name}`, 2);
   expect((await qbittorrent.state()).deleted).toEqual([]);
 
   const again = await ask(list, 2);
