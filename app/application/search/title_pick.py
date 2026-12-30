@@ -1,4 +1,4 @@
-"""Вибір тайтла в чаті: каталог показує тайтли кнопками, трекерів питають лише після натискання.
+"""Вибір тайтла в чаті: каталог показує тайтли (в Telegram таблицею назв-посилань), трекерів питають лише після натискання.
 
 Дані кнопки несуть усе потрібне (хто питав, коли, що шукали, який тайтл), тож окремого запису списку нема:
 список живе, доки живе повідомлення, і застаріває за добу, як і пошук.
@@ -10,7 +10,13 @@ from dataclasses import dataclass
 from application.board.catalog_search import FoundTitle, SearchCatalog
 from application.ports.clock import Clock
 from application.ports.ids import IdGenerator
-from application.ports.messenger import Button, Messenger, OutgoingMessage
+from application.ports.messenger import (
+    BlockKind,
+    Button,
+    CardBlock,
+    Messenger,
+    OutgoingMessage,
+)
 from application.ports.searches import SEARCH_TTL
 from application.search import replies
 from application.search.selection import CATALOG_DOWN, Selection
@@ -22,13 +28,14 @@ from domain.search.errors import CatalogDown
 from domain.shared.errors import InvalidValue
 
 LIMIT = 5  # тайтлів у списку
-BUTTON_LIMIT = 64  # знаків у назві кнопки; повна назва стоїть у тексті списку
+BUTTON_LIMIT = 64  # знаків у назві кнопки для каналів без таблиці; повна назва стоїть у тексті списку
+CELL_MARK = "🎞"  # однакове для фільму й серіалу
 TEXT_SEARCH = "Шукати за текстом"
 LIST_TTL = SEARCH_TTL
 _KINDS = {"movie": "фільм", "tv": "серіал"}
 
 
-def label(title: FoundTitle, *, fit: int | None = None) -> str:
+def label(title: FoundTitle, *, fit: int | None = None, mark: str = "") -> str:
     """«Дюна, 2021, фільм» і позначки «у колекції», «в очікуванні»; `fit` — найбільша довжина, довга назва скорочується."""
     year = f", {title.year}" if title.year is not None else ""
     marks = [
@@ -43,7 +50,7 @@ def label(title: FoundTitle, *, fit: int | None = None) -> str:
     name = title.title
     if fit is not None and len(name) + len(tail) > fit:
         name = name[: max(fit - len(tail) - 1, 1)].rstrip() + "…"
-    return name + tail
+    return f"{mark} {name}{tail}" if mark else name + tail
 
 
 @dataclass(frozen=True, slots=True)
@@ -160,15 +167,30 @@ def _list(
         )
         for title in found
     )
+    cells = tuple(
+        Button(
+            label(title, mark=CELL_MARK),
+            Action.TITLE,
+            {**base, "id": title.tmdb_id, "kind": title.kind},
+            link=True,
+        )
+        for title in found
+    )
+    shown = replies.short(query)
     return OutgoingMessage(
         title="🔎 Що саме шукаємо?",
         text=(
-            f"Знайшов у каталозі за «{replies.short(query)}»:\n\n{lines}\n\n"
+            f"Знайшов у каталозі за «{shown}»:\n\n{lines}\n\n"
             "Вибери тайтл — трекери спитаю після вибору."
         ),
         buttons=rows,
         mention=user_id,
         local=True,
+        # Telegram показує картку: таблицю з назвами-посиланнями; `text` і `buttons` беруть решта каналів.
+        card=(
+            CardBlock(BlockKind.TEXT, f"Знайшов у каталозі за «{shown}»:"),
+            CardBlock(BlockKind.TABLE, buttons=cells),
+        ),
     )
 
 
