@@ -39,9 +39,13 @@ export function Window({ title, onClose, screen = false, side = false, closeLabe
     };
   }, []);
 
-  useEffect(() => {
+  // useLayoutEffect: фокус уже всередині, коли вікно з'являється, і перші Tab не губляться.
+  useLayoutEffect(() => {
     const initial = body.current?.querySelector<HTMLElement>("[data-autofocus]") ?? body.current?.querySelector<HTMLElement>(FOCUSABLE) ?? dialog.current?.querySelector<HTMLElement>(FOCUSABLE);
     initial?.focus();
+  }, []);
+
+  useEffect(() => {
     return () => {
       if (opener instanceof HTMLElement && opener.isConnected) opener.focus();
     };
