@@ -19,6 +19,7 @@ from application.ports.media import (
     ReleaseIndex,
     TitleCatalog,
     TitleMatch,
+    TrackerStatus,
     WorkDetails,
 )
 from application.ports.messenger import (
@@ -205,6 +206,7 @@ class RunSearch:
     queue: JobQueue
     owned: OwnedLookup
     concurrently: Concurrently
+    trackers: TrackerStatus | None = None  # стан трекерів Prowlarr; нема — без примітки про блокування
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не шукає вдруге: готові висновки лишаються."""

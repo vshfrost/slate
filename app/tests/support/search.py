@@ -8,6 +8,7 @@ from application.ports.media import (
     IndexUnavailable,
     TitleCatalog,
     TitleMatch,
+    TrackerState,
     WorkDetails,
 )
 from domain.search.releases import FoundRelease
@@ -162,3 +163,16 @@ class FakeCatalog:
             seasons=frozenset(self.seasons),
             imdb_id=match.imdb_id or f"tt{match.tmdb_id}",
         )
+
+
+class FakeTrackerStatus:
+    """Стан трекерів Prowlarr: що задав тест; `down` — Prowlarr стану не віддав."""
+
+    def __init__(self) -> None:
+        self.trackers: list[TrackerState] = []
+        self.down = False
+
+    async def states(self) -> list[TrackerState]:
+        if self.down:
+            raise IndexUnavailable("Prowlarr не відповідає")
+        return list(self.trackers)

@@ -1,7 +1,7 @@
 """Кроки для features/channels_delivery.feature: борда й зовнішній канал отримують те саме."""
 
 from collections.abc import Callable
-from datetime import UTC, datetime
+from datetime import UTC, datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -15,7 +15,7 @@ from application.chat.use_cases import ChatPerson
 from application.download import replies as download_replies
 from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now import replies as now_replies
-from application.ports.media import TitleMatch
+from application.ports.media import TitleMatch, TrackerState
 from application.ports.messenger import (
     MessageEdit,
     OutgoingMessage,
@@ -49,7 +49,7 @@ from tests.support.ids import SequentialIds
 from tests.support.library import FakeMediaServer
 from tests.support.messenger import FakeMessenger
 from tests.support.profile import search_profile
-from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.search import FakeCatalog, FakeIndex, FakeTrackerStatus
 from tests.support.torrents import GB, FakeDownloads, FakeStreamer
 
 scenarios("features/channels_delivery.feature")
@@ -217,6 +217,20 @@ def index() -> FakeIndex:
     return FakeIndex()
 
 
+@pytest.fixture
+def trackers() -> FakeTrackerStatus:
+    return FakeTrackerStatus()
+
+
+@given(parsers.parse('Prowlarr тимчасово не питає трекер "{name}"'))
+def tracker_blocked(trackers: FakeTrackerStatus, clock: FakeClock, name: str) -> None:
+    trackers.trackers.append(
+        TrackerState(
+            name=name, enabled=True, blocked_till=clock.now() + timedelta(days=1)
+        )
+    )
+
+
 @when(parsers.parse('виконується пошук "{query}"'))
 def run_search(
     portal: BlockingPortal,
@@ -225,6 +239,7 @@ def run_search(
     queue: PostgresJobQueue,
     clock: FakeClock,
     index: FakeIndex,
+    trackers: FakeTrackerStatus,
     query: str,
 ) -> None:
     streamer = FakeStreamer(clock)
@@ -238,6 +253,7 @@ def run_search(
         queue=queue,
         owned=OwnedLookup(streamer=streamer, downloads=FakeDownloads()),
         concurrently=TaskGroupConcurrently(),
+        trackers=trackers,
     )
     payload = {"search_id": SEARCH_ID.hex, "query": query, "user_id": str(USER)}
     portal.call(search.execute, payload)
@@ -250,6 +266,22 @@ def result_everywhere(
     newest = portal.call(board_events, uow)[0]
     assert query in newest.title
     assert [(m.title, m.text) for m in telegram.sent] == [(newest.title, newest.text)]
+
+
+@then(parsers.parse('на борді й у Telegram є текст "{text}"'))
+def text_everywhere(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, telegram: FakeMessenger, text: str
+) -> None:
+    assert text in portal.call(board_events, uow)[0].text
+    assert text in telegram.sent[-1].text
+
+
+@then(parsers.parse('на борді й у Telegram є примітка "{note}"'))
+def note_everywhere(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, telegram: FakeMessenger, note: str
+) -> None:
+    assert f"⚠️ {note}" in portal.call(board_events, uow)[0].text
+    assert f"⚠️ {note}" in telegram.sent[-1].text
 
 
 @then(parsers.parse('на борді й у Telegram є помилка пошуку "{query}"'))
