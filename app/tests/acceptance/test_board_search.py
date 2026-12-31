@@ -3,7 +3,7 @@
 import json
 import socket
 from collections.abc import Iterator
-from dataclasses import asdict, dataclass, field
+from dataclasses import asdict, dataclass, field, replace
 from datetime import timedelta
 from typing import Any, Literal
 from uuid import UUID
@@ -45,6 +45,7 @@ scenarios(
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",
+    "features/board_search_title_first.feature",
     "features/board_search_title_reuse.feature",
     "features/board_search_title_text.feature",
 )
@@ -919,6 +920,13 @@ def start_titled(
         world.ids[query] = world.response.json()["id"]
 
 
+@given(parsers.parse('у каталозі в тайтла {tmdb_id:d} постер "{poster}"'))
+def catalog_poster(catalog: FakeCatalog, tmdb_id: int, poster: str) -> None:
+    for key, match in catalog.titles.items():
+        if key[1] == tmdb_id:
+            catalog.titles[key] = replace(match, poster=poster)
+
+
 @when(
     parsers.parse(
         'людина запускає пошук "{query}" на борді з тайтлом {tmdb_id:d} ({kind})'
@@ -997,6 +1005,25 @@ def view_names_title_without_season(world: World, tmdb_id: int, kind: str) -> No
         KINDS[kind],
         None,
     )
+
+
+@then(parsers.parse('заголовок пошуку "{title}" {year:d} без постера'))
+def heading_without_poster(world: World, title: str, year: int) -> None:
+    body = world.views[-1]
+    assert (body["title"], body["year"], body["poster"]) == (title, year, None)
+
+
+@then(parsers.parse('сторінка пошуку "{query}" без постера, року й типу'))
+def page_without_title_data(world: World, query: str) -> None:
+    body = world.get(query)
+    assert (
+        body["title"],
+        body["poster"],
+        body["year"],
+        body["kind"],
+        body["tmdb_id"],
+        body["chosen"],
+    ) == (query, None, None, None, None, False)
 
 
 @then("видача не називає вибраного тайтла")

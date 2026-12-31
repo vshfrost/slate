@@ -278,7 +278,7 @@ def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
     sent = telegram.api.bodies("sendMessage")
     assert [str(body["chat_id"]) for body in sent] == [str(chat)]
     assert sent[0]["reply_markup"] == {
-        "keyboard": [[{"text": "🔎 Знайти"}, {"text": "🍿 Що є"}]],
+        "keyboard": [[{"text": "/find\n🔎 Знайти"}, {"text": "/now\n🍿 Що є"}]],
         "is_persistent": True,
         "resize_keyboard": True,
     }
