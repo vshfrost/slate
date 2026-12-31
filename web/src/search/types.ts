@@ -35,6 +35,9 @@ export type CatalogTitle = {
   poster: string | null;
   in_collection: boolean;
   in_waitlist: boolean;
+  season: number | null; // сезон серіалу окремим тайтлом; null — фільм чи серіал цілком
+  upcoming: boolean; // сезон ще не вийшов
+  expandable: boolean; // серіал, сезони якого ще не питали: вибір покаже їх
 };
 
 export type SearchView = {
