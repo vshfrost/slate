@@ -12,8 +12,8 @@ from application.ports.media import (
     TitleCatalog,
     TitleMatch,
 )
-from application.ports.wall import WallUnitOfWork
 from application.ports.waitlist import WaitlistUnitOfWork
+from application.ports.wall import WallUnitOfWork
 from application.ports.works import WorksUnitOfWork
 from application.search.selection import NO_TITLE
 from domain.search.errors import CatalogDown
@@ -27,7 +27,9 @@ NO_QUERY = "Напиши, що шукати"
 CATALOG_DOWN = "Каталог не відповідає. Спробуй пізніше."
 
 
-class CatalogSearchUnitOfWork(WorksUnitOfWork, WallUnitOfWork, WaitlistUnitOfWork, Protocol):
+class CatalogSearchUnitOfWork(
+    WorksUnitOfWork, WallUnitOfWork, WaitlistUnitOfWork, Protocol
+):
     """Твори колекції, їхні додавання й лист очікування в одній транзакції."""
 
 
@@ -40,7 +42,9 @@ class FoundTitle:
     poster: str | None
     in_collection: bool
     in_waitlist: bool
-    season: int | None = None  # сезон серіалу окремим тайтлом; `None` — фільм чи серіал цілком
+    season: int | None = (
+        None  # сезон серіалу окремим тайтлом; `None` — фільм чи серіал цілком
+    )
     upcoming: bool = False  # сезон ще не вийшов (дати нема чи вона попереду)
     expandable: bool = False  # серіал, сезони якого ще не питали: вибір покаже їх
 
@@ -127,10 +131,15 @@ class SearchCatalog:
             if match.title.strip().casefold() == wanted:
                 return True
             details = await self.catalog.details(match)
-            return wanted in (details.ua.strip().casefold(), details.en.strip().casefold())
+            return wanted in (
+                details.ua.strip().casefold(),
+                details.en.strip().casefold(),
+            )
 
         verdicts = await asyncio.gather(*(named(match) for match in series))
-        return {match.tmdb_id for match, same in zip(series, verdicts, strict=True) if same}
+        return {
+            match.tmdb_id for match, same in zip(series, verdicts, strict=True) if same
+        }
 
     async def _seasons(self, match: TitleMatch) -> list[_Entry]:
         """Сезони: що вже виходять — від найновішого, за ними ті, що ще не вийшли; нема даних — серіал цілком."""
