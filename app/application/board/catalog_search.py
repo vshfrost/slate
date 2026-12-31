@@ -1,6 +1,5 @@
 """Пошук тайтлів у каталозі: назва, рік, тип, постер і позначки «У колекції» та «В очікуванні»."""
 
-import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
@@ -125,21 +124,17 @@ class SearchCatalog:
     async def _exact(self, title: str, shown: Sequence[TitleMatch]) -> set[int]:
         """Серіали, назва яких (українська чи англійська) дослівно збігається із запитом без урахування регістру."""
         wanted = title.strip().casefold()
-        series = [match for match in shown if match.kind == "tv"]
-
-        async def named(match: TitleMatch) -> bool:
+        found: set[int] = set()
+        for match in shown:
+            if match.kind != "tv":
+                continue
             if match.title.strip().casefold() == wanted:
-                return True
+                found.add(match.tmdb_id)
+                continue
             details = await self.catalog.details(match)
-            return wanted in (
-                details.ua.strip().casefold(),
-                details.en.strip().casefold(),
-            )
-
-        verdicts = await asyncio.gather(*(named(match) for match in series))
-        return {
-            match.tmdb_id for match, same in zip(series, verdicts, strict=True) if same
-        }
+            if wanted in (details.ua.strip().casefold(), details.en.strip().casefold()):
+                found.add(match.tmdb_id)
+        return found
 
     async def _seasons(self, match: TitleMatch) -> list[_Entry]:
         """Сезони: що вже виходять — від найновішого, за ними ті, що ще не вийшли; нема даних — серіал цілком."""
