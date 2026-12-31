@@ -310,6 +310,23 @@ test.describe("клавіатура й назви", () => {
     await expect(page.getByRole("dialog")).toHaveCount(0);
   });
 
+  test("щойно вікно з'явилося, фокус уже всередині нього", async ({ page }) => {
+    // Знімок у ту мить, коли вікно потрапило в DOM: перший Tab не чекатиме фокуса.
+    await page.addInitScript(() => {
+      const appeared = new MutationObserver(() => {
+        const dialog = document.querySelector('[role="dialog"]');
+        if (dialog === null) return;
+        appeared.disconnect();
+        Object.assign(window, { focusInside: dialog.contains(document.activeElement) });
+      });
+      appeared.observe(document, { childList: true, subtree: true });
+    });
+    await openWaitlist(page, [entry()]);
+    await page.getByRole("list", { name: "Постери" }).getByRole("button", { name: "Початок" }).click();
+    await page.waitForFunction(() => "focusInside" in window);
+    expect(await page.evaluate(() => (window as Window & { focusInside?: boolean }).focusInside)).toBe(true);
+  });
+
   test("конструктор: кожна дія досяжна Tab, фокус видно", async ({ page }) => {
     await openBuilder(page, [entry({ kind: "tv", season: 2, title: "Початок" })]);
     const seen: string[] = [];
