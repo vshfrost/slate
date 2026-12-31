@@ -386,14 +386,18 @@ def tvmaze_knows_show(tvmaze: FakeTvmaze, show_id: int, imdb: str) -> None:
     tvmaze.shows.append(Show(id=show_id, imdb=imdb))
 
 
-@given(parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} з прем'єрою {day}"))
+@given(
+    parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} з прем'єрою {day}")
+)
 def tvmaze_premiere(tvmaze: FakeTvmaze, show_id: int, season: int, day: str) -> None:
     show = next(s for s in tvmaze.shows if s.id == show_id)
     show.seasons[season] = 10
     show.premieres[season] = day
 
 
-@given(parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} без дати прем'єри"))
+@given(
+    parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} без дати прем'єри")
+)
 def tvmaze_no_premiere(tvmaze: FakeTvmaze, show_id: int, season: int) -> None:
     show = next(s for s in tvmaze.shows if s.id == show_id)
     show.seasons[season] = None
@@ -408,11 +412,6 @@ def jellyfin_series_without_ids(jellyfin: FakeJellyfinSearch, tmdb: int) -> None
 @when(parsers.parse("розкривають серіал {tmdb:d} за справжнім каталогом"))
 def expand_series(client: TestClient, world: World, tmdb: int) -> None:
     world.response = client.get("/board/catalog/seasons", params={"tmdb_id": tmdb})
-
-
-@then(parsers.parse("відповідь {status:d}"))
-def status_is(world: World, status: int) -> None:
-    assert world.response.status_code == status, world.response.text
 
 
 @then(parsers.parse("сезони по порядку: {entries}"))

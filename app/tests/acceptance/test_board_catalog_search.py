@@ -15,11 +15,11 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
 from application.ports.media import SeasonFacts, TitleMatch, WorkDetails
+from application.ports.viewing import View
 from application.ports.waitlist import WaitEntry
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
 from bootstrap.settings import Settings
-from application.ports.viewing import View
 from domain.identity.ids import UserId
 from domain.search.releases import other_language
 from domain.works.work import Work
@@ -322,13 +322,17 @@ def in_neither(world: World, tmdb_id: int) -> None:
 
 # --- Сезони окремими тайтлами ---
 
-_SEASON_ITEM = re.compile(r"(?P<number>\d+) (?:з (?P<date>\d{4}-\d{2}-\d{2}|дати сьогодні)|(?P<none>без дати))")
+_SEASON_ITEM = re.compile(
+    r"(?P<number>\d+) (?:з (?P<date>\d{4}-\d{2}-\d{2}|дати сьогодні)|(?P<none>без дати))"
+)
 _ENTRY = re.compile(
     r'"(?P<name>[^"]+)" (?:сезон (?P<season>\d+) \((?P<year>\d{4}|без року)\)|(?P<kind>серіал|фільм))'
 )
 
 
-@given(parsers.parse('назви серіалу {tmdb_id:d}: українською "{ua}", англійською "{en}"'))
+@given(
+    parsers.parse('назви серіалу {tmdb_id:d}: українською "{ua}", англійською "{en}"')
+)
 def series_names(world: World, tmdb_id: int, ua: str, en: str) -> None:
     world.catalog.works[tmdb_id] = WorkDetails(ua=ua, en=en)
 
@@ -383,9 +387,7 @@ def catalog_gives_series_and_movies(
         'на стіні серіал "{title}" з id TMDB {tmdb_id:d} і додаванням "{added}"'
     )
 )
-def series_with_view(
-    world: World, title: str, tmdb_id: int, added: str
-) -> None:
+def series_with_view(world: World, title: str, tmdb_id: int, added: str) -> None:
     work_id = world.next_id()
 
     async def add() -> None:
@@ -439,7 +441,9 @@ def waiting_season(world: World, title: str, tmdb_id: int, season: int) -> None:
 
 @when(parsers.parse("розкривають серіал {tmdb_id:d}"))
 def expand(world: World, tmdb_id: int) -> None:
-    world.response = world.client.get("/board/catalog/seasons", params={"tmdb_id": tmdb_id})
+    world.response = world.client.get(
+        "/board/catalog/seasons", params={"tmdb_id": tmdb_id}
+    )
 
 
 def _shown(item: dict[str, Any]) -> str:
