@@ -47,6 +47,7 @@ scenarios(
     "features/board_search_title.feature",
     "features/board_search_title_first.feature",
     "features/board_search_title_reuse.feature",
+    "features/board_search_title_series.feature",
     "features/board_search_title_text.feature",
 )
 
