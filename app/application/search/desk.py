@@ -77,12 +77,12 @@ class SearchDesk:
         """Записує пошук і ставить задачу: трекерів питає воркер, а не людина, що друкує.
 
         Вибраний тайтл перевіряється тут: нема такого чи каталог мовчить — помилка, пошук не стартує.
+        Знайдений тайтл одразу лежить у записі: сторінка пошуку показує його до відповіді трекерів.
         """
         query = " ".join(text.split())[:MAX_QUERY]
         if not query:
             raise InvalidValue("query", NO_QUERY)
-        if selection is not None:
-            await self.titles.match(selection)
+        match = None if selection is None else await self.titles.match(selection)
         search_id = self.ids.new()
         record = SearchRecord(
             id=search_id,
@@ -93,6 +93,11 @@ class SearchDesk:
             user_id=user_id,
             channel=Channel.BOARD,
             pending=True,
+            match=match,
+            title="" if match is None else match.title,
+            year=None if match is None else match.year,
+            chosen=match is not None,
+            season=None if selection is None else selection.season,
         )
         async with self.uow() as tx:
             await tx.searches.save(record)
