@@ -23,7 +23,7 @@ export function Head({ view, labelId, busy, onSeason }: { view: SearchView; labe
         {view.chosen && view.kind === "tv" && (
           <div role="group" aria-label="Сезон" className="flex items-center gap-2">
             {season === null ? (
-              <span className="text-muted">Сезон визначається</span>
+              <span className="text-muted">Усі сезони</span>
             ) : (
               <>
                 <Button aria-label="Попередній сезон" disabled={busy || season <= 1} onClick={() => { onSeason(season - 1); }}><Icon name="arrow-left" size={18} /></Button>

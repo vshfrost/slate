@@ -67,8 +67,17 @@ export const catalogTitle = (tmdb_id: number, kind: Kind, title: string, year: n
   poster: null,
   in_collection: false,
   in_waitlist: false,
+  season: null,
+  upcoming: false,
+  expandable: false,
   ...patch,
 });
+
+export const SEASONS = "/board/catalog/seasons";
+
+// Сезон серіалу окремим тайтлом: назва серіалу, номер і рік виходу сезону (null — дати нема).
+export const seasonTitle = (tmdb_id: number, title: string, season: number, year: number | null, patch: Partial<CatalogTitle> = {}): CatalogTitle =>
+  catalogTitle(tmdb_id, "tv", title, year, { season, upcoming: year === null, ...patch });
 
 // Каталог тайтлів: список (той самий на кожен запит) чи свій відповідач.
 export async function mockCatalog(page: Page, reply: CatalogTitle[] | Responder): Promise<void> {

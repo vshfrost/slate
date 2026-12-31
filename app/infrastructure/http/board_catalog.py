@@ -13,6 +13,12 @@ def install_board_catalog(app: FastAPI, *, search: SearchCatalog) -> None:
 
     @router.get("")
     async def find(query: Annotated[str, Query()] = "") -> dict[str, Any]:
-        return {"items": [asdict(title) for title in await search(query)]}
+        return {
+            "items": [asdict(title) for title in await search(query, by_season=True)]
+        }
+
+    @router.get("/seasons")
+    async def seasons(tmdb_id: Annotated[int, Query()]) -> dict[str, Any]:
+        return {"items": [asdict(title) for title in await search.seasons_of(tmdb_id)]}
 
     app.include_router(router)

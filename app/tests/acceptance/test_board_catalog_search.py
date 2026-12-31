@@ -4,6 +4,7 @@ import re
 import socket
 from collections.abc import Iterator
 from dataclasses import dataclass, field
+from datetime import date
 from pathlib import Path
 from typing import Any, Literal
 from uuid import UUID
@@ -13,7 +14,8 @@ from pydantic import AnyHttpUrl, SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
-from application.ports.media import TitleMatch
+from application.ports.media import SeasonFacts, TitleMatch, WorkDetails
+from application.ports.viewing import View
 from application.ports.waitlist import WaitEntry
 from bootstrap.api import container_of, create_app
 from bootstrap.container import Container
@@ -27,7 +29,10 @@ from tests.support.posters import FakePosters
 from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer
 
-scenarios("features/board_catalog_search.feature")
+scenarios(
+    "features/board_catalog_search.feature",
+    "features/board_catalog_seasons.feature",
+)
 
 _USER = UserId(UUID(int=1))
 _ITEM = re.compile(
@@ -313,3 +318,211 @@ def in_waitlist(world: World, tmdb_id: int) -> None:
 @then(parsers.parse("тайтл {tmdb_id:d} не в колекції і не в листі очікування"))
 def in_neither(world: World, tmdb_id: int) -> None:
     assert _marks(world, tmdb_id) == (False, False)
+
+
+# --- Сезони окремими тайтлами ---
+
+_SEASON_ITEM = re.compile(
+    r"(?P<number>\d+) (?:з (?P<date>\d{4}-\d{2}-\d{2}|дати сьогодні)|(?P<none>без дати))"
+)
+_ENTRY = re.compile(
+    r'"(?P<name>[^"]+)" (?:сезон (?P<season>\d+) \((?P<year>\d{4}|без року)\)|(?P<kind>серіал|фільм))'
+)
+
+
+@given(
+    parsers.parse('назви серіалу {tmdb_id:d}: українською "{ua}", англійською "{en}"')
+)
+def series_names(world: World, tmdb_id: int, ua: str, en: str) -> None:
+    world.catalog.works[tmdb_id] = WorkDetails(ua=ua, en=en)
+
+
+@given(parsers.parse("сезони серіалу {tmdb_id:d} за TVmaze: {items}"))
+def series_seasons(world: World, tmdb_id: int, items: str) -> None:
+    today = world.container.clock.now().date()
+    found = []
+    for item in _SEASON_ITEM.finditer(items):
+        if item["none"]:
+            premiere = None
+        elif item["date"] == "дати сьогодні":
+            premiere = today
+        else:
+            premiere = date.fromisoformat(item["date"])
+        found.append(SeasonFacts(number=int(item["number"]), premiere=premiere))
+    assert found, "у кроці нема жодного сезону"
+    world.catalog.season_dates[tmdb_id] = found
+
+
+@given(
+    parsers.parse(
+        'каталог знає серіал {tmdb_id:d} "{title}" {year:d} року з постером "{poster}"'
+    )
+)
+def catalog_knows_series(
+    world: World, tmdb_id: int, title: str, year: int, poster: str
+) -> None:
+    world.catalog.titles["tv", tmdb_id] = TitleMatch(
+        tmdb_id=tmdb_id, kind="tv", title=title, year=year, poster=poster
+    )
+
+
+@given(
+    parsers.parse(
+        'каталог на "{query}" віддає серіал "{name}" з id {tmdb_id:d} і {count:d} фільмів "{movie}"'
+    )
+)
+def catalog_gives_series_and_movies(
+    world: World, query: str, name: str, tmdb_id: int, count: int, movie: str
+) -> None:
+    found = [
+        TitleMatch(tmdb_id=1000 + n, kind="movie", title=f"{movie} {n}", year=2000 + n)
+        for n in range(1, count + 1)
+    ]
+    found.append(TitleMatch(tmdb_id=tmdb_id, kind="tv", title=name, year=2020))
+    world.catalog.options[query, other_language(query)] = found
+
+
+@given(
+    parsers.parse(
+        'на стіні серіал "{title}" з id TMDB {tmdb_id:d} і додаванням "{added}"'
+    )
+)
+def series_with_view(world: World, title: str, tmdb_id: int, added: str) -> None:
+    work_id = world.next_id()
+
+    async def add() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.works.add(
+                Work(id=work_id, kind="tv", title=title, year=2013, tmdb_id=tmdb_id)
+            )
+            await tx.viewing.add_view(
+                View(
+                    id=world.next_id(),
+                    user_id=_USER,
+                    title=added,
+                    quality="4K",
+                    tracker="Toloka",
+                    info_hash=f"{world.counter:040x}",
+                    watched_at=world.container.clock.now(),
+                    series=True,
+                    work_id=work_id,
+                )
+            )
+            await tx.commit()
+
+    world.call(add)
+
+
+@given(
+    parsers.parse(
+        'у листі очікування є серіал "{title}" з id TMDB {tmdb_id:d}, сезон {season:d}'
+    )
+)
+def waiting_season(world: World, title: str, tmdb_id: int, season: int) -> None:
+    async def add() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.waitlist.add(
+                WaitEntry(
+                    id=world.next_id(),
+                    kind="tv",
+                    tmdb_id=tmdb_id,
+                    ua=title,
+                    en=title,
+                    year=2013,
+                    season=season,
+                    added_at=world.container.clock.now(),
+                    user_id=_USER,
+                )
+            )
+            await tx.commit()
+
+    world.call(add)
+
+
+@when(parsers.parse("розкривають серіал {tmdb_id:d}"))
+def expand(world: World, tmdb_id: int) -> None:
+    world.response = world.client.get(
+        "/board/catalog/seasons", params={"tmdb_id": tmdb_id}
+    )
+
+
+def _shown(item: dict[str, Any]) -> str:
+    if item["kind"] == "movie":
+        return f'"{item["title"]}" фільм'
+    if item["season"] is None:
+        return f'"{item["title"]}" серіал'
+    year = "без року" if item["year"] is None else item["year"]
+    return f'"{item["title"]}" сезон {item["season"]} ({year})'
+
+
+@then(parsers.parse("по порядку: {entries}"))
+def in_order(world: World, entries: str) -> None:
+    wanted = [
+        f'"{e["name"]}" сезон {e["season"]} ({e["year"]})'
+        if e["season"]
+        else f'"{e["name"]}" {e["kind"]}'
+        for e in _ENTRY.finditer(entries)
+    ]
+    assert [_shown(item) for item in _items(world)] == wanted
+
+
+def _seasons(world: World, key: str) -> list[int]:
+    return [item["season"] for item in _items(world) if item[key]]
+
+
+def _listed(numbers: str) -> list[int]:
+    return [int(number) for number in numbers.split(",")]
+
+
+@then(parsers.parse("позначка «Ще не вийшов» лише на сезонах: {numbers}"))
+def upcoming_only(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "upcoming")) == _listed(numbers)
+
+
+@then("позначки «Ще не вийшов» нема")
+def no_upcoming(world: World) -> None:
+    assert _seasons(world, "upcoming") == []
+
+
+@then(parsers.parse("«У колекції» лише на сезонах: {numbers}"))
+def collection_only(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "in_collection")) == _listed(numbers)
+    assert not [i for i in _items(world) if i["in_waitlist"]]
+
+
+@then(parsers.parse("«В очікуванні» лише на сезонах: {numbers}"))
+def waiting_only(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "in_waitlist")) == _listed(numbers)
+    assert not [i for i in _items(world) if i["in_collection"]]
+
+
+@then(parsers.parse('сезони мають постер "{poster}"'))
+def seasons_have_poster(world: World, poster: str) -> None:
+    seasons = [item for item in _items(world) if item["season"] is not None]
+    assert seasons
+    assert {item["poster"] for item in seasons} == {poster}
+
+
+@then(parsers.parse("серіал {tmdb_id:d} можна розкрити"))
+def can_expand(world: World, tmdb_id: int) -> None:
+    assert _item(world, tmdb_id)["expandable"] is True
+
+
+@then(parsers.parse("серіал {tmdb_id:d} не можна розкрити"))
+def cannot_expand(world: World, tmdb_id: int) -> None:
+    assert _item(world, tmdb_id)["expandable"] is False
+
+
+@then("сезонів серіалів не питали")
+def seasons_not_asked(world: World) -> None:
+    assert world.catalog.seasons_asked == []
+
+
+@then(parsers.parse("фільмів у відповіді {count:d}"))
+def movies_count(world: World, count: int) -> None:
+    assert len([i for i in _items(world) if i["kind"] == "movie"]) == count
+
+
+@then(parsers.parse("тайтл {tmdb_id:d} у колекції і в листі очікування"))
+def in_both(world: World, tmdb_id: int) -> None:
+    assert _marks(world, tmdb_id) == (True, True)

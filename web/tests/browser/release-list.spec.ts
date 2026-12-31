@@ -71,9 +71,9 @@ test.describe("сезон серіалу", () => {
     await expect(seasonGroup(page).getByRole("button", { name: "Попередній сезон" })).toBeDisabled();
   });
 
-  test("воркер ще не визначив сезон — сказано, змінити його не можна", async ({ page }) => {
+  test("серіал без вибраного сезону — «Усі сезони», змінити сезон не можна", async ({ page }) => {
     await openSearch(page, series({ season: null, status: "searching", groups: [] }));
-    await expect(seasonGroup(page).getByText("Сезон визначається", { exact: true })).toBeVisible();
+    await expect(seasonGroup(page).getByText("Усі сезони", { exact: true })).toBeVisible();
     await expect(seasonGroup(page).getByRole("button")).toHaveCount(0);
   });
 

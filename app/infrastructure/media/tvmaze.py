@@ -2,10 +2,11 @@
 
 import asyncio
 from dataclasses import dataclass
+from datetime import date
 from typing import Any
 from urllib.parse import urlencode
 
-from application.ports.media import CatalogUnavailable
+from application.ports.media import CatalogUnavailable, SeasonFacts
 from infrastructure.media.http import RequestFailed, get_json
 
 NOT_FOUND = 404
@@ -59,6 +60,16 @@ class TvmazeShows:
                 found[number] = count if isinstance(count, int) and count > 0 else None
         return found
 
+    async def season_dates(self, show_id: int) -> list[SeasonFacts]:
+        """Сезони з датою виходу (`premiereDate`; `None` — дати нема чи вона хибна), за номером. Спецвипуски не рахуються."""
+        answer = await self._get(f"/shows/{show_id}/seasons")
+        found: list[SeasonFacts] = []
+        for item in answer if isinstance(answer, list) else []:
+            number, day = item.get("number"), item.get("premiereDate")
+            if isinstance(number, int) and number > 0:
+                found.append(SeasonFacts(number=number, premiere=_day(day)))
+        return sorted(found, key=lambda season: season.number)
+
     async def romaji_names(self, show_id: int) -> list[str]:
         """Назви серіалу з країною `JP` (`akas`): японська назва латинкою; решту країн не беремо."""
         answer = await self._get(f"/shows/{show_id}/akas")
@@ -87,3 +98,12 @@ class TvmazeShows:
             if error.status == NOT_FOUND:
                 return None
             raise CatalogUnavailable(str(error)) from None
+
+
+def _day(value: Any) -> date | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        return date.fromisoformat(value)
+    except ValueError:
+        return None

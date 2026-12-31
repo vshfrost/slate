@@ -4,7 +4,7 @@ import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
 import { CloseKey } from "../ui/CloseKey";
 import { Window } from "../ui/Window";
-import { ApiError, findTitles } from "./api";
+import { ApiError, findSeasons, findTitles } from "./api";
 import { Flow } from "./Flow";
 import { optionId, Titles } from "./Titles";
 import type { CatalogTitle } from "./types";
@@ -16,6 +16,9 @@ const CATALOG_DOWN = "Не вдалося запитати каталог. Пе�
 
 // Відповідь каталогу на конкретний текст: відповідь на старіший текст її не підмінює.
 type Lookup = { text: string } & ({ kind: "found"; titles: CatalogTitle[] } | { kind: "none" } | { kind: "error"; message: string });
+
+// Серіал, чиї сезони розкривають: ще вантажаться, готові чи не завантажились. `from` — який тайтл був виділений до розкриття.
+type Seasons = { from: number; series: CatalogTitle } & ({ kind: "loading" } | { kind: "ready"; titles: CatalogTitle[] } | { kind: "error"; message: string });
 
 // Підказка клавіш у полі: ⌘ K на Mac, Ctrl K на решті.
 const KEYS = /Mac|iPhone|iPad/.test(navigator.userAgent) ? ["⌘", "K"] : ["Ctrl", "K"];
@@ -32,6 +35,8 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
   const [lookup, setLookup] = useState<Lookup | null>(null);
   const [active, setActive] = useState(0);
   const [again, setAgain] = useState(0);
+  const [seasons, setSeasons] = useState<Seasons | null>(null);
+  const expanding = useRef<AbortController | null>(null);
 
   const waitingEnter = useRef(false); // Enter натиснули, поки каталог ще не відповів: вирішить відповідь
   const decide = useRef<(found: CatalogTitle[]) => void>(() => undefined);
@@ -62,15 +67,47 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
     return () => {
       clearTimeout(timer);
       controller.abort();
+      expanding.current?.abort();
+      setSeasons(null); // інший текст — інший список: розкритий серіал із нього не лишається
       waitingEnter.current = false;
     };
   }, [text, again]);
 
   const current = lookup !== null && lookup.text === text ? lookup : null; // відповідь на цей самий текст
-  const titles = current?.kind === "found" ? current.titles : [];
+  const found = current?.kind === "found" ? current.titles : [];
+  const titles = seasons?.kind === "ready" ? seasons.titles : found;
   const textual = current !== null && current.kind !== "found"; // тайтла в каталозі нема: лишається пошук за текстом
 
-  const pick = (title: CatalogTitle) => { start(title.title, { tmdb_id: title.tmdb_id, kind: title.kind }); };
+  // Нерозкритий серіал спершу показує сезони, пошук не стартує; сезон, фільм чи серіал без сезонів запускають його одразу.
+  const expand = (series: CatalogTitle) => {
+    expanding.current?.abort();
+    const controller = new AbortController();
+    expanding.current = controller;
+    setSeasons({ from: active, series, kind: "loading" });
+    findSeasons(series.tmdb_id, controller.signal).then(
+      (items) => {
+        if (controller.signal.aborted) return;
+        setActive(0);
+        setSeasons({ from: active, series, kind: "ready", titles: items });
+      },
+      (failure: unknown) => {
+        if (controller.signal.aborted) return;
+        setSeasons({ from: active, series, kind: "error", message: failure instanceof ApiError ? failure.message : CATALOG_DOWN });
+      },
+    );
+  };
+
+  const back = () => {
+    if (seasons === null) return;
+    setActive(seasons.from);
+    setSeasons(null);
+  };
+
+  const pick = (title: CatalogTitle) => {
+    if (seasons?.kind === "loading") return;
+    if (title.expandable) expand(title);
+    else start(title.title, { tmdb_id: title.tmdb_id, kind: title.kind, ...(title.season === null ? {} : { season: title.season }) });
+  };
 
   useEffect(() => {
     // Перший тайтл, а без тайтлів — пошук за текстом.
@@ -126,7 +163,14 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
               <p role="status" className="finder-note">Шукаємо в каталозі…</p>
             </>
           )}
-          {titles.length > 0 && <Titles id={listId} titles={titles} active={active} onPick={pick} />}
+          {seasons !== null && seasons.kind !== "loading" && (
+            <div className="finder-actions">
+              <Button onClick={back}>Назад до списку</Button>
+            </div>
+          )}
+          {seasons?.kind === "loading" && <p role="status" className="finder-note">Завантажую сезони…</p>}
+          {seasons?.kind === "error" && <p role="alert" className="finder-note text-danger">{seasons.message}</p>}
+          {titles.length > 0 && <Titles id={listId} titles={titles} active={active} heading={seasons?.kind === "ready" ? "Обери сезон" : undefined} onPick={pick} />}
           {current?.kind === "none" && <p role="status" className="finder-note">Збігів у каталозі немає</p>}
           {current?.kind === "error" && <p role="alert" className="finder-note text-danger">{current.message}</p>}
           {textual && (
