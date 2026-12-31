@@ -168,7 +168,8 @@ test("вибраний у списку тайтлів серіал лягає в
   await movie(marker);
   await series(marker);
   const list = await askFor(USER_ID, marker);
-  const pick = labels(list).find((label) => label.endsWith("2019, серіал"))!;
+  // Назва збіглась із серіалом дослівно: його сезони йдуть окремими рядками, а сезон 2 одразу запускає пошук.
+  const pick = labels(list).find((label) => label.includes("Сезон 2"))!;
   await telegram.press(USER_ID, list, pick);
   const nothing = await shown(/^send/, "Нічого не знайдено", (call) => text(call).includes(marker));
   await telegram.press(USER_ID, nothing, "⏳ Чекати");

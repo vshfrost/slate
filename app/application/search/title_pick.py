@@ -1,7 +1,8 @@
 """Вибір тайтла в чаті: каталог показує тайтли (в Telegram таблицею назв-посилань), трекерів питають лише після натискання.
 
-Дані кнопки несуть усе потрібне (хто питав, коли, що шукали, який тайтл), тож окремого запису списку нема:
-список живе, доки живе повідомлення, і застаріває за добу, як і пошук.
+Дані кнопки несуть усе потрібне (хто питав, коли, що шукали, який тайтл і сезон), тож окремого запису списку нема:
+список живе, доки живе повідомлення, і застаріває за добу, як і пошук. Розкриті сезони — нове повідомлення з тими самими
+`pick`, `user`, `at` і `q`: ні термін, ні «один список — один пошук» вони не міняють.
 """
 
 from collections.abc import Mapping
@@ -27,7 +28,9 @@ from domain.identity.ids import UserId
 from domain.search.errors import CatalogDown
 from domain.shared.errors import InvalidValue
 
-LIMIT = 5  # тайтлів у списку
+LIMIT = 5  # тайтлів у списку; рядки сезонів у цю межу не входять
+SEASONS_LIMIT = 5  # сезонів одного серіалу, видимих спершу
+MORE_SEASONS = "Ще сезони"
 BUTTON_LIMIT = 64  # знаків у назві кнопки для каналів без таблиці; повна назва стоїть у тексті списку
 CELL_MARK = "🎞"  # однакове для фільму й серіалу
 TEXT_SEARCH = "Шукати за текстом"
@@ -36,7 +39,10 @@ _KINDS = {"movie": "фільм", "tv": "серіал"}
 
 
 def label(title: FoundTitle, *, fit: int | None = None, mark: str = "") -> str:
-    """«Дюна, 2021, фільм» і позначки «у колекції», «в очікуванні»; `fit` — найбільша довжина, довга назва скорочується."""
+    """«Дюна, 2021, фільм» чи «Рік та Морті · Сезон 9, 2026, серіал» і позначки «у колекції», «в очікуванні».
+
+    `fit` — найбільша довжина: довга назва скорочується, а номер сезону, рік і тип лишаються.
+    """
     year = f", {title.year}" if title.year is not None else ""
     marks = [
         mark
@@ -46,7 +52,13 @@ def label(title: FoundTitle, *, fit: int | None = None, mark: str = "") -> str:
         )
         if on
     ]
-    tail = f"{year}, {_KINDS[title.kind]}" + (f" · {', '.join(marks)}" if marks else "")
+    if title.season is None:
+        head = ""
+        facts = f"{year}, {_KINDS[title.kind]}"
+    else:
+        head = f" · Сезон {title.season}"
+        facts = ", ще не вийшов" if title.upcoming else f"{year}, {_KINDS[title.kind]}"
+    tail = f"{head}{facts}" + (f" · {', '.join(marks)}" if marks else "")
     name = title.title
     if fit is not None and len(name) + len(tail) > fit:
         name = name[: max(fit - len(tail) - 1, 1)].rstrip() + "…"
@@ -62,6 +74,20 @@ class _Pick:
     at: int
     query: str
     selection: Selection | None  # `None` — шукати за текстом
+    more: bool = False  # «Ще сезони»: показати всі сезони серіалу
+    whole: bool = False  # серіал без сезонів: каталог їх не дав, шукати одразу за всіма
+
+
+def _selection(data: Mapping[str, object]) -> Selection | None:
+    tmdb_id, kind, season = data.get("id"), data.get("kind"), data.get("season")
+    if type(tmdb_id) is not int or kind not in ("movie", "tv"):
+        return None
+    if season is not None and type(season) is not int:
+        return None
+    try:
+        return Selection(tmdb_id, kind, season)
+    except InvalidValue:
+        return None
 
 
 def _parse(data: Mapping[str, object]) -> _Pick | None:
@@ -72,14 +98,11 @@ def _parse(data: Mapping[str, object]) -> _Pick | None:
         return None
     if data.get("text") == 1:
         return _Pick(pick, user, at, query, None)
-    tmdb_id, kind = data.get("id"), data.get("kind")
-    if type(tmdb_id) is not int or kind not in ("movie", "tv"):
+    selection = _selection(data)
+    more = data.get("more") == 1
+    if selection is None or (more and (selection.kind != "tv" or selection.season)):
         return None
-    try:
-        selection = Selection(tmdb_id, kind, None)
-    except InvalidValue:
-        return None
-    return _Pick(pick, user, at, query, selection)
+    return _Pick(pick, user, at, query, selection, more, data.get("whole") == 1)
 
 
 def _text_button(base: Mapping[str, str | int]) -> Button:
@@ -106,7 +129,7 @@ class TitlePick:
             "q": text,
         }
         try:
-            found = (await self.catalog(text))[:LIMIT]
+            found = await self.catalog(text, by_season=True)
         except CatalogDown:
             await self.messenger.send(_without_catalog(text, base, user_id))
             return
@@ -115,7 +138,7 @@ class TitlePick:
         if not found:
             await self.messenger.send(_no_titles(text, base, user_id))
             return
-        await self.messenger.send(_list(text, base, found, user_id))
+        await self.messenger.send(_list(text, base, _groups(found)[:LIMIT], user_id))
 
     async def choose(
         self,
@@ -131,9 +154,34 @@ class TitlePick:
             await self.messenger.send(_not_yours())
         elif self.clock.now().timestamp() - parsed.at >= LIST_TTL.total_seconds():
             await self.messenger.send(_expired())
+        elif parsed.selection is not None and (parsed.more or _unopened(parsed)):
+            await self._seasons(parsed, parsed.selection, _base(data), user_id, channel)
         else:
             await self._start(parsed, user_id, channel)
         return True
+
+    async def _seasons(
+        self,
+        parsed: _Pick,
+        selection: Selection,
+        base: Mapping[str, str | int],
+        user_id: UserId,
+        channel: Channel | None,
+    ) -> None:
+        """Показує сезони серіалу; пошук не стартує, а коли сезонів каталог не дав — шукає за всіма."""
+        try:
+            seasons = await self.catalog.seasons_of(selection.tmdb_id)
+        except CatalogDown:
+            await self.messenger.send(_catalog_down())
+            return
+        except InvalidValue:
+            await self.messenger.send(_title_gone())
+            return
+        if not any(title.season is not None for title in seasons):
+            await self._start(parsed, user_id, channel)
+            return
+        shown = seasons if parsed.more else seasons[:SEASONS_LIMIT]
+        await self.messenger.send(_season_list(base, shown, seasons, user_id))
 
     async def _start(
         self, parsed: _Pick, user_id: UserId, channel: Channel | None
@@ -153,45 +201,127 @@ class TitlePick:
             await self.messenger.send(_title_gone())
 
 
-def _list(
-    query: str, base: Mapping[str, str | int], found: list[FoundTitle], user_id: UserId
-) -> OutgoingMessage:
-    lines = "\n".join(f"{n}. {label(title)}" for n, title in enumerate(found, 1))
-    rows = tuple(
-        (
-            Button(
-                label(title, fit=BUTTON_LIMIT),
-                Action.TITLE,
-                {**base, "id": title.tmdb_id, "kind": title.kind},
-            ),
-        )
-        for title in found
+def _unopened(parsed: _Pick) -> bool:
+    """Серіал без сезону, якого не позначено «шукати за всіма»: його сезони ще не показували (чи кнопка зі старого списку)."""
+    selection = parsed.selection
+    return (
+        selection is not None
+        and selection.kind == "tv"
+        and selection.season is None
+        and not parsed.whole
     )
-    cells = tuple(
+
+
+def _base(data: Mapping[str, object]) -> dict[str, str | int]:
+    """Дані списку, що лишаються в кнопках розкритих сезонів: так той самий список, термін і ключ пошуку."""
+    return {
+        "pick": str(data["pick"]),
+        "user": str(data["user"]),
+        "at": int(data["at"]),  # type: ignore[call-overload]
+        "q": str(data["q"]),
+    }
+
+
+def _groups(found: list[FoundTitle]) -> list[list[FoundTitle]]:
+    """Тайтли за твором: сезони серіалу йдуть поспіль і лишаються однією групою."""
+    groups: dict[tuple[str, int], list[FoundTitle]] = {}
+    for title in found:
+        groups.setdefault((title.kind, title.tmdb_id), []).append(title)
+    return list(groups.values())
+
+
+def _data(base: Mapping[str, str | int], title: FoundTitle) -> dict[str, str | int]:
+    data: dict[str, str | int] = {**base, "id": title.tmdb_id, "kind": title.kind}
+    if title.season is not None:
+        data["season"] = title.season
+    elif title.kind == "tv" and not title.expandable:
+        data["whole"] = 1  # сезонів нема: натискання шукає за всіма
+    return data
+
+
+def _more_buttons(
+    base: Mapping[str, str | int], groups: list[list[FoundTitle]]
+) -> tuple[Button, ...]:
+    """«Ще сезони» для кожного серіалу, чиї сезони не вмістились."""
+    long = [group for group in groups if len(group) > SEASONS_LIMIT]
+    return tuple(
         Button(
-            label(title, mark=CELL_MARK),
+            MORE_SEASONS
+            if len(long) == 1
+            else f"{MORE_SEASONS} · {group[0].title}"[:BUTTON_LIMIT],
             Action.TITLE,
-            {**base, "id": title.tmdb_id, "kind": title.kind},
-            link=True,
+            {**base, "id": group[0].tmdb_id, "kind": group[0].kind, "more": 1},
         )
-        for title in found
+        for group in long
     )
-    shown = replies.short(query)
+
+
+@dataclass(frozen=True, slots=True)
+class _Page:
+    """Що показує список: вступ, підказка, видимі тайтли й кнопки «Ще сезони»."""
+
+    intro: str
+    hint: str
+    shown: list[FoundTitle]
+    more: tuple[Button, ...]
+
+
+def _message(
+    page: _Page, base: Mapping[str, str | int], user_id: UserId
+) -> OutgoingMessage:
+    shown = page.shown
+    lines = "\n".join(f"{n}. {label(t)}" for n, t in enumerate(shown, 1))
+    rows = tuple(
+        (Button(label(t, fit=BUTTON_LIMIT), Action.TITLE, _data(base, t)),)
+        for t in shown
+    ) + tuple((button,) for button in page.more)
+    cells = tuple(
+        Button(label(t, mark=CELL_MARK), Action.TITLE, _data(base, t), link=True)
+        for t in shown
+    )
     return OutgoingMessage(
         title="🔎 Що саме шукаємо?",
-        text=(
-            f"Знайшов у каталозі за «{shown}»:\n\n{lines}\n\n"
-            "Вибери тайтл — трекери спитаю після вибору."
-        ),
+        text=f"{page.intro}\n\n{lines}\n\n{page.hint}",
         buttons=rows,
         mention=user_id,
         local=True,
         # Telegram показує картку: таблицю з назвами-посиланнями; `text` і `buttons` беруть решта каналів.
         card=(
-            CardBlock(BlockKind.TEXT, f"Знайшов у каталозі за «{shown}»:"),
+            CardBlock(BlockKind.TEXT, page.intro),
             CardBlock(BlockKind.TABLE, buttons=cells),
+            *((CardBlock(BlockKind.BUTTONS, buttons=page.more),) if page.more else ()),
         ),
     )
+
+
+def _list(
+    query: str,
+    base: Mapping[str, str | int],
+    groups: list[list[FoundTitle]],
+    user_id: UserId,
+) -> OutgoingMessage:
+    page = _Page(
+        intro=f"Знайшов у каталозі за «{replies.short(query)}»:",
+        hint="Вибери тайтл — трекери спитаю після вибору.",
+        shown=[t for group in groups for t in group[:SEASONS_LIMIT]],
+        more=_more_buttons(base, groups),
+    )
+    return _message(page, base, user_id)
+
+
+def _season_list(
+    base: Mapping[str, str | int],
+    shown: list[FoundTitle],
+    seasons: list[FoundTitle],
+    user_id: UserId,
+) -> OutgoingMessage:
+    page = _Page(
+        intro=f"Сезони «{replies.short(seasons[0].title)}»:",
+        hint="Вибери сезон — трекери спитаю після вибору.",
+        shown=shown,
+        more=_more_buttons(base, [seasons]) if len(shown) < len(seasons) else (),
+    )
+    return _message(page, base, user_id)
 
 
 def _no_titles(
