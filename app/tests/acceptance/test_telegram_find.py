@@ -320,6 +320,32 @@ def presses_now(bot: Bot, sender: int) -> None:
     bot.run()
 
 
+# Клавіатура з написами без команди могла лишитися в чаті: її натискання приходить відповіддю на повідомлення бота.
+_OLD_KEYBOARD_MESSAGE = 900
+
+
+@when(parsers.parse("людина {sender:d} натискає стару кнопку «🔎 Знайти»"))
+def presses_old_find(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "🔎 Знайти", reply_to=_OLD_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@when(parsers.parse("людина {sender:d} натискає стару кнопку «🍿 Що є»"))
+def presses_old_now(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "🍿 Що є", reply_to=_OLD_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@when(
+    parsers.parse(
+        "людина {sender:d} надсилає текст кнопки «🍿 Що є» з пробілом замість нового рядка"
+    )
+)
+def presses_now_with_space(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "/now 🍿 Що є")
+    bot.run()
+
+
 @when(
     parsers.parse(
         "людина {sender:d} надсилає текст кнопки «🔎 Знайти» з пробілом замість нового рядка"

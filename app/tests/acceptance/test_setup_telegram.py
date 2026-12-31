@@ -284,6 +284,21 @@ def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
     }
 
 
+@then(
+    parsers.parse(
+        "підказка майстра в групі {chat:d} називає кнопки «🔎 Знайти» і «🍿 Що є» без команди"
+    )
+)
+def hint_names_buttons(session: Session, telegram: FakeTelegram, chat: int) -> None:
+    assert session.error is None, session.error
+    (sent,) = telegram.api.bodies("sendMessage")
+    assert str(sent["chat_id"]) == str(chat)
+    assert "«🔎 Знайти»" in sent["text"]
+    assert "«🍿 Що є»" in sent["text"]
+    assert "/find" not in sent["text"]
+    assert "/now" not in sent["text"]
+
+
 @then("бот нічого не надіслав у групу")
 def nothing_sent(telegram: FakeTelegram) -> None:
     assert telegram.api.bodies("sendMessage") == []
