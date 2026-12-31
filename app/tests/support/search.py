@@ -31,6 +31,10 @@ class FakeIndex:
             raise IndexUnavailable("Prowlarr не відповідає")
         return list(self.releases.get(query, []))
 
+    async def states(self) -> list[TrackerState]:
+        """Як справжній Prowlarr, що є і індексом, і переліком станів трекерів: усі трекери справні."""
+        return []
+
 
 class FakeCatalog:
     def __init__(self) -> None:

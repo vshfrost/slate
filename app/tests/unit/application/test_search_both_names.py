@@ -34,6 +34,7 @@ def _run(
     catalog = catalog or FakeCatalog()
     catalog.works[7] = NAMES
     catalog.works[8] = NAMES
+    catalog.work = NAMES  # назви, за якими відбираються роздачі
     return RunSearch(
         uow=lambda: (_ for _ in ()).throw(AssertionError("база не потрібна")),
         index=index,
@@ -92,7 +93,7 @@ def test_query_matching_no_name_is_asked_with_both_names(
 ) -> None:
     index = FakeIndex()
     _pick(portal, _run(index), "диггер")
-    assert sorted(index.queries) == ["Digger", "диггер", "Діґґер"]
+    assert sorted(index.queries) == ["Digger", "Діґґер", "диггер"]
 
 
 def test_release_named_only_in_english_is_in_the_result(portal: BlockingPortal) -> None:
@@ -176,3 +177,56 @@ def test_several_blocked_trackers_make_one_note_with_all_names(
     assert _noted(portal, trackers) == (
         "Toloka.to, RuTracker тимчасово не відповідають, їхніх роздач тут нема",
     )
+
+
+def test_equal_names_are_asked_once(portal: BlockingPortal) -> None:
+    catalog = FakeCatalog()
+    index = FakeIndex()
+    run = _run(index, catalog)
+    catalog.works[7] = WorkDetails(ua="Діґґер", en="Діґґер")
+    _pick(portal, run, "Діґґер")
+    assert index.queries == ["Діґґер"]
+
+
+def test_title_without_english_name_is_asked_once_and_does_not_fail(
+    portal: BlockingPortal,
+) -> None:
+    catalog = FakeCatalog()
+    index = FakeIndex()
+    run = _run(index, catalog)
+    catalog.works[7] = WorkDetails(ua="Діґґер", en="")
+    found = _pick(portal, run, "Діґґер")
+    assert index.queries == ["Діґґер"]
+    assert found.notes == ()
+
+
+def test_an_expired_block_has_no_note(portal: BlockingPortal) -> None:
+    trackers = FakeTrackerStatus()
+    trackers.trackers = [_state("Toloka.to", blocked_till=CLOCK.now() - WEEK)]
+    assert _noted(portal, trackers) == ()
+
+
+def test_a_tracker_disabled_in_prowlarr_has_no_note(portal: BlockingPortal) -> None:
+    trackers = FakeTrackerStatus()
+    trackers.trackers = [
+        TrackerState(name="Toloka.to", enabled=False, blocked_till=CLOCK.now() + WEEK)
+    ]
+    assert _noted(portal, trackers) == ()
+
+
+def test_a_tracker_disabled_in_slate_has_no_note(portal: BlockingPortal) -> None:
+    trackers = FakeTrackerStatus()
+    trackers.trackers = [_state("Toloka.to", blocked_till=CLOCK.now() + WEEK)]
+    assert _noted(portal, trackers, disabled_trackers=frozenset({"toloka.to"})) == ()
+
+
+def test_unknown_tracker_state_leaves_the_search_as_it_was(
+    portal: BlockingPortal,
+) -> None:
+    trackers = FakeTrackerStatus()
+    trackers.down = True
+    index = FakeIndex()
+    index.releases["Діґґер"] = [_release("Діґґер 2025 1080p WEB-DL", "http://p/1")]
+    found = _pick(portal, _run(index, trackers=trackers), "Діґґер")
+    assert found.notes == ()
+    assert len(found.rows) == 1
