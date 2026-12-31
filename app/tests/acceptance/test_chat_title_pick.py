@@ -4,7 +4,7 @@ import re
 import socket
 from collections.abc import Iterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import date, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -15,8 +15,9 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.chat.use_cases import ChatPerson
-from application.ports.media import TitleMatch, WorkDetails
+from application.ports.media import SeasonFacts, TitleMatch, WorkDetails
 from application.ports.messenger import BlockKind, Button, OutgoingMessage
+from application.ports.viewing import View
 from application.ports.waitlist import WaitEntry
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.start import SEARCH_JOB
@@ -42,6 +43,8 @@ scenarios(
     "features/chat_title_pick_failures.feature",
     "features/chat_title_pick_clicks.feature",
     "features/chat_title_table.feature",
+    "features/chat_title_seasons.feature",
+    "features/chat_title_seasons_pick.feature",
 )
 
 
@@ -698,3 +701,219 @@ def waitlist_has(world: World, tmdb_id: int) -> None:
             return [entry.tmdb_id for entry in await tx.waitlist.all()]
 
     assert world.client.portal.call(read) == [tmdb_id]  # type: ignore[union-attr]
+
+
+# --- Сезони окремими рядками ---
+
+_SEASON_ITEM = re.compile(
+    r"(?P<number>\d+) (?:з (?P<date>\d{4}-\d{2}-\d{2}|дати сьогодні)|(?P<none>без дати))"
+)
+_SEASON_IN_LABEL = re.compile(r"Сезон (\d+)")
+_MORE = "Ще сезони"
+
+
+@given(
+    parsers.parse('назви серіалу {tmdb_id:d}: українською "{ua}", англійською "{en}"')
+)
+def series_names(world: World, tmdb_id: int, ua: str, en: str) -> None:
+    world.catalog.works[tmdb_id] = WorkDetails(ua=ua, en=en)
+
+
+@given(parsers.parse("сезони серіалу {tmdb_id:d} за TVmaze: {items}"))
+def series_seasons(world: World, tmdb_id: int, items: str) -> None:
+    today = world.clock.now().date()
+    found = []
+    for item in _SEASON_ITEM.finditer(items):
+        if item["none"]:
+            premiere = None
+        elif item["date"] == "дати сьогодні":
+            premiere = today
+        else:
+            premiere = date.fromisoformat(item["date"])
+        found.append(SeasonFacts(number=int(item["number"]), premiere=premiere))
+    assert found, "у кроці нема жодного сезону"
+    world.catalog.season_dates[tmdb_id] = found
+
+
+@given(parsers.parse("серіал {tmdb_id:d} має {count:d} сезонів, що вийшли"))
+def series_aired(world: World, tmdb_id: int, count: int) -> None:
+    # Сезон n вийшов 1 січня 2013 + n року: рік у рядку — 2013 + n.
+    world.catalog.season_dates[tmdb_id] = [
+        SeasonFacts(number=n, premiere=date(2013 + n, 1, 1))
+        for n in range(1, count + 1)
+    ]
+
+
+@given(
+    parsers.parse(
+        'на стіні серіал "{title}" з id TMDB {tmdb_id:d} і додаванням "{added}"'
+    )
+)
+def series_on_wall(world: World, title: str, tmdb_id: int, added: str) -> None:
+    async def add() -> None:
+        author = await world.container.board_author.resolve()
+        async with world.container.unit_of_work() as tx:
+            await tx.works.add(
+                Work(
+                    id=UUID(int=0xC003),
+                    kind="tv",
+                    title=title,
+                    year=2013,
+                    tmdb_id=tmdb_id,
+                )
+            )
+            await tx.viewing.add_view(
+                View(
+                    id=UUID(int=0xC004),
+                    user_id=author.id,
+                    title=added,
+                    quality="4K",
+                    tracker="Toloka",
+                    info_hash=f"{0xC004:040x}",
+                    watched_at=world.clock.now(),
+                    series=True,
+                    work_id=UUID(int=0xC003),
+                )
+            )
+            await tx.commit()
+
+    world.client.portal.call(add)  # type: ignore[union-attr]
+
+
+@given(
+    parsers.parse(
+        'у листі очікування є серіал "{title}" з id TMDB {tmdb_id:d}, сезон {season:d}'
+    )
+)
+def waiting_season(world: World, title: str, tmdb_id: int, season: int) -> None:
+    async def add() -> None:
+        author = await world.container.board_author.resolve()
+        async with world.container.unit_of_work() as tx:
+            await tx.waitlist.add(
+                WaitEntry(
+                    id=UUID(int=0xC005),
+                    kind="tv",
+                    tmdb_id=tmdb_id,
+                    ua=title,
+                    en=title,
+                    year=2013,
+                    season=season,
+                    added_at=world.clock.now(),
+                    user_id=author.id,
+                )
+            )
+            await tx.commit()
+
+    world.client.portal.call(add)  # type: ignore[union-attr]
+
+
+@when("TVmaze перестає відповідати")
+def tvmaze_stops(world: World) -> None:
+    world.catalog.season_dates.clear()
+
+
+@when(parsers.parse('"{name}" тисне назву з початкового списку "{label}"'))
+def presses_first_list(world: World, talk: Talk, name: str, label: str) -> None:
+    first = next(m for m in world.channel.sent if _cells(m))
+    cell = next(c for c in _cells(first) if c.text == label)
+    _press(world, talk, name, _data(cell))
+
+
+@when(
+    parsers.parse(
+        '"{name}" тисне кнопку без сезону зі списку, надісланого до оновлення, на серіал {tmdb_id:d}'
+    )
+)
+def presses_old_series(world: World, talk: Talk, name: str, tmdb_id: int) -> None:
+    data: dict[str, object] = {
+        "action": _PICK_ACTION,
+        "pick": "0ld5er1",
+        "user": str(_last_table(world).mention),
+        "at": int(world.clock.now().timestamp()),
+        "q": "Рік та Морті",
+        "id": tmdb_id,
+        "kind": "tv",
+    }
+    _press(world, talk, name, data)
+
+
+def _under_list(world: World) -> list[str]:
+    message = _last_table(world)
+    blocks = [b for b in message.card or () if b.kind is BlockKind.BUTTONS]
+    return [b.text for block in blocks for b in block.buttons]
+
+
+@then(parsers.parse('під списком є кнопка "{label}"'))
+def under_list_has(world: World, label: str) -> None:
+    assert label in _under_list(world), _under_list(world)
+    assert label in [b.text for b in _buttons(_last_table(world))]
+
+
+@then(parsers.parse('під списком нема кнопки "{label}"'))
+def under_list_lacks(world: World, label: str) -> None:
+    assert label not in _under_list(world), _under_list(world)
+    assert label not in [b.text for b in _buttons(_last_table(world))]
+
+
+@then("серіали TVmaze не питали")
+def tvmaze_untouched(world: World) -> None:
+    assert world.catalog.seasons_asked == []
+
+
+def _season_mark(text_: str) -> tuple[int, bool, bool, bool]:
+    season = _SEASON_IN_LABEL.search(text_)
+    assert season, text_
+    return (
+        int(season[1]),
+        "ще не вийшов" in text_,
+        "у колекції" in text_,
+        "в очікуванні" in text_,
+    )
+
+
+@then(parsers.parse('сезони списку збігаються з бордою за запитом "{query}"'))
+def same_as_board(world: World, query: str) -> None:
+    response = world.client.get("/board/catalog", params={"query": query})
+    assert response.status_code == 200, response.text
+    board = [
+        (i["season"], i["upcoming"], i["in_collection"], i["in_waitlist"])
+        for i in response.json()["items"]
+    ]
+    assert board
+    bot = [_season_mark(c.text) for c in _cells(_last_table(world))]
+    assert bot == board
+
+
+def _season_job(world: World) -> dict[str, Any]:
+    jobs = _queued(world, "search")
+    assert len(jobs) == 1, jobs
+    return jobs[0]["title"]  # type: ignore[no-any-return]
+
+
+@then(parsers.parse("пошук у черзі — серіал {tmdb_id:d}, сезон {season:d}"))
+def search_for_season(world: World, tmdb_id: int, season: int) -> None:
+    assert _season_job(world) == {"tmdb_id": tmdb_id, "kind": "tv", "season": season}
+
+
+@then(parsers.parse("пошук у черзі — серіал {tmdb_id:d}, усі сезони"))
+def search_for_all(world: World, tmdb_id: int) -> None:
+    assert _season_job(world) == {"tmdb_id": tmdb_id, "kind": "tv", "season": None}
+
+
+@then(parsers.parse("у листі очікування є серіал {tmdb_id:d}, сезон {season:d}"))
+def waitlist_has_season(world: World, tmdb_id: int, season: int) -> None:
+    async def read() -> list[tuple[int, int | None]]:
+        async with world.container.unit_of_work() as tx:
+            return [(e.tmdb_id, e.season) for e in await tx.waitlist.all()]
+
+    assert world.client.portal.call(read) == [(tmdb_id, season)]  # type: ignore[union-attr]
+
+
+@then(parsers.parse('"{name}" бачить лише відмову "{fragment}"'))
+def sees_only_refusal(world: World, talk: Talk, name: str, fragment: str) -> None:
+    """Відмова без нового списку: серед нових повідомлень нема жодного з кнопками чи карткою."""
+    fresh = world.channel.sent[talk.mark :]
+    assert any(fragment in f"{m.title} {m.text}" for m in fresh), [
+        m.text for m in fresh
+    ]
+    assert not [m for m in fresh if m.buttons or m.card], [m.text for m in fresh]
