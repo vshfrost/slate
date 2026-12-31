@@ -1,7 +1,7 @@
 """Порти пошуку: індексатор роздач (Prowlarr) і каталог назв (Jellyfin)."""
 
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Literal, Protocol
 
 from domain.search.releases import FoundRelease
@@ -36,6 +36,14 @@ class WorkDetails:
     en: str = ""
     year: int | None = None
     overview: str = ""
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SeasonFacts:
+    """Сезон серіалу за TVmaze: номер і дата виходу першої серії; `None` — дати нема (сезон лише анонсовано)."""
+
+    number: int
+    premiere: date | None
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -159,4 +167,8 @@ class TitleCatalog(Protocol):
 
     async def newest_season(self, tmdb_id: int) -> int:
         """Найновіший сезон серіалу, зокрема анонсований; спецвипуски не рахуються."""
+        ...
+
+    async def season_list(self, tmdb_id: int) -> list[SeasonFacts] | None:
+        """Сезони серіалу з датами виходу, спецвипуски не рахуються; `None` — невідомо: TVmaze серіалу не знає чи не відповів."""
         ...

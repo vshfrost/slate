@@ -23,6 +23,8 @@ class Show:
     status: str | None = None  # «Running», «Ended»…
     genres: list[str] | None = None  # як віддає TVmaze, англійською
     seasons: dict[int, int | None] = field(default_factory=dict)
+    # номер сезону → `premiereDate` (рядок `РРРР-ММ-ДД`; `None` — TVmaze дати не знає)
+    premieres: dict[int, str | None] = field(default_factory=dict)
     # Інші назви: (назва, код країни або None — як `akas` TVmaze).
     akas: list[tuple[str, str | None]] = field(default_factory=list)
 
@@ -87,7 +89,12 @@ class FakeTvmaze:
             )
         return self._json(
             [
-                {"id": 1000 + n, "number": n, "episodeOrder": count}
+                {
+                    "id": 1000 + n,
+                    "number": n,
+                    "episodeOrder": count,
+                    "premiereDate": show.premieres.get(n),
+                }
                 for n, count in show.seasons.items()
             ]
         )

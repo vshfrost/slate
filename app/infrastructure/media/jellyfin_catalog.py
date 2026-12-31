@@ -12,6 +12,7 @@ from application.ports.media import (
     CardDetails,
     CatalogUnavailable,
     MovieRuntimes,
+    SeasonFacts,
     TitleMatch,
     WorkDetails,
 )
@@ -233,6 +234,9 @@ class JellyfinCatalog:
         Raises: CatalogUnavailable: TVmaze не відповів, а вгадувати сезон не можна.
         """
         return max(await self._seasons(tmdb_id), default=1)
+
+    async def season_list(self, tmdb_id: int) -> list[SeasonFacts] | None:
+        raise NotImplementedError
 
     async def _show(self, tmdb_id: int) -> TvmazeShow | None:
         if tmdb_id not in self._ids:

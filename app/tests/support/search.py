@@ -6,6 +6,7 @@ from application.ports.media import (
     CardDetails,
     CatalogUnavailable,
     IndexUnavailable,
+    SeasonFacts,
     TitleCatalog,
     TitleMatch,
     TrackerState,
@@ -63,6 +64,9 @@ class FakeCatalog:
         )
         self.season = 1  # найновіший сезон серіалу
         self.seasons: set[int] = set()  # сезони серіалу; порожньо — невідомо
+        # id TMDB → сезони з датами виходу для `seasons`; нема — TVmaze серіалу не знає.
+        self.season_dates: dict[int, list[SeasonFacts]] = {}
+        self.seasons_asked: list[int] = []  # запити `seasons`
         self.down = False
         # Справжній каталог (адаптер проти фейкового сервісу) на місці фейка; доти все задає тест.
         self.real: TitleCatalog | None = None
@@ -152,6 +156,13 @@ class FakeCatalog:
         if self.down:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.season
+
+    async def season_list(self, tmdb_id: int) -> list[SeasonFacts] | None:
+        self.seasons_asked.append(tmdb_id)
+        if self.real is not None:
+            return await self.real.season_list(tmdb_id)
+        found = self.season_dates.get(tmdb_id)
+        return None if found is None else list(found)
 
     async def facts(self, match: TitleMatch) -> Work:
         if self.real is not None:

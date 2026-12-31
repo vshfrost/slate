@@ -1,5 +1,6 @@
 """Кроки для features/board_title_details*.feature: картка тайтла з каталогом на справжньому адаптері й фейкових сервісах."""
 
+import re
 import socket
 import urllib.request
 from dataclasses import dataclass
@@ -35,6 +36,7 @@ from tests.support.wikidata import FakeWikidata
 scenarios(
     "features/board_title_details.feature",
     "features/board_title_details_missing.feature",
+    "features/board_catalog_seasons_tvmaze.feature",
 )
 
 
@@ -377,3 +379,61 @@ def not_asked_again(
     world: World, jellyfin: FakeJellyfinSearch, wikidata: FakeWikidata
 ) -> None:
     assert (len(jellyfin.asked), len(wikidata.genre_asked)) == world.after_first
+
+
+@given(parsers.parse('TVmaze знає серіал {show_id:d} з IMDb "{imdb}"'))
+def tvmaze_knows_show(tvmaze: FakeTvmaze, show_id: int, imdb: str) -> None:
+    tvmaze.shows.append(Show(id=show_id, imdb=imdb))
+
+
+@given(parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} з прем'єрою {day}"))
+def tvmaze_premiere(tvmaze: FakeTvmaze, show_id: int, season: int, day: str) -> None:
+    show = next(s for s in tvmaze.shows if s.id == show_id)
+    show.seasons[season] = 10
+    show.premieres[season] = day
+
+
+@given(parsers.parse("у TVmaze серіал {show_id:d} має сезон {season:d} без дати прем'єри"))
+def tvmaze_no_premiere(tvmaze: FakeTvmaze, show_id: int, season: int) -> None:
+    show = next(s for s in tvmaze.shows if s.id == show_id)
+    show.seasons[season] = None
+    show.premieres[season] = None
+
+
+@given(parsers.parse("у Jellyfin серіал {tmdb:d} без id IMDb і TVDB"))
+def jellyfin_series_without_ids(jellyfin: FakeJellyfinSearch, tmdb: int) -> None:
+    next(w for w in jellyfin.works if w.tmdb_id == tmdb).ids = {}
+
+
+@when(parsers.parse("розкривають серіал {tmdb:d} за справжнім каталогом"))
+def expand_series(client: TestClient, world: World, tmdb: int) -> None:
+    world.response = client.get("/board/catalog/seasons", params={"tmdb_id": tmdb})
+
+
+@then(parsers.parse("відповідь {status:d}"))
+def status_is(world: World, status: int) -> None:
+    assert world.response.status_code == status, world.response.text
+
+
+@then(parsers.parse("сезони по порядку: {entries}"))
+def seasons_in_order(world: World, entries: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    shown = [
+        f"{item['season']} ({'без року' if item['year'] is None else item['year']})"
+        for item in world.response.json()["items"]
+    ]
+    assert shown == re.findall(r"\d+ \((?:\d{4}|без року)\)", entries)
+
+
+@then(parsers.parse("позначка «Ще не вийшов» лише на сезонах: {numbers}"))
+def upcoming_only(world: World, numbers: str) -> None:
+    upcoming = [i["season"] for i in world.response.json()["items"] if i["upcoming"]]
+    assert sorted(upcoming) == [int(n) for n in numbers.split(",")]
+
+
+@then("серіал без сезону один у відповіді")
+def single_series(world: World) -> None:
+    items = world.response.json()["items"]
+    assert [(i["tmdb_id"], i["kind"], i["season"], i["expandable"]) for i in items] == [
+        (44, "tv", None, False)
+    ]

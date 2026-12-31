@@ -31,6 +31,9 @@ class FoundTitle:
     poster: str | None
     in_collection: bool
     in_waitlist: bool
+    season: int | None = None  # сезон серіалу окремим тайтлом; `None` — фільм чи серіал цілком
+    upcoming: bool = False  # сезон ще не вийшов (дати нема чи вона попереду)
+    expandable: bool = False  # серіал, сезони якого ще не питали: вибір покаже їх
 
 
 def rank_titles(
@@ -53,7 +56,9 @@ class SearchCatalog:
     catalog: TitleCatalog
     clock: Clock
 
-    async def __call__(self, query: str) -> list[FoundTitle]:
+    async def __call__(
+        self, query: str, *, by_season: bool = False
+    ) -> list[FoundTitle]:
         """Тайтли за назвою (з роком чи без).
 
         Raises: InvalidValue: порожній запит, до каталогу не питали.
@@ -87,3 +92,10 @@ class SearchCatalog:
             )
             for match in shown
         ]
+
+    async def seasons_of(self, tmdb_id: int) -> list[FoundTitle]:
+        """Сезони серіалу окремими тайтлами.
+
+        Raises: InvalidValue: каталог такого серіалу не знає. CatalogDown: каталог не відповів.
+        """
+        raise NotImplementedError
