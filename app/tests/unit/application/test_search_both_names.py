@@ -1,6 +1,7 @@
 """Пошук за вибраним тайтлом питає трекери і запитом, і обома назвами тайтла; блокування трекера видно в примітці."""
 
 from datetime import timedelta
+from typing import Any
 
 from anyio.from_thread import BlockingPortal
 
@@ -29,7 +30,7 @@ def _run(
     index: FakeIndex,
     catalog: FakeCatalog | None = None,
     trackers: FakeTrackerStatus | None = None,
-    **profile: object,
+    **profile: Any,
 ) -> RunSearch:
     catalog = catalog or FakeCatalog()
     catalog.works[7] = NAMES
@@ -148,7 +149,7 @@ def _state(name: str, **values: object) -> TrackerState:
 
 
 def _noted(
-    portal: BlockingPortal, trackers: FakeTrackerStatus, **profile: object
+    portal: BlockingPortal, trackers: FakeTrackerStatus, **profile: Any
 ) -> tuple[str, ...]:
     return _pick(
         portal, _run(FakeIndex(), trackers=trackers, **profile), "Діґґер"
