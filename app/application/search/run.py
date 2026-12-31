@@ -43,6 +43,7 @@ from application.search.owned import Owned, OwnedLookup
 from application.search.reuse import Asker, copy_of, pick, waiting
 from application.search.selection import Selection
 from application.search.start import SEARCH_JOB
+from application.search.trackers import is_disabled
 from application.settings.profile import CurrentProfile, ViewProfile
 from application.waitlist.choice import release_of
 from domain.identity.channel import Channel
@@ -206,7 +207,9 @@ class RunSearch:
     queue: JobQueue
     owned: OwnedLookup
     concurrently: Concurrently
-    trackers: TrackerStatus | None = None  # стан трекерів Prowlarr; нема — без примітки про блокування
+    trackers: TrackerStatus | None = (
+        None  # стан трекерів Prowlarr; нема — без примітки про блокування
+    )
 
     async def execute(self, payload: Mapping[str, JsonValue]) -> None:
         """Повторне виконання (після збою) не шукає вдруге: готові висновки лишаються."""
@@ -542,28 +545,19 @@ class RunSearch:
         роздільність, діапазон і джерело (мови доріжок відомі лише після читання файлу).
         """
         notes: list[str] = []
-        other = _other_query(match, title, match.year if chosen and match else year)
-        if other is None:
-            releases = await self.index.search(query)
-        else:
-            # Обидві назви одразу: другий запит не чекає відповіді першого (до 120 с).
-            first, second = await self.concurrently.settle(
-                self.index.search(query), self.index.search(other)
-            )
-            if isinstance(first, Exception):
-                raise first
-            releases = first
-            if isinstance(second, IndexUnavailable):
-                notes.append(NO_SECOND_LANGUAGE)
-            elif isinstance(second, Exception):
-                raise second
-            else:
-                releases += second
+        extra = await self._other_names(
+            match, title, match.year if chosen and match else year, chosen=chosen
+        )
+        releases, no_second = await self._releases(query, extra)
+        if no_second:
+            notes.append(NO_SECOND_LANGUAGE)
 
         profile = await self.profile.current()
         languages = profile.languages
         min_quality = profile.min_quality
         screeners = profile.screeners
+        if wanted is None:
+            notes += await self._blocked_note(profile.disabled_trackers)
         if wanted is not None:
             languages = searchable(wanted, languages)
             min_quality = wanted.resolutions[0]
@@ -627,6 +621,99 @@ class RunSearch:
             min_quality=min_quality,
             screeners=screeners,
         )
+
+    async def _releases(
+        self, query: str, extra: list[str]
+    ) -> tuple[list[FoundRelease], bool]:
+        """Роздачі за запитом і додатковими назвами; `True` — якийсь додатковий запит не вдався.
+
+        Головний запит не вдався — `IndexUnavailable`.
+        """
+        if not extra:
+            return await self.index.search(query), False
+        # Усі назви одразу: додаткові запити не чекають відповіді першого (до 120 с).
+        first, second = await self.concurrently.settle(
+            self.index.search(query), self._extra_releases(extra)
+        )
+        if isinstance(first, Exception):
+            raise first
+        if isinstance(second, Exception):
+            raise second
+        more, failed = second
+        return first + more, failed
+
+    async def _other_names(
+        self, match: TitleMatch | None, title: str, year: int | None, *, chosen: bool
+    ) -> list[str]:
+        """Запити, крім головного: з назвою тайтла, якої в запиті ще нема, з роком.
+
+        Вибраний тайтл дає обидві назви каталогу (українську й англійську), пошук за текстом — лише назву твору, що вгадав каталог.
+        """
+        if match is None:
+            return []
+        if not chosen:
+            other = _other_query(match, title, year)
+            return [] if other is None else [other]
+        names = [match.title]
+        try:
+            details = await self.catalog.details(match)
+        except CatalogUnavailable:
+            details = WorkDetails()
+        names += [details.ua, details.en]
+        seen = {title.casefold()}
+        queries: list[str] = []
+        for name in names:
+            if not name or name.casefold() in seen:
+                continue
+            seen.add(name.casefold())
+            queries.append(name if year is None else f"{name} {year}")
+        return queries
+
+    async def _extra_releases(
+        self, queries: list[str]
+    ) -> tuple[list[FoundRelease], bool]:
+        """Роздачі за додатковими запитами й чи якийсь із них не вдався (`IndexUnavailable`)."""
+        if len(queries) == 1:
+            try:
+                return await self.index.search(queries[0]), False
+            except IndexUnavailable:
+                return [], True
+        first, second = await self.concurrently.settle(
+            self.index.search(queries[0]), self.index.search(queries[1])
+        )
+        found: list[FoundRelease] = []
+        failed = False
+        for answer in (first, second):
+            if isinstance(answer, IndexUnavailable):
+                failed = True
+            elif isinstance(answer, Exception):
+                raise answer
+            else:
+                found += answer
+        return found, failed
+
+    async def _blocked_note(self, disabled: frozenset[str]) -> list[str]:
+        """Примітка про увімкнені трекери, яких Prowlarr тимчасово не питає; стан не віддано — без примітки."""
+        if self.trackers is None:
+            return []
+        try:
+            states = await self.trackers.states()
+        except IndexUnavailable:
+            return []
+        now = self.clock.now()
+        names = [
+            state.name
+            for state in states
+            if state.enabled
+            and state.blocked_till is not None
+            and state.blocked_till > now
+            and not is_disabled(state.name, disabled)
+        ]
+        if not names:
+            return []
+        if len(names) == 1:
+            return [f"{names[0]} тимчасово не відповідає, його роздач тут нема"]
+        return [f"{', '.join(names)} тимчасово не відповідають, їхніх роздач тут нема"]
 
     async def _judge(  # noqa: PLR0913 — вибір людини окремими іменованими аргументами
         self,

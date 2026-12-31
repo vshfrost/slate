@@ -2,10 +2,11 @@
 
 import asyncio
 import re
+from datetime import datetime
 from typing import Any
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from application.ports.media import IndexUnavailable
+from application.ports.media import IndexUnavailable, TrackerState
 from domain.releases.ownership import magnet_hash
 from domain.search.releases import FoundRelease
 from infrastructure.media.http import RequestFailed, get_json
@@ -64,6 +65,57 @@ class ProwlarrIndex:
         if not isinstance(answer, list):
             raise IndexUnavailable("Prowlarr відповів не списком")
         return _tracker_names(answer)
+
+    async def states(self) -> list[TrackerState]:
+        """Увімкнені чи ні трекери й до коли Prowlarr тимчасово не питає кожен (`/indexer`, `/indexerstatus`)."""
+        if not self._api_key:
+            raise IndexUnavailable("Ключ Prowlarr не задано")
+        try:
+            indexers = await asyncio.to_thread(self._get, "indexer")
+            statuses = await asyncio.to_thread(self._get, "indexerstatus")
+        except RequestFailed as error:
+            raise IndexUnavailable(str(error)) from None
+        if not isinstance(indexers, list) or not isinstance(statuses, list):
+            raise IndexUnavailable("Prowlarr відповів не списком")
+        return _tracker_states(indexers, statuses)
+
+    def _get(self, path: str) -> Any:
+        return get_json(
+            "Prowlarr",
+            f"{self._base_url}/api/v1/{path}",
+            headers={"X-Api-Key": self._api_key},
+            timeout=self._timeout,
+        )
+
+
+def _tracker_states(indexers: list[Any], statuses: list[Any]) -> list[TrackerState]:
+    """Трекери з `disabledTill` зі стану: без запису про стан трекер не заблокований."""
+    till = {
+        item["indexerId"]: _moment(item.get("disabledTill"))
+        for item in statuses
+        if isinstance(item, dict) and isinstance(item.get("indexerId"), int)
+    }
+    return [
+        TrackerState(
+            name=item["name"].strip(),
+            enabled=bool(item.get("enable")),
+            blocked_till=till.get(item.get("id")),
+        )
+        for item in indexers
+        if isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and item["name"].strip()
+    ]
+
+
+def _moment(value: object) -> datetime | None:
+    if not isinstance(value, str):
+        return None
+    try:
+        moment = datetime.fromisoformat(value)
+    except ValueError:
+        return None
+    return moment if moment.tzinfo is not None else None
 
 
 def _tracker_names(answer: list[Any]) -> list[str]:
