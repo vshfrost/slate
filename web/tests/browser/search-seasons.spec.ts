@@ -86,6 +86,15 @@ test.describe("сезони у списку", () => {
     const ids = await panel(page).getByRole("option").evaluateAll((nodes) => nodes.map((node) => node.id));
     expect(new Set(ids).size).toBe(3);
   });
+
+  test("фільм і сезон поруч: фільм шле запит без сезону", async ({ page }) => {
+    await mockGet(page, "/board/searches/abc", { json: searchView() });
+    const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
+    await openPicker(page, [DUNE, S9]);
+    await option(page, /Дюна/).click();
+    await expect(page).toHaveURL("/search/abc");
+    expect(bodies(sent)).toEqual([{ query: "Дюна", tmdb_id: 22, kind: "movie" }]);
+  });
 });
 
 test.describe("нерозкритий серіал", () => {
@@ -159,6 +168,18 @@ test.describe("нерозкритий серіал", () => {
 });
 
 test.describe("сезони невідомі", () => {
+  const WHOLE = catalogTitle(44, "tv", "Рік та Морті", 2013, { poster: POSTER });
+
+  test("серіал одним тайтлом: вибір запускає пошук за всіма сезонами, без сезону в запиті", async ({ page }) => {
+    await started(page, null);
+    const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
+    await openPicker(page, [WHOLE, DUNE]);
+    await expect(panel(page).getByRole("option")).toHaveCount(2);
+    await option(page, /Рік та Морті/).click();
+    await expect(page).toHaveURL("/search/abc");
+    expect(bodies(sent)).toEqual([{ query: "Рік та Морті", tmdb_id: 44, kind: "tv" }]);
+  });
+
   test("сторінка пошуку без сезону пише «Усі сезони», стрілок сезону нема", async ({ page }) => {
     await mockGet(page, "/board/searches/abc", {
       json: searchView({ title: "Рік та Морті", query: "Рік та Морті", year: 2013, tmdb_id: 44, kind: "tv", season: null, status: "ready" }),
