@@ -32,7 +32,7 @@ export async function call<T>(method: string, path: string, body?: unknown, sign
 
 const base = (id: string) => `/board/searches/${encodeURIComponent(id)}`;
 
-// Вибраний тайтл: без нього пошук іде за текстом. `season` — лише серіалу; без нього сервер бере найновіший.
+// Вибраний тайтл: без нього пошук іде за текстом. `season` — лише серіалу; без нього шукаються всі сезони.
 export type Pick = { tmdb_id: number; kind: Kind; season?: number };
 
 export async function startSearch(query: string, pick?: Pick): Promise<string> {
@@ -42,6 +42,12 @@ export async function startSearch(query: string, pick?: Pick): Promise<string> {
 // До 10 тайтлів каталогу за назвою; трекерів не питає.
 export async function findTitles(query: string, signal: AbortSignal): Promise<CatalogTitle[]> {
   const found = await call<{ items: CatalogTitle[] }>("GET", `/board/catalog?query=${encodeURIComponent(query)}`, undefined, signal);
+  return found.items;
+}
+
+// Сезони серіалу окремими тайтлами (той самий вигляд, порядок і позначки, що в списку); трекерів не питає.
+export async function findSeasons(tmdbId: number, signal: AbortSignal): Promise<CatalogTitle[]> {
+  const found = await call<{ items: CatalogTitle[] }>("GET", `/board/catalog/seasons?tmdb_id=${String(tmdbId)}`, undefined, signal);
   return found.items;
 }
 
