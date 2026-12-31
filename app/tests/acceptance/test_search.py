@@ -526,6 +526,7 @@ def run_search(
         clock=clock,
         queue=queue,
         owned=owned,
+        trackers=None,
     )
 
 

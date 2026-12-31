@@ -1,6 +1,7 @@
 """Порти пошуку: індексатор роздач (Prowlarr) і каталог назв (Jellyfin)."""
 
 from dataclasses import dataclass
+from datetime import datetime
 from typing import Literal, Protocol
 
 from domain.search.releases import FoundRelease
@@ -68,6 +69,21 @@ class ReleaseIndex(Protocol):
 class TrackerDirectory(Protocol):
     async def names(self) -> list[str]:
         """Назви трекерів, які зараз шукають у Prowlarr; `IndexUnavailable`, якщо Prowlarr не відповів."""
+        ...
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class TrackerState:
+    """Стан трекера в Prowlarr: `blocked_till` — до коли він тимчасово не питається після збоїв; `None` — не заблоковано."""
+
+    name: str
+    enabled: bool
+    blocked_till: datetime | None = None
+
+
+class TrackerStatus(Protocol):
+    async def states(self) -> list[TrackerState]:
+        """Стан усіх трекерів Prowlarr; `IndexUnavailable`, якщо Prowlarr стану не віддав."""
         ...
 
 

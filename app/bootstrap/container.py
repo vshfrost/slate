@@ -314,6 +314,7 @@ def build_container(settings: Settings) -> Container:
         queue=queue,
         owned=owned,
         concurrently=AsyncioConcurrently(),
+        trackers=prowlarr_index,
     )
     link_work = LinkWork(uow=unit_of_work, ids=UuidGenerator(), queue=queue)
     library = FilesystemStrmLibrary(settings.strm_dir) if settings.strm_dir else None
