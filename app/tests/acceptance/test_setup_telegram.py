@@ -278,10 +278,25 @@ def button_sent(session: Session, telegram: FakeTelegram, chat: int) -> None:
     sent = telegram.api.bodies("sendMessage")
     assert [str(body["chat_id"]) for body in sent] == [str(chat)]
     assert sent[0]["reply_markup"] == {
-        "keyboard": [[{"text": "🔎 Знайти"}, {"text": "🍿 Що є"}]],
+        "keyboard": [[{"text": "/find\n🔎 Знайти"}, {"text": "/now\n🍿 Що є"}]],
         "is_persistent": True,
         "resize_keyboard": True,
     }
+
+
+@then(
+    parsers.parse(
+        "підказка майстра в групі {chat:d} називає кнопки «🔎 Знайти» і «🍿 Що є» без команди"
+    )
+)
+def hint_names_buttons(session: Session, telegram: FakeTelegram, chat: int) -> None:
+    assert session.error is None, session.error
+    (sent,) = telegram.api.bodies("sendMessage")
+    assert str(sent["chat_id"]) == str(chat)
+    assert "«🔎 Знайти»" in sent["text"]
+    assert "«🍿 Що є»" in sent["text"]
+    assert "/find" not in sent["text"]
+    assert "/now" not in sent["text"]
 
 
 @then("бот нічого не надіслав у групу")

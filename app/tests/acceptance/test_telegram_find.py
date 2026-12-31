@@ -277,10 +277,12 @@ def presses_note(bot: Bot, sender: int) -> None:
 
 # --- кнопка «🔎 Знайти»
 
-_FIND = "🔎 Знайти"
+# Напис кнопки: команда, під нею назва. Telegram надсилає його звичайним повідомленням, а не відповіддю.
+_FIND = "/find\n🔎 Знайти"
+_NOW = "/now\n🍿 Що є"
 # Без `selective`: клавіатуру бачать усі учасники групи.
 _KEYBOARD = {
-    "keyboard": [[{"text": _FIND}, {"text": "🍿 Що є"}]],
+    "keyboard": [[{"text": _FIND}, {"text": _NOW}]],
     "is_persistent": True,
     "resize_keyboard": True,
 }
@@ -305,20 +307,52 @@ def all_have_button(bot: Bot) -> None:
     assert markups == [_KEYBOARD, _KEYBOARD], bot.sent()
 
 
-# Повідомлення бота з клавіатурою: натискання приходить відповіддю на нього.
-_KEYBOARD_MESSAGE = 900
-
-
 @given(parsers.parse("людина {sender:d} натиснула «🔎 Знайти»"))
 @when(parsers.parse("людина {sender:d} натискає «🔎 Знайти»"))
 def presses_find(bot: Bot, sender: int) -> None:
-    queue_message(bot, sender, _FIND, reply_to=_KEYBOARD_MESSAGE)
+    queue_message(bot, sender, _FIND)
     bot.run()
 
 
 @when(parsers.parse("людина {sender:d} натискає «🍿 Що є»"))
 def presses_now(bot: Bot, sender: int) -> None:
-    queue_message(bot, sender, "🍿 Що є", reply_to=_KEYBOARD_MESSAGE)
+    queue_message(bot, sender, _NOW)
+    bot.run()
+
+
+# Клавіатура з написами без команди могла лишитися в чаті: її натискання приходить відповіддю на повідомлення бота.
+_OLD_KEYBOARD_MESSAGE = 900
+
+
+@when(parsers.parse("людина {sender:d} натискає стару кнопку «🔎 Знайти»"))
+def presses_old_find(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "🔎 Знайти", reply_to=_OLD_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@when(parsers.parse("людина {sender:d} натискає стару кнопку «🍿 Що є»"))
+def presses_old_now(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "🍿 Що є", reply_to=_OLD_KEYBOARD_MESSAGE)
+    bot.run()
+
+
+@when(
+    parsers.parse(
+        "людина {sender:d} надсилає текст кнопки «🍿 Що є» з пробілом замість нового рядка"
+    )
+)
+def presses_now_with_space(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "/now 🍿 Що є")
+    bot.run()
+
+
+@when(
+    parsers.parse(
+        "людина {sender:d} надсилає текст кнопки «🔎 Знайти» з пробілом замість нового рядка"
+    )
+)
+def presses_find_with_space(bot: Bot, sender: int) -> None:
+    queue_message(bot, sender, "/find 🔎 Знайти")
     bot.run()
 
 
@@ -356,8 +390,8 @@ def keyboard_kept(bot: Bot) -> None:
     )
 )
 def both_press(bot: Bot, first: int, second: int) -> None:
-    queue_message(bot, first, _FIND, reply_to=_KEYBOARD_MESSAGE)
-    queue_message(bot, second, _FIND, reply_to=_KEYBOARD_MESSAGE)
+    queue_message(bot, first, _FIND)
+    queue_message(bot, second, _FIND)
     bot.run()
 
 

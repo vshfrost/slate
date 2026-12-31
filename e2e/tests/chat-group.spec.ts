@@ -34,10 +34,10 @@ test("«🔎 Знайти» під полем вводу питає «Що шу�
   const query = uniqueMarker("кнопка");
   await telegram.say(USER_ID, "/version");
   const version = await sentWith(`slate ${BUILD_VERSION}`);
-  expect(version.body["reply_markup"].keyboard).toEqual([[{ text: "🔎 Знайти" }, { text: "🍿 Що є" }]]);
+  expect(version.body["reply_markup"].keyboard).toEqual([[{ text: "/find\n🔎 Знайти" }, { text: "/now\n🍿 Що є" }]]);
 
-  // Натискання кнопки під полем вводу — звичайне повідомлення з її текстом у відповідь боту.
-  await telegram.say(USER_ID, "🔎 Знайти", undefined, version.message_id);
+  // Натискання кнопки під полем вводу — звичайне повідомлення з її текстом: команда, а під нею назва.
+  await telegram.say(USER_ID, "/find\n🔎 Знайти");
   const question = await sentWith("Що шукати?");
   expect(question.body["reply_markup"]).toEqual({ force_reply: true, selective: true });
   await telegram.say(USER_ID, query, undefined, question.message_id);
