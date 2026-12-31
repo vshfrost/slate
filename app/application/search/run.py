@@ -545,9 +545,12 @@ class RunSearch:
         роздільність, діапазон і джерело (мови доріжок відомі лише після читання файлу).
         """
         notes: list[str] = []
-        extra = await self._other_names(
-            match, title, match.year if chosen and match else year, chosen=chosen
-        )
+        if chosen and match is not None and match.kind == "tv":
+            # Рік початку серіалу не годиться: роздачі нових сезонів мають власний рік.
+            query, year = title, None
+        else:
+            year = match.year if chosen and match else year
+        extra = await self._other_names(match, title, year, chosen=chosen)
         releases, no_second = await self._releases(query, extra)
         if no_second:
             notes.append(NO_SECOND_LANGUAGE)
@@ -645,7 +648,7 @@ class RunSearch:
     async def _other_names(
         self, match: TitleMatch | None, title: str, year: int | None, *, chosen: bool
     ) -> list[str]:
-        """Запити, крім головного: з назвою тайтла, якої в запиті ще нема, з роком.
+        """Запити, крім головного: з назвою тайтла, якої в запиті ще нема, з роком (серіал — без нього: `year=None`).
 
         Вибраний тайтл дає обидві назви каталогу (українську й англійську), пошук за текстом — лише назву твору, що вгадав каталог.
         """
