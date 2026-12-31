@@ -15,7 +15,7 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.chat.use_cases import ChatPerson
-from application.ports.media import TitleMatch
+from application.ports.media import TitleMatch, WorkDetails
 from application.ports.messenger import BlockKind, Button, OutgoingMessage
 from application.ports.waitlist import WaitEntry
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
@@ -324,6 +324,15 @@ def catalog_offers_yearless(world: World, query: str, name: str, tmdb_id: int) -
             )
         ],
     )
+
+
+@given(
+    parsers.parse(
+        'назви твору за каталогом: українською "{ua}", англійською "{en}", рік {year:d}'
+    )
+)
+def work_names(world: World, ua: str, en: str, year: int) -> None:
+    world.catalog.work = WorkDetails(ua=ua, en=en, year=year)
 
 
 @given(parsers.parse('каталог на "{query}" віддає {count:d} різних тайтлів'))
@@ -664,6 +673,14 @@ def only_release(world: World, release: str) -> None:
     ids = _search_ids(world)
     assert len(ids) == 1, ids
     assert _stored_titles(world, ids[0]) == [release]
+
+
+@then(parsers.parse("у пошуку Олі роздачі: {titles}"))
+def stored_releases(world: World, titles: str) -> None:
+    ids = _search_ids(world)
+    assert len(ids) == 1, ids
+    expected = sorted(title.strip().strip('"') for title in titles.split('", "'))
+    assert _stored_titles(world, ids[0]) == expected
 
 
 @then("видача пошуку з борди й з Telegram однакова")
