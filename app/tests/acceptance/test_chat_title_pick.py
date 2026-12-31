@@ -45,6 +45,7 @@ scenarios(
     "features/chat_title_table.feature",
     "features/chat_title_seasons.feature",
     "features/chat_title_seasons_pick.feature",
+    "features/chat_title_seasons_fallback.feature",
 )
 
 
