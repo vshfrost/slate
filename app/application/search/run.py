@@ -386,7 +386,7 @@ class RunSearch:
     ) -> SearchRecord:
         """Шукає й зберігає результат ще без повідомлення; `key` — за ним цей пошук можуть узяти.
 
-        Вибраний тайтл береться з каталогу за id, а не вгадується з тексту; для серіалу сезон — вибраний чи найновіший.
+        Вибраний тайтл береться з каталогу за id, а не вгадується з тексту; сезон серіалу — вибраний; не вказано — шукаються всі сезони.
         """
         match: TitleMatch | None = None
         season: int | None = None
@@ -397,7 +397,7 @@ class RunSearch:
                 match = await self.catalog.find(title, year, other_language(title))
             else:
                 match = await self._chosen(selection)
-                season = await self._season(selection)
+                season = selection.season
         except CatalogUnavailable:
             catalog_down = True
         chosen = selection is not None and match is not None
@@ -427,13 +427,6 @@ class RunSearch:
         if match is None:
             raise LookupError(f"Тайтла {selection.tmdb_id} нема в каталозі")
         return match
-
-    async def _season(self, selection: Selection) -> int | None:
-        if selection.kind != "tv":
-            return None
-        if selection.season is not None:
-            return selection.season
-        return await self.catalog.newest_season(selection.tmdb_id)
 
     async def store(  # noqa: PLR0913 — що пошук знає про себе, окремо від знайденого
         self,

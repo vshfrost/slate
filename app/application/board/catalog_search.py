@@ -1,15 +1,24 @@
 """Пошук тайтлів у каталозі: назва, рік, тип, постер і позначки «У колекції» та «В очікуванні»."""
 
+import asyncio
 from collections.abc import Callable, Sequence
 from dataclasses import dataclass
 from typing import Literal, Protocol
 
 from application.ports.clock import Clock
-from application.ports.media import CatalogUnavailable, TitleCatalog, TitleMatch
+from application.ports.media import (
+    CatalogUnavailable,
+    SeasonFacts,
+    TitleCatalog,
+    TitleMatch,
+)
+from application.ports.wall import WallUnitOfWork
 from application.ports.waitlist import WaitlistUnitOfWork
 from application.ports.works import WorksUnitOfWork
+from application.search.selection import NO_TITLE
 from domain.search.errors import CatalogDown
 from domain.search.releases import other_language, split_year
+from domain.search.relevance import named_seasons
 from domain.shared.errors import InvalidValue
 
 LIMIT = 10
@@ -18,8 +27,8 @@ NO_QUERY = "Напиши, що шукати"
 CATALOG_DOWN = "Каталог не відповідає. Спробуй пізніше."
 
 
-class CatalogSearchUnitOfWork(WorksUnitOfWork, WaitlistUnitOfWork, Protocol):
-    """Твори колекції й лист очікування в одній транзакції."""
+class CatalogSearchUnitOfWork(WorksUnitOfWork, WallUnitOfWork, WaitlistUnitOfWork, Protocol):
+    """Твори колекції, їхні додавання й лист очікування в одній транзакції."""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -50,6 +59,15 @@ def rank_titles(
     return sorted(found, key=key)
 
 
+@dataclass(frozen=True, slots=True)
+class _Entry:
+    """Рядок відповіді до позначок: тайтл і, коли це сезон серіалу, його дані."""
+
+    match: TitleMatch
+    season: SeasonFacts | None = None
+    expandable: bool = False
+
+
 @dataclass(frozen=True, kw_only=True)
 class SearchCatalog:
     uow: Callable[[], CatalogSearchUnitOfWork]
@@ -61,6 +79,9 @@ class SearchCatalog:
     ) -> list[FoundTitle]:
         """Тайтли за назвою (з роком чи без).
 
+        `by_season` — серіал, назва якого дослівно збігається із запитом, іде сезонами окремими тайтлами; решта серіалів
+        лишаються одним тайтлом, який можна розкрити (`seasons_of`). Без нього кожен серіал — один тайтл.
+
         Raises: InvalidValue: порожній запит, до каталогу не питали.
             CatalogDown: каталог не відповів.
         """
@@ -70,32 +91,113 @@ class SearchCatalog:
         title, year = split_year(text, self.clock.now().year)
         try:
             found = await self.catalog.candidates(title, year, other_language(title))
+            shown = rank_titles(title, year, found)[:LIMIT]
+            exact = await self._exact(title, shown) if by_season else set()
         except CatalogUnavailable as error:
             raise CatalogDown(CATALOG_DOWN) from error
-        shown = rank_titles(title, year, found)[:LIMIT]
-        async with self.uow() as tx:
-            waiting = {(entry.kind, entry.tmdb_id) for entry in await tx.waitlist.all()}
-            collected = {
-                (match.kind, match.tmdb_id)
-                for match in shown
-                if await tx.works.by_tmdb(match.kind, match.tmdb_id) is not None
-            }
-        return [
-            FoundTitle(
-                tmdb_id=match.tmdb_id,
-                kind=match.kind,
-                title=match.title,
-                year=match.year,
-                poster=match.poster,
-                in_collection=(match.kind, match.tmdb_id) in collected,
-                in_waitlist=(match.kind, match.tmdb_id) in waiting,
-            )
-            for match in shown
-        ]
+        entries: list[_Entry] = []
+        for match in shown:
+            if match.tmdb_id in exact and match.kind == "tv":
+                entries += await self._seasons(match)
+            else:
+                entries.append(
+                    _Entry(match, expandable=by_season and match.kind == "tv")
+                )
+        return await self._found(entries)
 
     async def seasons_of(self, tmdb_id: int) -> list[FoundTitle]:
-        """Сезони серіалу окремими тайтлами.
+        """Сезони серіалу окремими тайтлами; сезонів TVmaze не дав — сам серіал одним тайтлом.
 
         Raises: InvalidValue: каталог такого серіалу не знає. CatalogDown: каталог не відповів.
         """
-        raise NotImplementedError
+        try:
+            match = await self.catalog.by_id(tmdb_id, "tv")
+        except CatalogUnavailable as error:
+            raise CatalogDown(CATALOG_DOWN) from error
+        if match is None:
+            raise InvalidValue("tmdb_id", NO_TITLE)
+        return await self._found(await self._seasons(match))
+
+    async def _exact(self, title: str, shown: Sequence[TitleMatch]) -> set[int]:
+        """Серіали, назва яких (українська чи англійська) дослівно збігається із запитом без урахування регістру."""
+        wanted = title.strip().casefold()
+        series = [match for match in shown if match.kind == "tv"]
+
+        async def named(match: TitleMatch) -> bool:
+            if match.title.strip().casefold() == wanted:
+                return True
+            details = await self.catalog.details(match)
+            return wanted in (details.ua.strip().casefold(), details.en.strip().casefold())
+
+        verdicts = await asyncio.gather(*(named(match) for match in series))
+        return {match.tmdb_id for match, same in zip(series, verdicts, strict=True) if same}
+
+    async def _seasons(self, match: TitleMatch) -> list[_Entry]:
+        """Сезони: що вже виходять — від найновішого, за ними ті, що ще не вийшли; нема даних — серіал цілком."""
+        try:
+            found = await self.catalog.season_list(match.tmdb_id)
+        except CatalogUnavailable:
+            found = None
+        if not found:
+            return [_Entry(match)]
+        today = self.clock.now().date()
+
+        def out(season: SeasonFacts) -> bool:
+            return season.premiere is not None and season.premiere <= today
+
+        aired = sorted((s for s in found if out(s)), key=lambda s: -s.number)
+        coming = sorted((s for s in found if not out(s)), key=lambda s: s.number)
+        return [_Entry(match, season) for season in (*aired, *coming)]
+
+    async def _found(self, entries: Sequence[_Entry]) -> list[FoundTitle]:
+        today = self.clock.now().date()
+        async with self.uow() as tx:
+            waiting = [(e.kind, e.tmdb_id, e.season) for e in await tx.waitlist.all()]
+            additions = None
+            owned: dict[tuple[str, int], frozenset[int] | None] = {}
+            for entry in entries:
+                key = (entry.match.kind, entry.match.tmdb_id)
+                if key in owned:
+                    continue
+                work = await tx.works.by_tmdb(*key)
+                if work is None:
+                    owned[key] = None
+                    continue
+                if additions is None:
+                    additions = await tx.wall.additions()
+                covered: set[int] = set()
+                for added in additions:
+                    if added.work_id == work.id:
+                        covered |= named_seasons(added.title) or {1}
+                owned[key] = frozenset(covered)
+        found = []
+        for entry in entries:
+            match, facts = entry.match, entry.season
+            key = (match.kind, match.tmdb_id)
+            seasons = owned[key]
+            if facts is None:
+                in_collection = seasons is not None
+                in_waitlist = any(w[:2] == key for w in waiting)
+            else:
+                in_collection = seasons is not None and facts.number in seasons
+                in_waitlist = (*key, facts.number) in waiting
+            found.append(
+                FoundTitle(
+                    tmdb_id=match.tmdb_id,
+                    kind=match.kind,
+                    title=match.title,
+                    year=match.year if facts is None else _year(facts),
+                    poster=match.poster,
+                    in_collection=in_collection,
+                    in_waitlist=in_waitlist,
+                    season=None if facts is None else facts.number,
+                    upcoming=facts is not None
+                    and (facts.premiere is None or facts.premiere > today),
+                    expandable=entry.expandable,
+                )
+            )
+        return found
+
+
+def _year(facts: SeasonFacts) -> int | None:
+    return None if facts.premiere is None else facts.premiere.year
