@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useRef, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useLocation, useNavigate, useSearchParams } from "react-router";
 
 import { Icon } from "../icons/Icon";
+import { useEscapeBack, useKeepPlace, useSavedPlace, useStepBack } from "../place";
 import { Button } from "../ui/Button";
 import { EmptyState } from "../ui/EmptyState";
 import { NoPoster } from "../ui/NoPoster";
@@ -18,18 +19,35 @@ import "../wall.css";
 type State = { kind: "loading" } | { kind: "error" } | { kind: "ready"; list: WaitList };
 
 const POLL = 2000;
+// Що памʼятає лист, коли з нього йдуть: прокрутку сторінки й ряду постерів. Групу тримає адреса.
+type Place = { page: number; row: number };
 const label = (item: WaitItem) => (item.season === null ? item.title : `${item.title} · сезон ${String(item.season)}`);
 
 // Розділ «Лист очікування»: відлік до перевірки, групи й постери; клік по постеру відкриває умови тайтла.
 // Адреса тримає групу (`?group=`) і відкритий запис (`?entry=`): «Назад» і оновлення сторінки працюють.
+// Esc — крок назад.
 export function WaitlistPage() {
   const [state, setState] = useState<State>({ kind: "loading" });
-  const [next, setNext] = useState<string | null>(null);
+  const [check, setNext] = useState<string | null>(); // undefined — час наступної перевірки ще питаємо
+  const next = check ?? null;
   const [attempt, setAttempt] = useState(0);
   const [params] = useSearchParams();
   const group = groupKey(params.get("group"));
   const entryId = params.get("entry");
   const alive = useRef(true);
+  const row = useRef<HTMLUListElement>(null);
+  const returned = useSavedPlace("wait") !== undefined;
+  useEscapeBack();
+  useKeepPlace<Place>(
+    "wait",
+    // Із часом перевірки відлік вищий: прокрутка, відновлена раніше, зʼїхала б. Уперше чекати нема чого.
+    state.kind === "ready" && (!returned || check !== undefined),
+    () => ({ page: window.scrollY, row: row.current?.scrollLeft ?? 0 }),
+    (place) => {
+      if (row.current !== null) row.current.scrollLeft = place.row;
+      window.scrollTo(0, place.page);
+    },
+  );
 
   useEffect(() => {
     alive.current = true;
@@ -74,7 +92,7 @@ export function WaitlistPage() {
         <Countdown next={next} />
       </div>
       <Waves next={next} />
-      <Body state={state} group={group} onRetry={() => { setAttempt((n) => n + 1); }} />
+      <Body state={state} group={group} row={row} onRetry={() => { setAttempt((n) => n + 1); }} />
       {state.kind === "ready" && entryId !== null && <Open list={state.list} id={entryId} group={group} reload={reload} changed={patch} />}
     </section>
   );
@@ -82,7 +100,7 @@ export function WaitlistPage() {
 
 const flag = (item: WaitItem) => (item.check.state === "checking" ? "Перевіряємо…" : groupName(groupOf(item)));
 
-function Body({ state, group, onRetry }: { state: State; group: GroupKey; onRetry: () => void }) {
+function Body({ state, group, row, onRetry }: { state: State; group: GroupKey; row: RefObject<HTMLUListElement | null>; onRetry: () => void }) {
   const navigate = useNavigate();
   const location = useLocation();
   if (state.kind === "loading") return <div className="wait-note"><EmptyState>Завантаження…</EmptyState></div>;
@@ -104,14 +122,17 @@ function Body({ state, group, onRetry }: { state: State; group: GroupKey; onRetr
   }
 
   const shown = items.filter((item) => inGroup(item, group));
-  const go = (search: string, replace = false) => { void navigate({ pathname: "/wait", search }, { replace, state: location.state as unknown }); };
+  const go = (search: string) => { void navigate({ pathname: "/wait", search }, { replace: true, state: location.state as unknown }); };
+  // Запис із листа — новий крок історії: закриття вертає в той самий лист, а не додає ще один.
+  const show = (search: string) => { void navigate({ pathname: "/wait", search }, { state: { from: `/wait${location.search}` } }); };
   return (
     <Row
+      list={row}
       groups={
         <div className="wait-groups" role="group" aria-label="Групи">
           {GROUPS.map(({ key, name }) => (
             <button key={key} type="button" aria-pressed={key === group} className="btn"
-              onClick={() => { go(key === "all" ? "" : `?group=${key}`, true); }}>
+              onClick={() => { go(key === "all" ? "" : `?group=${key}`); }}>
               {name}{" "}
               <b className="wait-count">{String(items.filter((item) => inGroup(item, key)).length)}</b>
             </button>
@@ -120,21 +141,20 @@ function Body({ state, group, onRetry }: { state: State; group: GroupKey; onRetr
       }
       rows={shown}
       empty={`У групі «${groupName(group)}» нічого немає`}
-      open={(item) => { go(`?${group === "all" ? "" : `group=${group}&`}entry=${encodeURIComponent(item.id)}`); }}
+      open={(item) => { show(`?${group === "all" ? "" : `group=${group}&`}entry=${encodeURIComponent(item.id)}`); }}
     />
   );
 }
 
 // Групи й клавіші гортання в одному рядку, під ним один ряд постерів, що гортається. Гортати нема куди — клавіша вимкнена.
-function Row({ groups, rows, empty, open }: { groups: ReactNode; rows: WaitItem[]; empty: string; open: (item: WaitItem) => void }) {
-  const list = useRef<HTMLUListElement>(null);
+function Row({ list, groups, rows, empty, open }: { list: RefObject<HTMLUListElement | null>; groups: ReactNode; rows: WaitItem[]; empty: string; open: (item: WaitItem) => void }) {
   const [reach, setReach] = useState({ back: false, forth: false });
 
   const measure = useCallback(() => {
     const node = list.current;
     if (node === null) { setReach({ back: false, forth: false }); return; }
     setReach({ back: node.scrollLeft > 1, forth: node.scrollLeft + node.clientWidth < node.scrollWidth - 1 });
-  }, []);
+  }, [list]);
 
   useEffect(() => {
     measure();
@@ -143,7 +163,7 @@ function Row({ groups, rows, empty, open }: { groups: ReactNode; rows: WaitItem[
     const observer = new ResizeObserver(measure);
     observer.observe(node);
     return () => { observer.disconnect(); };
-  }, [measure, rows]);
+  }, [list, measure, rows]);
 
   const slide = (way: 1 | -1) => {
     const node = list.current;
@@ -181,17 +201,29 @@ function Row({ groups, rows, empty, open }: { groups: ReactNode; rows: WaitItem[
   );
 }
 
-// Відкритий запис: умови тайтла. Закриття повертає туди, звідки відкрито (картка, пошук), а з листа — до тієї самої групи.
+// Відкритий запис: умови тайтла. Закриття повертає туди, звідки відкрито (картка, пошук, лист).
 function Open({ list, id, group, reload, changed }: { list: WaitList; id: string; group: GroupKey; reload: () => Promise<void>; changed: (item: WaitItem) => void }) {
   const navigate = useNavigate();
   const location = useLocation();
+  const back = useStepBack();
   const from = (location.state as { from?: string } | null)?.from;
+  const here = `/wait${group === "all" ? "" : `?group=${group}`}`;
   const close = () => {
     // Відкрито з іншої сторінки в цій вкладці: крок назад вертає туди ж із усім, що там було.
-    if (from !== undefined && location.key !== "default") void navigate(-1);
-    else void navigate(from ?? { pathname: "/wait", search: group === "all" ? "" : `?group=${group}` }, { replace: true });
+    if (from !== undefined && location.key !== "default") back();
+    else void navigate(from ?? here, { replace: true });
   };
   const item = list.items.find((one) => one.id === id);
+  // Повернулися в запис, а його за цей час прибрали: замість вікна показуємо лист.
+  const returned = useSavedPlace("wait") !== undefined;
+  const [gone] = useState(() => returned && item === undefined);
+  const fromList = from?.startsWith("/wait") === true;
+  useEffect(() => {
+    if (!gone) return;
+    if (fromList) back();
+    else void navigate(here, { replace: true });
+  }, [gone, fromList, here, back, navigate]);
+  if (gone) return null;
   if (item === undefined) {
     return (
       <Window title="Запису нема в листі" onClose={close}>

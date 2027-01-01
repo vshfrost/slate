@@ -1,6 +1,7 @@
 import { useEffect, useId, useState } from "react";
-import { useNavigate, useParams } from "react-router";
+import { useParams } from "react-router";
 
+import { useStepBack } from "../place";
 import { Button } from "../ui/Button";
 import { loadSearch } from "./api";
 import { Poster } from "./Head";
@@ -20,7 +21,7 @@ export function SearchPage() {
 }
 
 function Search({ id }: { id: string }) {
-  const navigate = useNavigate();
+  const back = useStepBack();
   const labelId = useId();
   const [attempt, setAttempt] = useState(0);
   const [state, setState] = useState<State>({ kind: "loading" });
@@ -56,7 +57,7 @@ function Search({ id }: { id: string }) {
   }, [id, attempt]);
 
   return (
-    <Sheet labelId={labelId} art={state.kind === "view" && state.view.chosen ? <Poster view={state.view} /> : null} onClose={() => { void navigate("/"); }}>
+    <Sheet labelId={labelId} art={state.kind === "view" && state.view.chosen ? <Poster view={state.view} /> : null} onClose={back}>
       {state.kind === "view" ? (
         <Results view={state.view} labelId={labelId} />
       ) : (

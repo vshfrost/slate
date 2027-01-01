@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { useBlocker } from "react-router";
 
 import { Icon } from "../icons/Icon";
@@ -40,14 +40,17 @@ export function Gear({ settings, onClick }: { settings: boolean; onClick: () => 
 type Loading = { kind: "loading" } | { kind: "failed" } | { kind: "ready"; data: SettingsData };
 
 // Налаштування кабінету. Значення читаються з сервера щоразу, коли їх відкривають: правка починається з чинних,
-// а не з тих, що були при відкритті кабінету.
-export function SettingsView({ account, close, saved, section }: { account: Account; close: () => void; saved: () => void; section?: Section }) {
+// а не з тих, що були при відкритті кабінету. Відкритий розділ тримає кабінет; `onDrawn` — налаштування намальовано.
+type Props = { account: Account; close: () => void; saved: () => void; section: Section; onSection: (section: Section) => void; onDrawn: (drawn: boolean) => void };
+
+export function SettingsView(props: Props) {
   const [attempt, setAttempt] = useState(0);
   // key: повтор перемонтовує завантаження, без ручного скидання стану.
-  return <Loader key={attempt} account={account} close={close} saved={saved} section={section} retry={() => { setAttempt(attempt + 1); }} />;
+  return <Loader key={attempt} {...props} retry={() => { setAttempt(attempt + 1); }} />;
 }
 
-function Loader({ account, close, saved, section, retry }: { account: Account; close: () => void; saved: () => void; section?: Section; retry: () => void }) {
+function Loader({ retry, ...props }: Props & { retry: () => void }) {
+  const { close } = props;
   const [state, setState] = useState<Loading>({ kind: "loading" });
   useEffect(() => {
     let current = true;
@@ -77,7 +80,7 @@ function Loader({ account, close, saved, section, retry }: { account: Account; c
       </div>
     );
   }
-  return <Editor account={account} first={state.data} close={close} saved={saved} section={section} />;
+  return <Editor {...props} first={state.data} />;
 }
 
 function Body({ section, ...props }: { section: Section; account: Account; draft: Draft; errors: Errors; change: (patch: Partial<Draft>) => void; data: SettingsData }): ReactNode {
@@ -91,10 +94,9 @@ function Body({ section, ...props }: { section: Section; account: Account; draft
   }
 }
 
-function Editor({ account, first, close, saved, section: opened }: { account: Account; first: SettingsData; close: () => void; saved: () => void; section?: Section }) {
+function Editor({ account, first, close, saved, section, onSection, onDrawn }: Props & { first: SettingsData }) {
   const [data, setData] = useState(first);
   const [draft, setDraft] = useState(() => draftOf(first));
-  const [section, setSection] = useState<Section>(opened ?? "Пошук");
   const [serverErrors, setServerErrors] = useState<Errors>({});
   const [notice, setNotice] = useState<string | null>(null);
   const [done, setDone] = useState(false);
@@ -109,6 +111,8 @@ function Editor({ account, first, close, saved, section: opened }: { account: Ac
   const broken = new Set(Object.keys(errors).map(sectionOf));
   const blocker = useBlocker(dirty);
   const asking = leaving || blocker.state === "blocked";
+
+  useLayoutEffect(() => { onDrawn(true); }, [onDrawn]);
 
   // Оновлення сторінки зі змінами питає браузер.
   useEffect(() => {
@@ -145,7 +149,7 @@ function Editor({ account, first, close, saved, section: opened }: { account: Ac
         setServerErrors(shown.errors);
         setNotice(shown.notice);
         const first = Object.keys(shown.errors)[0];
-        if (first !== undefined) setSection(sectionOf(first));
+        if (first !== undefined) onSection(sectionOf(first));
       } else if (result.kind === "changed") {
         try {
           const fresh = await loadSettings();
@@ -190,7 +194,7 @@ function Editor({ account, first, close, saved, section: opened }: { account: Ac
         <nav aria-label="Розділи налаштувань" className="st-index">
           {SECTIONS.map((name, at) => (
             <button key={name} type="button" aria-current={name === section ? "true" : undefined} aria-label={broken.has(name) ? `${name} — є помилка` : name}
-              onClick={() => { setSection(name); }}
+              onClick={() => { onSection(name); }}
               className={broken.has(name) ? "st-bad" : undefined}>
               <small aria-hidden="true">{pad(at + 1)}</small>
               <span className="flex items-center gap-3">

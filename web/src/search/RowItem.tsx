@@ -1,4 +1,4 @@
-import { useId, useState } from "react";
+import { useId } from "react";
 
 import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
@@ -29,13 +29,14 @@ type Props = {
   row: Row;
   local: Local | undefined;
   spaceLeft: number | null;
+  open: boolean;
+  onToggle: (n: number) => void;
   onAct: (row: Row) => void;
   onConfirm: (row: Row, local: Local) => void;
   onCancel: (row: Row) => void;
 };
 
-export function RowItem({ row, local, spaceLeft, onAct, onConfirm, onCancel }: Props) {
-  const [open, setOpen] = useState(false);
+export function RowItem({ row, local, spaceLeft, open, onToggle, onAct, onConfirm, onCancel }: Props) {
   const detailsId = useId();
   const name = row.source === "" ? row.quality : `${row.quality} · ${row.source}`;
   const info = row.source === "" ? gigabytes(row.size) : `${row.source} · ${gigabytes(row.size)}`;
@@ -48,7 +49,7 @@ export function RowItem({ row, local, spaceLeft, onAct, onConfirm, onCancel }: P
   const enough = known && (row.have_mbps ?? 0) >= (row.need_mbps ?? 0);
   return (
     <li aria-label={name} className="rel-row">
-      <button type="button" className="rel-summary" aria-expanded={open} aria-controls={detailsId} onClick={() => { setOpen(!open); }}>
+      <button type="button" className="rel-summary" aria-expanded={open} aria-controls={detailsId} onClick={() => { onToggle(row.n); }}>
         <Icon name="caret-right" size={16} className="rel-caret" />
         <strong>{row.quality}</strong>
         <small>{info}</small>
