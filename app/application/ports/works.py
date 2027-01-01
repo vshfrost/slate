@@ -35,7 +35,19 @@ class WorksRepository(Protocol):
     async def set_card_details(
         self, work_id: UUID, details: CardDetails, at: datetime
     ) -> None:
-        """Зберегти дані картки з каталогу; порожній опис не стирає збережений."""
+        """Зберегти дані картки з каталогу; порожній опис не стирає збережений.
+
+        Жанри (`details.genres`) зводяться до точних і стають звʼязками твору: нові потрапляють у довідник, зайві
+        зникають. `None` — джерело жанрів не знає: звʼязки лишаються.
+        """
+        ...
+
+    async def mark_card_asked(self, work_id: UUID, at: datetime) -> None:
+        """Каталог питали, а він тайтла не знає: наступного разу питатимуть не раніше ніж за добу."""
+        ...
+
+    async def without_genres(self, *, asked_before: datetime, limit: int) -> list[Work]:
+        """Твори з id TMDB без жанрів, яких каталог не питали відтоді `asked_before`; не питані ніколи — першими."""
         ...
 
     async def listing(self) -> list[Work]: ...

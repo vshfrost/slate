@@ -1,4 +1,4 @@
-"""Твори журналу: до них належать додавання (`views`) і записи «переглянуто» (`played`)."""
+"""Твори журналу: до них належать додавання (`views`) і записи «переглянуто» (`played`); довідник жанрів."""
 
 from datetime import datetime
 from uuid import UUID
@@ -6,6 +6,9 @@ from uuid import UUID
 from sqlalchemy import (
     JSON,
     DateTime,
+    ForeignKey,
+    Identity,
+    Index,
     LargeBinary,
     String,
     Text,
@@ -41,3 +44,24 @@ class WorkRow(Base):
     runtime_min: Mapped[int | None]
     seasons: Mapped[int | None]
     card_details_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+
+
+class GenreRow(Base):
+    """Точний жанр: назва унікальна без урахування регістру."""
+
+    __tablename__ = "genres"
+    __table_args__ = (Index("genres_name_lower_key", text("lower(name)"), unique=True),)
+
+    id: Mapped[int] = mapped_column(Identity(), primary_key=True)
+    name: Mapped[str] = mapped_column(Text)
+
+
+class WorkGenreRow(Base):
+    __tablename__ = "work_genres"
+
+    work_id: Mapped[UUID] = mapped_column(
+        ForeignKey("works.id", ondelete="CASCADE"), primary_key=True
+    )
+    genre_id: Mapped[int] = mapped_column(
+        ForeignKey("genres.id", ondelete="CASCADE"), primary_key=True
+    )

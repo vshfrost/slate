@@ -9,7 +9,7 @@ from datetime import datetime
 from typing import Annotated, Any, Literal
 
 from fastapi import APIRouter, FastAPI, Query, Request, Response
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import AfterValidator, BaseModel, ConfigDict, Field
 
 from application.board.note import TitleNotes
 from application.board.play import BuildPlay
@@ -33,6 +33,7 @@ from application.board.wall import (
 from application.ports.notes import TitleNote
 from application.series.follow import FollowSeries
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
+from domain.works.genres import MAIN_GENRES
 from infrastructure.http.board_searches import search_body
 
 DEFAULT_LIMIT = 48
@@ -73,6 +74,16 @@ class WallItemBody(BaseModel):
     new_episodes: bool = False  # є нові непереглянуті серії
     problem: ProblemBody | None = None  # скачування зупинилось: причина
     kind: WallKind | None = None  # `null` — тайтл без твору
+
+
+class GenresBody(BaseModel):
+    items: list[str]  # основні жанри колекції за абеткою
+
+
+def _main_genre(value: str | None) -> str | None:
+    if value is not None and value not in MAIN_GENRES:
+        raise ValueError("невідомий основний жанр")
+    return value
 
 
 class WallBody(BaseModel):
@@ -416,6 +427,7 @@ def install_board_titles(
         availability: WallAvailability | None = None,
         quick: WallQuick | None = None,
         sort: WallSort | None = None,
+        genre: Annotated[str | None, AfterValidator(_main_genre)] = None,
     ) -> WallBody:
         page = await wall.execute(
             offset=offset,
@@ -427,12 +439,17 @@ def install_board_titles(
             availability=availability,
             quick=quick,
             sort=sort,
+            genre=genre,
         )
         return WallBody(
             items=[_body(item) for item in page.items],
             total=page.total,
             unavailable=page.unavailable,
         )
+
+    @router.get("/board/genres", response_model=GenresBody)
+    async def genres() -> GenresBody:
+        return GenresBody(items=await wall.genres())
 
     @router.get("/board/titles/{title_id}", response_model=TitleBody)
     async def card(title_id: str) -> TitleBody:

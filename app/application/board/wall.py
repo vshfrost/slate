@@ -24,6 +24,7 @@ from domain.identity.channel import Channel
 from domain.releases.download_problem import Problem
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.viewing.authorship import plain_name
+from domain.works.genres import main_genres
 from domain.works.release_head import release_head
 
 TORRSERVER: Final = "torrserver"
@@ -145,7 +146,7 @@ class BuildWall:
     streamer: TorrentStreamer
     downloads: Downloads
 
-    async def execute(  # noqa: PLR0913 — запит, фільтр і п'ять нових параметрів контракту окремо
+    async def execute(  # noqa: PLR0913 — запит, фільтр і шість нових параметрів контракту окремо
         self,
         *,
         offset: int,
@@ -157,6 +158,7 @@ class BuildWall:
         availability: WallAvailability | None = None,
         quick: WallQuick | None = None,
         sort: WallSort | None = None,
+        genre: str | None = None,
     ) -> WallPage:
         """Стіна частиною: зібрати → відфільтрувати → відсортувати → порахувати `total` → вирізати порцію.
 
@@ -174,6 +176,7 @@ class BuildWall:
             and (period is None or period_of(item.year) == period)
             and (availability is None or availability_of(item) == availability)
             and (quick is None or passes_quick(quick, item))
+            and (genre is None or genre in work_main_genres(entry.work))
         ]
         if sort is not None:
             shown.sort(key=lambda pair: sort_key(sort, *pair))
@@ -181,6 +184,13 @@ class BuildWall:
             items=[item for _, item in shown[offset : offset + limit]],
             total=len(shown),
             unavailable=gathered.unavailable,
+        )
+
+    async def genres(self) -> list[str]:
+        """Основні жанри колекції за абеткою: лише ті, що є хоч у одного твору на стіні."""
+        gathered = await self.gather()
+        return sorted(
+            set().union(*(work_main_genres(entry.work) for entry in gathered.entries))
         )
 
     async def gather(self) -> Gathered:
@@ -409,6 +419,13 @@ def availability_of(item: WallItem) -> WallAvailability:
     if item.downloading is not None:
         return "downloading"
     return "unavailable"
+
+
+def work_main_genres(work: WallWork | None) -> frozenset[str]:
+    """Основні жанри твору; твір без жанрів чи без основного — порожньо."""
+    if work is None:
+        return frozenset()
+    return frozenset(main for exact in work.genres for main in main_genres(exact))
 
 
 def passes_quick(quick: WallQuick, item: WallItem) -> bool:

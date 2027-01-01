@@ -54,6 +54,7 @@ from application.waitlist.check import (
     WAIT_CHECK_JOB,
     WAIT_SCAN_JOB,
 )
+from application.works.genres import GENRES_JOB
 from application.works.poster import POSTER_JOB
 from bootstrap.container import Container, build_container
 from bootstrap.settings import Settings
@@ -109,6 +110,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SERIES_NOTIFY_JOB: container.check_series.notify,
         SERIES_ASK_JOB: container.stale_question.ask,
         POSTER_JOB: container.fetch_poster.execute,
+        GENRES_JOB: container.backfill_genres.execute,
         DOTS_JOB: container.poster_dots.execute,
         TORRENT_FILE_MEASURE_JOB: container.measure_torrent_file.execute,
         TORRENT_FILE_CLEAN_JOB: container.clean_torrent_file.execute,
@@ -186,6 +188,12 @@ class Worker:
                     name="poster_dots",
                     cron=CronSchedule.parse("* * * * *"),
                     kind=DOTS_JOB,
+                    payload={},
+                ),
+                ScheduleEntry(
+                    name="work_genres",
+                    cron=CronSchedule.parse("*/5 * * * *"),
+                    kind=GENRES_JOB,
                     payload={},
                 ),
             ),
