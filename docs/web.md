@@ -1,6 +1,6 @@
 # Веб-борда
 
-Цей файл описує борду на `main`, а [web-board/README.md](web-board/README.md) — цільовий вигляд редизайну [#216](https://github.com/vshfrost/slate/issues/216) (SL-192…SL-200); картка, яка міняє екран, оновлює тут відповідний розділ.
+Цей файл описує борду на `main`, а [web-board/README.md](web-board/README.md) — новий цільовий вигляд; картка, яка міняє екран, оновлює тут відповідний розділ. Борду на `main` зроблено за попереднім макетом, тому «макет» нижче — про нього: `git show f290b9aa:docs/web-board/README.md`.
 
 Каркас борди: за адресою slate одразу відкривається стіна тайтлів із меню праворуч, без входу. Тема й спільні компоненти (Liquid Archive) — нижче, вміст розділів — окремі задачі.
 
@@ -61,7 +61,7 @@
 `GET /board/titles?limit=24&offset=0` (`limit` 1–200, `offset` ≥ 0; `q` ≤ 200 символів і `filter` лишаються в API (BDD `board_wall.feature`), але борда їх не шле: [пошук](#пошук-у-мережі) стіни не звужує; хибне — 422):
 
 ```json
-{"items": [{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster?size=small",
+{"items": [{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster",
             "available": true, "downloading": null, "watched": false, "found": false, "wishlist": false,
             "unopened": false, "new_episodes": false, "problem": null}],
  "total": 120, "unavailable": ["torrserver"]}

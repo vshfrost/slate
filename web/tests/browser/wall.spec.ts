@@ -22,10 +22,10 @@ test("перша порція — 24 тайтли: limit=24 і offset=0", async 
 });
 
 test("постер береться з адреси відповіді й не дублює назву для читача екрана", async ({ page }) => {
-  await mockWall(page, [item(1, { title: "Дюна", poster: "/works/d/poster?size=small" })]);
+  await mockWall(page, [item(1, { title: "Дюна", poster: "/works/d/poster" })]);
   await page.goto("/");
   const poster = wallLinks(page).locator("img");
-  await expect(poster).toHaveAttribute("src", "/works/d/poster?size=small");
+  await expect(poster).toHaveAttribute("src", "/works/d/poster");
   await expect(poster).toHaveAttribute("alt", "");
 });
 
