@@ -5,7 +5,7 @@ import { mockWall } from "./support/wall";
 
 const MENU = [
   ["link", "Колекція"],
-  ["button", "Пошук"],
+  ["link", "Пошук"],
   ["link", "Автопошук"],
   ["button", "Сповіщення"],
   ["link", "Налаштування"],

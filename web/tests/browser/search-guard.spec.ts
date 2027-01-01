@@ -37,7 +37,7 @@ test.describe("пошук на весь екран: що вже було", () =>
       for (const node of document.querySelectorAll<HTMLElement>("[aria-label=Пошук] *")) {
         const own = [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
         const rect = node.getBoundingClientRect();
-        if (!own || rect.width === 0) continue;
+        if (!own || rect.width === 0 || node.closest(".sr-only") !== null) continue; // прихований заголовок екрана 1×1 px навмисно
         const label = node.textContent.trim().slice(0, 30);
         if (rect.left < -1 || rect.right > window.innerWidth + 1) found.push(`${label}: поза вікном`);
         if (getComputedStyle(node).overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1) found.push(`${label}: обрізано`);

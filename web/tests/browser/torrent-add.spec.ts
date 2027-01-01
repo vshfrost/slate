@@ -44,7 +44,7 @@ test.describe("файл приймає будь-яка сторінка, кол�
     await expect(page.getByRole("navigation", { name: "Меню" }).locator('[aria-current="page"]')).toHaveAccessibleName("Пошук");
   });
 
-  test("екран пошуку — звичайна сторінка: скинутий файл відкриває /add, нічого не надсилається", async ({ page }) => {
+  test("екран пошуку — звичайна сторінка: скинутий файл відкриває /add і читається, як на будь-якій іншій", async ({ page }) => {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     await openBoard(page);
@@ -53,7 +53,7 @@ test.describe("файл приймає будь-яка сторінка, кол�
     await dropOnPage(page, torrentFile());
     await rendered(page);
     await expect(page).toHaveURL("/add");
-    expect(await uploads(calls)).toEqual([]);
+    expect(await uploads(calls)).toHaveLength(1);
   });
 });
 
