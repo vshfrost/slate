@@ -900,7 +900,7 @@ def window_poster(world: World, url: str) -> None:
     assert work.poster == url
 
 
-@then(parsers.parse('на стіні у "{title}" постер — мала копія slate'))
+@then(parsers.parse('на стіні у "{title}" постер — повна копія slate'))
 def wall_poster(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
