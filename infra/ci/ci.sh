@@ -2,12 +2,12 @@
 # Повний CI-прогін. Той самий скрипт запускається локально і в GitHub Actions.
 #   infra/ci/ci.sh             → усе послідовно
 #   infra/ci/ci.sh <частина>   → одна частина; так їх паралельно запускає .github/workflows/ci.yml:
-#       lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]
+#       lint | tests [i/N] | coverage | web | web-e2e [i/N] | red-check | release | e2e [i/N]
 #   (lint і web там — два кроки одного job-а `lint`).
 # Секретів не потребує; потрібні uv, Docker і Linux x86_64.
 set -euo pipefail
 repo="$(cd "$(dirname "$0")/../.." && pwd)"
-# Покриття частин `tests i/N`: coverage.<i>-of-<N>; їх зводить `coverage`.
+# Покриття частин pytest з `tests i/N`: coverage.<k>-of-<2N>; їх зводить `coverage`.
 coverage_parts="$repo/coverage-parts"
 
 step() { printf '\n\033[1m▶ %s\033[0m\n' "$*"; }
@@ -36,23 +36,41 @@ lint() {
   "$repo/infra/ci/test-core.sh" -q
 }
 
-tests() { # [i/N]: частина i з N; без аргументу — весь набір і звіт покриття
+tests() { # [i/N]: job i з N — поруч частини pytest 2i-1 і 2i з 2N; без аргументу — весь набір і звіт покриття
   cd "$repo/app"
 
-  step "Unit + BDD (справжній Postgres) + покриття (рядки+гілки, поріг 80%)${1:+: частина $1}"
-  local shard=()
-  if [ -n "${1:-}" ]; then
-    mkdir -p "$coverage_parts"
-    export COVERAGE_FILE="$coverage_parts/coverage.${1%/*}-of-${1#*/}"
-    export PYTHONPATH="$repo/infra/ci${PYTHONPATH:+:$PYTHONPATH}"
-    shard=(-p ci_shard --shard="$1")
-  else
-    uv run coverage erase
-  fi
-  uv run coverage run -m pytest -q ${shard[@]+"${shard[@]}"}
+  step "Unit + BDD (справжній Postgres) + покриття (рядки+гілки, поріг 80%)${1:+: job $1}"
   if [ -z "${1:-}" ]; then
+    uv run coverage erase
+    uv run coverage run -m pytest -q
     uv run coverage report
+    return
   fi
+
+  mkdir -p "$coverage_parts"
+  export PYTHONPATH="$repo/infra/ci${PYTHONPATH:+:$PYTHONPATH}"
+  local total=$((2 * ${1#*/})) last=$((2 * ${1%/*})) logs part
+  local pids=()
+  logs="$(mktemp -d)"
+  # Кожна частина — свій процес pytest зі своїм Postgres і файлом покриття. Лог іде у файл, щоб частини не
+  # перемішались. Залежності вже поставив app_deps, тому --no-sync: два процеси не чіпають .venv.
+  for part in "$((last - 1))" "$last"; do
+    COVERAGE_FILE="$coverage_parts/coverage.$part-of-$total" \
+      uv run --no-sync coverage run -m pytest -q -p ci_shard --shard="$part/$total" >"$logs/$part" 2>&1 &
+    pids+=("$!")
+  done
+  # Спершу дочекатися й надрукувати обидві: `|| status=$?` не дає `set -e` обірвати на першій, що впала.
+  local i=0 status failed=""
+  for part in "$((last - 1))" "$last"; do
+    status=0
+    wait "${pids[i]}" || status=$?
+    i=$((i + 1))
+    step "pytest, частина $part/$total: код виходу $status"
+    cat "$logs/$part"
+    [ "$status" = 0 ] || failed="$failed $part/$total"
+  done
+  rm -rf "$logs"
+  [ -z "$failed" ] || fail "✖ впали частини pytest:$failed"
 }
 
 coverage_total() {
@@ -84,7 +102,7 @@ web() {
   npm --prefix web test
 }
 
-web_e2e() {
+web_e2e() { # [i/N]: частина i з N (ділить сам Playwright); без аргументу — весь набір
   cd "$repo/web"
 
   step "web-e2e: залежності (строго за package-lock.json)"
@@ -95,8 +113,8 @@ web_e2e() {
   step "web-e2e: Chromium"
   retry npx playwright install --only-shell chromium
 
-  step "web-e2e: збірка борди й тести в браузері"
-  npm run test:browser
+  step "web-e2e: збірка борди й тести в браузері${1:+: частина $1}"
+  npm run test:browser -- ${1:+"--shard=$1"}
 }
 
 red_check() {
@@ -219,9 +237,9 @@ case "${1:-all}" in
   tests) app_deps; tests "${2:-}" ;;
   coverage) app_deps; coverage_total ;;
   web) web ;;
-  web-e2e) web_e2e ;;
+  web-e2e) web_e2e "${2:-}" ;;
   red-check) red_check ;;
   release) release ;;
   e2e) e2e "${2:-}" ;;
-  *) fail "невідома частина '$1': lint | tests [i/N] | coverage | web | web-e2e | red-check | release | e2e [i/N]" ;;
+  *) fail "невідома частина '$1': lint | tests [i/N] | coverage | web | web-e2e [i/N] | red-check | release | e2e [i/N]" ;;
 esac
