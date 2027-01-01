@@ -1,6 +1,7 @@
 // Фейковий TVmaze API для E2E (без ключа): серіали за IMDb-id, сезони й тривалість серії.
 //   POST /__titles   → {id, runtime, seasons: [{season_number, episode_count}]}: серіал з IMDb-id "tt<id>" (як віддає фейковий Jellyfin);
-//                      season_number 0 (спецвипуски) у сезони не потрапляє; episode_count відсутній → сезон анонсовано
+//                      season_number 0 (спецвипуски) у сезони не потрапляє; episode_count відсутній → сезон анонсовано;
+//                      premiere_date (YYYY-MM-DD) — необов'язкова дата виходу сезону
 //   GET  /__requests → прийняті запити [{path}]; DELETE — очистити журнал
 import { createServer } from "node:http";
 
@@ -44,7 +45,7 @@ createServer((req, res) => {
         200,
         (found.seasons ?? [])
           .filter((s) => s.season_number > 0)
-          .map((s) => ({ number: s.season_number, episodeOrder: s.episode_count ?? null })),
+          .map((s) => ({ number: s.season_number, episodeOrder: s.episode_count ?? null, premiereDate: s.premiere_date ?? null })),
       );
     }
     return send(res, 404, {});

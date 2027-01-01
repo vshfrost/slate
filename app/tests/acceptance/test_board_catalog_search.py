@@ -3,7 +3,7 @@
 import re
 import socket
 from collections.abc import Iterator
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date
 from pathlib import Path
 from typing import Any, Literal
@@ -32,6 +32,7 @@ from tests.support.torrents import FakeDownloads, FakeStreamer
 scenarios(
     "features/board_catalog_search.feature",
     "features/board_catalog_seasons.feature",
+    "features/board_catalog_series.feature",
 )
 
 _USER = UserId(UUID(int=1))
@@ -526,3 +527,140 @@ def movies_count(world: World, count: int) -> None:
 @then(parsers.parse("тайтл {tmdb_id:d} у колекції і в листі очікування"))
 def in_both(world: World, tmdb_id: int) -> None:
     assert _marks(world, tmdb_id) == (True, True)
+
+
+# --- group=series ---
+
+
+@given(parsers.parse("у сезоні {number:d} серіалу {tmdb_id:d} {count:d} серій"))
+def season_episodes(world: World, number: int, tmdb_id: int, count: int) -> None:
+    world.catalog.season_dates[tmdb_id] = [
+        replace(facts, episodes=count) if facts.number == number else facts
+        for facts in world.catalog.season_dates[tmdb_id]
+    ]
+
+
+@given("TVmaze не відповідає")
+def tvmaze_down(world: World) -> None:
+    world.catalog.seasons_down = True
+
+
+@when(parsers.parse('шукають серіал "{query}"'))
+def search_series(world: World, query: str) -> None:
+    world.response = world.client.get(
+        "/board/catalog", params={"query": query, "group": "series"}
+    )
+
+
+@when("шукають серіал без запиту")
+def search_series_without_query(world: World) -> None:
+    world.response = world.client.get("/board/catalog", params={"group": "series"})
+
+
+@when(parsers.parse("розкривають сезони серіалу {tmdb_id:d}"))
+def expand_series(world: World, tmdb_id: int) -> None:
+    world.response = world.client.get(
+        "/board/catalog/seasons", params={"tmdb_id": tmdb_id, "group": "series"}
+    )
+
+
+def _body(world: World) -> dict[str, Any]:
+    assert world.response.status_code == 200, world.response.text
+    return world.response.json()  # type: ignore[no-any-return]
+
+
+@then(parsers.parse('заголовок "{title}" без сезону'))
+def heading_without_season(world: World, title: str) -> None:
+    body = _body(world)
+    assert (body.get("title"), body.get("season", "нема")) == (title, None)
+
+
+@then(parsers.parse('заголовок "{title}" і сезон {season:d}'))
+def heading_with_season(world: World, title: str, season: int) -> None:
+    body = _body(world)
+    assert (body.get("title"), body.get("season")) == (title, season)
+
+
+@then(
+    parsers.parse("серіал {tmdb_id:d} зустрічається один раз і має сезонів {count:d}")
+)
+def series_once(world: World, tmdb_id: int, count: int) -> None:
+    found = [item for item in _items(world) if item["tmdb_id"] == tmdb_id]
+    assert [item.get("seasons") for item in found] == [count]
+    assert all(item["kind"] == "tv" for item in found)
+
+
+@then(
+    parsers.parse("серіал {tmdb_id:d} зустрічається один раз і без кількості сезонів")
+)
+def series_once_unknown(world: World, tmdb_id: int) -> None:
+    found = [item for item in _items(world) if item["tmdb_id"] == tmdb_id]
+    assert [item.get("seasons", "нема") for item in found] == [None]
+
+
+@then(parsers.parse("тайтл {tmdb_id:d} без кількості сезонів"))
+def movie_without_seasons(world: World, tmdb_id: int) -> None:
+    assert _item(world, tmdb_id).get("seasons", "нема") is None
+
+
+@then(parsers.parse('каталог питали про "{title}" без року'))
+def asked_without_year(world: World, title: str) -> None:
+    assert [(t, y) for t, y, _ in world.catalog.searched] == [(title, None)]
+
+
+@then(parsers.parse('статус сезонів "{status}"'))
+def seasons_status(world: World, status: str) -> None:
+    assert _body(world).get("status") == status
+
+
+@then("сезонів у відповіді нема")
+def no_seasons(world: World) -> None:
+    assert _items(world) == []
+
+
+@then(parsers.parse("сезони по порядку: {numbers}"))
+def seasons_in_order(world: World, numbers: str) -> None:
+    assert [item["season"] for item in _items(world)] == [
+        int(n) for n in numbers.split(", ")
+    ]
+
+
+def _season(world: World, number: int) -> dict[str, Any]:
+    found = [item for item in _items(world) if item["season"] == number]
+    assert found, f"нема сезону {number}: {_items(world)}"
+    return found[0]
+
+
+@then(parsers.parse("у сезоні {number:d} серій {count:d}"))
+def season_has_episodes(world: World, number: int, count: int) -> None:
+    assert _season(world, number).get("episodes", "нема") == count
+
+
+@then(parsers.parse("у сезоні {number:d} кількість серій невідома"))
+def season_episodes_unknown(world: World, number: int) -> None:
+    assert _season(world, number).get("episodes", "нема") is None
+
+
+@then(parsers.parse("сезон {number:d} позначено «Ще не вийшов»: {answer}"))
+def season_upcoming(world: World, number: int, answer: str) -> None:
+    assert _season(world, number)["upcoming"] is (answer == "так")
+
+
+@then(parsers.parse("сезони в колекції: {numbers}"))
+def seasons_in_collection(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "in_collection")) == _listed(numbers)
+
+
+@then(parsers.parse("сезони в листі очікування: {numbers}"))
+def seasons_in_waitlist(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "in_waitlist")) == _listed(numbers)
+
+
+@then("у відповіді лише поле items")
+def only_items(world: World) -> None:
+    assert list(_body(world)) == ["items"]
+
+
+@then(parsers.parse("сезон {number:d} без поля episodes"))
+def season_without_episodes_field(world: World, number: int) -> None:
+    assert "episodes" not in _season(world, number)

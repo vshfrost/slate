@@ -235,12 +235,19 @@ class JellyfinCatalog:
         """
         return max(await self._seasons(tmdb_id), default=1)
 
-    async def season_list(self, tmdb_id: int) -> list[SeasonFacts] | None:
-        """Сезони з датами виходу; `None` — невідомо: нема id, TVmaze серіалу не знає чи не відповів (збій каталогу не валить пошук)."""
+    async def season_list(
+        self, tmdb_id: int, *, strict: bool = False
+    ) -> list[SeasonFacts] | None:
+        """Сезони з датами виходу; `None` — невідомо: нема id чи TVmaze серіалу не знає.
+
+        TVmaze не відповів: без `strict` теж `None` (збій каталогу не валить пошук), зі `strict` — `CatalogUnavailable`.
+        """
         try:
             show = await self._show(tmdb_id)
             found = [] if show is None else await self._tvmaze.season_dates(show.id)
         except CatalogUnavailable:
+            if strict:
+                raise
             return None
         return found or None
 

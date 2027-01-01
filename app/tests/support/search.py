@@ -67,6 +67,9 @@ class FakeCatalog:
         # id TMDB → сезони з датами виходу для `seasons`; нема — TVmaze серіалу не знає.
         self.season_dates: dict[int, list[SeasonFacts]] = {}
         self.seasons_asked: list[int] = []  # запити `seasons`
+        self.seasons_down = (
+            False  # лише TVmaze мовчить: `season_list(strict=True)` падає
+        )
         self.down = False
         # Справжній каталог (адаптер проти фейкового сервісу) на місці фейка; доти все задає тест.
         self.real: TitleCatalog | None = None
@@ -157,10 +160,14 @@ class FakeCatalog:
             raise CatalogUnavailable("Каталог не відповідає")
         return self.season
 
-    async def season_list(self, tmdb_id: int) -> list[SeasonFacts] | None:
+    async def season_list(
+        self, tmdb_id: int, *, strict: bool = False
+    ) -> list[SeasonFacts] | None:
         self.seasons_asked.append(tmdb_id)
         if self.real is not None:
-            return await self.real.season_list(tmdb_id)
+            return await self.real.season_list(tmdb_id, strict=strict)
+        if strict and self.seasons_down:
+            raise CatalogUnavailable("TVmaze не відповідає")
         found = self.season_dates.get(tmdb_id)
         return None if found is None else list(found)
 

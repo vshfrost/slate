@@ -61,13 +61,22 @@ class TvmazeShows:
         return found
 
     async def season_dates(self, show_id: int) -> list[SeasonFacts]:
-        """Сезони з датою виходу (`premiereDate`; `None` — дати нема чи вона хибна), за номером. Спецвипуски не рахуються."""
+        """Сезони з датою виходу (`premiereDate`; `None` — дати нема чи вона хибна) і кількістю серій, за номером. Спецвипуски не рахуються."""
         answer = await self._get(f"/shows/{show_id}/seasons")
         found: list[SeasonFacts] = []
         for item in answer if isinstance(answer, list) else []:
             number, day = item.get("number"), item.get("premiereDate")
+            count = item.get("episodeOrder")
             if isinstance(number, int) and number > 0:
-                found.append(SeasonFacts(number=number, premiere=_day(day)))
+                found.append(
+                    SeasonFacts(
+                        number=number,
+                        premiere=_day(day),
+                        episodes=count
+                        if isinstance(count, int) and count > 0
+                        else None,
+                    )
+                )
         return sorted(found, key=lambda season: season.number)
 
     async def romaji_names(self, show_id: int) -> list[str]:
