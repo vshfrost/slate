@@ -1087,6 +1087,8 @@ def failure_notice(world: World, reason: str, title: str) -> None:
     assert failed[0]["link"] == {
         "kind": "title",
         "id": f"w-{world.entries[title].hex}",
+        "season": None,
+        "release": None,
     }, failed[0]
 
 
