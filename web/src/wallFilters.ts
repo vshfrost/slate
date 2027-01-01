@@ -9,26 +9,34 @@ export type Filters = { quick: Quick; kind: Kind | null; period: Period | null; 
 
 export const NO_FILTERS: Filters = { quick: "all", kind: null, period: null, availability: null, sort: "relevance" };
 
-const notReady = (filters: Filters): never => {
-  throw new Error(`not implemented: ${filters.sort}`);
-};
-
 // Параметри запиту (без `limit` і `offset`); порядок завжди названо явно.
 export function wallQuery(filters: Filters): URLSearchParams {
-  return notReady(filters);
+  const query = new URLSearchParams();
+  if (filters.quick !== "all") query.set("quick", filters.quick);
+  if (filters.kind !== null) query.set("kind", filters.kind);
+  if (filters.period !== null) query.set("period", filters.period);
+  if (filters.availability !== null) query.set("availability", filters.availability);
+  query.set("sort", filters.sort);
+  return query;
 }
 
 // Скільки фільтрів із рядка «Фільтри» застосовано: швидкий фільтр і порядок не рахуються.
 export function appliedCount(filters: Filters): number {
-  return notReady(filters);
+  return [filters.kind, filters.period, filters.availability].filter((value) => value !== null).length;
 }
 
 // Чи звужено список: швидким фільтром чи рядком «Фільтри».
 export function isNarrowed(filters: Filters): boolean {
-  return notReady(filters);
+  return filters.quick !== "all" || appliedCount(filters) > 0;
 }
 
 // «Скинути»: швидкий фільтр і рядок «Фільтри» — як на початку; порядок лишається.
 export function resetFilters(filters: Filters): Filters {
-  return notReady(filters);
+  return { ...NO_FILTERS, sort: filters.sort };
 }
+
+export const QUICKS: [Quick, string][] = [["all", "Усі"], ["unwatched", "Не переглянуті"], ["new_episodes", "Нові серії"]];
+export const KINDS: [Kind, string][] = [["movie", "Фільм"], ["tv", "Серіал"]];
+export const PERIODS: [Period, string][] = [["from2020", "Від 2020"], ["2010s", "2010-ті"], ["2000s", "2000-ні"], ["before2000", "До 2000"]];
+export const AVAILABILITIES: [Availability, string][] = [["ready", "Готові до перегляду"], ["downloading", "Завантажуються"], ["problem", "Помилки"], ["unavailable", "Недоступні"]];
+export const SORTS: [Sort, string][] = [["relevance", "Спочатку важливе"], ["added", "Дата додавання"], ["title", "Назва"], ["year", "Рік виходу"], ["last_played", "Останній перегляд"]];
