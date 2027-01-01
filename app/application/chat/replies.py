@@ -38,6 +38,27 @@ def find_question(user_id: UserId) -> OutgoingMessage:
     )
 
 
+def searching_catalog() -> OutgoingMessage:
+    """Одразу після відповіді на «Що шукати?»: повертає кнопки під полем вводу, не чекаючи каталогу."""
+    return OutgoingMessage(
+        title="🔎 Пошук",
+        text="Шукаю в каталозі…",
+        keyboard_button=FIND_BUTTON,
+        local=True,
+    )
+
+
+def keyboard_back() -> OutgoingMessage:
+    """На запитання не відповіли: повертає кнопки під полем вводу."""
+    return OutgoingMessage(
+        title="⌨️ Кнопки",
+        text="Повернув кнопки. На запитання вище ще можна відповісти.",
+        keyboard_button=FIND_BUTTON,
+        silent=True,
+        local=True,
+    )
+
+
 def unknown_action() -> OutgoingMessage:
     return OutgoingMessage(
         title="Невідома дія",

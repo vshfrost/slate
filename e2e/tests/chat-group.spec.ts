@@ -41,6 +41,9 @@ test("«🔎 Знайти» під полем вводу питає «Що шу�
   const question = await sentWith("Що шукати?");
   expect(question.body["reply_markup"]).toEqual({ force_reply: true, selective: true });
   await telegram.say(USER_ID, query, undefined, question.message_id);
+  // Запитання прибрало кнопки під полем вводу: їх повертає повідомлення, що йде ще до списку тайтлів.
+  const searching = await sentWith("Шукаю в каталозі…");
+  expect(searching.body["reply_markup"].keyboard).toEqual(version.body["reply_markup"].keyboard);
   await pickFirst(USER_ID, await titleList(query));
 
   await sentWith(`Зрозумів, шукаю ${query}`);

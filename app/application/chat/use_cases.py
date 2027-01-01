@@ -188,7 +188,11 @@ class HandleChatMessage(_ChatUseCase):
             await self.watched_notes.write(view_id, text)
 
     async def _search(self, user: User, query: str) -> None:
+        """Пошук за відповіддю на «Що шукати?»."""
         if await self._permitted(user, Action.SEARCH):
+            if self.title_pick is not None:
+                # Список тайтлів кнопок під полем вводу не несе, а запитання їх прибрало.
+                await self.messenger.send(replies.searching_catalog())
             await self._start(user, query)
 
     async def _start(self, user: User, query: str) -> None:

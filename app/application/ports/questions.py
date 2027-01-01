@@ -20,6 +20,10 @@ class QuestionRepository(Protocol):
         """`view_id` — запис, про нотатку до якого питаємо; `None` — «Що шукати?»."""
         ...
 
+    async def waiting(self, question_id: str) -> bool:
+        """Чи на запитання ще не відповіли."""
+        ...
+
     async def claim(self, question_id: str, user_id: UserId) -> bool:
         """Знімає «Що шукати?», якщо воно чекає саме цю людину; вдруге — `False`."""
         ...

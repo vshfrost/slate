@@ -88,6 +88,8 @@ class OutgoingMessage:
     keyboard_button: str | None = None
     # Список, питання «Так / Ні» чи підказка: лише в канал, де розмову відкрили, а не в усі.
     local: bool = False
+    # Без звуку сповіщення. Подія борди цього не зберігає: лише для повідомлень, що йдуть прямо в канал.
+    silent: bool = False
     subject: Subject | None = None
     notice: NoticeKind | None = None  # показати в дзвіночку борди
     # Rich-вигляд для Telegram: `title` стає H3, `image` — постером; `text` і `buttons` лишаються для решти каналів.

@@ -3,6 +3,7 @@
 import urllib.request
 from collections.abc import Iterator
 from dataclasses import replace
+from datetime import timedelta
 from typing import Any
 
 import pytest
@@ -11,21 +12,32 @@ from pytest_bdd import given, parsers, scenarios, then, when
 from sqlalchemy import text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
+from application.ports.media import TitleMatch
 from application.search.check import SEARCH_DELIVER_JOB
 from application.search.owned import OwnedLookup
 from application.search.start import SEARCH_JOB
+from bootstrap.worker import job_handlers
 from domain.identity.access import ACTION_ROLES, Action
 from domain.identity.role import Role
+from domain.search.releases import other_language
 from tests.support.bot_api import FakeBotApi
 from tests.support.clock import FakeClock
 from tests.support.search import FakeCatalog, FakeIndex
 from tests.support.telegram import register_person, telegram_people
 from tests.support.torrents import FakeDownloads, FakeStreamer
-from tests.support.updates import TOKEN, Bot, click, message, press_button
+from tests.support.updates import (
+    KEYBOARD,
+    TOKEN,
+    Bot,
+    click,
+    message,
+    press_button,
+)
 
 scenarios(
     "features/telegram_find.feature",
     "features/telegram_find_button.feature",
+    "features/telegram_keyboard_return.feature",
 )
 
 _IDS = {
@@ -280,12 +292,6 @@ def presses_note(bot: Bot, sender: int) -> None:
 # Напис кнопки: команда, під нею назва. Telegram надсилає його звичайним повідомленням, а не відповіддю.
 _FIND = "/find\n🔎 Знайти"
 _NOW = "/now\n🍿 Що є"
-# Без `selective`: клавіатуру бачать усі учасники групи.
-_KEYBOARD = {
-    "keyboard": [[{"text": _FIND}, {"text": _NOW}]],
-    "is_persistent": True,
-    "resize_keyboard": True,
-}
 
 
 @given("процес забрав нові оновлення")
@@ -298,13 +304,13 @@ def runs_idle(bot: Bot) -> None:
 def last_has_button(bot: Bot) -> None:
     assert bot.api.delivered, "бот нічого не надіслав"
     body = bot.api.delivered[-1][1]
-    assert body.get("reply_markup") == _KEYBOARD, body
+    assert body.get("reply_markup") == KEYBOARD, body
 
 
 @then("кожне повідомлення бота показує кнопки «🔎 Знайти» і «🍿 Що є» всім")
 def all_have_button(bot: Bot) -> None:
     markups = [body.get("reply_markup") for _, body in bot.api.delivered]
-    assert markups == [_KEYBOARD, _KEYBOARD], bot.sent()
+    assert markups == [KEYBOARD, KEYBOARD], bot.sent()
 
 
 @given(parsers.parse("людина {sender:d} натиснула «🔎 Знайти»"))
@@ -428,3 +434,133 @@ def last_question(bot: Bot, question: str, sender: int) -> None:
 @then("нотатку не записано")
 def note_not_written(bot: Bot) -> None:
     assert not [body for body in bot.sent() if "нотатку записано" in body], bot.sent()
+
+
+# --- «Шукаю в каталозі…» після відповіді на запитання
+
+
+def _catalog(monkeypatch: pytest.MonkeyPatch) -> FakeCatalog:
+    catalog = FakeCatalog()
+    monkeypatch.setattr("bootstrap.container.build_catalog", lambda *_: catalog)
+    return catalog
+
+
+@given(parsers.parse('каталог знає фільм "{title}" {year:d}'))
+def catalog_knows(monkeypatch: pytest.MonkeyPatch, title: str, year: int) -> None:
+    match = TitleMatch(
+        tmdb_id=693134, kind="movie", title=title, year=year, imdb_id="tt15239678"
+    )
+    catalog = _catalog(monkeypatch)
+    catalog.options = {(title, other_language(title)): [match]}
+
+
+@given("каталог не відповідає")
+def catalog_down(monkeypatch: pytest.MonkeyPatch) -> None:
+    _catalog(monkeypatch).down = True
+
+
+@given("каталог нічого не знає")
+def catalog_empty(monkeypatch: pytest.MonkeyPatch) -> None:
+    _catalog(monkeypatch)
+
+
+def _body_text(body: dict[str, Any]) -> str:
+    if "rich_message" in body:
+        return str(body["rich_message"]["html"])
+    return str(body["text"])
+
+
+def _after_question(bot: Bot) -> list[dict[str, Any]]:
+    asked_id = questions(bot)[-1][0]
+    return [body for message_id, body in bot.api.delivered if message_id > asked_id]
+
+
+@then(
+    parsers.parse(
+        'після відповіді бот надіслав "{first}" з кнопками, а слідом "{second}"'
+    )
+)
+def searching_then(bot: Bot, first: str, second: str) -> None:
+    replies = _after_question(bot)
+    assert len(replies) == 2, bot.api.delivered
+    assert _body_text(replies[0]).endswith(f"\n\n{first}"), replies
+    assert replies[0].get("reply_markup") == KEYBOARD, replies
+    assert second in _body_text(replies[1]), replies
+
+
+@then(parsers.parse('бот надіслав "{text_}" з кнопками'))
+def sent_with_buttons(bot: Bot, text_: str) -> None:
+    found = [
+        body
+        for _, body in bot.api.delivered
+        if _body_text(body).endswith(f"\n\n{text_}")
+    ]
+    assert len(found) == 1, bot.sent()
+    assert found[0].get("reply_markup") == KEYBOARD, found
+
+
+def _board_events(portal: BlockingPortal, engine: AsyncEngine, body: str) -> int:
+    async def count() -> int:
+        async with engine.connect() as conn:
+            query = text("SELECT count(*) FROM board_events WHERE text = :body")
+            return await conn.scalar(query, {"body": body}) or 0
+
+    return portal.call(count)
+
+
+@then(parsers.parse('на борді нема повідомлення "{body}"'))
+def not_on_board(portal: BlockingPortal, engine: AsyncEngine, body: str) -> None:
+    assert _board_events(portal, engine, body) == 0
+
+
+# --- без відповіді (features/telegram_keyboard_return.feature)
+
+
+@given("годинник зупинено")
+def stopped_clock(monkeypatch: pytest.MonkeyPatch, clock: FakeClock) -> None:
+    monkeypatch.setattr("bootstrap.container.SystemClock", lambda: clock)
+
+
+@given(parsers.parse("минає {seconds:d} с"))
+@when(parsers.parse("минає {seconds:d} с"))
+def time_passes(
+    bot: Bot, portal: BlockingPortal, clock: FakeClock, seconds: int
+) -> None:
+    """Час минув, і воркер виконав усе, чий час настав, своїми обробниками."""
+    clock.advance(timedelta(seconds=seconds))
+    container = bot.container()
+    handlers = job_handlers(container)
+
+    async def run() -> None:
+        while (job := await container.job_queue.claim("test")) is not None:
+            await handlers[job.kind](job.payload)
+
+    portal.call(run)
+
+
+def _silent(bot: Bot) -> list[dict[str, Any]]:
+    return [body for _, body in bot.api.delivered if body.get("disable_notification")]
+
+
+@given("бот надіслав одне тихе повідомлення з кнопками")
+@then("бот надіслав одне тихе повідомлення з кнопками")
+def one_silent(bot: Bot) -> None:
+    found = _silent(bot)
+    assert len(found) == 1, bot.sent()
+    assert found[0].get("reply_markup") == KEYBOARD, found
+
+
+@then(parsers.parse("тихих повідомлень {count:d}"))
+def silent_count(bot: Bot, count: int) -> None:
+    assert len(_silent(bot)) == count, bot.sent()
+
+
+@then("тихого повідомлення нема на борді")
+def silent_not_on_board(bot: Bot, portal: BlockingPortal, engine: AsyncEngine) -> None:
+    (body,) = _silent(bot)
+    assert _board_events(portal, engine, body["text"].split("\n\n", 1)[1]) == 0
+
+
+@then(parsers.parse('останнє повідомлення бота каже "{reply}"'))
+def last_says(bot: Bot, reply: str) -> None:
+    assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()

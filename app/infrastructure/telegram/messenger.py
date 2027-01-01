@@ -95,6 +95,8 @@ class TelegramMessenger:
         markup = _markup(keyboard)
         if not keyboard and message.keyboard_button is not None:
             markup = reply_keyboard()
+        if message.silent:
+            markup |= {"disable_notification": True}
         if message.image is not None:
             photo: dict[str, Any] = {"photo": message.image}
             if fits:

@@ -4,6 +4,7 @@ from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
 from datetime import tzinfo
 
+from application.chat.commands import FIND_BUTTON
 from application.ports.messenger import Button, OutgoingMessage
 from application.ports.played import Played
 from domain.identity.access import Action
@@ -99,6 +100,11 @@ def keyboard(page: Page, message_id: str, *, group: int | None = None) -> Keyboa
 
 def message(text: str, title: str = TITLE, *, local: bool = False) -> OutgoingMessage:
     return OutgoingMessage(title=title, text=text, local=local)
+
+
+def answer(text: str) -> OutgoingMessage:
+    """Відповідь на запитання про нотатку: повертає кнопки під полем вводу, які те запитання прибрало."""
+    return OutgoingMessage(title=TITLE, text=text, keyboard_button=FIND_BUTTON)
 
 
 def note_question(title: str, user_id: UserId) -> OutgoingMessage:

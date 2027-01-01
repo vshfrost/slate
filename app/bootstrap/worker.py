@@ -15,6 +15,7 @@ from os import getpid
 from zoneinfo import ZoneInfo
 
 from application.chat.broadcast import DELIVER_JOB
+from application.chat.keyboard_return import KEYBOARD_RETURN_JOB
 from application.dots.sync import DOTS_JOB
 from application.download.add import DOWNLOAD_JOB
 from application.download.remove import DOWNLOAD_REMOVE_JOB
@@ -86,6 +87,7 @@ def job_handlers(container: Container) -> Mapping[str, JobHandler]:
         SEARCH_CHECK_JOB: container.search_check.execute,
         SEARCH_DELIVER_JOB: container.deliver_search.execute,
         SEARCH_PROGRESS_JOB: container.search_progress.execute,
+        KEYBOARD_RETURN_JOB: container.keyboard_return.execute,
         STREAM_JOB: container.stream_release.execute,
         STREAM_CLEANUP_JOB: container.stream_release.cleanup,
         ONE_VERSION_JOB: container.one_version.execute,
