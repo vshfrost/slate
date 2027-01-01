@@ -9,7 +9,7 @@ from application.ports.torrent_files import STORED_LINK
 from application.ports.torrents import TorrentFile
 from application.ports.viewing import SeasonProgress
 from domain.releases.library import series_entries
-from domain.releases.seasons import season_of
+from domain.series.episode_count import pick_season
 from domain.series.errors import (
     NoLink,
     NotUpdatable,
@@ -103,8 +103,8 @@ async def analyze_season(
     files = placed.files
     found = series_entries(placed.name, placed.year, files, row.title)
     seasons = seasons_of(found)
-    # Збірка кількох сезонів: поповнюється останній.
-    season = max(seasons) if len(seasons) > 1 else season_of(row.title)
+    # Збірка кількох сезонів: сезон, який вибрала людина, а без вибору — останній.
+    season = pick_season(seasons, record.season if record.chosen else None, row.title)
     ids = {entry.file_id for entry in season_entries(found, season)}
     paths = [f.path for f in files if f.id in ids]
     # Сумнівна роздача може бути іншим серіалом: кількість серій з каталогу їй не годиться.

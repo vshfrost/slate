@@ -8,6 +8,7 @@ from uuid import UUID
 
 from application.ports.clock import Clock
 from application.ports.job_queue import JobQueue, JsonValue
+from application.ports.media import CatalogUnavailable, TitleCatalog
 from application.ports.messenger import Messenger
 from application.ports.probe import FileProbe, ProbeFailed
 from application.ports.searches import (
@@ -16,7 +17,7 @@ from application.ports.searches import (
     SearchRow,
     SearchUnitOfWork,
 )
-from application.ports.torrents import TorrentStreamer, TorrentsUnavailable
+from application.ports.torrents import TorrentFile, TorrentStreamer, TorrentsUnavailable
 from application.search import replies
 from application.search.language_picks import canonical
 from application.search.owned import OwnedLookup
@@ -28,6 +29,7 @@ from domain.releases.chain_profile import effective_hdr
 from domain.releases.file_check import FileAnalysis, Verdict, analyze
 from domain.releases.release_parse import DvProfile, parse_release
 from domain.search.title_languages import named_languages
+from domain.series.episode_count import EpisodeCount, season_files
 from domain.settings.values import short_language
 from domain.viewing.advisor import AdviceRequest, advise
 
@@ -66,6 +68,8 @@ class FileCheck:
     left_behind: bool = False  # тимчасовий торент не вдалося прибрати
     file_bytes: int | None = None  # перевірений файл: найбільший у роздачі
     measured_mbps: float | None = None  # None — не виміряно
+    files: tuple[TorrentFile, ...] = ()  # список файлів роздачі; порожньо — не отримано
+    episodes: EpisodeCount | None = None  # серії сезону; None — файли не дали відповіді
 
 
 class _Failed(Exception):
@@ -81,6 +85,9 @@ class CheckFile:
     profile: CurrentProfile
     temporary: TemporaryTorrents = field(default_factory=TemporaryTorrents)
     speed_seconds: float = SPEED_SECONDS
+    catalog: TitleCatalog | None = (
+        None  # скільки серій має сезон; без нього total — з назви
+    )
 
     async def execute(
         self, row: SearchRow, limit: timedelta = CHECK_LIMIT
@@ -101,6 +108,7 @@ class CheckFile:
         owned: str | None = None
         file_bytes: int | None = None
         measured: float | None = None
+        listed: list[TorrentFile] = []
         try:
             # Без списку не знаємо, чий торент: тоді нічого не додаємо.
             present = await self.streamer.listed()
@@ -111,7 +119,7 @@ class CheckFile:
             added = await self.temporary.take(self.streamer, source, left)
             # Чужий торент не міряємо: скачаний чи на паузі, він нічого не качає.
             analysis, file_bytes, measured = await self._analyze(
-                info_hash, left, measure=added, limit=seconds_total
+                info_hash, left, listed, measure=added, limit=seconds_total
             )
             reason = ""
         except (TorrentsUnavailable, ProbeFailed, _Failed) as error:
@@ -130,12 +138,42 @@ class CheckFile:
             left_behind=left_behind,
             file_bytes=file_bytes,
             measured_mbps=measured,
+            files=tuple(listed),
         )
+
+    async def counted(
+        self, record: SearchRecord, row: SearchRow, check: FileCheck
+    ) -> FileCheck:
+        """Серії сезону за файлами роздачі: вибраний сезон збірки, кількість — з назви чи каталогу.
+
+        Фільм чи файли без номерів серій — `None`: видача тоді візьме кількість з назви.
+        """
+        match = record.match
+        if not check.files or (record.chosen and match and match.kind == "movie"):
+            return check
+        found = season_files(row.title, check.files, _season(record))
+        if found is None:
+            return check
+        total = found.named_total
+        if total is None and not row.doubt:
+            total = await self._catalog_total(record, found.season)
+        return replace(check, episodes=EpisodeCount(found.have, total, "files"))
+
+    async def _catalog_total(self, record: SearchRecord, season: int) -> int | None:
+        """Скільки серій має сезон за каталогом; `None` — невідомо."""
+        match = record.match
+        if self.catalog is None or match is None or match.kind != "tv":
+            return None
+        try:
+            return await self.catalog.season_episodes(match.tmdb_id, season)
+        except CatalogUnavailable:
+            return None
 
     async def _analyze(
         self,
         info_hash: str,
         left: Callable[[], float],
+        listed: list[TorrentFile],
         *,
         measure: bool,
         limit: int,
@@ -147,6 +185,7 @@ class CheckFile:
         files = files or await self.streamer.files(info_hash, left())
         if not files:
             raise _Failed(f"TorrServer не віддав список файлів за {limit} с")
+        listed.extend(files)
         biggest = max(files, key=lambda f: f.length)
         url = self.streamer.stream_url(info_hash, biggest.id)
         measured = await self._speed(info_hash, biggest.id, left) if measure else None
@@ -192,6 +231,8 @@ class CheckFile:
             info_hash=check.info_hash,
             owned=row.owned if check.owned is None else check.owned,
         )
+        if check.episodes is not None:
+            row = replace(row, episodes=check.episodes)
         if check.analysis.verdict is not Verdict.UNKNOWN:
             row = replace(
                 self._from_file(row, check, profile), file=check.analysis.facts
@@ -251,6 +292,11 @@ class CheckFile:
             speed_mbps=advice.speed_mbps,
             bitrate_mbps=advice.bitrate_mbps,
         )
+
+
+def _season(record: SearchRecord) -> int | None:
+    """Сезон, який вибрала людина."""
+    return record.season if record.chosen else None
 
 
 def _without_check(row: SearchRow) -> SearchRow:
@@ -378,6 +424,7 @@ class SearchCheck(_CheckJob):
         changed = False
         if not row.check and bool(row.retry_for) is retry:
             check = await self._checked(row, RETRY_LIMIT if retry else CHECK_LIMIT)
+            check = await self._counted(record, row, check)
             record, changed = await self._record(
                 search_id, index, row, check, retry=retry
             )
@@ -402,6 +449,16 @@ class SearchCheck(_CheckJob):
                 unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}:{index}"
                 + (":retry" if retry else ""),
             )
+
+    async def _counted(
+        self, record: SearchRecord, row: SearchRow, check: FileCheck
+    ) -> FileCheck:
+        """Збій каталогу чи розбору серій не заважає перевірці."""
+        try:
+            return await self.check_file.counted(record, row, check)
+        except Exception as error:
+            self.crashed(type(error).__name__)
+            return check
 
     async def _queue_retries(self, record: SearchRecord, author: JsonValue) -> None:
         """Задача другої спроби на кожну обрану й ще не перевірену роздачу; ключ не дає задвоїти."""
