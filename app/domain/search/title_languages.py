@@ -29,6 +29,9 @@ _NAMES: dict[str, re.Pattern[str]] = {
         "nl": r"\bdutch\b",
     }.items()
 }
+_DUBBING = re.compile(
+    r"\bдубл", _I
+)  # «Дубляж», «Дубльований»: в українських роздачах це українське озвучення
 _MULTI = re.compile(r"\b(?:multi\w*|dual\w*)\b", _I)
 _SUBS = re.compile(
     r"\b(?:sub|subs|subtitles?|vostfr)\b[^|\[\]()]*", _I
@@ -80,4 +83,12 @@ def listed_languages(title: str, languages: Sequence[str]) -> tuple[str, ...]:
 
 def track_title_languages(title: str) -> tuple[str, ...]:
     """Мови, названі в назві аудіодоріжки («Ukrainian», «Дубляж»), у порядку назви; без прив'язки до року чи якості."""
-    raise NotImplementedError
+    found = sorted(
+        (match.start(), code)
+        for code, pattern in _NAMES.items()
+        if (match := pattern.search(title))
+    )
+    codes = [code for _, code in found]
+    if "uk" not in codes and _DUBBING.search(title):
+        codes.append("uk")
+    return tuple(codes)
