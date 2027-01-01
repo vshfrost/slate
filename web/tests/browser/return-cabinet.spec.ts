@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { mockSettings, openCabinet, openSettings, sectionIndex } from "./support/account";
+import { openCabinet, openSettings, sectionIndex } from "./support/account";
 import { spyWrites, stopClock } from "./support/page";
 import { expectScroll, holdEscape, menuLink, mockWaitlist, scrolled, toWaitlist } from "./support/return";
 import { expect, test } from "./support/test";
@@ -140,10 +140,7 @@ test("є незбережені зміни: Esc показує запитанн�
 
 test("повернення в кабінет надсилає лише запити GET", async ({ page }) => {
   const writes = await spyWrites(page);
-  await stopClock(page);
-  await mockWaitlist(page);
-  await mockSettings(page);
-  await openCabinet(page);
+  await openFromWaitlist(page);
   await openSettings(page, "Розклад");
   await toWaitlist(page);
   await page.goBack();
