@@ -7,6 +7,11 @@ from dataclasses import dataclass
 _TRAILER = re.compile(r"\b(трейлер\w*|trailers?|samples?|тизер\w*)\b", re.IGNORECASE)
 # Рік наприкінці запиту: «Дюна 2021», «Dune (2024)».
 _QUERY_YEAR = re.compile(r"^(.*?\S)\s+\(?((?:19|20)\d{2})\)?$")
+# Номер сезону наприкінці запиту: «Архів 67 сезон», «Архів сезон 67», «Архів S67».
+_QUERY_SEASON = re.compile(
+    r"^(?P<title>.*?\S)\s+(?:(?P<before>\d{1,4})\s+сезон|сезон\s+(?P<after>\d{1,4})|s(?P<short>\d{1,4}))$",
+    re.IGNORECASE,
+)
 _CYRILLIC = re.compile(r"[а-яіїєґ]", re.IGNORECASE)
 
 
@@ -55,8 +60,15 @@ def split_year(text: str, current_year: int) -> tuple[str, int | None]:
 
 
 def split_season(text: str) -> tuple[str, int | None]:
-    """«Архів S67» → («Архів», 67); без маркера сезону запит лишається цілим."""
-    raise NotImplementedError
+    """«Архів S67» → («Архів», 67); без маркера сезону запит лишається цілим.
+
+    Маркер — лише в кінці: «67 сезон», «сезон 67», «S67» (без урахування регістру). Число без маркера («1923», «Дюна 2021») —
+    частина назви. Межі сезонів тут не перевіряються: нуль чи сезон понад кількість віддаються як є.
+    """
+    match = _QUERY_SEASON.match(text)
+    if match is None:
+        return text, None
+    return match["title"], int(match["before"] or match["after"] or match["short"])
 
 
 def other_language(title: str) -> str:
