@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 
 import type { WallItem } from "../../src/api";
-import { wallStatus } from "../../src/wallStatus";
+import { titlesCount, wallCaption, wallStatus } from "../../src/wallStatus";
 
 const item = (patch: Partial<WallItem> = {}): WallItem => ({
   id: "w1",
@@ -33,6 +33,14 @@ describe("напис стану тайтла", () => {
   ] as const)("%s", (_name, patch, text) => {
     expect(wallStatus(item(patch))?.text).toBe(text);
   });
+
+  it("доступний тайтл без жодного стану → напису нема", () => {
+    expect(wallStatus(item())).toBeNull();
+  });
+
+  it("знайдене, що чекає рішення, своїм написом не позначається, навіть без роздачі", () => {
+    expect(wallStatus(item({ available: false, found: true }))).toBeNull();
+  });
 });
 
 describe("кілька станів разом → один головний", () => {
@@ -56,5 +64,19 @@ describe("кілька станів разом → один головний", (
 
   it("«Переглянуто» над «Недоступно»", () => {
     expect(wallStatus(item({ ...all, problem: null, downloading: null, new_episodes: false, unopened: false }))?.text).toBe("Переглянуто");
+  });
+});
+
+describe("підпис і лічильник", () => {
+  it("рік і тип через крапку; чого нема — не показуємо", () => {
+    expect(wallCaption(item({ year: 2021, kind: "movie" }))).toBe("2021 · Фільм");
+    expect(wallCaption(item({ year: 2020, kind: "tv" }))).toBe("2020 · Серіал");
+    expect(wallCaption(item({ year: 2021, kind: null }))).toBe("2021");
+    expect(wallCaption(item({ year: null, kind: "movie" }))).toBe("Фільм");
+    expect(wallCaption(item({ year: null }))).toBe("");
+  });
+
+  it.each([[0, "0 тайтлів"], [1, "1 тайтл"], [2, "2 тайтли"], [5, "5 тайтлів"], [11, "11 тайтлів"], [14, "14 тайтлів"], [21, "21 тайтл"], [102, "102 тайтли"]] as const)("%i → «%s»", (count, text) => {
+    expect(titlesCount(count)).toBe(text);
   });
 });
