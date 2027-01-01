@@ -16,13 +16,14 @@ export function wallQuery(filters: Filters): URLSearchParams {
   if (filters.kind !== null) query.set("kind", filters.kind);
   if (filters.period !== null) query.set("period", filters.period);
   if (filters.availability !== null) query.set("availability", filters.availability);
+  if (filters.genre !== null) query.set("genre", filters.genre);
   query.set("sort", filters.sort);
   return query;
 }
 
 // Скільки фільтрів із рядка «Фільтри» застосовано: швидкий фільтр і порядок не рахуються.
 export function appliedCount(filters: Filters): number {
-  return [filters.kind, filters.period, filters.availability].filter((value) => value !== null).length;
+  return [filters.kind, filters.period, filters.availability, filters.genre].filter((value) => value !== null).length;
 }
 
 // Чи звужено список: швидким фільтром чи рядком «Фільтри».
