@@ -1,10 +1,11 @@
-import { useCallback, useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import { Link, useLocation, useNavigate, useParams } from "react-router";
 
 import { loadSection, type Loaded } from "../api";
 import { Icon } from "../icons/Icon";
 import { cardPath, takePreloaded } from "./preload";
 import { OUTAGES } from "../outages";
+import { useKeepPlace, useSavedPlace } from "../place";
 import { POLL_MS } from "../poll";
 import { closeCard } from "../transition";
 import { Badge } from "../ui/Badge";
@@ -34,10 +35,28 @@ type State = { kind: "loading" } | { kind: "error" } | Loaded;
 export function TitlePage() {
   const { id = "" } = useParams();
   const navigate = useNavigate();
+  const { key } = useLocation();
   const [attempt, setAttempt] = useState(0);
   const root = useRef<HTMLDivElement>(null);
+  const leaving = useRef(false); // крок уже зроблено: другий клік не ступає ще раз
+  const left = useRef<(() => void) | undefined>(undefined);
 
-  const close = () => { closeCard(id, () => navigate("/", { flushSync: true })); };
+  // Інша адреса вже на екрані: перехід закриття може знімати новий кадр.
+  useLayoutEffect(() => () => {
+    leaving.current = false;
+    left.current?.();
+  }, [key]);
+
+  // Той самий крок, що й «Назад» браузера. Картку відкрито за прямим посиланням (перший запис, "default") —
+  // назад нема куди, тож у колекцію.
+  const close = () => {
+    if (leaving.current) return;
+    leaving.current = true;
+    closeCard(id, () => new Promise<void>((resolve) => {
+      left.current = resolve;
+      void (key === "default" ? navigate("/", { flushSync: true }) : navigate(-1));
+    }));
+  };
   const closeRef = useRef(close);
   useEffect(() => {
     closeRef.current = close;
@@ -47,7 +66,8 @@ export function TitlePage() {
     root.current?.focus({ preventScroll: true });
     // Escape закриває картку, якщо над нею нема вікна меню: воно закривається першим.
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && document.querySelector('[role="dialog"]') === null) closeRef.current();
+      // Утримана клавіша — один крок: автоповтори не рахуються.
+      if (event.key === "Escape" && !event.repeat && document.querySelector('[role="dialog"]') === null) closeRef.current();
     };
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); };
@@ -136,17 +156,43 @@ function WaitLink({ card }: { card: TitleCard }) {
 
 const KIND = { movie: "Фільм", tv: "Серіал" } as const;
 
+// Що памʼятає картка, коли з неї йдуть: сезон, вкладку, розкрите «Докладніше» і прокрутку того, що гортається.
+type Place = { season: number | null; tab: number; details: boolean; scroll: number[] };
+
+const scrollable = (article: HTMLElement | null): Element[] =>
+  [article?.closest(".title-card"), article?.querySelector(".title-main"), article?.querySelector(".title-tabs")].filter((part) => part != null);
+
 function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
   // Серіал: сезони колекції, у кожного одна активна роздача; вибір тримає номер сезону, а не місце.
   // Фільм (і серіал без жодного відомого сезону): одна активна роздача — перша не замінена.
-  const [picked, setPicked] = useState<number | null>(null);
+  const saved = useSavedPlace("card") as Place | undefined;
+  const [picked, setPicked] = useState<number | null>(saved?.season ?? null);
+  const [tab, setTab] = useState(saved?.tab ?? 0);
+  const article = useRef<HTMLElement>(null);
   const seasons = card.kind === "tv" ? seasonsOf(card) : [];
   const season = chosenSeason(card, seasons, picked);
   const release: Release | undefined = season === undefined ? activeOf(card) : season.release;
   const hasState = card.available || card.downloading !== null || card.watched || card.found !== null || card.wishlist;
 
+  useKeepPlace<Place>(
+    "card",
+    true,
+    () => ({
+      season: season?.number ?? null,
+      tab,
+      details: article.current?.querySelector("details")?.open ?? false,
+      scroll: scrollable(article.current).map((part) => part.scrollTop),
+    }),
+    (place) => {
+      const details = article.current?.querySelector("details");
+      if (details != null) details.open = place.details;
+      // Спершу розкрите: без нього прокручувати нема куди.
+      scrollable(article.current).forEach((part, index) => { part.scrollTop = place.scroll[index] ?? 0; });
+    },
+  );
+
   return (
-    <article aria-labelledby="title-name" className="title-grid">
+    <article ref={article} aria-labelledby="title-name" className="title-grid">
       {card.poster === null ? (
         <NoPoster className="title-poster" data-vt="poster" />
       ) : (
@@ -197,6 +243,8 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
       <div className="title-tabs">
         <Tabs
           label="Дані тайтла"
+          selected={tab}
+          onSelect={setTab}
           trailing={<WaitLink card={card} />}
           tabs={[
             { id: "note", label: "Нотатка", content: <NoteTab id={card.id} note={card.note} /> },
