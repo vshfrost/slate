@@ -16,6 +16,7 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.ports.board import BoardEvent
+from application.ports.media import CardDetails
 from application.ports.messenger import NoticeKind
 from application.ports.played import Played
 from application.ports.series import SeriesWatch
@@ -36,6 +37,7 @@ scenarios("features/board_wall.feature")
 scenarios("features/board_wall_filters.feature")
 scenarios("features/board_wall_order.feature")
 scenarios("features/board_wall_compat.feature")
+scenarios("features/board_wall_genres.feature")
 
 _USER = UserId(UUID(int=1))
 
@@ -1018,3 +1020,56 @@ def unread_notices(client: TestClient, count: int) -> None:
 def available_first(world: World, count: int) -> None:
     flags = [item["available"] for item in _items(world)]
     assert flags == [True] * count + [False] * (len(flags) - count)
+
+
+def _genre_names(listing: str) -> list[str]:
+    return re.findall(r'"([^"]*)"', listing)
+
+
+def _set_genres(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, work_id: UUID, names: str
+) -> None:
+    async def save() -> None:
+        async with uow() as tx:
+            await tx.works.set_card_details(
+                work_id,
+                CardDetails(genres=_genre_names(names)),
+                _at("2026-01-01 10:00"),
+            )
+            await tx.commit()
+
+    portal.call(save)
+
+
+@given(parsers.parse('у твору "{title}" жанри з джерела: {names}'))
+def work_genres(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str, names: str
+) -> None:
+    _set_genres(portal, uow, world.works[title], names)
+
+
+@given(
+    parsers.parse('твір "{title}" з жанрами з джерела {names} не додано до колекції')
+)
+def work_out_of_collection(
+    portal: BlockingPortal, uow: UnitOfWorkFactory, world: World, title: str, names: str
+) -> None:
+    work_id = _add_work(portal, uow, world, title, 2000, "movie")
+    _set_genres(portal, uow, work_id, names)
+
+
+@when("відкривають перелік жанрів")
+def open_genres(client: TestClient, world: World) -> None:
+    world.response = client.get("/board/genres")
+
+
+@then(parsers.parse("перелік жанрів: {names}"))
+def genres_listed(world: World, names: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    assert world.response.json() == {"items": _genre_names(names)}
+
+
+@then(parsers.parse('в переліку жанрів нема "{name}"'))
+def genre_not_listed(world: World, name: str) -> None:
+    assert world.response.status_code == 200, world.response.text
+    assert name not in world.response.json()["items"]

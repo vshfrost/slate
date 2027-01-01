@@ -1,8 +1,10 @@
 """Кроки для features/board_title_details*.feature: картка тайтла з каталогом на справжньому адаптері й фейкових сервісах."""
 
+import logging
 import re
 import socket
 import urllib.request
+from collections.abc import Iterator
 from dataclasses import dataclass
 from datetime import UTC, datetime, timedelta
 from typing import Any
@@ -12,6 +14,7 @@ import pytest
 from anyio.from_thread import BlockingPortal
 from pydantic import SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
+from sqlalchemy.ext.asyncio import AsyncEngine
 from starlette.testclient import TestClient
 
 from application.ports.played import Played
@@ -32,11 +35,13 @@ from tests.support.tvmaze import BASE_URL as TVMAZE_URL
 from tests.support.tvmaze import FakeTvmaze, Show
 from tests.support.wikidata import BASE_URL as WIKIDATA_URL
 from tests.support.wikidata import FakeWikidata
+from tests.support.work_genres import linked_names
 
 scenarios(
     "features/board_title_details.feature",
     "features/board_title_details_missing.feature",
     "features/board_catalog_seasons_tvmaze.feature",
+    "features/board_title_genres.feature",
 )
 
 
@@ -92,7 +97,7 @@ def client(
     jellyfin: FakeJellyfinSearch,
     wikidata: FakeWikidata,
     tvmaze: FakeTvmaze,
-) -> TestClient:
+) -> Iterator[TestClient]:
     streamer, downloads, playback = FakeStreamer(clock), FakeDownloads(), FakePlayback()
     monkeypatch.setattr("bootstrap.container.TorrServer", lambda **_: streamer)
     monkeypatch.setattr(
@@ -125,7 +130,11 @@ def client(
         database_url=SecretStr(database_url),
         lan_ip="192.168.1.20",
     )
-    return TestClient(create_app(settings), base_url="http://192.168.1.20:8000")
+    # `with` запускає lifespan, який закриває пул з'єднань застосунку.
+    with TestClient(
+        create_app(settings), base_url="http://192.168.1.20:8000"
+    ) as client:
+        yield client
 
 
 def _on_wall(
@@ -247,6 +256,7 @@ def _names(listing: str) -> list[str]:
 
 
 @given(parsers.parse('Wikidata знає жанри фільму "{imdb}": {names}'))
+@given(parsers.parse('Wikidata тепер знає жанри фільму "{imdb}": {names}'))
 def wikidata_genres(wikidata: FakeWikidata, imdb: str, names: str) -> None:
     wikidata.genres[imdb] = _names(names)
 
@@ -436,3 +446,31 @@ def single_series(world: World) -> None:
     assert [(i["tmdb_id"], i["kind"], i["season"], i["expandable"]) for i in items] == [
         (44, "tv", None, False)
     ]
+
+
+@then(parsers.parse('твір "{title}" у довіднику повʼязаний з жанрами: {names}'))
+def work_linked_to_genres(
+    portal: BlockingPortal, engine: AsyncEngine, title: str, names: str
+) -> None:
+    assert portal.call(linked_names, engine, title) == sorted(_names(names))
+
+
+def _about(caplog: pytest.LogCaptureFixture, genre: str) -> list[logging.LogRecord]:
+    return [r for r in caplog.records if genre in r.getMessage()]
+
+
+@then(parsers.parse('в журналі сервера є жанр без основного "{genre}"'))
+def unmatched_genre_logged(caplog: pytest.LogCaptureFixture, genre: str) -> None:
+    assert _about(caplog, genre), f"у журналі нема жанру «{genre}»"
+
+
+@then(parsers.parse('в записах журналу про цей жанр нема назви тайтла "{title}"'))
+def title_not_logged(caplog: pytest.LogCaptureFixture, title: str) -> None:
+    records = _about(caplog, "Film based on a literary work")
+    assert records, "у журналі нема жанру"
+    assert all(title not in r.getMessage() for r in records)
+
+
+@then(parsers.parse('в журналі сервера нема жанру без основного "{genre}"'))
+def matched_genre_not_logged(caplog: pytest.LogCaptureFixture, genre: str) -> None:
+    assert _about(caplog, genre) == []
