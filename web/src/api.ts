@@ -31,6 +31,7 @@ export type WallItem = {
   unopened: boolean; // ще не відкрито картку: крапка нового
   new_episodes: boolean; // стежимо за роздачею, і в ній є нові непереглянуті серії
   problem: WallProblem | null; // помилка додавання чи скачування
+  kind?: "movie" | "tv" | null; // тип: сервер віддає його з SL-232; нема чи `null` → тип не показуємо
 };
 export type WallProblem = { kind: "error" | "missing" | "stalled"; reason: string };
 export type WallPage = { items: WallItem[]; total: number; unavailable: string[] };
