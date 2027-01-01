@@ -1,5 +1,6 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 
+import { useKeepPlace, useSavedPlace } from "../place";
 import { Button } from "../ui/Button";
 import { Progress } from "../ui/Progress";
 import { addRow, ApiError } from "./api";
@@ -12,11 +13,34 @@ import { Wait } from "./Wait";
 const REPLACE_TV = "Замінити поточну версію на телевізорі? Нова роздача стане активною.";
 const BY_TEXT = "Пошук за текстом: перевір, що це потрібний твір";
 
+// Що памʼятає видача, коли з неї йдуть: розгорнуті роздачі й прокрутку.
+type Place = { open: number[]; scroll: number[] };
+
+// Прокручується панель, а без постера — увесь екран.
+const scrollable = (inside: Element | null): Element[] =>
+  [inside?.closest(".sheet"), inside?.closest(".sheet-panel")].filter((part) => part != null);
+
 // Вміст видачі: шапка, хід перевірки, групи за мовами, найкраще для скачування, лист очікування; збій, застарілий і порожній пошук — окремі стани.
 export function Results({ view, labelId }: { view: SearchView; labelId: string }) {
   const [local, setLocal] = useState<Record<number, Local>>({});
   const [waiting, setWaiting] = useState(false);
   const again = useRestart(view);
+  const saved = useSavedPlace("search") as Place | undefined;
+  const [open, setOpen] = useState<ReadonlySet<number>>(() => new Set(saved?.open));
+  const foot = useRef<HTMLDivElement>(null);
+  useKeepPlace<Place>(
+    "search",
+    view.status === "checking" || view.status === "ready",
+    () => ({ open: [...open], scroll: scrollable(foot.current).map((part) => part.scrollTop) }),
+    (place) => { scrollable(foot.current).forEach((part, index) => { part.scrollTop = place.scroll[index] ?? 0; }); },
+  );
+  const toggle = (n: number) => {
+    setOpen((all) => {
+      const next = new Set(all);
+      if (!next.delete(n)) next.add(n);
+      return next;
+    });
+  };
 
   const put = (n: number, value: Local) => { setLocal((all) => ({ ...all, [n]: value })); };
 
@@ -61,7 +85,8 @@ export function Results({ view, labelId }: { view: SearchView; labelId: string }
   const best = view.best_download;
   const bestInGroups = best !== null && view.groups.some((group) => group.rows.some((row) => row.n === best.n));
   const item = (row: Row) => (
-    <RowItem key={row.n} row={row} local={local[row.n]} spaceLeft={view.space_left} onAct={act} onConfirm={confirm} onCancel={cancel} />
+    <RowItem key={row.n} row={row} local={local[row.n]} spaceLeft={view.space_left} open={open.has(row.n)} onToggle={toggle}
+      onAct={act} onConfirm={confirm} onCancel={cancel} />
   );
   const empty = view.groups.length === 0 && best === null;
 
@@ -86,7 +111,7 @@ export function Results({ view, labelId }: { view: SearchView; labelId: string }
       ))}
       {best !== null && !bestInGroups && <ul className="rel-list">{item(best)}</ul>}
       {empty && view.status === "ready" && retry}
-      <div className="rel-wait">
+      <div ref={foot} className="rel-wait">
         <strong>Чекаєш на іншу версію?</strong>
         <Button onClick={() => { setWaiting(true); }}>Додати до листа очікування</Button>
       </div>
