@@ -171,7 +171,7 @@ describe("тема: темна стіна", () => {
 
 describe("тема: стилі по екранах", () => {
   const screens: [string, string[]][] = [
-    ["wall.css", [".wall", ".wall-card", ".wall-mark"]],
+    ["wall.css", [".wall", ".wall-card", ".wall-state"]],
     ["title.css", [".title-card", ".title-grid", ".title-poster"]],
     ["search.css", [".sheet", ".sheet-head", ".match"]],
     ["waitlist.css", [".wait-row", ".wait-tile", ".waves", ".builder-actions"]],
