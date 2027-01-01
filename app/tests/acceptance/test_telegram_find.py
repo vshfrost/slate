@@ -19,6 +19,7 @@ from application.search.start import SEARCH_JOB
 from bootstrap.worker import job_handlers
 from domain.identity.access import ACTION_ROLES, Action
 from domain.identity.role import Role
+from domain.search.releases import other_language
 from tests.support.bot_api import FakeBotApi
 from tests.support.clock import FakeClock
 from tests.support.search import FakeCatalog, FakeIndex
@@ -450,7 +451,7 @@ def catalog_knows(monkeypatch: pytest.MonkeyPatch, title: str, year: int) -> Non
         tmdb_id=693134, kind="movie", title=title, year=year, imdb_id="tt15239678"
     )
     catalog = _catalog(monkeypatch)
-    catalog.options = {(title, language): [match] for language in ("uk", "en")}
+    catalog.options = {(title, other_language(title)): [match]}
 
 
 @given("каталог не відповідає")
