@@ -30,6 +30,7 @@ def board_router(directory: Path) -> APIRouter:
         "/wait",
         "/account",
         "/title/{title_id}",
+        "/search",
         "/search/{search_id}",
     ):
         router.add_api_route(path, page, methods=["GET", "HEAD"])

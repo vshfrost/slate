@@ -9,6 +9,7 @@ import { useEscapeBack } from "./place";
 import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
 import { SearchPage } from "./search/SearchPage";
+import { SearchScreen } from "./search/SearchScreen";
 import { Section } from "./Section";
 import { TitlePage } from "./title/TitlePage";
 import { AddPage } from "./torrent/AddPage";
@@ -42,12 +43,13 @@ function Layout() {
   const added = state?.added;
   const onWall = pathname === "/";
   const onTitle = pathname.startsWith("/title/");
+  const covered = onTitle || pathname === "/search"; // екран лежить поверх стіни, яка лишається під ним
   const notices = useNotices(matchPath("/search/:id", pathname)?.params.id ?? null);
-  // Стіна лишається змонтованою під карткою: позиція прокрутки, підвантажене й фокус не губляться.
-  // Картку відкрито напряму — стіну не вантажимо, доки людина на неї не повернеться.
+  // Стіна лишається змонтованою під карткою й екраном пошуку: позиція прокрутки, підвантажене й фокус не губляться.
+  // Екран відкрито напряму — стіну не вантажимо, доки людина на неї не повернеться.
   const [wallSeen, setWallSeen] = useState(onWall);
   if (onWall && !wallSeen) setWallSeen(true);
-  if (!onWall && !onTitle && wallSeen) setWallSeen(false);
+  if (!onWall && !covered && wallSeen) setWallSeen(false);
   return (
     // Доступ до Prowlarr і qBittorrent живе над розділами: сигнал не зупиняється, коли кабінет закрито.
     <ProwlarrAccessProvider>
@@ -56,8 +58,8 @@ function Layout() {
         {/* Меню лежить поверх вмісту; екрани без перекриття (кабінет, лист очікування) мають відступ .page-top. */}
         <main className="min-h-screen">
           {onWall && added !== undefined && <AddedNotice added={added} />}
-          {(onWall || (onTitle && wallSeen)) && (
-            <div inert={onTitle} aria-hidden={onTitle || undefined}>
+          {(onWall || (covered && wallSeen)) && (
+            <div inert={covered} aria-hidden={covered || undefined}>
               <Wall shown={onWall} />
             </div>
           )}
@@ -89,6 +91,7 @@ export const routes: RouteObject[] = [
     children: [
       { path: "/", element: null },
       { path: "/title/:id", element: <TitlePage /> },
+      { path: "/search", element: <SearchScreen /> },
       { path: "/search/:id", element: <SearchPage /> },
       { path: "/add", element: <AddPage /> },
       { path: "/wait", element: <WaitlistPage /> },
