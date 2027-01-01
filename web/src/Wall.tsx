@@ -2,7 +2,7 @@ import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react
 import { Link, useNavigate } from "react-router";
 
 import { loadWall, loadWallParts, reloadWall, type WallItem, type WallPage } from "./api";
-import { Icon } from "./icons/Icon";
+import { Icon, type IconName } from "./icons/Icon";
 import { OUTAGES } from "./outages";
 import { useKeepPlace, useSavedPlace } from "./place";
 import { POLL_MS } from "./poll";
@@ -11,6 +11,7 @@ import { canAnimate, openCard, posterOf } from "./transition";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { NoPoster } from "./ui/NoPoster";
+import { titlesCount, wallCaption, wallStatus, type WallStatus } from "./wallStatus";
 import "./wall.css";
 
 type State =
@@ -32,9 +33,6 @@ export function Wall({ shown }: { shown: boolean }) {
   const [attempt, setAttempt] = useState(0);
   return (
     <section aria-labelledby="wall-title">
-      <h1 id="wall-title" className="sr-only">
-        Тайтли
-      </h1>
       {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
       <WallData key={attempt} shown={shown} retry={() => { setAttempt(attempt + 1); }} />
     </section>
@@ -166,6 +164,28 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
     return () => { observer.disconnect(); };
   }, [waiting, count, loadMore]);
 
+  return (
+    <>
+      <div className="wall-head">
+        <h1 id="wall-title">Колекція</h1>
+        {state.kind === "ready" && <span className="wall-total" aria-live="polite">{titlesCount(state.page.total)}</span>}
+      </div>
+      <WallBody state={state} opened={opened} retry={retry} loadMore={loadMore} sentinel={sentinel} onOpen={(id) => {
+        chosen.current = id;
+        setOpened((set) => new Set(set).add(id));
+      }} />
+    </>
+  );
+}
+
+function WallBody({ state, opened, retry, loadMore, sentinel, onOpen }: {
+  state: State;
+  opened: ReadonlySet<string>;
+  retry: () => void;
+  loadMore: () => void;
+  sentinel: React.RefObject<HTMLDivElement | null>;
+  onOpen: (id: string) => void;
+}) {
   switch (state.kind) {
     case "loading":
       return <EmptyState>Завантаження…</EmptyState>;
@@ -193,15 +213,17 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
               const item = entry.unopened && opened.has(entry.id) ? { ...entry, unopened: false } : entry;
               return (
                 <li key={item.id}>
-                  <Card item={item} onOpen={() => {
-                    chosen.current = item.id;
-                    setOpened((set) => new Set(set).add(item.id));
-                  }} />
+                  <Card item={item} onOpen={() => { onOpen(item.id); }} />
                 </li>
               );
             })}
           </ul>
           <div ref={sentinel} aria-hidden="true" className="h-px" />
+          {state.more === "idle" && state.raw < state.page.total && (
+            <div className="wall-more">
+              <Button onClick={loadMore}>Показати ще</Button>
+            </div>
+          )}
           {state.more === "error" && (
             <div role="alert" className="flex items-center gap-4 px-8 py-6 text-danger">
               <p>Не вдалося підвантажити решту стіни.</p>
@@ -213,45 +235,31 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
   }
 }
 
-// Що малювати на постері: один значок за пріоритетом — помилка, скачування, нове, переглянуто.
-// Тайтл лише з історії (нема роздачі, жодного стану) — приглушений і без значків.
+// Тайтл лише з історії (нема роздачі, жодного стану) — приглушений.
 function isHistorical(item: WallItem): boolean {
   return !item.available && item.downloading === null && item.problem === null && !item.unopened && !item.new_episodes && !item.found;
 }
 
-function Mark({ item }: { item: WallItem }) {
-  if (item.problem !== null) {
-    return (
-      <span role="img" aria-label="Помилка скачування" className="wall-mark wall-mark-error">
-        <Icon name="download-simple" />
-        <Icon name="warning-circle" className="wall-fail" />
+const STATE_ICONS: Partial<Record<WallStatus["kind"], IconName>> = { problem: "warning-circle", downloading: "download-simple", watched: "check" };
+
+// Напис про стан внизу постера: справжній текст, тож його читає і читач екрана.
+function StateLabel({ item }: { item: WallItem }) {
+  const status = wallStatus(item);
+  if (status === null) return null;
+  const icon = STATE_ICONS[status.kind];
+  return (
+    <>
+      <span className={`wall-state wall-state-${status.kind}`}>
+        {icon !== undefined && <Icon name={icon} />}
+        {status.text}
       </span>
-    );
-  }
-  if (item.downloading !== null) {
-    const percent = Math.round(item.downloading);
-    return (
-      <>
-        <span role="img" aria-label={`Скачується, ${String(percent)}%`} className="wall-mark">
-          <Icon name="download-simple" />
-        </span>
+      {item.downloading !== null && item.problem === null && (
         <span aria-hidden="true" className="wall-meter">
-          <span className="wall-meter-fill" style={{ width: `${String(percent)}%` }} />
+          <span className="wall-meter-fill" style={{ width: `${String(Math.round(item.downloading))}%` }} />
         </span>
-      </>
-    );
-  }
-  if (item.new_episodes || item.unopened) {
-    return <span role="img" aria-label={item.new_episodes ? "Нові серії" : "Нове"} className="wall-mark wall-dot" />;
-  }
-  if (item.watched) {
-    return (
-      <span role="img" aria-label="Переглянуто" className="wall-mark">
-        <Icon name="check" />
-      </span>
-    );
-  }
-  return null;
+      )}
+    </>
+  );
 }
 
 function Card({ item, onOpen }: { item: WallItem; onOpen: () => void }) {
@@ -259,6 +267,7 @@ function Card({ item, onOpen }: { item: WallItem; onOpen: () => void }) {
   const [broken, setBroken] = useState(false);
   const to = `/title/${encodeURIComponent(item.id)}`;
   const historical = isHistorical(item);
+  const caption = wallCaption(item);
   const placeholder = item.poster === null || broken;
   // Звичайний клік розгортає постер у картку; клік із Ctrl, Shift чи середня кнопка лишаються браузеру.
   const open = (event: MouseEvent<HTMLAnchorElement>) => {
@@ -275,14 +284,16 @@ function Card({ item, onOpen }: { item: WallItem; onOpen: () => void }) {
       ) : (
         <img src={item.poster ?? undefined} alt="" className="wall-poster" data-poster-of={item.id} loading="lazy" onError={() => { setBroken(true); }} />
       )}
-      {/* Заглушка вже несе назву в alt: другий раз її читач екрана не чує. */}
-      <span className="wall-title" aria-hidden={placeholder ? true : undefined}>
-        <span className="wall-name">{item.title}</span>
-        {item.year !== null && <small aria-hidden="true">{item.year}</small>}
+      <span className="wall-foot">
+        {/* Заглушка вже несе назву в alt: другий раз її читач екрана не чує. */}
+        <span className="wall-title" aria-hidden={placeholder ? true : undefined}>
+          <span className="wall-name">{item.title}</span>
+          {caption !== "" && <small aria-hidden="true">{caption}</small>}
+        </span>
+        <StateLabel item={item} />
       </span>
       {item.available && <span className="sr-only">Доступно</span>}
       {item.available && <Icon name="play" className="wall-play" />}
-      {!historical && <Mark item={item} />}
     </Link>
   );
 }
