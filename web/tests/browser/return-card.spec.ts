@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { TitleCard } from "../../src/title/types";
 import { card, menuLink, mockWaitlist, toWaitlist } from "./support/return";
 import { season, seasonKey, tvCard } from "./support/series";
-import { expect, test } from "./support/test";
+import { expect, mockGet, test } from "./support/test";
 import { openTitle } from "./support/title";
 
 // Повернення в картку: вибраний сезон, вкладка й прокрутка ті самі.
@@ -82,5 +82,17 @@ test("поки людини не було, вибраний сезон зник 
   await expect(seasonKey(page, 2)).toHaveAttribute("aria-pressed", "true");
   await expect(seasonKey(page, 1)).toHaveCount(0);
   await expect(tab(page, "Файл")).toHaveAttribute("aria-selected", "true");
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("поки людини не було, тайтл зник → «Тайтла вже нема», помилки нема", async ({ page }) => {
+  let gone = false;
+  await mockWaitlist(page);
+  await openTitle(page, series([1]));
+  await mockGet(page, "/board/titles/t1", () => (gone ? { status: 404, json: { code: "not_found" } } : { json: series([1]) }));
+  await toWaitlist(page);
+  gone = true;
+  await page.goBack();
+  await expect(card(page).getByRole("status")).toHaveText("Тайтла вже нема. Його могли прибрати.");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

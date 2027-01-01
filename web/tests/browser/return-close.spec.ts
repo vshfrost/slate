@@ -70,7 +70,7 @@ test.describe("картку відкрито з колекції", () => {
 });
 
 test.describe("картку відкрито з іншого екрана", () => {
-  for (const [name, leave] of [CLOSE, ESCAPE]) {
+  for (const [name, leave] of [CLOSE, ESCAPE, BACK]) {
     test(`${name}: веде на той екран`, async ({ page }) => {
       await mockBoard(page);
       await mockWaitlist(page);
@@ -114,4 +114,44 @@ test.describe("утримання Esc — один крок", () => {
     await expect(page).toHaveURL("/title/t1");
     await expect(title(page, "Дюна")).toBeVisible();
   });
+});
+
+test.describe("картку відкрито за прямим посиланням", () => {
+  for (const [name, leave] of [CLOSE, ESCAPE]) {
+    test(`${name}: веде в колекцію`, async ({ page }) => {
+      await stopClock(page);
+      await mockWall(page, [item(1, { id: "t1", title: "Дюна" })]);
+      await mockCard(page, "t1", "Дюна");
+      await page.goto("/title/t1");
+      await expect(title(page, "Дюна")).toBeVisible();
+      await leave(page);
+      await expect(page).toHaveURL("/");
+      await expect(wallLinks(page)).toHaveCount(1);
+    });
+  }
+});
+
+test("вікно над карткою: Esc закриває лише вікно", async ({ page }) => {
+  await mockBoard(page);
+  await page.goto("/title/t1");
+  await card(page).getByRole("button", { name: "Інша роздача" }).click();
+  const window = page.getByRole("dialog", { name: "Інша роздача" });
+  await expect(window).toBeVisible();
+  await page.keyboard.press("Escape");
+  await expect(window).toHaveCount(0);
+  await rendered(page);
+  await expect(page).toHaveURL("/title/t1");
+  await expect(title(page, "Дюна")).toBeVisible();
+});
+
+test("у колекції Esc нічого не змінює", async ({ page }) => {
+  await stopClock(page);
+  await mockWall(page, [item(1, { title: "Дюна" })]);
+  await page.goto("/");
+  await wallLinks(page).focus();
+  await page.keyboard.press("Escape");
+  await rendered(page);
+  await expect(page).toHaveURL("/");
+  await expect(wallLinks(page)).toBeFocused();
+  await expect(page.getByRole("dialog")).toHaveCount(0);
 });
