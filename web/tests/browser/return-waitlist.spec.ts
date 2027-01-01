@@ -1,5 +1,6 @@
 import type { Page } from "@playwright/test";
 
+import { bell, noticesWindow } from "./support/notices";
 import { spyWrites, stopClock } from "./support/page";
 import { expectOffset, expectScroll, holdEscape, menuLink, offsetOf, scrolled } from "./support/return";
 import { expect, test } from "./support/test";
@@ -12,6 +13,7 @@ test.use({ viewport: { width: 1024, height: 500 } });
 
 const many = () => Array.from({ length: 24 }, (_, n) => entry({ id: `w${String(n + 1)}`, title: `Фільм ${String(n + 1)}` }));
 
+const title = (page: Page) => page.getByRole("heading", { level: 1, name: "Лист очікування" });
 const posters = (page: Page) => page.getByRole("list", { name: "Постери" });
 const group = (page: Page) => page.getByRole("button", { name: /^Очікуємо/ });
 const dialogs = (page: Page) => page.getByRole("dialog");
@@ -157,4 +159,53 @@ test("повернення в лист надсилає лише запити GE
   await page.keyboard.press("Escape");
   await expect(page).toHaveURL("/account");
   expect(await writes()).toEqual([]);
+});
+
+test("відкрили запис і закрили: група й прокрутка ті самі", async ({ page }) => {
+  await open(page);
+  const place = await choose(page);
+  await openEntry(page);
+  await closeEntry(page);
+  await expectChosen(page, place);
+});
+
+test("запис зник, а повернулися в лист: список без нього, помилки нема", async ({ page }) => {
+  const list = many();
+  await open(page, list);
+  await openEntry(page);
+  await closeEntry(page);
+  await toCabinet(page);
+  list.splice(4, 1);
+  await page.goBack();
+  await expect(posters(page).getByRole("button")).toHaveCount(23);
+  await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("над листом відкрито запис: утримана Esc закриває лише його", async ({ page }) => {
+  await openFromCabinet(page);
+  await openEntry(page);
+  await holdEscape(page, () => expect(dialogs(page)).toHaveCount(0));
+  await expect(page).toHaveURL("/wait");
+  await expect(title(page)).toBeVisible();
+});
+
+test("над листом відкрито сповіщення: Esc закриває лише вікно", async ({ page }) => {
+  await openFromCabinet(page);
+  await bell(page).click();
+  await expect(noticesWindow(page)).toBeVisible();
+  await holdEscape(page, () => expect(noticesWindow(page)).toHaveCount(0));
+  await expect(page).toHaveURL("/wait");
+});
+
+test("у записі незбережені зміни: Esc питає, нічого не губиться", async ({ page }) => {
+  await openFromCabinet(page);
+  await openEntry(page);
+  const resolution = builder(page, "Фільм 5").getByRole("button", { name: "4K", exact: true });
+  await resolution.click();
+  await page.keyboard.press("Escape");
+  const question = page.getByRole("dialog", { name: "Незбережені зміни" });
+  await expect(question).toBeVisible();
+  await question.getByRole("button", { name: "Залишитися" }).click();
+  await expect(resolution).toHaveAttribute("aria-pressed", "false");
+  await expect(page).toHaveURL("/wait?entry=w5");
 });

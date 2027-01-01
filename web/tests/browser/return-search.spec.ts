@@ -5,7 +5,7 @@ import { card, expectOffset, holdEscape, mockWaitlist, offsetOf, toWaitlist } fr
 import { row, searchView } from "./support/search";
 import { expect, mockGet, mockSend, test } from "./support/test";
 import { cardOf, openTitle } from "./support/title";
-import { item, mockWall } from "./support/wall";
+import { item, mockWall, wallLinks } from "./support/wall";
 
 // Повернення у видачу пошуку й вихід із неї.
 
@@ -125,4 +125,49 @@ test.describe("видачу відкрито з картки", () => {
     // Єдиний запит зі зміною — пошук, який людина сама запустила з картки.
     expect((await writes()).map((call) => `${call.method} ${call.path}`)).toEqual(["POST /board/searches"]);
   });
+});
+
+test.describe("видачу відкрито з картки: «Назад» браузера", () => {
+  test("крок назад у картку", async ({ page }) => {
+    await openFromCard(page);
+    await page.goBack();
+    await expectCard(page);
+  });
+});
+
+test.describe("видачу відкрито за прямим посиланням", () => {
+  for (const [name, leave] of [CLOSE, ESCAPE]) {
+    test(`${name}: веде в колекцію`, async ({ page }) => {
+      await openDirect(page);
+      await leave(page);
+      await expect(page).toHaveURL("/");
+      await expect(wallLinks(page)).toHaveCount(1);
+    });
+  }
+
+  test("після «Повторити» «Закрити» веде в колекцію", async ({ page }) => {
+    let expired = true;
+    await mockSend(page, "POST", "/board/searches", { json: { id: "def" } });
+    await mockSearch(page, "def");
+    await openDirect(page, () => (expired ? { ...view, status: "expired", message: "Пошук застарів." } : view));
+    expired = false;
+    await page.getByRole("button", { name: "Повторити" }).click();
+    await expect(page).toHaveURL("/search/def");
+    await sheet(page).getByRole("button", { name: "Закрити" }).click();
+    await expect(page).toHaveURL("/");
+  });
+});
+
+test("пошук за цей час застарів → повідомлення й «Повторити», новий пошук сам не запускається", async ({ page }) => {
+  const writes = await spyWrites(page);
+  let expired = false;
+  await openDirect(page, () => (expired ? { ...view, status: "expired", message: "Пошук застарів." } : view));
+  await expandAndScroll(page, ".sheet-panel");
+  await toWaitlist(page);
+  expired = true;
+  await page.goBack();
+  await expect(sheet(page).getByRole("status")).toHaveText("Пошук застарів.");
+  await expect(page.getByRole("button", { name: "Повторити" })).toBeVisible();
+  await page.clock.runFor(10_000);
+  expect(await writes()).toEqual([]);
 });
