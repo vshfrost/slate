@@ -226,6 +226,7 @@ export function SearchScreen() {
   return (
     <div className="screen-backdrop fixed inset-0 z-30">
       <section ref={root} aria-label="Пошук" className="finder">
+        <h1 className="sr-only">Пошук</h1>
         <form onSubmit={submit} className="contents">
           <CloseKey fixed onClick={back} />
           <label className="spot">
