@@ -108,12 +108,11 @@ for (const [label, value] of SORTS) {
   });
 }
 
-test("немає «Продовжити», «Хочу подивитися» і фільтра жанрів", async ({ page }) => {
+test("немає «Продовжити» і «Хочу подивитися»", async ({ page }) => {
   await mockFiltered(page, () => items(3));
   await page.goto("/");
   await expect(wallLinks(page)).toHaveCount(3);
   await openPanel(page);
   await expect(page.getByRole("button", { name: "Продовжити" })).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Хочу подивитися" })).toHaveCount(0);
-  await expect(page.getByRole("group", { name: /Жанр/ })).toHaveCount(0);
 });
