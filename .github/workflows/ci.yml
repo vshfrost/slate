@@ -38,7 +38,8 @@ jobs:
       # Кожна частина має звітувати сама: падіння однієї не скасовує решту.
       fail-fast: false
       matrix:
-        # Кількість частин — довжина списку (strategy.job-total), окремо її не задавай.
+        # Кількість job-ів — довжина списку (strategy.job-total), окремо її не задавай. Кожен job ганяє поруч дві
+        # частини pytest, тож частин удвічі більше.
         part: [1, 2, 3, 4, 5, 6]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -74,9 +75,14 @@ jobs:
   web-e2e:
     runs-on: ubuntu-24.04
     timeout-minutes: 5
+    strategy:
+      fail-fast: false
+      matrix:
+        # Кількість частин — довжина списку.
+        part: [1, 2, 3, 4]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: infra/ci/ci.sh web-e2e
+      - run: infra/ci/ci.sh web-e2e ${{ matrix.part }}/${{ strategy.job-total }}
 
   # Job іде на кожній події, а поза pull_request red_check.py сам себе пропускає: так `ci` не мусить вгадувати,
   # чи пропущена частина мала право не запускатися.
