@@ -19,6 +19,6 @@
     Тоді версія "1080p" "WEB-DL" має факти:
       """
       {"video": {"codec": "hevc", "width": 3840, "height": 2160, "hdr": "HDR10"},
-       "audio": [{"language": "ukr", "title": "Дубляж", "channels": 6}],
+       "audio": [{"language": "ukr", "title": "Дубляж", "channels": 6, "state": "confirmed"}],
        "subtitles": [{"language": "eng", "format": "subrip"}]}
       """

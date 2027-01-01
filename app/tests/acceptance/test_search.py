@@ -1704,6 +1704,12 @@ def release_languages(probe: FakeProbe, link: str, languages: str) -> None:
     probe.audio_languages[info_hash_of(link)] = tuple(_quoted(languages))
 
 
+@given("у файлі аудіодоріжка без мови й без назви")
+def file_track_without_language_and_title(probe: FakeProbe) -> None:
+    probe.audio_language = None
+    probe.audio_title = None
+
+
 @given("у файлі аудіодоріжка без мови")
 def file_without_language(probe: FakeProbe) -> None:
     probe.audio_language = None

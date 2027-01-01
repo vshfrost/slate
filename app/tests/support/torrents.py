@@ -252,6 +252,9 @@ class FakeProbe:
         )  # hash роздач, чий файл читається, але без відео
         self.duration = 9600.0  # с
         self.audio_language: str | None = "ukr"  # None — доріжка без мови
+        self.audio_title: str | None = "Дубляж"  # None — доріжка без назви
+        # hash роздачі → назва її аудіодоріжок; інші роздачі — `audio_title`
+        self.audio_titles: dict[str, str | None] = {}
         # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
         self.audio_languages: dict[str, tuple[str, ...]] = {}
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
@@ -291,6 +294,9 @@ class FakeProbe:
                 "color_transfer": "smpte2084",
             }
         )
+        title = next(
+            (v for h, v in self.audio_titles.items() if h in url), self.audio_title
+        )
         audio_extra: dict[str, Any] = (
             {} if self.bare else {"channels": 6, "bit_rate": "640000"}
         )
@@ -308,7 +314,7 @@ class FakeProbe:
                     1 + n,
                     "eac3",
                     **audio_extra,
-                    tags={"title": "Дубляж"}
+                    tags=({} if title is None else {"title": title})
                     | ({} if language is None else {"language": language}),
                 )
                 for n, language in enumerate(languages)

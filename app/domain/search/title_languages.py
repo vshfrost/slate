@@ -76,3 +76,8 @@ def listed_languages(title: str, languages: Sequence[str]) -> tuple[str, ...]:
     if named.multi:
         return ()
     return tuple(code for code in named.languages if code in languages)
+
+
+def track_title_languages(title: str) -> tuple[str, ...]:
+    """Мови, названі в назві аудіодоріжки («Ukrainian», «Дубляж»), у порядку назви; без прив'язки до року чи якості."""
+    raise NotImplementedError

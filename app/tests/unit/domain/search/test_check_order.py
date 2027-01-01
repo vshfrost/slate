@@ -196,3 +196,11 @@ def test_estimate_tiers_stay_before_language_alternation() -> None:
         Row(res="2160p", title="Dune 2021 2160p Eng", advice=STREAMS),
     ]
     assert check_order(rows, UK_EN) == [1, 2, 0]
+
+
+def test_4k_naming_only_other_languages_goes_after_4k_without_a_named_one() -> None:
+    rows = [
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Eng", seeders=100),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL", seeders=50),
+    ]
+    assert check_order(rows, ("uk",)) == [1, 0]
