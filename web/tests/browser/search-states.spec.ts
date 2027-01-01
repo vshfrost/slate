@@ -91,7 +91,7 @@ test.describe("повернення з версій", () => {
   test("Esc із версій теж повертає до запиту", async ({ page }) => {
     await openTen(page);
     await page.keyboard.press("Enter");
-    await expect(page).toHaveURL("/search/abc");
+    await expect(page.getByRole("dialog", { name: /Дюна/ })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL("/search");
     await expect(searchField(page)).toHaveValue("Дюна");
@@ -131,6 +131,7 @@ test.describe("лише з клавіатури", () => {
     await mockCatalog(page, TEN);
     await openBoard(page);
     await page.keyboard.press("Control+K");
+    await expect(searchField(page)).toBeFocused();
     await page.keyboard.type("Дюна");
     await expect(searchScreen(page).getByRole("option")).toHaveCount(10);
     await page.keyboard.press("ArrowDown");
@@ -146,6 +147,7 @@ test.describe("лише з клавіатури", () => {
     await mockCatalog(page, [catalogTitle(50, "tv", "Архів", 1990, { seasons: 3 })]);
     await openBoard(page);
     await page.keyboard.press("Control+K");
+    await expect(searchField(page)).toBeFocused();
     await page.keyboard.type("Архів");
     await expect(option(page, /Архів/)).toBeVisible();
     await page.keyboard.press("Enter");

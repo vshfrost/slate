@@ -66,7 +66,7 @@ test("Enter на шестерні «Налаштування» відкрива�
 test("«Пошук» відкриває вікно з назвою, «Закрити» ховає його", async ({ page }) => {
   await mockWall(page, []);
   await page.goto("/");
-  await menu(page).getByRole("link", { name: "Пошук" }).click();
+  await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
   const dialog = page.getByRole("region", { name: "Пошук" });
   await dialog.getByRole("button", { name: "Закрити" }).click();
   await expect(dialog).toHaveCount(0);

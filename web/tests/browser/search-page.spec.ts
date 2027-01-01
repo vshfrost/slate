@@ -13,7 +13,7 @@ const option = (page: Page, name: RegExp | string) => searchScreen(page).getByRo
 test.describe("адреса /search", () => {
   test("«Пошук» у меню веде на /search, поле в фокусі", async ({ page }) => {
     await openBoard(page);
-    await menu(page).getByRole("link", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await expect(page).toHaveURL("/search");
     await expect(searchScreen(page)).toBeVisible();
     await expect(searchField(page)).toBeFocused();
@@ -39,9 +39,11 @@ test.describe("адреса /search", () => {
   test("Esc і «Закрити» повертають у колекцію", async ({ page }) => {
     await openBoard(page);
     await page.keyboard.press("Control+K");
+    await expect(searchField(page)).toBeFocused();
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL("/");
     await page.keyboard.press("Control+K");
+    await expect(searchField(page)).toBeFocused();
     await searchScreen(page).getByRole("button", { name: "Закрити" }).click();
     await expect(page).toHaveURL("/");
   });

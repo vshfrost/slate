@@ -244,6 +244,8 @@ test.describe("вручну вибраний сезон", () => {
     await expect(page).toHaveURL("/search/abc");
     await menu(page).getByRole("button", { name: /Назад/ }).click();
     await searchField(page).fill("Архів S");
+    await expect(searchScreen(page).getByText("Шукаємо в каталозі…")).toBeVisible();
+    await expect(searchScreen(page).getByText("Шукаємо в каталозі…")).toHaveCount(0);
     await searchField(page).fill("Архів S4");
     await expect(searchScreen(page).getByText("Сезон 4", { exact: false })).toBeVisible();
     await page.keyboard.press("Enter");

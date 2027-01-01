@@ -80,7 +80,7 @@ test.describe("ціль для дотику від 44×44", () => {
       await page.setViewportSize(size);
       await mockWall(page, items(6));
       await page.goto("/");
-      await menu(page).getByRole("link", { name: "Пошук" }).click();
+      await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
       const dialog = page.getByRole("region", { name: "Пошук" });
       await expect(dialog).toBeVisible();
       // Вікно з'являється з масштабом .98: міряємо, коли анімація закінчилась.

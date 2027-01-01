@@ -24,7 +24,7 @@ async function openPicker(page: Page, titles = TITLES): Promise<void> {
   await mockCatalogPosters(page);
   await mockCatalog(page, titles);
   await openBoard(page);
-  await menu(page).getByRole("link", { name: "Пошук" }).click();
+  await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
   await expect(field(page)).toBeFocused();
 }
 
@@ -245,7 +245,7 @@ test.describe("шукати за текстом", () => {
     await mockCatalogPosters(page);
     await mockCatalog(page, () => ({ status: 503, json: { code: "catalog_unavailable", message: "Каталог не відповідає. Спробуй пізніше." } }));
     await openBoard(page);
-    await menu(page).getByRole("link", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await field(page).fill("Дюна");
     await expect(panel(page).getByRole("alert")).toContainText("Каталог не відповідає. Спробуй пізніше.");
     await expect(textSearch(page)).toBeVisible();
@@ -255,7 +255,7 @@ test.describe("шукати за текстом", () => {
   test("каталог не на зв'язку — загальний текст і «Шукати за текстом»", async ({ page }) => {
     await mockCatalog(page, () => "offline");
     await openBoard(page);
-    await menu(page).getByRole("link", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await field(page).fill("Дюна");
     await expect(panel(page).getByRole("alert")).toContainText("Не вдалося запитати каталог");
     await expect(textSearch(page)).toBeVisible();
@@ -298,7 +298,7 @@ test.describe("шукати за текстом", () => {
 test.describe("запобіжники", () => {
   test("кнопка «Пошук» у меню відкриває той самий пошук", async ({ page }) => {
     await openBoard(page);
-    await menu(page).getByRole("link", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await expect(field(page)).toBeFocused();
   });
 });

@@ -48,7 +48,7 @@ test.describe("файл приймає будь-яка сторінка, кол�
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     await openBoard(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Пошук" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Пошук", exact: true }).click();
     await expect(page.getByRole("region", { name: "Пошук" })).toBeVisible();
     await dropOnPage(page, torrentFile());
     await rendered(page);

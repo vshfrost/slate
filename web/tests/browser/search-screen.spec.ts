@@ -36,7 +36,7 @@ test.describe("екран пошуку", () => {
   for (const [name, open] of [
     ["⌘K", (page: Page) => page.keyboard.press("Meta+K")],
     ["Ctrl+K", (page: Page) => page.keyboard.press("Control+K")],
-    ["лупа в меню", (page: Page) => menu(page).getByRole("link", { name: "Пошук" }).click()],
+    ["лупа в меню", (page: Page) => menu(page).getByRole("link", { name: "Пошук", exact: true }).click()],
   ] as const) {
     test(`${name} відкриває екран на всю площу з тлом #19191c, а не вікно`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });

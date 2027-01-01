@@ -10,7 +10,7 @@ import { mockWall } from "./support/wall";
 const SEARCH = "/board/searches/abc";
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const lens = (page: Page) => menu(page).getByRole("link", { name: "Пошук" });
+const lens = (page: Page) => menu(page).getByRole("link", { name: "Пошук", exact: true });
 const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 
 test.describe("вікно", () => {

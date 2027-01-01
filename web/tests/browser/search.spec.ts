@@ -35,7 +35,7 @@ const line = (page: Page, name: string) => page.getByRole("listitem", { name, ex
 
 async function openPanel(page: Page): Promise<void> {
   await openBoard(page);
-  await menu(page).getByRole("link", { name: "Пошук" }).click();
+  await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
 }
 
 // Адреса пошуку, відкрита напряму, з однією незмінною відповіддю.
