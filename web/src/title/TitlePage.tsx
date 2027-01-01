@@ -13,6 +13,7 @@ import { Button } from "../ui/Button";
 import { CloseKey } from "../ui/CloseKey";
 import { EmptyState } from "../ui/EmptyState";
 import { NoPoster } from "../ui/NoPoster";
+import { SeasonPicker } from "../ui/SeasonPicker";
 import { Tabs } from "../ui/Tabs";
 import { DownloadBlock } from "./DownloadBlock";
 import { FileTab } from "./FileTab";
@@ -23,9 +24,8 @@ import { NoteTab } from "./NoteTab";
 import { NEW_TAB, PlayActions } from "./PlayActions";
 import { OtherRelease } from "./OtherRelease";
 import { RemoveActions } from "./RemoveActions";
-import { SeasonKeys } from "./SeasonKeys";
 import { SeasonStatus } from "./SeasonStatus";
-import { activeOf, chosenSeason, seasonsOf } from "./seasons";
+import { activeOf, chosenSeason, seasonMarks, seasonsOf } from "./seasons";
 import type { Release, TitleCard } from "./types";
 import "./title.css";
 
@@ -226,7 +226,7 @@ function Content({ card, reload }: { card: TitleCard; reload: () => void }) {
         </div>
         <div className="title-bottom">
           {card.found !== null && <FoundActions found={card.found} />}
-          {season !== undefined && <SeasonKeys seasons={seasons} current={season.number} onPick={setPicked} />}
+          {season !== undefined && <SeasonPicker seasons={seasons.map((one) => one.number)} current={season.number} marks={seasonMarks(card, seasons)} onPick={setPicked} />}
           {release !== undefined && <VersionLine release={release} />}
           {/* key: відкрите питання «Припинити стеження» не переходить на інший сезон. */}
           {release !== undefined && <SeasonStatus key={release.id} release={release} onChanged={reload} />}
