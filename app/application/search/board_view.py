@@ -15,7 +15,9 @@ from application.search import replies
 from application.search.owned import Owned
 from domain.identity.access import Action
 from domain.releases.file_facts import FileFacts
+from domain.search.language_state import track_languages
 from domain.series.episode_count import from_name
+from domain.settings.values import short_language
 
 type Status = Literal["searching", "checking", "ready", "failed", "expired"]
 
@@ -42,6 +44,7 @@ class AudioView:
     language: str | None
     title: str | None
     channels: int | None
+    state: Literal["confirmed", "likely", "unknown"]
 
 
 @dataclass(frozen=True, slots=True)
@@ -88,6 +91,18 @@ class RowView:
     ua: bool
     facts: FactsView | None = None
     episodes: EpisodesView | None = None
+    languages: tuple[str, ...] = ()  # встановлені мови: спершу зі списку налаштувань
+    language_state: Literal["confirmed", "likely", "unknown"] | None = (
+        None  # `None` — файл ще не перевірено
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class HiddenView:
+    """Скільки версій сховано з видачі й чому."""
+
+    no_language: int
+    few_seeders: int
 
 
 @dataclass(frozen=True, slots=True)
@@ -121,6 +136,7 @@ class SearchView:
     on_tv: bool
     groups: tuple[GroupView, ...]
     best_download: RowView | None
+    hidden: HiddenView
 
 
 def status_of(record: SearchRecord, now: datetime) -> Status:
@@ -165,16 +181,20 @@ def _name(action: Action) -> Literal["stream", "download"]:
     return "stream" if action is Action.STREAM else "download"
 
 
-def facts_of(file: FileFacts | None) -> FactsView | None:
-    """Те, що прочитано з файлу; `None` — файл не читали."""
+def facts_of(file: FileFacts | None, title: str = "") -> FactsView | None:
+    """Те, що прочитано з файлу; `None` — файл не читали. `title` — назва роздачі для мов непідписаних доріжок."""
     if file is None:
         return None
+    states = track_languages(file.audio, title)
     video = file.video
     return FactsView(
         video=None
         if video is None
         else VideoView(video.codec, video.width, video.height, video.hdr),
-        audio=tuple(AudioView(a.language, a.title, a.channels) for a in file.audio),
+        audio=tuple(
+            AudioView(a.language, a.title, a.channels, found.state)
+            for a, found in zip(file.audio, states, strict=True)
+        ),
         subtitles=tuple(SubtitleView(s.language, s.format) for s in file.subtitles),
     )
 
@@ -217,9 +237,19 @@ def _row(  # noqa: PLR0913 — номер, мітка групи, найкращ
         title=row.title if row.doubt else None,
         checked=replies.is_checked(row),
         ua=row.ua,
-        facts=facts_of(row.file),
+        facts=facts_of(row.file, row.title),
         episodes=episodes_of(row, movie=movie),
+        languages=tuple(short_language(code) or code for code in row.langs.split()),
+        language_state=_state_of(row),
     )
+
+
+def _state_of(row: SearchRow) -> Literal["confirmed", "likely", "unknown"] | None:
+    if row.language_state == "confirmed":
+        return "confirmed"
+    if row.language_state == "likely":
+        return "likely"
+    return "unknown" if row.language_state == "unknown" else None
 
 
 def _stable(row: SearchRow) -> bool:
@@ -283,6 +313,10 @@ def view_of(
             None
             if best is None
             else _row(rows[best], best + 1, None, best=True, owned=owned, movie=movie)
+        ),
+        hidden=HiddenView(
+            no_language=sum(row.hidden == "no_language" for row in rows),
+            few_seeders=sum(row.hidden == "few_seeders" for row in rows),
         ),
     )
 

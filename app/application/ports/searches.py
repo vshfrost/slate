@@ -53,6 +53,10 @@ class SearchRow:
         ""  # мови (короткі коди через пробіл), для яких обрано другу спробу
     )
     retried: bool = False  # друга спроба зроблена
+    language_state: str = (
+        ""  # за файлом: confirmed, likely, unknown; порожньо — ще не перевірено
+    )
+    hidden: str = ""  # чому роздачі нема у видачі: no_language (мови зі списку нема), few_seeders (0–2 сідери)
     episodes: EpisodeCount | None = (
         None  # серії сезону за файлами роздачі; None — файли не читали
     )

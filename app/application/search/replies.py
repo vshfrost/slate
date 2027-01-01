@@ -334,15 +334,57 @@ class Layout:
         return self.picks if self.best is None else [*self.picks, self.best]
 
 
+UNKNOWN_HEADING = "Мови невідомі"
+UNKNOWN = "unknown"
+
+
+def _unknown_mark(record: SearchRecord, row: SearchRow) -> str | None:
+    """Чим можна взяти версію з невідомими мовами: ▶️, якщо стрім придатний, ⬇️, якщо влізе; інакше нічим."""
+    if _can_stream(row):
+        return STREAM_MARK
+    if (
+        _fits(row, record.space_left)
+        and not row.advice.startswith("🔴")
+        and row.check != _SHORT_VERDICT[Verdict.BETTER_RELEASE]
+    ):
+        return DOWNLOAD_MARK
+    return None
+
+
+def unknown_pick(record: SearchRecord) -> Entry | None:
+    """Найякісніша версія з невідомими мовами для окремої групи наприкінці; номер проставляє видача."""
+    best: tuple[tuple[int, int, int], int, str] | None = None
+    for index, row in enumerate(record.rows):
+        mark = _unknown_mark(record, row)
+        if (
+            row.language_state == UNKNOWN
+            and not row.unwanted
+            and row.check
+            and row.source != "cam"
+            and is_wanted(row, record.min_quality, record.screeners)
+            and mark is not None
+            and (best is None or quality_rank(row) > best[0])
+        ):
+            best = (quality_rank(row), index, mark)
+    return None if best is None else Entry(0, best[1], best[2])
+
+
 def best_download_index(record: SearchRecord) -> int | None:
-    """Найякісніша роздача з порадою «скачати», що влізе в залишок місця, серед усіх мов."""
+    """Найякісніша роздача з порадою «скачати», що влізе в залишок місця, серед усіх мов.
+
+    Версію з невідомими мовами не радимо.
+    """
     best: int | None = None
     for index, row in enumerate(record.rows):
-        if row.unwanted or not (
-            "скачати" in row.advice
-            and is_quality(row, record.min_quality)
-            and is_checked(row)
-            and can_download(row, record.space_left)
+        if (
+            row.unwanted
+            or row.language_state == UNKNOWN
+            or not (
+                "скачати" in row.advice
+                and is_quality(row, record.min_quality)
+                and is_checked(row)
+                and can_download(row, record.space_left)
+            )
         ):
             continue
         if best is None or quality_rank(row) > quality_rank(record.rows[best]):
@@ -403,11 +445,14 @@ def _studios(
 
 def build_layout(record: SearchRecord, only: Collection[str] | None = None) -> Layout:
     """Групи видачі; `only` — лише ці мови (короткі коди) і без «найкращого для скачування» (лист очікування)."""
-    groups = _shown_groups(record, MAX_PICKS)
+    # Версії з невідомими мовами лист очікування не бере: автододавання їх не додає.
+    unknown = None if only is not None else unknown_pick(record)
+    room = MAX_PICKS - (unknown is not None)
+    groups = _shown_groups(record, room)
     best = None if only is not None else best_download_index(record)
     if best is not None and best not in _picked(groups):
         # Рядок «найкраще для скачування» теж має кнопку: лишаємо їй місце.
-        groups = _shown_groups(record, MAX_PICKS - 1)
+        groups = _shown_groups(record, room - 1)
     if only is not None:
         groups = [g for g in groups if short_language(g.language) in only]
     outside = best is not None and best not in _picked(groups)
@@ -439,10 +484,18 @@ def build_layout(record: SearchRecord, only: Collection[str] | None = None) -> L
                 tuple(entries),
             )
         )
+    tight = [group.oversized for group in groups]
+    no_4k = [_no_4k_stream(record, group) for group in groups]
+    if unknown is not None:
+        # Мови невідомі — окрема група наприкінці.
+        number += 1
+        shown.append((UNKNOWN_HEADING, (Entry(number, unknown.index, unknown.mark),)))
+        tight.append(None)
+        no_4k.append(False)
     return Layout(
         tuple(shown),
-        tuple(group.oversized for group in groups),
-        tuple(_no_4k_stream(record, group) for group in groups),
+        tuple(tight),
+        tuple(no_4k),
         Entry(number + 1, best, DOWNLOAD_MARK)
         if outside and best is not None
         else None,
@@ -477,7 +530,10 @@ def _no_4k_stream(record: SearchRecord, group: Group) -> bool:
 
 
 def _pending(record: SearchRecord, language: str) -> list[SearchRow]:
-    """Неперевірені роздачі, що можуть бути мовою: мову названо чи в назві її нема."""
+    """Неперевірені роздачі, що можуть бути мовою: мову названо чи назва не називає жодної зі списку.
+
+    Назва лише з чужими мовами теж годиться: мови вирішує файл.
+    """
     return [
         row
         for row in record.rows
