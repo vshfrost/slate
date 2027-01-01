@@ -1,10 +1,11 @@
 import type { Page } from "@playwright/test";
 
+import { account } from "./support/account";
 import { bell, noticesWindow } from "./support/notices";
-import { spyWrites, stopClock } from "./support/page";
+import { rendered, spyWrites, stopClock } from "./support/page";
 import { expectOffset, expectScroll, holdEscape, menuLink, offsetOf, scrolled } from "./support/return";
-import { expect, test } from "./support/test";
-import { builder, entry, openWaitlist } from "./support/waitlist";
+import { expect, mockGet, test } from "./support/test";
+import { ACCOUNT, builder, entry, NEXT_CHECK, openWaitlist } from "./support/waitlist";
 import { mockWall } from "./support/wall";
 
 // Повернення в лист очікування: та сама група й прокрутка, Esc — крок назад.
@@ -73,6 +74,25 @@ test("група й прокрутка в обох напрямках → інш
   const place = await choose(page);
   await toCabinet(page);
   await page.goBack();
+  await expectChosen(page, place);
+});
+
+// Відлік із часом вищий за порожній: прокрутка, відновлена до відповіді, зʼїхала б на різницю.
+test("час наступної перевірки прийшов пізніше за список: прокрутка однаково та сама", async ({ page }) => {
+  await open(page);
+  const place = await choose(page);
+  await toCabinet(page);
+  let answer: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => { answer = resolve; });
+  await mockGet(page, ACCOUNT, async () => {
+    await held;
+    return { json: account({ next_checks: { waitlist: NEXT_CHECK, series: NEXT_CHECK } }) };
+  });
+  await page.goBack();
+  await expect(posters(page)).toBeVisible();
+  await rendered(page);
+  answer();
+  await expect(page.getByRole("button", { name: /^До перевірки/ })).toBeVisible();
   await expectChosen(page, place);
 });
 
