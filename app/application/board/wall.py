@@ -332,7 +332,7 @@ def wall_item(entry: Entry, gathered: Gathered) -> WallItem:
         id=title_id(entry),
         title=entry.title,
         year=entry.year,
-        poster=poster_of(entry, "?size=small"),
+        poster=poster_of(entry, ""),
         available=is_available(
             entry, gathered.streams.keys(), gathered.progress, gathered.kept
         ),

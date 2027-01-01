@@ -50,7 +50,7 @@
 `GET /board/titles?limit=24&offset=0` (`limit` 1–200, `offset` ≥ 0; `q` ≤ 200 символів і `filter` лишаються в API (BDD `board_wall.feature`), але борда їх не шле: [пошук](#пошук-у-мережі) стіни не звужує; хибне — 422):
 
 ```json
-{"items": [{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster?size=small",
+{"items": [{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster",
             "available": true, "downloading": null, "watched": false, "found": false, "wishlist": false,
             "unopened": false, "new_episodes": false, "problem": null}],
  "total": 120, "unavailable": ["torrserver"]}
