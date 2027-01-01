@@ -22,7 +22,7 @@ from infrastructure.db.series.tables import SeriesWatchRow
 from infrastructure.db.viewing.progress import progress_of
 from infrastructure.db.viewing.tables import ViewRow
 from infrastructure.db.waitlist.tables import WaitlistAddedRow
-from infrastructure.db.works.tables import WorkRow
+from infrastructure.db.works.tables import GenreRow, WorkGenreRow, WorkRow
 
 
 class SqlAlchemyWallRepository:
@@ -42,6 +42,13 @@ class SqlAlchemyWallRepository:
                 WorkRow.tmdb_id,
             )
         )
+        genres: dict[UUID, list[str]] = {}
+        for work_id, name in await self._session.execute(
+            select(WorkGenreRow.work_id, GenreRow.name)
+            .join(GenreRow, GenreRow.id == WorkGenreRow.genre_id)
+            .order_by(GenreRow.name)
+        ):
+            genres.setdefault(work_id, []).append(name)
         return [
             WallWork(
                 id=row[0],
@@ -52,6 +59,7 @@ class SqlAlchemyWallRepository:
                 running=row[5],
                 kind=row[6],
                 tmdb_id=row[7],
+                genres=tuple(genres.get(row[0], ())),
             )
             for row in rows
         ]

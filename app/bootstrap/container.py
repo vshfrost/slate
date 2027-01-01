@@ -92,6 +92,7 @@ from application.watched.clicks import WatchedClicks
 from application.watched.journal import LogList
 from application.watched.notes import WatchedNotes
 from application.watched.show import WatchedList
+from application.works.genres import BackfillGenres
 from application.works.link import LinkWork
 from application.works.poster import FetchPoster, WorkPoster
 from bootstrap.catalog import build_catalog
@@ -181,6 +182,7 @@ class Container:
     follow_series: FollowSeries
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
+    backfill_genres: BackfillGenres
     poster_dots: SyncPosterDots
     work_poster: WorkPoster
     board_wall: BuildWall
@@ -679,6 +681,7 @@ def build_container(settings: Settings) -> Container:
             uow=unit_of_work,
             posters=posters,
         ),
+        backfill_genres=BackfillGenres(uow=unit_of_work, catalog=catalog, clock=clock),
         work_poster=WorkPoster(uow=unit_of_work),
         poster_dots=SyncPosterDots(
             uow=unit_of_work,

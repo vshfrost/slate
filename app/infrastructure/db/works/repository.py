@@ -1,19 +1,25 @@
 """Твори журналу на AsyncSession того ж unit of work."""
 
+import logging
+from collections.abc import Iterable
 from datetime import datetime
 from typing import Any, Literal, cast
 from uuid import UUID
 
-from sqlalchemy import Select, delete, select, update
+from sqlalchemy import Select, delete, exists, func, or_, select, update
+from sqlalchemy.dialects.postgresql import insert
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.media import CardDetails
 from domain.viewing.authorship import plain_name
+from domain.works.genres import exact_genre, main_genres
 from domain.works.work import Work
 from infrastructure.db.notes.repository import SqlAlchemyNotesRepository
 from infrastructure.db.played.tables import PlayedRow
 from infrastructure.db.viewing.tables import ViewRow
-from infrastructure.db.works.tables import WorkRow
+from infrastructure.db.works.tables import GenreRow, WorkGenreRow, WorkRow
+
+logger = logging.getLogger(__name__)
 
 
 def _select() -> Select[tuple[Any, ...]]:
@@ -137,6 +143,73 @@ class SqlAlchemyWorksRepository:
         await self._session.execute(
             update(WorkRow).where(WorkRow.id == work_id).values(**values)
         )
+        # Джерело не знає жанрів (`None`) — наявні звʼязки лишаються.
+        if details.genres is not None:
+            await self._link_genres(work_id, details.genres)
+
+    async def _link_genres(self, work_id: UUID, names: Iterable[str]) -> None:
+        """Звʼязки твору стають рівно жанрами джерела; нові жанри потрапляють у довідник."""
+        exact: dict[str, str] = {}
+        for raw in names:
+            name = exact_genre(raw)
+            if name is not None:
+                exact.setdefault(name.lower(), name)
+        ids: dict[int, str] = {}
+        # Однаковий порядок у всіх записів, щоб одночасні не чекали одне одного по колу.
+        for key in sorted(exact):
+            await self._session.execute(
+                insert(GenreRow)
+                .values(name=exact[key])
+                .on_conflict_do_nothing(index_elements=[func.lower(GenreRow.name)])
+            )
+            genre_id = await self._session.scalar(
+                select(GenreRow.id).where(func.lower(GenreRow.name) == key)
+            )
+            ids[cast(int, genre_id)] = exact[key]
+        linked = set(
+            await self._session.scalars(
+                select(WorkGenreRow.genre_id).where(WorkGenreRow.work_id == work_id)
+            )
+        )
+        await self._session.execute(
+            delete(WorkGenreRow).where(
+                WorkGenreRow.work_id == work_id,
+                WorkGenreRow.genre_id.not_in(list(ids)),
+            )
+        )
+        for genre_id, name in ids.items():
+            if genre_id in linked:
+                continue
+            await self._session.execute(
+                insert(WorkGenreRow)
+                .values(work_id=work_id, genre_id=genre_id)
+                .on_conflict_do_nothing()
+            )
+            if not main_genres(name):
+                # Без назви тайтла: у журнал потрапляє лише жанр.
+                logger.warning("Жанр без основного: %s", name)
+
+    async def mark_card_asked(self, work_id: UUID, at: datetime) -> None:
+        await self._session.execute(
+            update(WorkRow).where(WorkRow.id == work_id).values(card_details_at=at)
+        )
+
+    async def without_genres(self, *, asked_before: datetime, limit: int) -> list[Work]:
+        linked = exists().where(WorkGenreRow.work_id == WorkRow.id)
+        rows = await self._session.execute(
+            _select()
+            .where(
+                WorkRow.tmdb_id.is_not(None),
+                ~linked,
+                or_(
+                    WorkRow.card_details_at.is_(None),
+                    WorkRow.card_details_at < asked_before,
+                ),
+            )
+            .order_by(WorkRow.card_details_at.asc().nulls_first(), WorkRow.id)
+            .limit(limit)
+        )
+        return [_work(tuple(row)) for row in rows]
 
     async def listing(self) -> list[Work]:
         rows = await self._session.execute(_select().order_by(WorkRow.title))

@@ -21,6 +21,7 @@ class WallWork:
     running: bool | None  # серіал ще виходить; `None` — невідомо
     kind: str = ""  # movie чи tv
     tmdb_id: int | None = None  # невідомий — каталог мовчав при додаванні
+    genres: tuple[str, ...] = ()  # точні жанри з довідника
 
 
 @dataclass(frozen=True, slots=True)

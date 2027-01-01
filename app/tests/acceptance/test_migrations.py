@@ -945,3 +945,96 @@ def board_event_kept(portal: BlockingPortal, scratch_url: str, text: str) -> Non
     assert _rows(
         portal, scratch_url, "SELECT text, details IS NULL FROM board_events"
     ) == [(text, True)]
+
+
+def _names(listing: str) -> list[str]:
+    return [part.strip().strip('"') for part in listing.split(",")]
+
+
+@given(parsers.re(r'в старій схемі є твір "(?P<title>[^"]*)" з жанрами (?P<names>.*)'))
+def old_work_with_genres(
+    portal: BlockingPortal, scratch_url: str, title: str, names: str
+) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO works (id, kind, title, genres) "
+        "VALUES (gen_random_uuid(), 'movie', :title, CAST(:genres AS json))",
+        title=title,
+        genres=json.dumps(_names(names)),
+    )
+
+
+@given(parsers.parse('в старій схемі є твір "{title}" без жанрів'))
+def old_work_without_genres(
+    portal: BlockingPortal, scratch_url: str, title: str
+) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO works (id, kind, title) VALUES (gen_random_uuid(), 'movie', :title)",
+        title=title,
+    )
+
+
+def _has_genre_tables(portal: BlockingPortal, url: str) -> list[bool]:
+    rows = _rows(
+        portal,
+        url,
+        "SELECT to_regclass('genres') IS NOT NULL, to_regclass('work_genres') IS NOT NULL",
+    )
+    return list(rows[0])
+
+
+@then(parsers.re(r"в довіднику жанрів (?P<names>.*)"))
+def genres_in_catalog(portal: BlockingPortal, scratch_url: str, names: str) -> None:
+    assert _has_genre_tables(portal, scratch_url) == [True, True], "таблиць жанрів нема"
+    rows = _rows(portal, scratch_url, "SELECT name FROM genres ORDER BY name")
+    assert [name for (name,) in rows] == sorted(_names(names))
+
+
+def _linked(portal: BlockingPortal, url: str, title: str) -> list[str]:
+    assert _has_genre_tables(portal, url) == [True, True], "таблиць жанрів нема"
+    rows = _rows(
+        portal,
+        url,
+        "SELECT g.name FROM work_genres l JOIN genres g ON g.id = l.genre_id "
+        "JOIN works w ON w.id = l.work_id WHERE w.title = :title ORDER BY g.name",
+        title=title,
+    )
+    return [name for (name,) in rows]
+
+
+@then(parsers.re(r'твір "(?P<title>[^"]*)" повʼязаний у довіднику з (?P<names>.*)'))
+def work_linked(
+    portal: BlockingPortal, scratch_url: str, title: str, names: str
+) -> None:
+    assert _linked(portal, scratch_url, title) == sorted(_names(names))
+
+
+@then(parsers.parse('твір "{title}" ні з чим не повʼязаний у довіднику'))
+def work_not_linked(portal: BlockingPortal, scratch_url: str, title: str) -> None:
+    assert _linked(portal, scratch_url, title) == []
+
+
+@then(parsers.re(r'в works.genres твору "(?P<title>[^"]*)" лишилося (?P<names>.*)'))
+def old_column_kept(
+    portal: BlockingPortal, scratch_url: str, title: str, names: str
+) -> None:
+    rows = _rows(
+        portal,
+        scratch_url,
+        "SELECT genres::text FROM works WHERE title = :title",
+        title=title,
+    )
+    assert [json.loads(raw) for (raw,) in rows] == [_names(names)]
+
+
+@then("таблиць genres і work_genres нема")
+def genre_tables_gone(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _has_genre_tables(portal, scratch_url) == [False, False]
+
+
+@then("таблиці genres і work_genres є")
+def genre_tables_exist(portal: BlockingPortal, scratch_url: str) -> None:
+    assert _has_genre_tables(portal, scratch_url) == [True, True]
