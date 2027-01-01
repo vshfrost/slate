@@ -1,3 +1,4 @@
+import type { SeasonMark } from "../ui/seasonGrid";
 import type { Release, TitleCard } from "./types";
 
 // Сезон колекції й його єдина активна роздача.
@@ -28,4 +29,9 @@ export function defaultSeason(card: TitleCard, seasons: Season[]): number | null
 export function chosenSeason(card: TitleCard, seasons: Season[], picked: number | null): Season | undefined {
   const wanted = picked !== null && seasons.some((s) => s.number === picked) ? picked : defaultSeason(card, seasons);
   return seasons.find((s) => s.number === wanted);
+}
+
+// Позначки сезонів для сітки. «Ще не вийшов» картка не знає: це дані каталогу (SL-260).
+export function seasonMarks(card: Pick<TitleCard, "plays" | "last_played" | "waits">, seasons: Season[]): Record<number, SeasonMark[]> {
+  throw new Error(`не реалізовано: ${String(card.plays.length)} ${String(seasons.length)}`);
 }

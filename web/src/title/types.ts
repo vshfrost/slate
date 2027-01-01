@@ -80,6 +80,9 @@ export type FoundRow = { n: number; quality: string; ua: boolean; size: number; 
 // Знайдене з листа очікування: `id` — запис листа, за ним дії; `search` — видача пошуку (старі пропозиції її не мають).
 export type Found = { id: string; rows: FoundRow[]; search?: SearchView | null };
 
+// Запис автопошуку цього тайтла (`GET /board/titles/<id>`, `waits[]`; сервер віддає його з SL-253).
+export type Wait = { id: string; season: number };
+
 export type TitleCard = {
   id: string;
   title: string;
@@ -104,6 +107,7 @@ export type TitleCard = {
   runtime_min: number | null;
   seasons: number | null;
   plays: PlayGroup[];
+  waits?: Wait[];
 };
 
 // Відповідь GET /board/titles/<id>/play?release=<роздача>: `url` і `transcode` значущі лише для `ready`.
