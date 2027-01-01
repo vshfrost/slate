@@ -913,7 +913,7 @@ def wall_poster(
     wall = BuildWall(uow=uow, streamer=streamer, downloads=downloads)
     page = portal.call(lambda: wall.execute(offset=0, limit=50))
     shown = [item for item in page.items if item.title == title]
-    assert [item.poster for item in shown] == [f"/works/{work.id}/poster?size=small"]
+    assert [item.poster for item in shown] == [f"/works/{work.id}/poster"]
 
 
 @then(parsers.parse('копію постера взято з "{url}"'))

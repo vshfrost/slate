@@ -986,7 +986,7 @@ def one_on_wall(world: World, title: str) -> None:
     assert [i["title"] for i in _wall(world)] == [title]
     assert (
         _on_wall(world, title)["poster"]
-        == f"/works/{world.works[title]}/poster?size=small"
+        == f"/works/{world.works[title]}/poster"
     )
 
 
