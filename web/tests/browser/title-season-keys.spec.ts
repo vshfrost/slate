@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { manySeasons, openGrid, seasonCell, seasonKeys, seasonToggle, tvCard, season } from "./support/series";
 import { expect, test } from "./support/test";
 import { openTitle } from "./support/title";
+import { mockWall } from "./support/wall";
 
 const card = (page: Page) => page.getByRole("region", { name: "Картка тайтла", exact: true });
 const columns = (page: Page) =>
@@ -112,6 +113,7 @@ test.describe("сезони в картці: клавіатура", () => {
   });
 
   test("Esc ще раз, сітка згорнута → картку закрито", async ({ page }) => {
+    await mockWall(page, []);
     await openTitle(page, manySeasons(20));
     await openByKeyboard(page);
     await page.keyboard.press("Escape");

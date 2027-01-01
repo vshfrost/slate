@@ -50,7 +50,7 @@ test.describe("сезони в картці: рядок «‹ Сезон N ›»
     await expect(seasonToggle(page)).toHaveText("Сезон 1");
   });
 
-  test("натиск на «Сезон N» розгортає сітку на місці: рядок не зсувається, картка та сама", async ({ page }) => {
+  test("натиск на «Сезон N» розгортає сітку на місці: під рядком, того самого розміру, картка та сама", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
     await openTitle(page, manySeasons(5));
     await expect(seasonToggle(page)).toHaveAttribute("aria-expanded", "false");
@@ -60,7 +60,11 @@ test.describe("сезони в картці: рядок «‹ Сезон N ›»
     await expect(seasonToggle(page)).toHaveAttribute("aria-expanded", "true");
     await expect(seasonKeys(page).locator("[data-season]")).toHaveText(["01", "02", "03", "04", "05"]);
     const after = await seasonToggle(page).boundingBox();
-    expect(after).toEqual(before);
+    expect(after?.x).toBe(before?.x);
+    expect(after?.width).toBe(before?.width);
+    expect(after?.height).toBe(before?.height);
+    const cell = await seasonCell(page, 1).boundingBox();
+    expect(cell?.y).toBeGreaterThan((after?.y ?? 0) + (after?.height ?? 0) - 1);
     expect(new URL(page.url()).pathname).toBe("/title/t1");
   });
 
