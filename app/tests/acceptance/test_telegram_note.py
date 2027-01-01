@@ -13,7 +13,14 @@ from sqlalchemy.ext.asyncio import AsyncEngine
 from tests.support.bot_api import FakeBotApi
 from tests.support.telegram import register_person
 from tests.support.title_notes import read_text
-from tests.support.updates import TOKEN, Bot, click, message, press_button
+from tests.support.updates import (
+    KEYBOARD,
+    TOKEN,
+    Bot,
+    click,
+    message,
+    press_button,
+)
 
 scenarios("features/telegram_note.feature")
 
@@ -187,6 +194,12 @@ def asked(bot: Bot, title: str, sender: int, name: str) -> None:
 @then(parsers.parse('бот відповів "{reply}"'))
 def replied(bot: Bot, reply: str) -> None:
     assert bot.sent()[-1].endswith(f"\n\n{reply}"), bot.sent()
+
+
+@then("останнє повідомлення бота показує кнопки «🔎 Знайти» і «🍿 Що є» всім")
+def last_has_buttons(bot: Bot) -> None:
+    body = bot.api.delivered[-1][1]
+    assert body.get("reply_markup") == KEYBOARD, body
 
 
 @then(parsers.re(r'нотатка фільму "(?P<title>[^"]+)" — "(?P<note>[^"]*)"$'))

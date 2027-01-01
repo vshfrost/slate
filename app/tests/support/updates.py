@@ -18,6 +18,12 @@ OTHER_TOKEN = "654321:other-token-for-bdd"  # noqa: S105 — тестовий, �
 CHAT = -1001234567890
 VERSION = "1.2.3-test"
 OTHER_CHAT = -1009999999999
+# Кнопки під полем вводу: напис — команда, під нею назва. Без `selective`: клавіатуру бачать усі учасники групи.
+KEYBOARD = {
+    "keyboard": [[{"text": "/find\n🔎 Знайти"}, {"text": "/now\n🍿 Що є"}]],
+    "is_persistent": True,
+    "resize_keyboard": True,
+}
 
 
 @dataclass
