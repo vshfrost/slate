@@ -29,7 +29,7 @@ export function Window({ title, onClose, screen = false, side = false, closeLabe
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key === "Escape" && stack[stack.length - 1] === id) {
         event.stopPropagation();
-        close.current();
+        if (!event.repeat) close.current(); // утримана клавіша не закриває те, що під вікном
       }
     };
     document.addEventListener("keydown", onKey);

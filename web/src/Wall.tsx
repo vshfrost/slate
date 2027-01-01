@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { loadWall, reloadWall, type WallItem, type WallPage } from "./api";
+import { loadWall, loadWallParts, reloadWall, type WallItem, type WallPage } from "./api";
 import { Icon } from "./icons/Icon";
 import { OUTAGES } from "./outages";
+import { useKeepPlace, useSavedPlace } from "./place";
 import { POLL_MS } from "./poll";
 import { preloadCard, withinWait } from "./title/preload";
-import { canAnimate, openCard } from "./transition";
+import { canAnimate, openCard, posterOf } from "./transition";
 import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { NoPoster } from "./ui/NoPoster";
@@ -19,8 +20,15 @@ type State =
   // raw — скільки тайтлів уже забрано з сервера (зсув наступної порції); на екрані їх може бути менше, якщо порції повторились.
   | { kind: "ready"; page: WallPage; raw: number; more: "idle" | "loading" | "error" };
 
+// Що памʼятає стіна, коли з неї йдуть: скільки тайтлів забрано, прокрутка й постер, на якому був фокус.
+type Place = { count: number; scroll: number; poster: string | null };
+
+const focusedPoster = (): string | null =>
+  document.activeElement?.closest(".wall-card")?.querySelector("[data-poster-of]")?.getAttribute("data-poster-of") ?? null;
+
 // Головний екран: стіна постерів усього, що є в slate; довга стіна підвантажується під час прокрутки.
-export function Wall() {
+// `shown` — стіна на виду, а не під карткою.
+export function Wall({ shown }: { shown: boolean }) {
   const [attempt, setAttempt] = useState(0);
   return (
     <section aria-labelledby="wall-title">
@@ -28,42 +36,45 @@ export function Wall() {
         Тайтли
       </h1>
       {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
-      <WallData key={attempt} retry={() => { setAttempt(attempt + 1); }} />
+      <WallData key={attempt} shown={shown} retry={() => { setAttempt(attempt + 1); }} />
     </section>
   );
 }
 
-function WallData({ retry }: { retry: () => void }) {
+function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   // Тайтли, чию картку відкрили: крапка «нове» зникає одразу, не чекаючи наступного оновлення стіни.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
   const busy = useRef(false);
   const signal = useRef<AbortSignal | null>(null);
   const loaded = useRef(0);
-  const shown = useRef(false); // перше завантаження вдалося: стіну (і порожню) далі оновлюємо
+  const live = useRef(false); // перше завантаження вдалося: стіну (і порожню) далі оновлюємо
   const queued = useRef(false); // низ досягнуто, доки йшов інший запит
+  const saved = useSavedPlace("wall") as Place | undefined;
+  const [until] = useState(() => saved?.count ?? 0); // повернулися: стільки тайтлів треба довантажити одразу
+  const chosen = useRef<string | null>(null); // тайтл, чию картку відкривають: браузер міг не дати посиланню фокус
 
   // Запит частини: стан міняється лише у відповіді, тож його можна викликати з ефекту.
   const request = useCallback((initial: boolean) => {
     const current = signal.current;
     if (current === null || busy.current) return;
     busy.current = true;
-    loadWall(loaded.current, current).then(
-      (page) => {
+    loadWallParts(loaded.current, initial ? until : 0, current).then(
+      (result) => {
         busy.current = false;
-        shown.current = true;
-        if (page === null || (initial && page.items.length === 0)) {
+        live.current = true;
+        if (result === null || (initial && result.page.items.length === 0)) {
           setState({ kind: "empty" });
           return;
         }
-        loaded.current += page.items.length;
-        const raw = loaded.current;
+        const { page, end: raw, failed } = result;
+        loaded.current = raw;
         setState((s) => {
           const before = s.kind === "ready" ? s.page.items : [];
           // Тайтли додаються й зникають, поки гортаємо: порція може почати з уже показаного.
           const known = new Set(before.map((entry) => entry.id));
-          const fresh = page.items.filter((entry) => !known.has(entry.id));
-          return { kind: "ready", page: { ...page, items: [...before, ...fresh] }, raw, more: "idle" };
+          const fresh = page.items.filter((entry) => !known.has(entry.id) && known.add(entry.id));
+          return { kind: "ready", page: { ...page, items: [...before, ...fresh] }, raw, more: failed ? "error" : "idle" };
         });
       },
       () => {
@@ -72,14 +83,14 @@ function WallData({ retry }: { retry: () => void }) {
         setState((s) => (s.kind === "ready" ? { ...s, more: "error" } : { kind: "error" }));
       },
     );
-  }, []);
+  }, [until]);
 
   // Стіна жива: відсотки скачування, значок «доступно» й прибрані (також з Telegram) тайтли оновлюються самі.
   // Оновлюється вже підвантажене, без зайвого: прокрутка й підвантаження не збиваються.
   useEffect(() => {
     const timer = setInterval(() => {
       const current = signal.current;
-      if (current === null || busy.current || !shown.current || document.hidden) return;
+      if (current === null || busy.current || !live.current || document.hidden) return;
       busy.current = true;
       // Відкладене підвантаження йде після оновлення, вже з новим зсувом.
       const resume = () => {
@@ -125,6 +136,20 @@ function WallData({ retry }: { retry: () => void }) {
     };
   }, [request]);
 
+  useKeepPlace<Place>(
+    "wall",
+    shown && state.kind === "ready",
+    () => {
+      const poster = chosen.current ?? focusedPoster();
+      chosen.current = null;
+      return { count: loaded.current, scroll: window.scrollY, poster };
+    },
+    (place) => {
+      window.scrollTo(0, place.scroll);
+      if (place.poster !== null) posterOf(place.poster)?.closest("a")?.focus({ preventScroll: true });
+    },
+  );
+
   const sentinel = useRef<HTMLDivElement>(null);
   const waiting = state.kind === "ready" && state.more === "idle" && state.raw < state.page.total;
   const count = state.kind === "ready" ? state.page.items.length : 0;
@@ -168,7 +193,10 @@ function WallData({ retry }: { retry: () => void }) {
               const item = entry.unopened && opened.has(entry.id) ? { ...entry, unopened: false } : entry;
               return (
                 <li key={item.id}>
-                  <Card item={item} onOpen={() => { setOpened((set) => new Set(set).add(item.id)); }} />
+                  <Card item={item} onOpen={() => {
+                    chosen.current = item.id;
+                    setOpened((set) => new Set(set).add(item.id));
+                  }} />
                 </li>
               );
             })}

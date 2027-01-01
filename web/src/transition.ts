@@ -8,7 +8,7 @@ let opener: HTMLElement | null = null;
 const reducedMotion = () => typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches;
 export const canAnimate = () => "startViewTransition" in document && !reducedMotion();
 
-const posterOf = (id: string): Element | undefined =>
+export const posterOf = (id: string): Element | undefined =>
   [...document.querySelectorAll("[data-poster-of]")].find((node) => node.getAttribute("data-poster-of") === id);
 
 // Відкриває картку з постера `link` (посилання на стіні); без переходу — одразу.
@@ -48,6 +48,7 @@ export function closeCard(id: string, update: () => void | Promise<void>): void 
   const transition = document.startViewTransition(async () => {
     await update();
     target = posterOf(id);
+    if (target?.closest("[inert]")) target = undefined; // крок назад вів на іншу картку: стіна лишилась під нею
     target?.setAttribute(MARK, "poster");
     restore();
   });

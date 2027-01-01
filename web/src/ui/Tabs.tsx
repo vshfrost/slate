@@ -1,15 +1,14 @@
-import { useId, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { useId, useRef, type KeyboardEvent, type ReactNode } from "react";
 
 // Вкладки з клавіатури: стрілки, Home і End; у фокусі лише вибрана вкладка (roving tabindex).
-// `trailing` — дія в тому самому рядку праворуч (не вкладка).
-export function Tabs({ label, tabs, trailing }: { label: string; tabs: { id: string; label: string; content: ReactNode }[]; trailing?: ReactNode }) {
+// `selected` — номер вибраної вкладки, його тримає власник. `trailing` — дія в тому самому рядку праворуч (не вкладка).
+export function Tabs({ label, tabs, selected, onSelect, trailing }: { label: string; tabs: { id: string; label: string; content: ReactNode }[]; selected: number; onSelect: (index: number) => void; trailing?: ReactNode }) {
   const base = useId();
-  const [selected, setSelected] = useState(0);
   const refs = useRef<(HTMLButtonElement | null)[]>([]);
 
   const go = (index: number) => {
     const next = (index + tabs.length) % tabs.length;
-    setSelected(next);
+    onSelect(next);
     refs.current[next]?.focus();
   };
   const onKey = (event: KeyboardEvent) => {
@@ -33,7 +32,7 @@ export function Tabs({ label, tabs, trailing }: { label: string; tabs: { id: str
         {tabs.map((tab, index) => (
           <button key={tab.id} ref={(node) => { refs.current[index] = node; }} type="button" role="tab"
             id={`${base}-${tab.id}`} aria-selected={index === selected} aria-controls={`${base}-panel`}
-            tabIndex={index === selected ? 0 : -1} onClick={() => { setSelected(index); }}
+            tabIndex={index === selected ? 0 : -1} onClick={() => { onSelect(index); }}
             className="btn">
             {tab.label}
           </button>
