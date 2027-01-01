@@ -33,6 +33,9 @@ from tests.support.search import FakeCatalog
 from tests.support.torrents import FakeDownloads, FakeStreamer, info_hash_of
 
 scenarios("features/board_wall.feature")
+scenarios("features/board_wall_filters.feature")
+scenarios("features/board_wall_order.feature")
+scenarios("features/board_wall_compat.feature")
 
 _USER = UserId(UUID(int=1))
 
@@ -665,6 +668,34 @@ def search_wall_filtered(
     )
 
 
+def _query(query: str) -> dict[str, str]:
+    return dict(pair.split("=", 1) for pair in query.split("&"))
+
+
+@when(parsers.parse('відкривають стіну з параметрами "{query}"'))
+def open_wall_with(client: TestClient, world: World, query: str) -> None:
+    world.response = client.get("/board/titles", params=_query(query))
+
+
+@when(parsers.parse('стіну з параметрами "{query}" читають порціями по {size:d}'))
+def read_in_portions_with(
+    client: TestClient, world: World, query: str, size: int
+) -> None:
+    world.pages = []
+    offset = 0
+    while True:
+        response = client.get(
+            "/board/titles", params={**_query(query), "limit": size, "offset": offset}
+        )
+        assert response.status_code == 200, response.text
+        items = response.json()["items"]
+        if not items:
+            break
+        world.pages.append([item["id"] for item in items])
+        offset += size
+    world.response = client.get("/board/titles", params={**_query(query), "limit": 200})
+
+
 @when(parsers.parse('відкривають стіну з фільтром "{name}"'))
 def open_wall_filtered(client: TestClient, world: World, name: str) -> None:
     world.response = client.get("/board/titles", params={"filter": FILTERS[name]})
@@ -729,6 +760,112 @@ def wall_order(world: World, titles: str) -> None:
 @then(parsers.parse("на стіні {count:d} тайтлів"))
 def wall_count(world: World, count: int) -> None:
     assert len(_items(world)) == count
+
+
+@given(
+    parsers.parse(
+        "додано {count:d} тайтлів із різними роками, переглядами й доступністю"
+    )
+)
+def many_varied(
+    portal: BlockingPortal,
+    uow: UnitOfWorkFactory,
+    streamer: FakeStreamer,
+    world: World,
+    count: int,
+) -> None:
+    """Тайтл N: рік 1990+N, додано о 10:N, на телевізорі кожен третій, переглянуто кожен парний о 11:N."""
+    for number in range(count):
+        title = f"Тайтл {number:02d}"
+        work_id = _add_work(portal, uow, world, title, 1990 + number, "movie")
+        _add_view(
+            portal,
+            uow,
+            world,
+            link=f"varied-{number}",
+            title=title,
+            at=f"2026-01-01 10:{number:02d}",
+            work_id=work_id,
+        )
+        if number % 3 == 0:
+            streamer.torrents[info_hash_of(f"varied-{number}")] = title
+        if number % 2 == 0:
+            _add_played(
+                portal,
+                uow,
+                Played(
+                    id=world.next_id(),
+                    key=f"movie:{title}",
+                    kind="movie",
+                    title=title,
+                    year=1990 + number,
+                    season=None,
+                    last_episode=None,
+                    played_at=_at(f"2026-01-02 11:{number:02d}"),
+                ),
+            )
+
+
+@then(parsers.parse("на початку стіни: {titles}"))
+def wall_starts(world: World, titles: str) -> None:
+    expected = re.findall(r'"([^"]*)"', titles)
+    assert [item["title"] for item in _items(world)][: len(expected)] == expected
+
+
+@then(parsers.parse('на стіні є "{title}"'))
+def wall_has(world: World, title: str) -> None:
+    assert title in [item["title"] for item in _items(world)]
+
+
+@then(parsers.parse('на стіні нема "{title}"'))
+def wall_lacks(world: World, title: str) -> None:
+    assert title not in [item["title"] for item in _items(world)]
+
+
+@then(parsers.parse('у "{title}" тип "{kind}"'))
+def has_kind(world: World, title: str, kind: str) -> None:
+    assert _item(world, title)["kind"] == kind
+
+
+@then(parsers.parse('у "{title}" тип невідомий'))
+def has_no_kind(world: World, title: str) -> None:
+    item = _item(world, title)
+    assert "kind" in item
+    assert item["kind"] is None
+
+
+@then("у кожного тайтла рівно ті поля, що й були, плюс kind")
+def fields_as_before_plus_kind(world: World) -> None:
+    before = {
+        "id",
+        "title",
+        "year",
+        "poster",
+        "available",
+        "downloading",
+        "watched",
+        "found",
+        "wishlist",
+        "unopened",
+        "new_episodes",
+        "problem",
+    }
+    items = _items(world)
+    assert items
+    for item in items:
+        assert set(item) == before | {"kind"}, item
+
+
+@then(
+    parsers.parse(
+        "порції по {size:d} разом без дублів і пропусків дають усі {total:d} тайтлів"
+    )
+)
+def portions_of_complete(world: World, size: int, total: int) -> None:
+    ids = [item_id for page in world.pages for item_id in page]
+    assert len(ids) == total, len(ids)
+    assert len(set(ids)) == total, "є дублі"
+    assert [len(page) for page in world.pages[:-1]] == [size] * (len(world.pages) - 1)
 
 
 @then("стіна порожня")
@@ -855,6 +992,7 @@ def no_episode_count(world: World, title: str) -> None:
         "unopened",
         "new_episodes",
         "problem",
+        "kind",
     }
 
 

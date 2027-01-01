@@ -33,6 +33,20 @@ QBITTORRENT: Final = "qbittorrent"
 # watched — «Переглянуте», downloading — «Скачуються».
 WallFilter = Literal["tv", "all", "series", "watched", "downloading"]
 
+# Нові фільтри колекції (SL-232): тип, період виходу, доступність, швидкий фільтр і порядок.
+WallKind = Literal["movie", "tv"]
+WallPeriod = Literal["from2020", "2010s", "2000s", "before2000"]
+WallAvailability = Literal["ready", "downloading", "problem", "unavailable"]
+WallQuick = Literal["unwatched", "new_episodes"]
+WallSort = Literal["relevance", "added", "title", "year", "last_played"]
+
+# Українська абетка власним ключем сортування: локаль сервера порядку не визначає.
+_ALPHABET: Final = "абвгґдеєжзиіїйклмнопрстуфхцчшщьюя"
+_APOSTROPHES: Final = "'’ʼ`"
+_FROM_2020: Final = 2020
+_FROM_2010: Final = 2010
+_FROM_2000: Final = 2000
+
 
 @dataclass(frozen=True, slots=True)
 class WallItem:
@@ -52,6 +66,7 @@ class WallItem:
     problem: Problem | None = (
         None  # скачування зупинилось: помилка, зниклі файли чи зависання
     )
+    kind: WallKind | None = None  # тип твору; `None` — тайтл без твору
 
 
 @dataclass(frozen=True, slots=True)
@@ -130,15 +145,23 @@ class BuildWall:
     streamer: TorrentStreamer
     downloads: Downloads
 
-    async def execute(
+    async def execute(  # noqa: PLR0913 — запит, фільтр і п'ять нових параметрів контракту окремо
         self,
         *,
         offset: int,
         limit: int,
         query: str = "",
         view: WallFilter = "all",
+        kind: WallKind | None = None,
+        period: WallPeriod | None = None,
+        availability: WallAvailability | None = None,
+        quick: WallQuick | None = None,
+        sort: WallSort | None = None,
     ) -> WallPage:
-        """Стіна частиною. `query` — слова в назвах і році, `view` — фільтр; діють разом, до `offset` і `limit`."""
+        """Стіна частиною: зібрати → відфільтрувати → відсортувати → порахувати `total` → вирізати порцію.
+
+        `query` — слова в назвах і році, `view` і нові фільтри діють разом («і»); `sort` не задано — чинний порядок.
+        """
         gathered = await self.gather()
         words = query.casefold().split()
         shown = [
@@ -147,7 +170,13 @@ class BuildWall:
             if matches(entry, words)
             for item in [wall_item(entry, gathered)]
             if passes(view, entry, item)
+            and (kind is None or item.kind == kind)
+            and (period is None or period_of(item.year) == period)
+            and (availability is None or availability_of(item) == availability)
+            and (quick is None or passes_quick(quick, item))
         ]
+        if sort is not None:
+            shown.sort(key=lambda pair: sort_key(sort, *pair))
         return WallPage(
             items=[item for _, item in shown[offset : offset + limit]],
             total=len(shown),
@@ -343,7 +372,99 @@ def wall_item(entry: Entry, gathered: Gathered) -> WallItem:
         unopened=bool(entry.hashes) and entry.unopened,
         new_episodes=any(h in gathered.fresh for h in owned),
         problem=next(iter(problems.values()), None),
+        kind=kind_of(entry),
     )
+
+
+def kind_of(entry: Entry) -> WallKind | None:
+    """Тип твору; тайтл без твору типу не має."""
+    match entry.work.kind if entry.work else None:
+        case "movie":
+            return "movie"
+        case "tv":
+            return "tv"
+        case _:
+            return None
+
+
+def period_of(year: int | None) -> WallPeriod | None:
+    """Період виходу: 2019 → `2010s`, 2020 → `from2020`, 1999 → `before2000`; без року — нічого."""
+    if year is None:
+        return None
+    if year >= _FROM_2020:
+        return "from2020"
+    if year >= _FROM_2010:
+        return "2010s"
+    if year >= _FROM_2000:
+        return "2000s"
+    return "before2000"
+
+
+def availability_of(item: WallItem) -> WallAvailability:
+    """Готове до перегляду, качається без проблеми, є проблема чи нічого з цього."""
+    if item.available:
+        return "ready"
+    if item.problem is not None:
+        return "problem"
+    if item.downloading is not None:
+        return "downloading"
+    return "unavailable"
+
+
+def passes_quick(quick: WallQuick, item: WallItem) -> bool:
+    match quick:
+        case "unwatched":
+            return not item.watched
+        case "new_episodes":
+            return item.new_episodes
+
+
+def title_key(title: str) -> tuple[tuple[int, int], ...]:
+    """Ключ назви: спершу цифри й знаки, потім українська абетка (Г, Ґ, Д … И, І, Ї, Й), потім решта."""
+    key: list[tuple[int, int]] = []
+    for char in title.casefold():
+        if char in _APOSTROPHES:
+            continue
+        if (index := _ALPHABET.find(char)) >= 0:
+            key.append((1, index))
+        elif char.isalpha():
+            key.append((2, ord(char)))
+        else:
+            key.append((0, ord(char)))
+    return tuple(key)
+
+
+def _newest_first(moment: datetime | None) -> tuple[bool, float]:
+    """Без значення — в кінці, решта — найновіші першими."""
+    return moment is None, -(moment.timestamp() if moment else 0.0)
+
+
+def relevance_tier(item: WallItem) -> int:
+    """З новими серіями, нові, інші доступні, переглянуті, решта (недоступні)."""
+    if item.new_episodes:
+        return 0
+    if item.unopened:
+        return 1
+    if item.available:
+        return 2
+    if item.watched:
+        return 3
+    return 4
+
+
+def sort_key(sort: WallSort, entry: Entry, item: WallItem) -> tuple[object, ...]:
+    """Ключ порядку; останній — `id`, тож порції за будь-якого порядку не повторюються й не губляться."""
+    match sort:
+        case "relevance":
+            return (relevance_tier(item), *_newest_first(entry.moment), item.id)
+        case "added":
+            return (*_newest_first(entry.added_at), item.id)
+        case "title":
+            return (title_key(item.title), item.id)
+        case "year":
+            return (item.year is None, -(item.year or 0), item.id)
+        case "last_played":
+            return (*_newest_first(entry.played_at), item.id)
 
 
 def matches(entry: Entry, words: list[str]) -> bool:

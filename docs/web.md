@@ -68,7 +68,7 @@
 ```json
 {"items": [{"id": "…", "title": "Дюна", "year": 2021, "poster": "/works/<id>/poster",
             "available": true, "downloading": null, "watched": false, "found": false, "wishlist": false,
-            "unopened": false, "new_episodes": false, "problem": null}],
+            "unopened": false, "new_episodes": false, "problem": null, "kind": "movie"}],
  "total": 120, "unavailable": ["torrserver"]}
 ```
 
@@ -82,7 +82,15 @@
 - «Ще не відкрито» — тайтл, доданий з Telegram (`views.channel`) чи з листа очікування (твір має значок `wishlist`), поки не відкрито його картку (`GET /board/titles/<id>`). Стан один для всіх: відкриття ставить `views.opened_at` усім записам тайтла. Прочитане в дзвіночку ([нижче](#центр-сповіщень)) і «ще не відкрито» не залежать одне від одного. Записи журналу, що були до міграції `0036`, дістали час міграції, тож не вважаються новими.
 - «Нові серії» — за роздачею тайтла стежимо ([series.md](series.md#ще-виходить-і-стан-у-картці-борди)) і в неї є нові непереглянуті серії; замінені роздачі не рахуються.
 - `poster` — мала копія slate лише коли вона збережена; інакше `null`, і борда малює «Без постера».
-- `total` — скільки тайтлів лишилося після `q` і `filter`; `limit` і `offset` рахуються вже по них.
+- `kind` — `movie`, `tv` чи `null`, коли тайтл без твору (такий не потрапляє ні у фільми, ні в серіали).
+- Нові необов'язкові параметри колекції (SL-232; контракт — [new-ui/api.md](new-ui/api.md#колекція)); діють разом («і») з `q` і `filter`, невідоме значення — 422:
+  - `kind` — `movie`, `tv`;
+  - `period` — за роком тайтла: `from2020` (2020 і далі), `2010s`, `2000s`, `before2000`; тайтл без року не потрапляє в жоден період;
+  - `availability` — `ready` (`available`), `downloading` (качається, і помилки в тайтла нема), `problem` (є `problem`), `unavailable` (нічого з цього);
+  - `quick` — `unwatched` (немає запису переглянутого), `new_episodes`;
+  - `sort` — `relevance` (з новими серіями, нові `unopened`, інші доступні, переглянуті, решта; усередині рівня новіші за останнім додаванням), `added` (дата додавання), `title` (українська абетка власним ключем `title_key`, не локаллю: цифри й знаки, Г, Ґ, Д … И, І, Ї, Й, потім решта літер), `year`, `last_played`; `added`, `year` і `last_played` — найновіші першими, без значення — в кінці; останній ключ завжди `id`. Без `sort` порядок чинний (нижче).
+  - Порядок дій: зібрати з трьох джерел → відфільтрувати → відсортувати → порахувати `total` → вирізати порцію.
+- `total` — скільки тайтлів лишилося після `q`, `filter` і нових фільтрів; `limit` і `offset` рахуються вже по них.
 - Недоступний TorrServer чи qBittorrent не ламає відповідь: його назва (`torrserver`, `qbittorrent`) у `unavailable`, а борда над стіною каже, який значок може бути неточним. Без qBittorrent нема `problem` і `downloading`, без TorrServer — частини `available`; `unopened` і `new_episodes` беруться з бази й лишаються.
 
 Вигляд ([макет](web-board/README.md#стіна)): чотири постери 2:3 в ряд у всіх розмірах (834×1194, 1194×834, 1440×900, 2560×1440), проміжок 5 px, радіус 12 px, без горизонтального прокручування. Доступні тайтли йдуть першими; тайтл лише з історії (`available: false` без скачування, помилки, «нового» й знахідки) приглушений (`saturate(.38) brightness(.76)`) і без значків. Постера нема чи він не завантажився (`onError`) → заглушка `no-poster.png` з тими самими пропорціями й назвою в `alt`; тоді видима назва для читача екрана приховується, щоб не читати її двічі. Довга назва обрізається до чотирьох рядків у межах плитки.
@@ -429,7 +437,7 @@ npm --prefix web run build        # tsc і vite build у web/dist
 
 - Борда з сервера: `SLATE_WEB_DIR=$PWD/web/dist` і запуск API ([setup.md](setup.md)), далі `http://<адреса slate>:8000/`.
 - `infra/ci/check.sh` ганяє типи, лінт і тести, якщо змінено файли в `web/` і стоїть `web/node_modules`. `infra/ci/ci.sh` робить усе: залежності, типи, лінт, unit і Playwright борди (він і збирає борду), а `infra/release/bundle.sh` збирає борду в архів.
-- У `web/` є лише unit і Playwright ([testing.md](testing.md#playwright-борди)). Меню, адреси, стани розділу й стіну перевіряє Playwright у `web/tests/browser/`, перечитування стіни й тему (`styles.css` як текст) — unit `web/tests/unit/`. API стіни — BDD `board_wall.feature`. Віддачу борди сервером перевіряють BDD `board_serving.feature` і E2E `e2e/tests/board.spec.ts`.
+- У `web/` є лише unit і Playwright ([testing.md](testing.md#playwright-борди)). Меню, адреси, стани розділу й стіну перевіряє Playwright у `web/tests/browser/`, перечитування стіни й тему (`styles.css` як текст) — unit `web/tests/unit/`. API стіни — BDD `board_wall.feature`, `board_wall_filters.feature`, `board_wall_order.feature`, `board_wall_compat.feature`; 422 для невідомих значень — E2E `board-wall-params.spec.ts`. Віддачу борди сервером перевіряють BDD `board_serving.feature` і E2E `e2e/tests/board.spec.ts`.
 - Нові залежності `web/` — точні версії, не новіші за 14 днів від релізу (`npm install --save-exact --before=<дата>`).
 - Шрифти (Manrope, Inter) лежать як WOFF2 разом з ліцензіями OFL у `web/public/fonts/`.
 
