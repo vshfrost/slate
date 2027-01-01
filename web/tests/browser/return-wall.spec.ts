@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { stopClock } from "./support/page";
+import { spyWrites, stopClock } from "./support/page";
 import { card, expectScroll, mockWaitlist, scrolled, toThirdPart, toWaitlist } from "./support/return";
 import { expect, mockGet, test } from "./support/test";
 import { cardOf } from "./support/title";
@@ -110,4 +110,17 @@ test("поки людини не було, тайтлів поменшало →
   await page.goBack();
   await expect(wallLinks(page)).toHaveCount(60);
   await expect(page.getByRole("alert")).toHaveCount(0);
+});
+
+test("повернення в колекцію через картку надсилає лише запити GET", async ({ page }) => {
+  const writes = await spyWrites(page);
+  await openWall(page);
+  await toThirdPart(page);
+  const { poster } = await openCutPoster(page);
+  await toWaitlist(page);
+  await page.goBack();
+  await expect(card(page).getByRole("heading", { level: 1, name: "Тайтл 53" })).toBeVisible();
+  await page.goBack();
+  await expect(poster).toBeFocused();
+  expect(await writes()).toEqual([]);
 });
