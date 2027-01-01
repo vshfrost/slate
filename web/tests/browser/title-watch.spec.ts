@@ -3,7 +3,7 @@ import type { Page } from "@playwright/test";
 import type { SeriesState, TitleCard } from "../../src/title/types";
 import { mockAccount } from "./support/account";
 import { spyWrites, stopClock } from "./support/page";
-import { overflow, season, seasonKey, SIZES, tvCard } from "./support/series";
+import { overflow, pickSeason, season, seasonToggle, SIZES, tvCard } from "./support/series";
 import { expect, mockSend, test } from "./support/test";
 import { openTitle } from "./support/title";
 
@@ -100,9 +100,9 @@ test.describe("стеження: «Стежити» й «Припинити ст
 
   test("стеження одне на сезон: інший сезон має своє", async ({ page }) => {
     await openTitle(page, tvCard([season(1, { have: 6, total: 8, watching: true, can_watch: false }), season(2, { have: 3, total: 10 })]));
-    await expect(seasonKey(page, 2)).toHaveAttribute("aria-pressed", "true");
+    await expect(seasonToggle(page)).toHaveText("Сезон 2");
     await expect(button(page, "Стежити")).toBeVisible();
-    await seasonKey(page, 1).click();
+    await pickSeason(page, 1);
     await expect(button(page, "Припинити стеження")).toBeVisible();
     await expect(button(page, "Стежити")).toHaveCount(0);
   });
@@ -110,12 +110,12 @@ test.describe("стеження: «Стежити» й «Припинити ст
   test("зміна сезону, поки питання відкрите → питання зникає без запиту, інший сезон не знімається", async ({ page }) => {
     const sent = await spyWrites(page);
     await openTitle(page, tvCard([season(1, { have: 6, total: 8, watching: true, can_watch: false }), season(2, { have: 3, total: 10, watching: true, can_watch: false })]));
-    await seasonKey(page, 1).click();
+    await pickSeason(page, 1);
     await button(page, "Припинити стеження").click();
     await expect(question(page)).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await seasonKey(page, 2).click();
+    await pickSeason(page, 2);
     await expect(page.getByRole("dialog")).toHaveCount(0);
     expect(await sent()).toEqual([]);
   });
@@ -241,7 +241,7 @@ test.describe("стеження: клавіатура й розкладка", ()
       let spill = await overflow(page);
       expect(spill.page).toBeLessThanOrEqual(0);
       expect(spill.card).toBeLessThanOrEqual(0);
-      await seasonKey(page, 2).click();
+      await pickSeason(page, 2);
       await expect(button(page, "Стежити")).toBeDisabled();
       spill = await overflow(page);
       expect(spill.page).toBeLessThanOrEqual(0);

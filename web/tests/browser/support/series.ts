@@ -1,6 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import type { Release, SeriesState, TitleCard } from "../../../src/title/types";
+import { expect } from "./test";
 import { cardOf, full } from "./title";
 
 // Сезон роздачі: стан стеження, з якого вирішують «Стежити», «Припинити стеження» й час перевірки.
@@ -15,8 +16,27 @@ export const season = (n: number, series: Partial<SeriesState> = {}, patch: Part
 export const tvCard = (releases: Release[], patch: Partial<TitleCard> = {}): TitleCard =>
   cardOf({ kind: "tv", runtime_min: null, seasons: releases.length, info_url: "https://www.themoviedb.org/tv/1399?language=uk-UA", releases, ...patch });
 
-export const seasonKey = (page: Page, n: number) => page.getByRole("button", { name: `Сезон ${String(n)}`, exact: true });
+// Вибір сезону в картці: рядок «‹ Сезон N ›», що розгортається в сітку.
 export const seasonKeys = (page: Page) => page.getByRole("group", { name: "Сезони", exact: true });
+export const seasonToggle = (page: Page) => seasonKeys(page).locator("[aria-expanded]");
+export const seasonCell = (page: Page, n: number) => seasonKeys(page).locator(`[data-season="${String(n)}"]`);
+export const prevSeason = (page: Page) => seasonKeys(page).getByRole("button", { name: "Попередній сезон", exact: true });
+export const nextSeason = (page: Page) => seasonKeys(page).getByRole("button", { name: "Наступний сезон", exact: true });
+
+export const openGrid = async (page: Page): Promise<void> => {
+  await expect(seasonToggle(page)).toBeVisible();
+  if ((await seasonToggle(page).getAttribute("aria-expanded")) !== "true") await seasonToggle(page).click();
+};
+
+// Сезон обирають у сітці: розгорнути, якщо згорнута, і натиснути клітинку.
+export const pickSeason = async (page: Page, n: number): Promise<void> => {
+  await openGrid(page);
+  await seasonCell(page, n).click();
+};
+
+// Картка серіалу з сезонами 1…count, у кожного своя роздача.
+export const manySeasons = (count: number, patch: Partial<TitleCard> = {}): TitleCard =>
+  tvCard(Array.from({ length: count }, (_, index) => season(index + 1)), { seasons: count, ...patch });
 
 export const SIZES = [
   { name: "834×1194", width: 834, height: 1194 },
