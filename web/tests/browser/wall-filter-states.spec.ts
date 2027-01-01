@@ -66,7 +66,7 @@ test("за фільтрами нічого → «Нічого за цими фі
   await page.goto("/");
   await expect(wallLinks(page)).toHaveCount(3);
   await pressQuick(page, "Нові серії");
-  await expect(page.getByRole("status")).toHaveText("Нічого за цими фільтрами");
+  await expect(page.getByRole("status")).toContainText("Нічого за цими фільтрами");
   await expect(quick(page, "Нові серії")).toBeVisible();
   await page.getByRole("status").getByRole("button", { name: "Скинути" }).click();
   await expect(wallLinks(page)).toHaveCount(3);
