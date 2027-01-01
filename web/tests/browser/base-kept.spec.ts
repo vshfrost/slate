@@ -3,6 +3,7 @@ import type { Page } from "@playwright/test";
 import { stopClock } from "./support/page";
 import { expect, mockGet, test, type Reply } from "./support/test";
 import { cardOf, mockPlay } from "./support/title";
+import { openImport } from "./support/torrent";
 import { item, items, mockWall, wallLinks } from "./support/wall";
 
 // Поведінка, що вже трималась до нової основи (тести пройшли б і до коду): адреси, повернення з картки,
@@ -43,9 +44,9 @@ test.describe("адреси", () => {
     await mockGet(page, "/board/waitlist", { json: { items: [] } });
     await mockGet(page, "/board/account", NOT_FOUND);
     await page.goto("/");
-    await menu(page).getByRole("link", { name: "Лист очікування" }).click();
+    await menu(page).getByRole("link", { name: "Автопошук" }).click();
     await expect(heading(page, "Лист очікування")).toBeVisible();
-    await menu(page).getByRole("link", { name: "Кабінет" }).click();
+    await menu(page).getByRole("link", { name: "Налаштування" }).click();
     await expect(heading(page, "Кабінет")).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL("/wait");
@@ -116,7 +117,7 @@ test.describe("вікно пошуку й назви кнопок", () => {
   test("усі кнопки без видимого тексту мають назву", async ({ page }) => {
     await mockWall(page, items(2));
     await page.goto("/");
-    await menu(page).getByRole("link", { name: "Додати роздачу" }).click();
+    await openImport(page);
     const unnamed = await page.evaluate(() =>
       [...document.querySelectorAll<HTMLElement>("button, a[href]")]
         .filter((node) => node.textContent.trim() === "" && !node.getAttribute("aria-label") && !node.getAttribute("aria-labelledby") && !node.querySelector("img[alt]:not([alt=''])"))

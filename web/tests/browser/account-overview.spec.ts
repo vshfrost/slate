@@ -244,7 +244,7 @@ for (const [label, name] of [["в огляді", "Налаштування"], ["
     }
     const gear = page.getByRole("button", { name, exact: true });
     await expect(gear).toBeVisible();
-    const key = await box(page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Кабінет", exact: true }));
+    const key = await box(page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Налаштування", exact: true }));
     const target = await box(gear);
     expect(target.y).toBeGreaterThanOrEqual(key.y + key.height);
     expect(target.y).toBeLessThanOrEqual(key.y + key.height + 16);

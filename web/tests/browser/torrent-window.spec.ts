@@ -9,6 +9,7 @@ import {
   addScreen,
   filesTransfer,
   mockTorrent,
+  openImport,
   pickFile,
   readFile,
   torrentFile,
@@ -25,7 +26,7 @@ const BUTTONS = ["Стрімити", "Скачати", "Виріши за мен
 const zone = (page: Page) => page.getByRole("dialog", { name: "Додати роздачу" });
 const edge = (page: Page) => page.getByTestId("edge");
 const contour = (page: Page) => edge(page).locator("path").getAttribute("d");
-const plus = (page: Page) => page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Додати роздачу" }).click();
+const plus = openImport;
 const uploads = (calls: Fetched[]) => calls.filter((call) => call.method === "POST" && call.path === "/torrent-files");
 const polls = (calls: Fetched[]) => calls.filter((call) => call.method === "GET" && call.path === FILE_PATH);
 
@@ -239,7 +240,7 @@ test.describe("вибір: «Стрімити», «Скачати», «Вирі�
     await openBoard(page);
     await dropOnPage(page, torrentFile());
     const dialog = await readFile(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Колекція" }).click();
     await expect(dialog).toHaveCount(0);
     expect((await calls()).filter((call) => call.method !== "GET" && call.path !== "/torrent-files")).toEqual([]);
   });
@@ -254,7 +255,7 @@ test.describe("вибір: «Стрімити», «Скачати», «Вирі�
     await rendered(page);
     await page.clock.runFor(POLL_MS);
     expect(polls(await calls())).toHaveLength(1);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Колекція" }).click();
     await expect(dialog).toHaveCount(0);
     await page.clock.runFor(10_000);
     expect(polls(await calls())).toHaveLength(1);

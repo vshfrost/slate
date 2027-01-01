@@ -259,7 +259,7 @@ test.describe("вихід із незбереженими змінами", () =>
   test("перехід через меню зі змінами теж питає; «Відкинути» веде туди, куди йшли", async ({ page }) => {
     await mockWall(page, []);
     await dirty(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Колекція" }).click();
     await expect(leaveDialog(page)).toBeVisible();
     await expect(page).toHaveURL("/account");
     await leaveDialog(page).getByRole("button", { name: "Відкинути", exact: true }).click();
@@ -269,7 +269,7 @@ test.describe("вихід із незбереженими змінами", () =>
   test("перехід через меню: «Зберегти» зберігає й веде туди, куди йшли", async ({ page }) => {
     await mockWall(page, []);
     const { saved } = await dirty(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Колекція" }).click();
     await leaveDialog(page).getByRole("button", { name: "Зберегти", exact: true }).click();
     await expect(page).toHaveURL("/");
     await expect(leaveDialog(page)).toHaveCount(0);
@@ -280,7 +280,7 @@ test.describe("вихід із незбереженими змінами", () =>
   test("перехід через меню: «Залишитися» лишає на кабінеті", async ({ page }) => {
     await mockWall(page, []);
     await dirty(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Головна" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Колекція" }).click();
     await leaveDialog(page).getByRole("button", { name: "Залишитися", exact: true }).click();
     await expect(page).toHaveURL("/account");
     await expect(limit(page)).toHaveValue("90");

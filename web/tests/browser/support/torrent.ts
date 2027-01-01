@@ -106,3 +106,9 @@ export async function pickFile(page: Page, file: Dropped = torrentFile()): Promi
     buffer: Buffer.alloc(file.size),
   });
 }
+
+// Вхід в імпорт: «Пошук» у меню, у вікні — «Відкрити .torrent-файл» (як раніше плюс).
+export async function openImport(page: Page): Promise<void> {
+  await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук", exact: true }).click();
+  await page.getByRole("dialog", { name: "Пошук" }).getByRole("button", { name: "Відкрити .torrent-файл" }).click();
+}

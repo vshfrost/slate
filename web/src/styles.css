@@ -19,14 +19,14 @@
   --color-bg: #19191c;
   --color-surface: #242428;
   --color-text: #f2f2f4;
-  --color-muted: #98989f;
+  --color-muted: #b3b1bc;
   /* Акцент на темному тлі — світлий (#c6a6ff): текст, контур фокуса, смуги. Насичений #7431d8 — лише заливка під світлим текстом. */
   --color-accent: #c6a6ff;
   --color-accent-light: #c6a6ff;
   --color-accent-deep: #7431d8;
   --color-secondary: #35343f;
   --color-line: #ffffff1a;
-  --color-danger: #ffb1ad;
+  --color-danger: #ffb5af;
   --color-warning: #efc187;
   --font-heading: "Manrope", "Inter", Arial, sans-serif;
   --font-body: "Inter", Arial, sans-serif;
@@ -145,6 +145,25 @@ kbd {
   background-color: #5820b9a6;
   border-color: #ccadff78;
   box-shadow: var(--rim), var(--on-glow);
+}
+
+/* Клавіша меню з підписом: висота клавіші, відступи й текст за макетом (#keys .named). */
+.key.named {
+  width: auto;
+  padding-inline: clamp(12px, 1.3vw, 23px);
+  border-radius: calc(var(--key) * .42);
+  font-size: clamp(14px, 1.17vw, 19px);
+  font-weight: 550;
+  white-space: nowrap;
+  gap: 8px;
+  grid-auto-flow: column;
+}
+@media (max-width: 950px) {
+  .key.named {
+    padding-inline: 10px;
+    font-size: 14px;
+    gap: 5px;
+  }
 }
 
 /* Крапка нового: лічильник на дзвіночку. */
@@ -505,7 +524,7 @@ kbd {
 }
 .btn-danger {
   color: var(--color-danger);
-  border-color: #ffb1ad66;
+  border-color: #ffb5af66;
 }
 /* Вибраний варіант, поточна вкладка й поточний розділ. */
 .btn[aria-pressed="true"],

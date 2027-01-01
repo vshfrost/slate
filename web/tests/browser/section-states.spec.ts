@@ -57,7 +57,7 @@ test("API не відповідає → помилка з «Повторити»
   await page.goto("/");
   await expect(page.getByRole("alert")).toContainText("Не вдалося завантажити");
   await expect(page.getByRole("button", { name: "Повторити" })).toBeVisible();
-  await expect(page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Кабінет" })).toBeVisible();
+  await expect(page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Налаштування" })).toBeVisible();
 });
 
 test("«Повторити» питає API ще раз, і дані з'являються", async ({ page }) => {

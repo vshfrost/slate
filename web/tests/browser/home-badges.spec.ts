@@ -57,7 +57,7 @@ test.describe("значки", () => {
     expect(small.x + small.width / 2).toBeGreaterThan(frame.x + frame.width / 2);
     expect(small.y + small.height / 2).toBeLessThan(frame.y + frame.height / 2);
     await expect(badge).toHaveCSS("background-color", /^rgba\(80, 28, 36/);
-    await expect(badge).toHaveCSS("color", "rgb(255, 177, 173)");
+    await expect(badge).toHaveCSS("color", "rgb(255, 181, 175)");
     await expect(card.locator(".wall-meter")).toHaveCount(0);
   });
 
@@ -189,7 +189,7 @@ test.describe("наведення й фокус", () => {
     await open(page, { available: true, watched: true, title: "Дюна" }, { available: true, title: "Матриця" });
     const card = wallLinks(page).nth(0);
     await resting(card);
-    await page.getByRole("link", { name: "Кабінет" }).focus();
+    await page.getByRole("link", { name: "Налаштування" }).focus();
     await page.keyboard.press("Tab");
     await expect(card).toBeFocused();
     await expect(card.locator(".wall-title")).toHaveCSS("opacity", "1");

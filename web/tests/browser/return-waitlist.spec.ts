@@ -26,7 +26,7 @@ async function open(page: Page, list = many()): Promise<void> {
 }
 
 async function toCabinet(page: Page): Promise<void> {
-  await menuLink(page, "Кабінет").click();
+  await menuLink(page, "Налаштування").click();
   await expect(page.getByRole("heading", { level: 1, name: "Кабінет" })).toBeVisible();
 }
 
@@ -34,7 +34,7 @@ async function toCabinet(page: Page): Promise<void> {
 async function openFromCabinet(page: Page, list = many()): Promise<void> {
   await open(page, list);
   await toCabinet(page);
-  await menuLink(page, "Лист очікування").click();
+  await menuLink(page, "Автопошук").click();
   await expect(posters(page)).toBeVisible();
 }
 

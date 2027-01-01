@@ -1,4 +1,5 @@
 import { useEffect, useId, useRef, useState, type KeyboardEvent, type SubmitEvent } from "react";
+import { useNavigate } from "react-router";
 
 import { Icon } from "../icons/Icon";
 import { Button } from "../ui/Button";
@@ -28,6 +29,7 @@ const KEYS = /Mac|iPhone|iPad/.test(navigator.userAgent) ? ["⌘", "K"] : ["Ctrl
 // Трекерів до цього не питаємо. Стіну пошук не звужує: запит живе лише тут і зникає разом з екраном.
 export function SearchPanel({ onClose }: { onClose: () => void }) {
   const { start, busy, error } = useStartSearch(onClose);
+  const navigate = useNavigate();
   const listId = useId();
   const errorId = `${listId}-error`;
   const [query, setQuery] = useState("");
@@ -157,6 +159,11 @@ export function SearchPanel({ onClose }: { onClose: () => void }) {
         <div className="finder-body">
           {error !== undefined && <p id={errorId} role="alert" className="finder-note text-danger">{error}</p>}
           {text === "" && <p role="status" className="finder-note">Знайди фільм або серіал</p>}
+          {text === "" && (
+            <div className="finder-actions">
+              <Button onClick={() => { void navigate("/add", { state: { pick: true } }); }}>Відкрити .torrent-файл</Button>
+            </div>
+          )}
           {text !== "" && current === null && (
             <>
               <Flow />

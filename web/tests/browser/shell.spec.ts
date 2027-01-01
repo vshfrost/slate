@@ -4,12 +4,11 @@ import { expect, mockGet, test, type Reply } from "./support/test";
 import { mockWall } from "./support/wall";
 
 const MENU = [
+  ["link", "Колекція"],
   ["button", "Пошук"],
-  ["link", "Головна"],
-  ["link", "Додати роздачу"],
-  ["link", "Лист очікування"],
+  ["link", "Автопошук"],
   ["button", "Сповіщення"],
-  ["link", "Кабінет"],
+  ["link", "Налаштування"],
 ] as const;
 
 const NOT_FOUND: Reply = { status: 404, json: { code: "not_found" } };
@@ -28,7 +27,7 @@ const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 1, name, exact: true });
 
 for (const [path, title, mock] of ADDRESSES) {
-  test(`${path} відкривається напряму на своєму розділі, видно всі шість пунктів меню`, async ({ page }) => {
+  test(`${path} відкривається напряму на своєму розділі, видно п’ять пунктів меню`, async ({ page }) => {
     await mock(page);
     await page.goto(path);
     await expect(heading(page, title)).toBeVisible();
@@ -45,7 +44,7 @@ test("невідома адреса → «Сторінку не знайдено
   await expect(page.getByRole("link", { name: "На борду" })).toHaveAttribute("href", "/");
 });
 
-test("Tab проходить пункти по порядку: пошук, головна, додати, лист очікування, сповіщення, кабінет", async ({ page }) => {
+test("Tab проходить пункти по порядку: колекція, пошук, автопошук, сповіщення, налаштування", async ({ page }) => {
   await mockWall(page, []);
   await page.goto("/");
   await expect(heading(page, "Тайтли")).toBeVisible();
@@ -55,11 +54,11 @@ test("Tab проходить пункти по порядку: пошук, го�
   }
 });
 
-test("Enter на «Кабінет» відкриває кабінет", async ({ page }) => {
+test("Enter на шестерні «Налаштування» відкриває /account", async ({ page }) => {
   await mockWall(page, []);
   await mockGet(page, "/board/account", NOT_FOUND);
   await page.goto("/");
-  await menu(page).getByRole("link", { name: "Кабінет" }).press("Enter");
+  await menu(page).getByRole("link", { name: "Налаштування" }).press("Enter");
   await expect(heading(page, "Кабінет")).toBeVisible();
   await expect(page).toHaveURL("/account");
 });
@@ -77,7 +76,7 @@ test("«Назад» після переходу з борди в лист оч�
   await mockWall(page, []);
   await mockGet(page, "/board/waitlist", { json: { items: [] } });
   await page.goto("/");
-  await menu(page).getByRole("link", { name: "Лист очікування" }).click();
+  await menu(page).getByRole("link", { name: "Автопошук" }).click();
   await expect(heading(page, "Лист очікування")).toBeVisible();
   await page.goBack();
   await expect(heading(page, "Тайтли")).toBeVisible();
