@@ -1,6 +1,6 @@
 """Тексти про неповні серіали."""
 
-from collections.abc import Sequence
+from collections.abc import Iterable, Sequence
 from datetime import time, tzinfo
 from uuid import UUID
 
@@ -43,6 +43,10 @@ def unknown(have: int | None) -> str:
         f"📺 схоже на серіал ({have or 0} серій), але не знаю, скільки має бути — "
         "оновлювати не буду."
     )
+
+
+def episodes_headline(season: int, episodes: Iterable[int]) -> str:
+    raise NotImplementedError
 
 
 def new_episodes(added: int, have: int, total: int) -> str:

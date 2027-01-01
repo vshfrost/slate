@@ -27,7 +27,7 @@ async def main():
 asyncio.run(main())
 `;
 
-test("неповний серіал оновлюється: нова роздача, переглянуте, 🆕, повідомлення й /series", async () => {
+test("неповний серіал оновлюється: нова роздача, переглянуте, 🆕, повідомлення й /series", async ({ request }) => {
   const id = uniqueMarker("show").replaceAll("-", "");
   const [first, second] = [`${id}-v1`, `${id}-v2`];
   const [oldHash, newHash] = [hashOf(first), hashOf(second)];
@@ -41,7 +41,10 @@ test("неповний серіал оновлюється: нова розда�
   const scan = runInApp(SCAN);
   expect(scan.ok, scan.output).toBe(true);
 
-  await expect.poll(async () => (await own(/^send/, "📺 +1 нові серії (тепер 3 з 10)")).length, wait).toBe(1);
+  await expect.poll(async () => (await own(/^send/, "📺 Сезон 1, нова серія 3 (тепер 3 з 10)")).length, wait).toBe(1);
+  const notices = await (await request.get("/board/notifications")).json();
+  const notice = notices.items.find((item: { title: string }) => item.title.includes(id));
+  expect(notice).toMatchObject({ kind: "episodes", text: "📺 Сезон 1, нова серія 3 (тепер 3 з 10)", season: 1, episodes: [3] });
   const titles = await torrserver.titles();
   expect(titles[newHash]).toMatch(/^🆕 \+1 · /);
   await expect.poll(async () => (await torrserver.titles())[oldHash], wait).toBeUndefined();
