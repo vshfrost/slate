@@ -34,7 +34,7 @@ test.describe("розміри без горизонтального прокру
         await page.setViewportSize(size);
         await mock(page);
         await page.goto(path);
-        await expect(keys(page)).toHaveCount(6);
+        await expect(keys(page)).toHaveCount(path === "/" ? 5 : 6);
         const { scroll, client } = await page.evaluate(() => ({
           scroll: document.documentElement.scrollWidth,
           client: document.documentElement.clientWidth,
@@ -102,7 +102,7 @@ test.describe("клавіатура й назви", () => {
     await mockWall(page, []);
     await page.goto("/");
     await expect(menu(page)).toBeVisible();
-    const names = ["Пошук", "Головна", "Додати роздачу", "Лист очікування", "Сповіщення", "Кабінет"];
+    const names = ["Колекція", "Пошук", "Автопошук", "Сповіщення", "Налаштування"];
     for (const name of names) {
       await page.keyboard.press("Tab");
       const focused = page.locator(":focus");
@@ -121,11 +121,11 @@ test.describe("клавіатура й назви", () => {
     await page.goto("/");
     const info = await keys(page).evaluateAll((nodes) =>
       nodes.map((node) => ({
-        name: node.getAttribute("aria-label") ?? "",
+        name: node.getAttribute("aria-label") ?? node.textContent.trim(),
         icons: [...node.querySelectorAll("svg")].map((svg) => ({ hidden: svg.getAttribute("aria-hidden"), viewBox: svg.getAttribute("viewBox"), external: svg.querySelector("use, image") !== null })),
       })),
     );
-    expect(info).toHaveLength(6);
+    expect(info).toHaveLength(5);
     for (const key of info) {
       expect(key.name).not.toBe("");
       expect(key.icons).toEqual([{ hidden: "true", viewBox: "0 0 256 256", external: false }]);

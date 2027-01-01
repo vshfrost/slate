@@ -56,7 +56,7 @@ const rule = (selector: string): string => {
 
 describe("тема: темна стіна", () => {
   it("токени з макета", () => {
-    for (const token of ["#19191c", "#242428", "#f2f2f4", "#98989f", "#7431d8", "#c6a6ff", "#ffffff1a", "#ffb1ad", "#efc187", "#5820b9a6", "#ccadff78"]) {
+    for (const token of ["#19191c", "#242428", "#f2f2f4", "#b3b1bc", "#7431d8", "#c6a6ff", "#ffffff1a", "#ffb5af", "#efc187", "#5820b9a6", "#ccadff78"]) {
       expect(css).toContain(token);
     }
   });

@@ -2,7 +2,7 @@ import type { Locator, Page } from "@playwright/test";
 
 import { openBoard, GB } from "./support/search";
 import { expect, mockSend, test } from "./support/test";
-import { addScreen, dropOnPage, mockTorrent, pickFile, torrentFile } from "./support/torrent";
+import { addScreen, dropOnPage, mockTorrent, openImport, pickFile, torrentFile } from "./support/torrent";
 
 // Екран «Додати роздачу» як у макеті (docs/web-board, «Додавання .torrent»): вибір файлу, читання й замір, результат, помилки.
 // Числа — обчислені стилі при 1440×900, допуск ±2 px.
@@ -27,7 +27,6 @@ const box = async (node: Locator) => {
   if (found === null) throw new Error("елемента не видно");
   return found;
 };
-const plus = (page: Page) => page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Додати роздачу" });
 const button = (screen: Locator, name: string) => screen.getByRole("button", { name, exact: true });
 
 // Екран з уже прочитаним файлом: результат на екрані.
@@ -56,7 +55,7 @@ test.describe("плюс у меню", () => {
   test("одразу відкриває вибір файлу; скасовано — лишається екран додавання", async ({ page }) => {
     await openBoard(page);
     const chooser = page.waitForEvent("filechooser", { timeout: 3000 });
-    await plus(page).click();
+    await openImport(page);
     await expect(chooser).resolves.toBeDefined();
     await (await chooser).setFiles([]);
     await expect(page).toHaveURL(/\/add$/);
@@ -67,7 +66,7 @@ test.describe("плюс у меню", () => {
 test.describe("файлу нема", () => {
   test("посередині екрана клавіша-значок 90×90 з радіусом 24 px", async ({ page }) => {
     await openBoard(page);
-    await plus(page).click();
+    await openImport(page);
     const symbol = addScreen(page).locator("[data-symbol]");
     const found = await box(symbol);
     within(found.width, 90);
@@ -78,7 +77,7 @@ test.describe("файлу нема", () => {
 
   test("пояснення 20,4 px і «Вибрати файл» — по центру екрана", async ({ page }) => {
     await openBoard(page);
-    await plus(page).click();
+    await openImport(page);
     const screen = addScreen(page);
     const text = screen.locator("[data-stage-text]");
     within(px((await style(text, ["font-size"]))["font-size"]), 20.4, 0.5);
@@ -251,7 +250,7 @@ test.describe("розміри, цілі, контраст, фокус", () => {
     test(`${String(size.width)}×${String(size.height)}: без горизонтального прокручування, текст не обрізано`, async ({ page }) => {
       await page.setViewportSize(size);
       await openBoard(page);
-      await plus(page).click();
+      await openImport(page);
       await expect(addScreen(page).locator("[data-symbol]")).toBeVisible();
       const fits = () =>
         page.evaluate(() => {
@@ -319,7 +318,7 @@ test.describe("розміри, цілі, контраст, фокус", () => {
 
   test("фокус видно на «Вибрати файл» і на діях результату", async ({ page }) => {
     await openBoard(page);
-    await plus(page).click();
+    await openImport(page);
     const pick = button(addScreen(page), "Вибрати файл");
     await expect(addScreen(page).locator("[data-symbol]")).toBeVisible();
     const focused = async (target: Locator) => {

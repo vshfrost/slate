@@ -75,7 +75,7 @@ test.describe("вертикально: гортається вся картка"
 test("поки людини не було, вибраний сезон зник → наявний сезон на тій самій вкладці, помилки нема", async ({ page }) => {
   let current = series([1, 2]);
   await chooseOnCard(page, () => current);
-  await menuLink(page, "Лист очікування").click();
+  await menuLink(page, "Автопошук").click();
   await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
   current = series([2]);
   await page.goBack();

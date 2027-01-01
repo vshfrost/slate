@@ -73,11 +73,11 @@ test.describe("картка: дві панелі праворуч від пос�
     near(state.y + state.height / 2, label.y + label.height / 2, 4);
   });
 
-  test("рік, жанр і тривалість → другий рядок #98989f під типом", async ({ page }) => {
+  test("рік, жанр і тривалість → другий рядок #b3b1bc під типом", async ({ page }) => {
     const first = await box(kind(page));
     for (const text of ["2021", "Science Fiction, Adventure", "2 год 35 хв"]) {
       const item = page.getByText(text, { exact: true });
-      expect(await css(item, "color")).toBe("rgb(152, 152, 159)");
+      expect(await css(item, "color")).toBe("rgb(179, 177, 188)");
       expect((await box(item)).y).toBeGreaterThan(first.y + first.height - 1);
     }
     const year = await box(page.getByText("2021", { exact: true }));

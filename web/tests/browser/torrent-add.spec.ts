@@ -4,7 +4,7 @@ import { mockAccount, openCabinet, openSettings } from "./support/account";
 import { rendered, spyFetch } from "./support/page";
 import { GB, openBoard } from "./support/search";
 import { bodies, expect, mockGet, mockSend, test } from "./support/test";
-import { addScreen, dropOnPage, FILE_PATH, mockTorrent, pickFile, readFile, torrentFile } from "./support/torrent";
+import { addScreen, dropOnPage, FILE_PATH, mockTorrent, openImport, pickFile, readFile, torrentFile } from "./support/torrent";
 import { item, mockWall } from "./support/wall";
 
 // Екран «Додати роздачу»: де приймає файл, що каже про роздачу, що пропонує, куди веде після вибору.
@@ -40,8 +40,8 @@ test.describe("файл приймає будь-яка сторінка, кол�
 
   test("екран /add пам'ятає, що це «Додати роздачу» у меню", async ({ page }) => {
     await openBoard(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Додати роздачу" }).click();
-    await expect(page.getByRole("navigation", { name: "Меню" }).locator('[aria-current="page"]')).toHaveAccessibleName("Додати роздачу");
+    await openImport(page);
+    await expect(page.getByRole("navigation", { name: "Меню" }).locator('[aria-current="page"]')).toHaveAccessibleName("Пошук");
   });
 
   test("відкрите вікно пошуку: скинутий файл ігнорується, нічого не надсилається", async ({ page }) => {

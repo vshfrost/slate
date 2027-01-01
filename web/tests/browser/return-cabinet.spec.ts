@@ -27,7 +27,7 @@ async function open(page: Page): Promise<void> {
 async function openFromWaitlist(page: Page): Promise<void> {
   await open(page);
   await toWaitlist(page);
-  await menuLink(page, "Кабінет").click();
+  await menuLink(page, "Налаштування").click();
   await expect(overview(page)).toBeVisible();
 }
 
