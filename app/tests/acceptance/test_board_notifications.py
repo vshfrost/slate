@@ -191,15 +191,10 @@ async def _add_works(world: World) -> None:
             tmdb = 95396 if title == "Severance" else 438631
             kind: Literal["movie", "tv"] = "tv" if title == "Severance" else "movie"
             await tx.works.add(
-                Work(
-                    id=work_id,
-                    kind=kind,
-                    title=title,
-                    year=2021,
-                    tmdb_id=tmdb,
-                    has_poster=title == "Severance",
-                )
+                Work(id=work_id, kind=kind, title=title, year=2021, tmdb_id=tmdb)
             )
+            if title == "Severance":
+                await tx.works.save_poster(work_id, b"full", b"small")
         await tx.viewing.add_view(
             View(
                 id=VIEW_ID,
