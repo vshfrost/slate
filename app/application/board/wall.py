@@ -404,10 +404,10 @@ def availability_of(item: WallItem) -> WallAvailability:
     """Готове до перегляду, качається без проблеми, є проблема чи нічого з цього."""
     if item.available:
         return "ready"
-    if item.downloading is not None:
-        return "downloading"
     if item.problem is not None:
         return "problem"
+    if item.downloading is not None:
+        return "downloading"
     return "unavailable"
 
 
