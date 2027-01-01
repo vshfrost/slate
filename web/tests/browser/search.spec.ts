@@ -28,14 +28,14 @@ const GROUPS = [
 const READY = searchView({ groups: GROUPS, best_download: download });
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 const field = (page: Page) => page.getByRole("textbox", { name: "Що шукати" });
 const results = (page: Page) => page.getByRole("dialog", { name: /Дюна/ });
 const line = (page: Page, name: string) => page.getByRole("listitem", { name, exact: true });
 
 async function openPanel(page: Page): Promise<void> {
   await openBoard(page);
-  await menu(page).getByRole("button", { name: "Пошук" }).click();
+  await menu(page).getByRole("link", { name: "Пошук" }).click();
 }
 
 // Адреса пошуку, відкрита напряму, з однією незмінною відповіддю.

@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { spyFetch } from "./support/page";
-import { catalogTitle, mockCatalog, mockCatalogPosters, openBoard } from "./support/search";
+import { catalogTitle, found, mockCatalog, mockCatalogPosters, openBoard } from "./support/search";
 import { css, near, px } from "./support/look";
 import { expect, mockGet, test } from "./support/test";
 import { item, mockWall } from "./support/wall";
@@ -13,7 +13,7 @@ const DUNE = catalogTitle(22, "movie", "Дюна", 2021);
 const PROPHECY = catalogTitle(33, "tv", "Дюна: Пророцтво", 2024);
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 const field = (page: Page) => panel(page).getByRole("textbox", { name: "Що шукати" });
 const spot = (page: Page) => field(page).locator("xpath=..");
 const textSearch = (page: Page) => panel(page).getByRole("button", { name: "Шукати за текстом" });
@@ -36,7 +36,7 @@ test.describe("екран пошуку", () => {
   for (const [name, open] of [
     ["⌘K", (page: Page) => page.keyboard.press("Meta+K")],
     ["Ctrl+K", (page: Page) => page.keyboard.press("Control+K")],
-    ["лупа в меню", (page: Page) => menu(page).getByRole("button", { name: "Пошук" }).click()],
+    ["лупа в меню", (page: Page) => menu(page).getByRole("link", { name: "Пошук" }).click()],
   ] as const) {
     test(`${name} відкриває екран на всю площу з тлом #19191c, а не вікно`, async ({ page }) => {
       await page.setViewportSize({ width: 1440, height: 900 });
@@ -99,7 +99,7 @@ test.describe("стани екрана", () => {
     const slow = new Promise<void>((resolve) => { release = resolve; });
     await mockCatalog(page, async () => {
       await slow;
-      return { json: { items: [DUNE] } };
+      return found([DUNE]);
     });
     await openBoard(page);
     await page.keyboard.press("Control+K");
@@ -116,7 +116,7 @@ test.describe("стани екрана", () => {
     const asked: string[] = [];
     await mockCatalog(page, (url) => {
       asked.push(url.searchParams.get("query") ?? "");
-      return { json: { items: [] } };
+      return found([]);
     });
     await openBoard(page);
     await page.keyboard.press("Control+K");

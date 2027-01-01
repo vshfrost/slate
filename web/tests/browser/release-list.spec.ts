@@ -290,7 +290,7 @@ test.describe("на всю висоту екрана", () => {
     await panel.evaluate((node, top) => { node.scrollTop = top; }, before.y);
     await expect.poll(async () => (await box(first)).y).toBeLessThan(menuBottom);
     // Меню лишається на місці над вмістом.
-    expect(await box(menu(page).getByRole("button", { name: "Пошук" }))).toEqual(keys[2]);
+    expect(await box(menu(page).getByRole("link", { name: "Пошук" }))).toEqual(keys[2]);
   });
 
   for (const size of SIZES) {

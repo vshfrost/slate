@@ -80,13 +80,13 @@ test.describe("ціль для дотику від 44×44", () => {
       await page.setViewportSize(size);
       await mockWall(page, items(6));
       await page.goto("/");
-      await menu(page).getByRole("button", { name: "Пошук" }).click();
-      const dialog = page.getByRole("dialog", { name: "Пошук" });
+      await menu(page).getByRole("link", { name: "Пошук" }).click();
+      const dialog = page.getByRole("region", { name: "Пошук" });
       await expect(dialog).toBeVisible();
       // Вікно з'являється з масштабом .98: міряємо, коли анімація закінчилась.
       await page.evaluate(() => Promise.all(document.getAnimations().map((animation) => animation.finished)));
       const small = await page.evaluate(() => {
-        const targets = [...document.querySelectorAll<HTMLElement>("nav a, nav button, [role=dialog] button, [role=dialog] input, [role=dialog] a")];
+        const targets = [...document.querySelectorAll<HTMLElement>("nav a, nav button, [aria-label=Пошук] button, [aria-label=Пошук] input, [aria-label=Пошук] a")];
         return targets
           .map((node) => ({ name: node.getAttribute("aria-label") ?? node.textContent, box: node.getBoundingClientRect() }))
           .filter(({ box }) => box.width > 0 && (box.width < 44 || box.height < 44))

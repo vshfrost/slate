@@ -13,7 +13,7 @@ const OLD = catalogTitle(11, "movie", "Дюна", 1984, { poster: POSTER, in_wai
 const PROPHECY = catalogTitle(33, "tv", "Дюна: Пророцтво", 2024, { poster: POSTER });
 const MANY = Array.from({ length: 10 }, (_, n) => catalogTitle(100 + n, "movie", `Дюна ${String(n + 1)}`, 2000 + n, { poster: POSTER }));
 
-const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 const field = (page: Page) => panel(page).getByRole("textbox", { name: "Що шукати" });
 const option = (page: Page, name: RegExp | string) => panel(page).getByRole("option", { name });
 const poster = (locator: Locator) => locator.locator("img");
@@ -76,9 +76,9 @@ test.describe("ряд постерів", () => {
     await expect(previous(page)).toHaveCount(0);
   });
 
-  test("«У колекції» й «В очікуванні» — позначка на самому постері вгорі ліворуч", async ({ page }) => {
+  test("«У колекції» й «Автопошук» — позначка на самому постері вгорі ліворуч", async ({ page }) => {
     await search(page, [DUNE, OLD, PROPHECY]);
-    for (const [name, text] of [[/Дюна.*2021/, "У колекції"], [/Дюна.*1984/, "В очікуванні"]] as const) {
+    for (const [name, text] of [[/Дюна.*2021/, "У колекції"], [/Дюна.*1984/, "Автопошук"]] as const) {
       const art = await bounds(poster(option(page, name)));
       const mark = await bounds(option(page, name).getByText(text, { exact: true }));
       expect(mark.x).toBeGreaterThanOrEqual(art.x);
@@ -86,7 +86,7 @@ test.describe("ряд постерів", () => {
       expect(mark.x + mark.width).toBeLessThanOrEqual(art.x + art.width / 2);
       expect(mark.y + mark.height).toBeLessThanOrEqual(art.y + art.height / 4);
     }
-    await expect(option(page, /Пророцтво/).getByText(/У колекції|В очікуванні/)).toHaveCount(0);
+    await expect(option(page, /Пророцтво/).getByText(/У колекції|Автопошук/)).toHaveCount(0);
   });
 
   test("клавіші гортання зсувають ряд, а на краю вимкнені", async ({ page }) => {

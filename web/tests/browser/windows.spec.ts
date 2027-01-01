@@ -10,8 +10,8 @@ import { mockWall } from "./support/wall";
 const SEARCH = "/board/searches/abc";
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const lens = (page: Page) => menu(page).getByRole("button", { name: "Пошук" });
-const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
+const lens = (page: Page) => menu(page).getByRole("link", { name: "Пошук" });
+const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 
 test.describe("вікно", () => {
   // Питання «Незбережені зміни» над конструктором умов: «Закрити» (у заголовку), «Залишитися» першою, «Зберегти» останньою.
@@ -38,7 +38,8 @@ test.describe("вікно", () => {
     await page.keyboard.press("Enter");
     await expect(panel(page)).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page).toHaveURL("/");
     await expect(lens(page)).toBeFocused();
   });
 
