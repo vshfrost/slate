@@ -28,6 +28,43 @@ _UNCHECKED = "не вдалося перевірити"
 
 
 @dataclass(frozen=True, slots=True)
+class VideoView:
+    codec: str | None
+    width: int | None
+    height: int | None
+    hdr: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class AudioView:
+    language: str | None
+    title: str | None
+    channels: int | None
+
+
+@dataclass(frozen=True, slots=True)
+class SubtitleView:
+    language: str | None
+    format: str | None
+
+
+@dataclass(frozen=True, slots=True)
+class FactsView:
+    """Що відомо про прочитаний файл; `None` — невідомо, а не порожньо."""
+
+    video: VideoView | None
+    audio: tuple[AudioView, ...]
+    subtitles: tuple[SubtitleView, ...]
+
+
+@dataclass(frozen=True, slots=True)
+class EpisodesView:
+    have: int
+    total: int | None
+    source: Literal["files", "name"]
+
+
+@dataclass(frozen=True, slots=True)
 class RowView:
     n: int  # місце роздачі в пошуку (з 1): за ним додають
     mark: (
@@ -47,6 +84,8 @@ class RowView:
     title: str | None  # назва роздачі — лише коли не певні, що це той твір
     checked: bool
     ua: bool
+    facts: FactsView | None = None
+    episodes: EpisodesView | None = None
 
 
 @dataclass(frozen=True, slots=True)

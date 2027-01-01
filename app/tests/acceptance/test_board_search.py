@@ -15,7 +15,7 @@ from sqlalchemy import text
 from starlette.testclient import TestClient
 
 from application.ports.media import TitleMatch, WorkDetails
-from application.ports.searches import SearchRow
+from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
 from application.search.selection import Selection
@@ -25,12 +25,14 @@ from bootstrap.container import Container
 from bootstrap.settings import Settings
 from bootstrap.worker import job_handlers
 from domain.identity.channel import Channel
+from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
 from domain.works.work import Work
 from infrastructure.jobs.queue import PostgresJobQueue
 from tests.support.clock import FakeClock
 from tests.support.messenger import FakeMessenger
 from tests.support.search import FakeCatalog, FakeIndex
+from tests.support.search_rows import checked
 from tests.support.torrents import (
     FakeDownloads,
     FakeProbe,
@@ -42,6 +44,8 @@ scenarios(
     "features/board_search.feature",
     "features/board_search_actions.feature",
     "features/board_search_early.feature",
+    "features/board_search_episodes.feature",
+    "features/board_search_facts.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",
@@ -1262,3 +1266,102 @@ def legacy_search(world: World, query: str, release: str) -> None:
 
     world.client.portal.call(insert)  # type: ignore[union-attr]
     world.ids[query] = search_id.hex
+
+
+# --- Факти файлу й серії версії (SL-241) ---
+
+
+@given(parsers.parse('у роздачі "{link}" є серії сезону {season:d}: {count:d}'))
+def release_episodes(world: World, link: str, season: int, count: int) -> None:
+    files = world.streamer.files_by_hash.setdefault(info_hash_of(link), [])
+    files.extend(
+        TorrentFile(
+            len(files) + 1, 900 * 1024**2, f"Show/Show.S{season:02d}E{n:02d}.mkv"
+        )
+        for n in range(1, count + 1)
+    )
+
+
+@given(
+    parsers.parse('у базі є пошук "{query}" з роздачею "{title}" без прочитаного файлу')
+)
+def saved_search_without_file(world: World, query: str, title: str) -> None:
+    record = SearchRecord(
+        id=UUID(int=0x5EA2C5),
+        query=query,
+        created_at=world.clock.now(),
+        message_id="",
+        rows=(checked(title=title),),
+        rated=True,
+        languages=("uk",),
+        space_left=100 * GB,
+        space_counted=True,
+        finished_at=world.clock.now(),
+    )
+
+    async def save() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.searches.save(record)
+            await tx.commit()
+
+    world.client.portal.call(save)  # type: ignore[union-attr]
+    world.ids[query] = record.id.hex
+
+
+@given(
+    parsers.parse(
+        'запис пошуку "{query}" збережено до оновлення: без поля серій у рядках'
+    )
+)
+def record_saved_before(world: World, query: str) -> None:
+    async def strip() -> None:
+        async with world.container.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE searches SET data = jsonb_set(data, '{rows}',"
+                    " (SELECT jsonb_agg(r - 'episodes') FROM jsonb_array_elements(data->'rows') r))"
+                    " WHERE id = :id"
+                ),
+                {"id": UUID(world.ids[query])},
+            )
+
+    world.client.portal.call(strip)  # type: ignore[union-attr]
+
+
+def _version(world: World, quality: str, source: str) -> dict[str, Any]:
+    return world.row(_last(world), quality, source)
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має факти:'))
+def version_has_facts(world: World, quality: str, source: str, docstring: str) -> None:
+    assert _version(world, quality, source)["facts"] == json.loads(docstring)
+
+
+@then(parsers.parse('версія "{quality}" "{source}" не має фактів'))
+def version_without_facts(world: World, quality: str, source: str) -> None:
+    assert _version(world, quality, source)["facts"] is None
+
+
+@then(parsers.parse('версія "{quality}" "{source}" не має даних про серії'))
+def version_without_episodes(world: World, quality: str, source: str) -> None:
+    assert _version(world, quality, source)["episodes"] is None
+
+
+@then(
+    parsers.re(
+        r'версія "(?P<quality>[^"]+)" "(?P<source>[^"]+)" має серії: є (?P<have>\d+), усього (?P<total>\d+|невідомо), джерело "(?P<origin>\w+)"'
+    )
+)
+def version_has_episodes(
+    world: World, quality: str, source: str, have: str, total: str, origin: str
+) -> None:
+    assert _version(world, quality, source)["episodes"] == {
+        "have": int(have),
+        "total": None if total == "невідомо" else int(total),
+        "source": origin,
+    }
+
+
+@given(parsers.parse("за TMDB у сезоні {count:d} серій"))
+def season_total(catalog: FakeCatalog, count: int) -> None:
+    catalog.episodes = count
