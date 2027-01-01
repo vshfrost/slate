@@ -900,7 +900,7 @@ def window_poster(world: World, url: str) -> None:
     assert work.poster == url
 
 
-@then(parsers.parse('на стіні у "{title}" постер — мала копія slate'))
+@then(parsers.parse('на стіні у "{title}" постер — повна копія slate'))
 def wall_poster(
     portal: BlockingPortal,
     uow: UnitOfWorkFactory,
@@ -913,7 +913,7 @@ def wall_poster(
     wall = BuildWall(uow=uow, streamer=streamer, downloads=downloads)
     page = portal.call(lambda: wall.execute(offset=0, limit=50))
     shown = [item for item in page.items if item.title == title]
-    assert [item.poster for item in shown] == [f"/works/{work.id}/poster?size=small"]
+    assert [item.poster for item in shown] == [f"/works/{work.id}/poster"]
 
 
 @then(parsers.parse('копію постера взято з "{url}"'))

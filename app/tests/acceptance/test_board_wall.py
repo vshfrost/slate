@@ -763,10 +763,10 @@ def no_poster(world: World, title: str) -> None:
     assert _item(world, title)["poster"] is None
 
 
-@then(parsers.parse('у "{title}" постер — мала копія slate'))
-def small_poster(world: World, title: str) -> None:
+@then(parsers.parse('у "{title}" постер — повна копія slate'))
+def full_poster(world: World, title: str) -> None:
     work_id = world.works[title]
-    assert _item(world, title)["poster"] == f"/works/{work_id}/poster?size=small"
+    assert _item(world, title)["poster"] == f"/works/{work_id}/poster"
 
 
 @then(parsers.parse("недоступне: {names}"))

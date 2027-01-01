@@ -7,7 +7,7 @@ export const item = (n: number, patch: Partial<WallItem> = {}): WallItem => ({
   id: `w${String(n)}`,
   title: `Тайтл ${String(n)}`,
   year: 2020,
-  poster: `/works/w${String(n)}/poster?size=small`,
+  poster: `/works/w${String(n)}/poster`,
   available: false,
   downloading: null,
   watched: false,

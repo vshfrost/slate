@@ -6,7 +6,7 @@ import { expect, mockGet, test, type Reply, type Responder } from "./support/tes
 import { cardOf, mockPlay } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
 
-const WALL_POSTER = "IMG:/works/t1/poster?size=small";
+const WALL_POSTER = "IMG:/works/t1/poster";
 const CARD_POSTER = "IMG:/works/t1/poster";
 
 // Один перехід браузера: що названо в мить виклику й коли оновлення завершилось, і як рухається постер.
@@ -67,8 +67,7 @@ async function mockBoard(page: Page, card: TitleCard = cardOf(), reply: Reply | 
   // Час стоїть: фонове оновлення стіни й картки та межа очікування картки перед переходом не спрацьовують.
   // Самі переходи браузера йдуть своїм часом.
   await stopClock(page);
-  const poster = card.poster === null ? null : `${card.poster}?size=small`;
-  const requests = await mockWall(page, [item(1, { id: card.id, title: card.title, poster, available: card.available })]);
+  const requests = await mockWall(page, [item(1, { id: card.id, title: card.title, poster: card.poster, available: card.available })]);
   await mockGet(page, `/board/titles/${card.id}`, reply);
   await mockPlay(page, card);
   return requests;
