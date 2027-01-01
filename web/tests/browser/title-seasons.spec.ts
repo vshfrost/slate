@@ -206,6 +206,8 @@ test.describe("картка серіалу: розкладка й клавіат
 
   test("Tab іде від сезонів до дій: сезони, «Стежити», «TMDB», «Відтворити»", async ({ page }) => {
     await opened(page, tvCard([season(1, { have: 6, total: 8 }), season(2, { have: 6, total: 8 })]));
+    // Поки `/play` без відповіді, «Відтворити» — неактивна кнопка, і Tab її минає.
+    await expect(playLink(page)).toBeVisible();
     const names: string[] = [];
     for (let i = 0; i < 12; i += 1) {
       await page.keyboard.press("Tab");
