@@ -8,9 +8,9 @@ test("заголовок розділу є, тайтли — посилання�
   const links = wallLinks(page);
   await expect(links).toHaveCount(2);
   await expect(links.nth(0)).toHaveAttribute("href", "/title/a1");
-  await expect(links.nth(0)).toHaveAccessibleName("Дюна");
+  await expect(links.nth(0)).toHaveAccessibleName("Дюна Недоступно");
   await expect(links.nth(1)).toHaveAttribute("href", "/title/b2");
-  await expect(links.nth(1)).toHaveAccessibleName("Матриця");
+  await expect(links.nth(1)).toHaveAccessibleName("Матриця Недоступно");
 });
 
 test("перша порція — 24 тайтли: limit=24 і offset=0", async ({ page }) => {

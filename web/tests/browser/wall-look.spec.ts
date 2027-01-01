@@ -57,15 +57,17 @@ test.describe("заголовок і лічильник", () => {
 
 test.describe("порції й «Показати ще»", () => {
   test("є кнопка «Показати ще»: натиснули → ще 24, на останній порції кнопки нема", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
+    // Низька сторінка: нижній край 24-ї порції далі за запас підвантаження, тож сама вона не довантажиться.
+    await page.setViewportSize({ width: 1024, height: 600 });
     await mockWall(page, items(50));
     await page.goto("/");
     await expect(wallLinks(page)).toHaveCount(24);
     const more = page.getByRole("button", { name: "Показати ще", exact: true });
     await expect(more).toBeVisible();
-    await more.click();
+    // Клік без прокрутки до кнопки: прокрутка наблизила б низ до краю, і наступну порцію підвантажила б вона, а не кнопка.
+    await more.dispatchEvent("click");
     await expect(wallLinks(page)).toHaveCount(48);
-    await page.getByRole("button", { name: "Показати ще", exact: true }).click();
+    await page.getByRole("button", { name: "Показати ще", exact: true }).dispatchEvent("click");
     await expect(wallLinks(page)).toHaveCount(50);
     await expect(page.getByRole("button", { name: "Показати ще", exact: true })).toHaveCount(0);
   });

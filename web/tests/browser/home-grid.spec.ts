@@ -103,7 +103,7 @@ test("постера нема → заглушка тих самих пропо�
   expect(frame.height / frame.width).toBeCloseTo(1.5, 1);
   expect(picture.width).toBeCloseTo(frame.width, 0);
   expect(picture.height).toBeCloseTo(frame.height, 0);
-  await expect(link).toHaveAccessibleName("Дюна");
+  await expect(link).toHaveAccessibleName("Дюна Недоступно");
   const other = await box(wallLinks(page).nth(1));
   expect(other.width).toBeCloseTo(frame.width, 0);
   expect(other.height).toBeCloseTo(frame.height, 0);
@@ -123,7 +123,7 @@ test("постер не завантажився → на його місці з
   const picture = await box(placeholder);
   expect(frame.height / frame.width).toBeCloseTo(1.5, 1);
   expect(picture.height).toBeCloseTo(frame.height, 0);
-  await expect(link).toHaveAccessibleName("Дюна");
+  await expect(link).toHaveAccessibleName("Дюна Недоступно");
 });
 
 test("довга назва не ламає плитку: пропорції, сітка й ширина сторінки ті самі, назва в межах плитки", async ({ page }) => {

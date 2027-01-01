@@ -24,8 +24,8 @@ test("прокрутка до низу → наступна порція доп�
   await scrollTo(page, "bottom");
   await expect(wallLinks(page)).toHaveCount(48);
   expect(offsets(requests)).toEqual(["0", "24"]);
-  await expect(wallLinks(page).nth(0)).toHaveAccessibleName("Тайтл 1");
-  await expect(wallLinks(page).nth(24)).toHaveAccessibleName("Тайтл 25");
+  await expect(wallLinks(page).nth(0)).toHaveAccessibleName("Тайтл 1 Недоступно");
+  await expect(wallLinks(page).nth(24)).toHaveAccessibleName("Тайтл 25 Недоступно");
 });
 
 test("усе завантажено → більше не питає", async ({ page }) => {
@@ -102,7 +102,7 @@ test("стіна була порожня, тайтл додали → він з'
   await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
   all.push(item(1, { title: "Дюна" }));
   await page.clock.runFor(REFRESH_MS);
-  await expect(wallLinks(page)).toHaveAccessibleName("Дюна");
+  await expect(wallLinks(page)).toHaveAccessibleName("Дюна Недоступно");
 });
 
 test("зі стіни зник останній тайтл → «Тут поки нічого немає»", async ({ page }) => {

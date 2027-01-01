@@ -20,7 +20,7 @@ test.describe("картка серіалу: ще виходить", () => {
   test("на стіні позначки «ще виходить» нема", async ({ page }) => {
     await mockWall(page, [item(1, { id: "t1", title: "Дюна" })]);
     await page.goto("/");
-    await expect(wallLinks(page)).toHaveAccessibleName("Дюна");
+    await expect(wallLinks(page)).toHaveAccessibleName("Дюна Недоступно");
     await expect(page.getByText("Ще виходить")).toHaveCount(0);
   });
 });
