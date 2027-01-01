@@ -57,7 +57,7 @@ function Layout() {
           {onWall && added !== undefined && <AddedNotice added={added} />}
           {(onWall || (onTitle && wallSeen)) && (
             <div inert={onTitle} aria-hidden={onTitle || undefined}>
-              <Wall />
+              <Wall shown={onWall} />
             </div>
           )}
           <Outlet />

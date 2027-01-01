@@ -48,6 +48,27 @@ export async function loadWall(offset: number, signal: AbortSignal, limit: numbe
   return page as WallPage;
 }
 
+// Порції стіни від `offset`: щонайменше одна, а далі — доки зсув не дійде до `until` (повернення в колекцію).
+// `end` — зсув наступної порції. Збій не першої порції лишає вже отримане (`failed`).
+export async function loadWallParts(offset: number, until: number, signal: AbortSignal): Promise<{ page: WallPage; end: number; failed: boolean } | null> {
+  let page = await loadWall(offset, signal);
+  if (page === null) return null;
+  let end = offset + page.items.length;
+  while (end < Math.min(until, page.total)) {
+    let part: WallPage | null;
+    try {
+      part = await loadWall(end, signal);
+    } catch (error) {
+      if (signal.aborted) throw error;
+      return { page, end, failed: true };
+    }
+    if (part === null || part.items.length === 0) break;
+    end += part.items.length;
+    page = { ...part, items: [...page.items, ...part.items] };
+  }
+  return { page, end, failed: false };
+}
+
 export const WALL_REFRESH_PART = 200; // не більше за `MAX_LIMIT` сервера
 
 // Перечитує вже підвантажену стіну (від початку, `count` тайтлів) частинами, які сервер приймає.
