@@ -44,6 +44,9 @@ USER = UserId(UUID(int=1))
 SEARCH_ID = UUID(int=77)
 WORKS = {"Dune": UUID(int=0xD1), "Severance": UUID(int=0xD2)}
 VIEW_ID = UUID(int=0xE1)
+SERIES_VIEW_ID = UUID(int=0xE2)
+SERIES_RELEASE = info_hash_of("Severance-v2")
+SERIES_TEXT = "📺 Сезон 2, нові серії 5–6 (тепер 6 з 10)"
 
 
 @dataclass
@@ -190,6 +193,8 @@ async def _add_works(world: World) -> None:
             await tx.works.add(
                 Work(id=work_id, kind=kind, title=title, year=2021, tmdb_id=tmdb)
             )
+            if title == "Severance":
+                await tx.works.save_poster(work_id, b"full", b"small")
         await tx.viewing.add_view(
             View(
                 id=VIEW_ID,
@@ -204,6 +209,18 @@ async def _add_works(world: World) -> None:
             )
         )
         await tx.commit()
+
+
+def _series_payload(world: World) -> dict[str, Any]:
+    return {
+        "title": "📺 Severance · S02",
+        "text": SERIES_TEXT,
+        "tmdb_id": 95396,
+        "season": 2,
+        "episodes": [5, 6],
+        "release": SERIES_RELEASE,
+        "event": UUID(int=0x5E).hex,
+    }
 
 
 async def _happen(world: World, event: str) -> None:
@@ -232,6 +249,24 @@ async def _happen(world: World, event: str) -> None:
                 "tmdb_id": 95396,
             }
         )
+    elif event == "нові серії 5–6 другого сезону":
+        async with world.container.unit_of_work() as tx:
+            await tx.viewing.add_view(
+                View(
+                    id=SERIES_VIEW_ID,
+                    user_id=USER,
+                    title="Severance",
+                    quality="1080p",
+                    tracker="Toloka",
+                    info_hash=SERIES_RELEASE,
+                    watched_at=datetime(2026, 1, 1, 9, 0, tzinfo=UTC),
+                    series=True,
+                    work_id=WORKS["Severance"],
+                    season=2,
+                )
+            )
+            await tx.commit()
+        await world.container.check_series.notify(_series_payload(world))
     elif event == "ремукс":
         await send(remux_replies.message(remux_replies.DONE_TITLE, "Dune"))
     elif event == "«Виріши за мене»":
@@ -356,15 +391,27 @@ def leads(world: World, target: str) -> None:
     (item,) = world.notifications()["items"]
     expected: dict[str, Any] = {
         "нікуди": None,
-        "лист": {"kind": "wait", "id": ""},
-        "пошук": {"kind": "search", "id": SEARCH_ID.hex},
+        "лист": {"kind": "wait", "id": "", "season": None, "release": None},
+        "пошук": {
+            "kind": "search",
+            "id": SEARCH_ID.hex,
+            "season": None,
+            "release": None,
+        },
     }
     if target.startswith("картку знайденого "):
-        expected[target] = {"kind": "title", "id": f"w-{_entry().id.hex}"}
+        expected[target] = {
+            "kind": "title",
+            "id": f"w-{_entry().id.hex}",
+            "season": None,
+            "release": None,
+        }
     if target.startswith("тайтл "):
         expected[target] = {
             "kind": "title",
             "id": str(WORKS[target.split('"')[1]]),
+            "season": None,
+            "release": None,
         }
     assert item["link"] == expected[target]
 
@@ -377,3 +424,74 @@ def telegram_got(world: World, count: int) -> None:
 @then(parsers.parse("відповідь {status:d}"))
 def status(world: World, status: int) -> None:
     assert world.response.status_code == status
+
+
+def _series_item(world: World) -> dict[str, Any]:
+    (item,) = world.notifications()["items"]
+    assert item["kind"] == "episodes"
+    return item  # type: ignore[no-any-return]
+
+
+@when("версію нових серій прибрано")
+def release_removed(world: World) -> None:
+    async def retire() -> None:
+        async with world.container.unit_of_work() as tx:
+            await tx.viewing.replace_streams([SERIES_RELEASE], at=world.clock.now())
+            await tx.commit()
+
+    world.call(retire)
+
+
+@when("задачу про ті самі нові серії виконано повторно")
+def notify_again(world: World) -> None:
+    world.call(world.container.check_series.notify, _series_payload(world))
+
+
+@then("сповіщення про нові серії має сезон 2, серії 5 і 6, постер і ціль із версією")
+def series_fields(world: World) -> None:
+    item = _series_item(world)
+    work = str(WORKS["Severance"])
+    assert {k: item.get(k) for k in ("season", "episodes", "poster")} == {
+        "season": 2,
+        "episodes": [5, 6],
+        "poster": f"/works/{work}/poster?size=small",
+    }
+    assert item["link"] == {
+        "kind": "title",
+        "id": work,
+        "season": 2,
+        "release": SERIES_RELEASE,
+    }
+
+
+@then("сповіщення про нові серії веде на сезон 2 без версії")
+def series_without_release(world: World) -> None:
+    item = _series_item(world)
+    assert item["link"] == {
+        "kind": "title",
+        "id": str(WORKS["Severance"]),
+        "season": 2,
+        "release": None,
+    }
+
+
+@then("сповіщення не має даних про серії")
+def no_series_data(world: World) -> None:
+    item = _series_item(world)
+    assert {k: item.get(k) for k in ("season", "episodes", "poster")} == {
+        "season": None,
+        "episodes": [],
+        "poster": None,
+    }
+    assert item["link"].get("season") is None
+    assert item["link"].get("release") is None
+
+
+@then(parsers.parse('текст сповіщення — "{text}"'))
+def notice_text(world: World, text: str) -> None:
+    assert world.notifications()["items"][0]["text"] == text
+
+
+@then(parsers.parse('Telegram отримав текст "{text}"'))
+def telegram_text(world: World, text: str) -> None:
+    assert [m.text for m in world.telegram.sent] == [text]

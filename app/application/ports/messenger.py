@@ -4,6 +4,7 @@ from collections.abc import Mapping
 from dataclasses import dataclass, field
 from enum import StrEnum
 from typing import Protocol
+from uuid import UUID
 
 from domain.identity.access import Action
 from domain.identity.ids import UserId
@@ -52,6 +53,16 @@ class SubjectKind(StrEnum):
     WAITLIST = "wait"  # лист очікування
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class EventDetails:
+    """Що подія пам'ятає про серії: сезон, додані номери, версія й постер; порожнє — не про серії."""
+
+    season: int | None = None
+    episodes: tuple[int, ...] = ()
+    release: str | None = None  # hash роздачі, яку відкрити
+    poster: str | None = None
+
+
 class NoticeKind(StrEnum):
     """Подія, яку борда показує в дзвіночку; решта подій лишається лише в чаті."""
 
@@ -92,6 +103,9 @@ class OutgoingMessage:
     silent: bool = False
     subject: Subject | None = None
     notice: NoticeKind | None = None  # показати в дзвіночку борди
+    details: EventDetails | None = None
+    # Стале id події: повтор з тим самим id не створює другої події.
+    event_id: UUID | None = None
     # Rich-вигляд для Telegram: `title` стає H3, `image` — постером; `text` і `buttons` лишаються для решти каналів.
     card: tuple[CardBlock, ...] | None = None
 

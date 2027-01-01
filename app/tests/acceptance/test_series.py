@@ -20,7 +20,7 @@ from application.identity.provision import ProvisionEntry, ProvisionUsers
 from application.now.remove import NowClicks
 from application.now.show import NowList
 from application.ports.media import TitleMatch
-from application.ports.messenger import OutgoingMessage
+from application.ports.messenger import EventDetails, OutgoingMessage
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.torrents import TorrentsUnavailable
 from application.ports.viewing import JournalCard, SeasonProgress, View
@@ -424,6 +424,17 @@ def new_release(streamer: FakeStreamer, world: World, name: str, last: int) -> N
     _publish(streamer, show, _files(show.season, range(1, last + 1), name))
 
 
+@given(
+    parsers.parse('у топіку "{name}" зʼявилась нова роздача з номерами серій {numbers}')
+)
+def new_release_numbers(
+    streamer: FakeStreamer, world: World, name: str, numbers: str
+) -> None:
+    show = world.shows[name]
+    listed = [int(n) for n in numbers.split(",")]
+    _publish(streamer, show, _files(show.season, listed, name))
+
+
 @given(parsers.parse('у топіку "{name}" зʼявилась роздача без номерів серій'))
 def unnamed_release(streamer: FakeStreamer, world: World, name: str) -> None:
     _publish(streamer, world.shows[name], [TorrentFile(1, 900, f"{name}/finale.mkv")])
@@ -528,6 +539,23 @@ def told(messenger: FakeMessenger, body: str, name: str) -> None:
     [message] = messenger.sent
     assert name in message.title
     assert message.text.startswith(body)
+
+
+@then(
+    parsers.parse(
+        'у події про нові серії "{name}": сезон {season:d}, серії {numbers} і нова роздача'
+    )
+)
+def event_details(
+    messenger: FakeMessenger, world: World, name: str, season: int, numbers: str
+) -> None:
+    [message] = messenger.sent
+    assert name in message.title
+    assert message.details == EventDetails(
+        season=season,
+        episodes=tuple(int(n) for n in numbers.split(",")),
+        release=world.shows[name].current_hash,
+    )
 
 
 @then("в чаті нема повідомлень про нові серії")

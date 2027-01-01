@@ -915,3 +915,33 @@ def wait_conditions_column(portal: BlockingPortal, scratch_url: str) -> None:
         "SELECT 1 FROM information_schema.columns "
         "WHERE table_name = 'waitlist' AND column_name = 'conditions'",
     ) == [(1,)]
+
+
+@given(parsers.parse('в старій схемі є подія борди "{text}"'))
+def old_board_event(portal: BlockingPortal, scratch_url: str, text: str) -> None:
+    _execute(
+        portal,
+        scratch_url,
+        "INSERT INTO board_events (id, created_at, title, text, notice) "
+        "VALUES ('00000000-0000-0000-0000-0000000000e1', now(), '📺 Dune', :text, "
+        "'episodes')",
+        text=text,
+    )
+
+
+@then(
+    parsers.parse(
+        'у board_events є колонка details, а подія "{text}" на місці без даних'
+    )
+)
+def board_event_kept(portal: BlockingPortal, scratch_url: str, text: str) -> None:
+    columns = _rows(
+        portal,
+        scratch_url,
+        "SELECT count(*) FROM information_schema.columns "
+        "WHERE table_name = 'board_events' AND column_name = 'details'",
+    )
+    assert columns == [(1,)]
+    assert _rows(
+        portal, scratch_url, "SELECT text, details IS NULL FROM board_events"
+    ) == [(text, True)]

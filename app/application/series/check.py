@@ -1,10 +1,10 @@
 """Планова перевірка неповних серіалів: задача на кожен, заміна роздачі, мертві роздачі."""
 
 import contextlib
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field, replace
 from datetime import datetime
-from uuid import UUID, uuid5
+from uuid import NAMESPACE_URL, UUID, uuid5
 from zoneinfo import ZoneInfo
 
 from application.download.add import SHOWS_FOLDER
@@ -19,6 +19,7 @@ from application.ports.library import (
 )
 from application.ports.media import TitleCatalog
 from application.ports.messenger import (
+    EventDetails,
     Messenger,
     NoticeKind,
     OutgoingMessage,
@@ -47,6 +48,7 @@ from domain.releases.library import StrmEntry, series_entries, stream_line
 from domain.releases.ownership import CHECK_TITLE, DOWNLOAD_CATEGORY
 from domain.series.updates import (
     dead_since,
+    episode_numbers,
     episodes_of,
     marked_title,
     season_entries,
@@ -153,20 +155,38 @@ class CheckSeries:
         await self._unchanged(watch, listed[watch.info_hash], loaded=source is not None)
 
     async def notify(self, payload: Mapping[str, JsonValue]) -> None:
-        """Окремою задачею: збій чату повторює лише повідомлення."""
+        """Окремою задачею: збій чату повторює лише повідомлення. Повтор з тим самим `event` другої події не дає."""
         subject = None
+        poster = None
         tmdb_id = payload.get("tmdb_id")
         if isinstance(tmdb_id, int):
             async with self.uow() as tx:
                 work = await tx.works.by_tmdb("tv", tmdb_id)
             if work is not None:
                 subject = Subject(SubjectKind.TITLE, str(work.id))
+                if work.has_poster:
+                    poster = f"/works/{work.id}/poster?size=small"
+        season, release = payload.get("season"), payload.get("release")
+        numbers = payload.get("episodes")
+        event = payload.get("event")
+        details = None
+        if isinstance(season, int):
+            details = EventDetails(
+                season=season,
+                episodes=tuple(n for n in numbers or () if isinstance(n, int))
+                if isinstance(numbers, list)
+                else (),
+                release=release if isinstance(release, str) else None,
+                poster=poster,
+            )
         await self.messenger.send(
             OutgoingMessage(
                 title=str(payload["title"]),
                 text=str(payload["text"]),
                 subject=subject,
                 notice=NoticeKind.EPISODES,
+                details=details,
+                event_id=UUID(hex=event) if isinstance(event, str) else None,
             )
         )
 
@@ -237,14 +257,11 @@ class CheckSeries:
         await library.remove(old)
         if added:
             # До прибирання старої: повтор після збою вже не побачить, що було нового.
-            await self.queue.enqueue(
-                SERIES_NOTIFY_JOB,
-                {
-                    "title": f"{watch.name} · S{watch.season:02d}",
-                    "text": replies.new_episodes(len(added), have, watch.total),
-                    "tmdb_id": watch.tmdb_id,
-                },
-                unique_key=f"{SERIES_NOTIFY_JOB}:{watch.id.hex}:{new}",
+            await self._enqueue_notify(
+                watch,
+                new,
+                episode_numbers(e for e in entries if "/".join(e.path) in added),
+                have,
             )
         await self.streamer.remove(old)
         await self._refresh()
@@ -264,6 +281,54 @@ class CheckSeries:
                 question_id=None,
                 answered=False,
             )
+        )
+
+    async def _enqueue_notify(
+        self,
+        watch: SeriesWatch,
+        release: str,
+        episodes: Sequence[int],
+        have: int,
+        *,
+        added_count: int = 0,
+    ) -> None:
+        """Повідомлення про нові серії: з номерами; без них — лише кількість (старий список не прочитано)."""
+        text = (
+            replies.new_episodes(watch.season, episodes, have, watch.total)
+            if episodes
+            else replies.new_episodes_unnamed(added_count, have, watch.total)
+        )
+        key = f"{watch.id.hex}:{release}"
+        await self.queue.enqueue(
+            SERIES_NOTIFY_JOB,
+            {
+                "title": f"{watch.name} · S{watch.season:02d}",
+                "text": text,
+                "tmdb_id": watch.tmdb_id,
+                "season": watch.season,
+                "episodes": list(episodes),
+                "release": release,
+                "event": uuid5(NAMESPACE_URL, f"{SERIES_NOTIFY_JOB}:{key}").hex,
+            },
+            unique_key=f"{SERIES_NOTIFY_JOB}:{key}",
+        )
+
+    async def _added_numbers(
+        self, watch: SeriesWatch, entries: Sequence[StrmEntry]
+    ) -> tuple[int, ...]:
+        """Номери, яких не було в скачаній роздачі: зі списків файлів до й після, не з різниці кількостей."""
+        old = TorrentSource(
+            info_hash=watch.info_hash, link=f"magnet:?xt=urn:btih:{watch.info_hash}"
+        )
+        files = await self.temporary.files(self.streamer, old, FILES_SECONDS)
+        if not files:
+            return ()
+        before = season_entries(
+            series_entries(watch.name, watch.year, files, watch.release_title),
+            watch.season,
+        )
+        return tuple(
+            sorted(set(episode_numbers(entries)) - set(episode_numbers(before)))
         )
 
     async def _read(self, info_hash: str) -> FileAnalysis | None:
@@ -434,15 +499,12 @@ class CheckSeries:
             return
         have = len(entries)
         old, new = watch.info_hash, source.info_hash
-        if have > watch.have:
-            await self.queue.enqueue(
-                SERIES_NOTIFY_JOB,
-                {
-                    "title": f"{watch.name} · S{watch.season:02d}",
-                    "text": replies.new_episodes(have - watch.have, have, watch.total),
-                    "tmdb_id": watch.tmdb_id,
-                },
-                unique_key=f"{SERIES_NOTIFY_JOB}:{watch.id.hex}:{new}",
+        added = await self._added_numbers(watch, entries)
+        if added:
+            await self._enqueue_notify(watch, new, added, have)
+        elif have > watch.have:
+            await self._enqueue_notify(
+                watch, new, (), have, added_count=have - watch.have
             )
         if add:
             current = next(

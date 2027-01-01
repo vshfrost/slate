@@ -43,6 +43,8 @@ class BoardEventRow(Base):
     keyboard_button: Mapped[str | None] = mapped_column(Text)
     # Картка пошуку для Telegram: `[{"kind", "text", "buttons": [{"text", "action", "args", "primary"}]}]`.
     card: Mapped[list[Any] | None] = mapped_column(JSONB(none_as_null=True))
+    # Серії події: `{"season", "episodes", "release", "poster"}`; `None` — подія не про серії.
+    details: Mapped[dict[str, Any] | None] = mapped_column(JSONB(none_as_null=True))
     # Вид і id пошуку чи запису, за якими борда покаже дані.
     subject_kind: Mapped[str | None] = mapped_column(String(16))
     subject_id: Mapped[str | None] = mapped_column(String(64))
