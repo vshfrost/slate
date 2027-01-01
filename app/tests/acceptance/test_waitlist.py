@@ -926,6 +926,12 @@ def wait_file_language_of(world: World, link: str, language: str) -> None:
     world.probe.audio_languages[info_hash_of(link)] = (language,)
 
 
+@given(parsers.parse('у файлі роздачі "{link}" доріжка без мови й без назви'))
+def wait_file_track_without_language(world: World, link: str) -> None:
+    world.probe.audio_languages[info_hash_of(link)] = (None,)  # type: ignore[assignment]
+    world.probe.audio_titles[info_hash_of(link)] = None
+
+
 @given(parsers.parse('файл роздачі "{link}" не читається лише першого разу'))
 def probe_fails_once(world: World, link: str) -> None:
     target = info_hash_of(link)
