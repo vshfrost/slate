@@ -1,7 +1,7 @@
-import { useCallback, useEffect, useRef, useState, type MouseEvent } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type KeyboardEvent, type MouseEvent } from "react";
 import { Link, useNavigate } from "react-router";
 
-import { loadWall, loadWallParts, reloadWall, type WallItem, type WallPage } from "./api";
+import { loadWall, loadWallParts, reloadWall, WALL_PART, type WallItem, type WallPage } from "./api";
 import { Icon, type IconName } from "./icons/Icon";
 import { OUTAGES } from "./outages";
 import { useKeepPlace, useSavedPlace } from "./place";
@@ -12,6 +12,8 @@ import { Button } from "./ui/Button";
 import { EmptyState } from "./ui/EmptyState";
 import { NoPoster } from "./ui/NoPoster";
 import { titlesCount, wallCaption, wallStatus, type WallStatus } from "./wallStatus";
+import { WallFilters } from "./WallFilters";
+import { appliedCount, isNarrowed, NO_FILTERS, resetFilters, wallQuery, type Filters } from "./wallFilters";
 import "./wall.css";
 
 type State =
@@ -21,8 +23,8 @@ type State =
   // raw — скільки тайтлів уже забрано з сервера (зсув наступної порції); на екрані їх може бути менше, якщо порції повторились.
   | { kind: "ready"; page: WallPage; raw: number; more: "idle" | "loading" | "error" };
 
-// Що памʼятає стіна, коли з неї йдуть: скільки тайтлів забрано, прокрутка й постер, на якому був фокус.
-type Place = { count: number; scroll: number; poster: string | null };
+// Що памʼятає стіна, коли з неї йдуть: фільтри й порядок, скільки тайтлів забрано, прокрутка й постер, на якому був фокус.
+type Place = { filters: Filters; count: number; scroll: number; poster: string | null };
 
 const focusedPoster = (): string | null =>
   document.activeElement?.closest(".wall-card")?.querySelector("[data-poster-of]")?.getAttribute("data-poster-of") ?? null;
@@ -30,16 +32,14 @@ const focusedPoster = (): string | null =>
 // Головний екран: стіна постерів усього, що є в slate; довга стіна підвантажується під час прокрутки.
 // `shown` — стіна на виду, а не під карткою.
 export function Wall({ shown }: { shown: boolean }) {
-  const [attempt, setAttempt] = useState(0);
   return (
     <section aria-labelledby="wall-title">
-      {/* key: повтор перемонтовує завантаження, без ручного скидання стану. */}
-      <WallData key={attempt} shown={shown} retry={() => { setAttempt(attempt + 1); }} />
+      <WallData shown={shown} />
     </section>
   );
 }
 
-function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
+function WallData({ shown }: { shown: boolean }) {
   const [state, setState] = useState<State>({ kind: "loading" });
   // Тайтли, чию картку відкрили: крапка «нове» зникає одразу, не чекаючи наступного оновлення стіни.
   const [opened, setOpened] = useState<ReadonlySet<string>>(new Set());
@@ -49,7 +49,13 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
   const live = useRef(false); // перше завантаження вдалося: стіну (і порожню) далі оновлюємо
   const queued = useRef(false); // низ досягнуто, доки йшов інший запит
   const saved = useSavedPlace("wall") as Place | undefined;
-  const [until] = useState(() => saved?.count ?? 0); // повернулися: стільки тайтлів треба довантажити одразу
+  const [filters, setFilters] = useState<Filters>(() => saved?.filters ?? NO_FILTERS);
+  const [attempt, setAttempt] = useState(0); // «Повторити» після збою першої порції
+  const [seen, setSeen] = useState(false); // стіна вже була на екрані: рядок фільтрів не зникає під час перезавантаження
+  const [panel, setPanel] = useState(false);
+  const until = useRef(saved?.count ?? 0); // повернулися: стільки тайтлів треба довантажити одразу; після першої порції — 0
+  const queryKey = wallQuery(filters).toString();
+  const query = useMemo(() => new URLSearchParams(queryKey), [queryKey]);
   const chosen = useRef<string | null>(null); // тайтл, чию картку відкривають: браузер міг не дати посиланню фокус
 
   // Запит частини: стан міняється лише у відповіді, тож його можна викликати з ефекту.
@@ -57,10 +63,13 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
     const current = signal.current;
     if (current === null || busy.current) return;
     busy.current = true;
-    loadWallParts(loaded.current, initial ? until : 0, current).then(
+    loadWallParts(loaded.current, initial ? until.current : 0, current, query).then(
       (result) => {
+        // Відповідь на запит, який уже скасовано (змінили фільтр): її не показуємо й стану не чіпаємо.
+        if (current.aborted) return;
         busy.current = false;
         live.current = true;
+        if (initial) until.current = 0;
         if (result === null || (initial && result.page.items.length === 0)) {
           setState({ kind: "empty" });
           return;
@@ -76,12 +85,12 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
         });
       },
       () => {
-        busy.current = false;
         if (current.aborted) return;
+        busy.current = false;
         setState((s) => (s.kind === "ready" ? { ...s, more: "error" } : { kind: "error" }));
       },
     );
-  }, [until]);
+  }, [query]);
 
   // Стіна жива: відсотки скачування, значок «доступно» й прибрані (також з Telegram) тайтли оновлюються самі.
   // Оновлюється вже підвантажене, без зайвого: прокрутка й підвантаження не збиваються.
@@ -98,8 +107,9 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
         if (loaded.current > 0) request(false);
       };
       // Порожню стіну читаємо з першої частини: перечитувати в ній нема чого.
-      (loaded.current === 0 ? loadWall(0, current) : reloadWall(loaded.current, current)).then(
+      (loaded.current === 0 ? loadWall(0, current, WALL_PART, query) : reloadWall(loaded.current, current, query)).then(
         (page) => {
+          if (current.aborted) return;
           if (page !== null) {
             loaded.current = page.items.length;
             setState((s) => {
@@ -115,7 +125,7 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
       );
     }, POLL_MS);
     return () => { clearInterval(timer); };
-  }, [request]);
+  }, [request, query]);
 
   const loadMore = useCallback(() => {
     setState((s) => (s.kind === "ready" ? { ...s, more: "loading" } : s));
@@ -131,8 +141,23 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
       controller.abort();
       busy.current = false;
       queued.current = false;
+      loaded.current = 0;
+      live.current = false;
     };
-  }, [request]);
+  }, [request, attempt]);
+
+  // Інші фільтри чи порядок — список із першої порції; запит зі старими параметрами скасовує ефект вище.
+  const change = (next: Filters) => {
+    until.current = 0;
+    setFilters(next);
+    setState({ kind: "loading" });
+    window.scrollTo(0, 0);
+  };
+  const retry = () => {
+    setState({ kind: "loading" });
+    setAttempt((n) => n + 1);
+  };
+  if (state.kind === "ready" && !seen) setSeen(true);
 
   useKeepPlace<Place>(
     "wall",
@@ -140,7 +165,7 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
     () => {
       const poster = chosen.current ?? focusedPoster();
       chosen.current = null;
-      return { count: loaded.current, scroll: window.scrollY, poster };
+      return { filters, count: loaded.current, scroll: window.scrollY, poster };
     },
     (place) => {
       window.scrollTo(0, place.scroll);
@@ -164,24 +189,46 @@ function WallData({ shown, retry }: { shown: boolean; retry: () => void }) {
     return () => { observer.disconnect(); };
   }, [waiting, count, loadMore]);
 
+  const narrowed = isNarrowed(filters);
+  const onKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    const step = ARROWS[event.key];
+    if (step === undefined || event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+    const cards = Array.from(event.currentTarget.querySelectorAll<HTMLElement>("a.wall-card"));
+    const at = cards.findIndex((card) => card === event.target);
+    const next = cards[at + step];
+    if (at < 0 || next === undefined) return;
+    event.preventDefault();
+    next.focus();
+  };
+
   return (
     <>
       <div className="wall-head">
         <h1 id="wall-title">Колекція</h1>
         {state.kind === "ready" && <span className="wall-total" aria-live="polite">{titlesCount(state.page.total)}</span>}
       </div>
-      <WallBody state={state} opened={opened} retry={retry} loadMore={loadMore} sentinel={sentinel} onOpen={(id) => {
-        chosen.current = id;
-        setOpened((set) => new Set(set).add(id));
-      }} />
+      {(seen || narrowed || filters.sort !== NO_FILTERS.sort) && (
+        <WallFilters filters={filters} applied={appliedCount(filters)} open={panel} onOpen={setPanel} onChange={change} />
+      )}
+      <WallBody state={state} opened={opened} narrowed={narrowed} retry={retry} loadMore={loadMore} sentinel={sentinel} onKeyDown={onKeyDown}
+        reset={() => { change(resetFilters(filters)); }} onOpen={(id) => {
+          chosen.current = id;
+          setOpened((set) => new Set(set).add(id));
+        }} />
     </>
   );
 }
 
-function WallBody({ state, opened, retry, loadMore, sentinel, onOpen }: {
+// Стрілки по сітці з чотирьох колонок: на скільки постерів зсунути фокус.
+const ARROWS: Partial<Record<string, number>> = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -4, ArrowDown: 4 };
+
+function WallBody({ state, opened, narrowed, retry, reset, loadMore, sentinel, onOpen, onKeyDown }: {
   state: State;
   opened: ReadonlySet<string>;
+  narrowed: boolean;
   retry: () => void;
+  reset: () => void;
+  onKeyDown: (event: KeyboardEvent<HTMLElement>) => void;
   loadMore: () => void;
   sentinel: React.RefObject<HTMLDivElement | null>;
   onOpen: (id: string) => void;
@@ -190,7 +237,13 @@ function WallBody({ state, opened, retry, loadMore, sentinel, onOpen }: {
     case "loading":
       return <EmptyState>Завантаження…</EmptyState>;
     case "empty":
-      return <EmptyState>Тут поки нічого немає</EmptyState>;
+      return narrowed ? (
+        <EmptyState>
+          Нічого за цими фільтрами <Button className="ml-4" onClick={reset}>Скинути</Button>
+        </EmptyState>
+      ) : (
+        <EmptyState>Тут поки нічого немає</EmptyState>
+      );
     case "error":
       return (
         <div role="alert" className="flex items-center gap-4 px-8 py-8 text-danger">
@@ -208,7 +261,7 @@ function WallBody({ state, opened, retry, loadMore, sentinel, onOpen }: {
               ))}
             </div>
           )}
-          <ul aria-label="Тайтли" className="wall">
+          <ul aria-label="Тайтли" className="wall" onKeyDown={onKeyDown}>
             {state.page.items.map((entry) => {
               const item = entry.unopened && opened.has(entry.id) ? { ...entry, unopened: false } : entry;
               return (

@@ -57,7 +57,7 @@ test("з клавіатури: Tab доходить до постера, фок�
   await page.goto("/");
   const card = wallLinks(page);
   await expect(card).toBeVisible();
-  await page.getByRole("link", { name: "Налаштування" }).focus();
+  await page.getByLabel("Порядок").focus();
   await page.keyboard.press("Tab");
   await expect(card).toBeFocused();
   await expect(card).toHaveCSS("outline-style", "solid");

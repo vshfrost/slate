@@ -124,7 +124,7 @@ test.describe("наведення й фокус", () => {
   test("фокус із клавіатури → те саме, що наведення", async ({ page }) => {
     await open(page, { available: true, watched: true, title: "Дюна" }, { available: true, title: "Матриця" });
     const card = wallLinks(page).nth(0);
-    await page.getByRole("link", { name: "Налаштування" }).focus();
+    await page.getByLabel("Порядок").focus();
     await page.keyboard.press("Tab");
     await expect(card).toBeFocused();
     await expect(state(card)).toHaveCSS("opacity", "1");

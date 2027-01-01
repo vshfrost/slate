@@ -41,6 +41,7 @@ test.describe("файл приймає будь-яка сторінка, кол�
   test("екран /add пам'ятає, що це «Додати роздачу» у меню", async ({ page }) => {
     await openBoard(page);
     await openImport(page);
+    await expect(page).toHaveURL(/\/add$/);
     await expect(page.getByRole("navigation", { name: "Меню" }).locator('[aria-current="page"]')).toHaveAccessibleName("Пошук");
   });
 
