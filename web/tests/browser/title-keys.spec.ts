@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import { expect, mockGet, test } from "./support/test";
-import { season, seasonKey, seasonKeys, tvCard } from "./support/series";
+import { nextSeason, prevSeason, season, seasonKeys, seasonToggle, tvCard } from "./support/series";
 import { cardOf, openTitle } from "./support/title";
 
 type Box = { x: number; y: number; width: number; height: number };
@@ -25,19 +25,20 @@ test.describe("картка серіалу: сезони й стеження", (
     await openTitle(page, watching());
   });
 
-  test("сезони → клавіші 52×52 «01», «02» після підпису «Сезон»", async ({ page }) => {
-    const label = page.getByText("Сезон", { exact: true });
-    const labelBox = await box(label);
-    expect(await css(label, "font-size")).toBe("11px");
-    for (const [index, text] of ["01", "02"].entries()) {
-      const key = seasonKey(page, index + 1);
-      await expect(key).toHaveText(text);
-      const rect = await box(key);
-      near(rect.width, 52);
-      near(rect.height, 52);
-      expect(rect.x).toBeGreaterThanOrEqual(labelBox.x + labelBox.width);
-      near(rect.y + rect.height / 2, labelBox.y + labelBox.height / 2, 30);
-    }
+  test("сезони → рядок «‹ Сезон 2 ›»: стрілки 52×52 по боках клавіші з номером", async ({ page }) => {
+    await expect(seasonToggle(page)).toHaveText("Сезон 2");
+    const prev = await box(prevSeason(page));
+    const toggle = await box(seasonToggle(page));
+    const next = await box(nextSeason(page));
+    near(prev.width, 52);
+    near(prev.height, 52);
+    near(next.width, 52);
+    near(next.height, 52);
+    expect(toggle.x).toBeGreaterThanOrEqual(prev.x + prev.width - 1);
+    expect(next.x).toBeGreaterThanOrEqual(toggle.x + toggle.width - 1);
+    near(prev.y, toggle.y, 2);
+    near(next.y, toggle.y, 2);
+    await expect(seasonToggle(page)).toHaveText("Сезон 2");
     await expect(seasonKeys(page)).toBeVisible();
   });
 

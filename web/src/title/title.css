@@ -117,20 +117,7 @@
   align-items: center;
   gap: var(--gap);
 }
-.title-seasons {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: var(--gap);
-}
-.title-label {
-  margin-right: 6px;
-  color: var(--color-muted);
-  font-size: 11px;
-  text-transform: uppercase;
-  letter-spacing: 0.055em;
-}
-/* Клавіша-значок 52×52: номер сезону, дзвін, кошик. */
+/* Клавіша-значок 52×52: стрілки сезонів, дзвін, кошик. */
 .title-key {
   width: 52px;
   padding: 0;

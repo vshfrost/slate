@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import type { TitleCard } from "../../src/title/types";
 import { card, menuLink, mockWaitlist, toWaitlist } from "./support/return";
-import { season, seasonKey, tvCard } from "./support/series";
+import { openGrid, pickSeason, season, seasonCell, seasonToggle, tvCard } from "./support/series";
 import { expect, mockGet, test } from "./support/test";
 import { openTitle } from "./support/title";
 
@@ -32,14 +32,14 @@ async function scrollParts(page: Page, tops: Record<string, number>): Promise<nu
 async function chooseOnCard(page: Page, current: () => TitleCard = () => series([1, 2])): Promise<void> {
   await mockWaitlist(page);
   await openTitle(page, series([1, 2]), current);
-  await seasonKey(page, 1).click();
+  await pickSeason(page, 1);
   await tab(page, "Файл").click();
   await details(page).locator("summary").click();
   await expect(details(page)).toHaveAttribute("open");
 }
 
 async function expectChosen(page: Page): Promise<void> {
-  await expect(seasonKey(page, 1)).toHaveAttribute("aria-pressed", "true");
+  await expect(seasonToggle(page)).toHaveText("Сезон 1");
   await expect(tab(page, "Файл")).toHaveAttribute("aria-selected", "true");
   await expect(details(page)).toHaveAttribute("open");
 }
@@ -79,8 +79,9 @@ test("поки людини не було, вибраний сезон зник 
   await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
   current = series([2]);
   await page.goBack();
-  await expect(seasonKey(page, 2)).toHaveAttribute("aria-pressed", "true");
-  await expect(seasonKey(page, 1)).toHaveCount(0);
+  await expect(seasonToggle(page)).toHaveText("Сезон 2");
+  await openGrid(page);
+  await expect(seasonCell(page, 1)).toHaveCount(0);
   await expect(tab(page, "Файл")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByRole("alert")).toHaveCount(0);
 });

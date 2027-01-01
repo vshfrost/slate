@@ -923,3 +923,92 @@ label.st-toggle {
     animation: none !important;
   }
 }
+
+/* Вибір сезону (`SeasonPicker`): рядок «‹ Сезон N ›», що розгортається в сітку. */
+.season-picker {
+  min-width: 0;
+}
+.season-bar {
+  display: flex;
+  align-items: center;
+  gap: var(--gap);
+}
+.season-toggle {
+  min-width: 140px;
+  font-size: 16px;
+}
+.season-caret {
+  transform: rotate(90deg);
+  transition: transform 200ms;
+}
+.season-caret-open {
+  transform: rotate(-90deg);
+}
+.season-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 12px;
+  margin-top: 12px;
+}
+.season-jump {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0 var(--gap);
+}
+.season-input {
+  width: 124px;
+  min-height: 52px;
+  padding: 0 14px;
+  border: 1px solid #ffffff38;
+  border-radius: 12px;
+  background: #ffffff09;
+  color: var(--color-text);
+  font: inherit;
+}
+.season-error {
+  flex-basis: 100%;
+  color: #ffa7aa;
+  font-size: 15px;
+}
+.season-error:not(:empty) {
+  margin-top: 6px;
+}
+.season-ranges {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--gap);
+}
+.season-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(52px, 1fr));
+  gap: 9px;
+  max-width: 680px;
+}
+.season-cell {
+  position: relative;
+  width: 100%;
+  padding: 0;
+  font-size: 18px;
+}
+/* Позначки не в тексті клітинки: назва й текст лишаються «01», а читач екрана чує їх з aria-label. */
+.season-cell::after {
+  content: attr(data-marks);
+  position: absolute;
+  top: 2px;
+  right: 4px;
+  color: #dac0ff;
+  font: 11px/1 system-ui;
+  letter-spacing: 0;
+  pointer-events: none;
+}
+.season-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 4px 18px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  color: var(--color-muted);
+  font-size: 14px;
+}

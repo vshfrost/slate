@@ -1,3 +1,4 @@
+import type { SeasonMark } from "../ui/seasonGrid";
 import type { Release, TitleCard } from "./types";
 
 // Сезон колекції й його єдина активна роздача.
@@ -28,4 +29,23 @@ export function defaultSeason(card: TitleCard, seasons: Season[]): number | null
 export function chosenSeason(card: TitleCard, seasons: Season[], picked: number | null): Season | undefined {
   const wanted = picked !== null && seasons.some((s) => s.number === picked) ? picked : defaultSeason(card, seasons);
   return seasons.find((s) => s.number === wanted);
+}
+
+// Позначки сезонів для сітки. «Ще не вийшов» картка не знає: це дані каталогу (SL-260).
+// «Переглянуто» — дивилися останню серію сезону (коли скільки їх має бути, відомо); «дивлюся» — сезон останнього перегляду.
+export function seasonMarks(card: Pick<TitleCard, "plays" | "last_played" | "waits">, seasons: Season[]): Record<number, SeasonMark[]> {
+  const views = card.plays.flatMap((group) => group.views);
+  const waiting = new Set((card.waits ?? []).map((wait) => wait.season));
+  const marks: Record<number, SeasonMark[]> = {};
+  for (const { number, release } of seasons) {
+    const total = release.series?.total ?? null;
+    const watched = total !== null && views.some((view) => view.season === number && view.episode !== null && view.episode >= total);
+    marks[number] = [
+      "collection",
+      ...((release.series?.new ?? 0) > 0 ? ["new" as const] : []),
+      ...(watched ? ["watched" as const] : card.last_played?.season === number ? ["watching" as const] : []),
+      ...(waiting.has(number) ? ["auto" as const] : []),
+    ];
+  }
+  return marks;
 }
