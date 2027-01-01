@@ -107,14 +107,14 @@ test.describe("центр сповіщень: лічильник і крапки
     await mockGet(page, "/board/waitlist", { json: { items: [] } });
     await page.goto("/");
     await expect(wallLinks(page)).toHaveCount(2);
-    await expect(wallLinks(page).nth(0).getByRole("img", { name: "Нове" })).toBeVisible();
+    await expect(wallLinks(page).nth(0).getByText("Нове", { exact: true })).toBeVisible();
     const panel = await openCenter(page, "Сповіщення, нових: 2");
     await expect.poll(() => server.writes).toEqual([{ method: "POST", path: "/board/notifications/read" }]);
     await expect(bell(page)).not.toContainText(/\d/);
     await panel.getByRole("button", { name: "Закрити сповіщення" }).click();
     await expect(panel).toHaveCount(0);
-    await expect(wallLinks(page).nth(0).getByRole("img", { name: "Нове" })).toBeVisible();
-    await expect(wallLinks(page).nth(1).getByRole("img", { name: "Нові серії" })).toBeVisible();
+    await expect(wallLinks(page).nth(0).getByText("Нове", { exact: true })).toBeVisible();
+    await expect(wallLinks(page).nth(1).getByText("Нові серії", { exact: true })).toBeVisible();
   });
 });
 

@@ -4,7 +4,7 @@ import { item, mockWall, wallLinks, wallPart } from "./support/wall";
 test("заголовок розділу є, тайтли — посиланнями на картку в порядку відповіді", async ({ page }) => {
   await mockWall(page, [item(1, { title: "Дюна", id: "a1" }), item(2, { title: "Матриця", id: "b2" })]);
   await page.goto("/");
-  await expect(page.getByRole("heading", { level: 1, name: "Тайтли" })).toBeAttached();
+  await expect(page.getByRole("heading", { level: 1, name: "Колекція" })).toBeAttached();
   const links = wallLinks(page);
   await expect(links).toHaveCount(2);
   await expect(links.nth(0)).toHaveAttribute("href", "/title/a1");
@@ -34,7 +34,7 @@ test("порожня стіна → «Тут поки нічого немає»"
   await mockWall(page, []);
   await page.goto("/");
   await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
-  await expect(page.getByRole("heading", { level: 1, name: "Тайтли" })).toBeAttached();
+  await expect(page.getByRole("heading", { level: 1, name: "Колекція" })).toBeAttached();
 });
 
 test("без стану → без значків", async ({ page }) => {

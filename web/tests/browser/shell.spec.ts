@@ -15,7 +15,7 @@ const NOT_FOUND: Reply = { status: 404, json: { code: "not_found" } };
 
 // Адреса, її заголовок і те, що вона просить в API.
 const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
-  ["/", "Тайтли", (page) => mockWall(page, [])],
+  ["/", "Колекція", (page) => mockWall(page, [])],
   ["/title/7", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
@@ -47,7 +47,7 @@ test("невідома адреса → «Сторінку не знайдено
 test("Tab проходить пункти по порядку: колекція, пошук, автопошук, сповіщення, налаштування", async ({ page }) => {
   await mockWall(page, []);
   await page.goto("/");
-  await expect(heading(page, "Тайтли")).toBeVisible();
+  await expect(heading(page, "Колекція")).toBeVisible();
   for (const [role, name] of MENU) {
     await page.keyboard.press("Tab");
     await expect(menu(page).getByRole(role, { name, exact: true })).toBeFocused();
@@ -79,6 +79,6 @@ test("«Назад» після переходу з борди в лист оч�
   await menu(page).getByRole("link", { name: "Автопошук" }).click();
   await expect(heading(page, "Лист очікування")).toBeVisible();
   await page.goBack();
-  await expect(heading(page, "Тайтли")).toBeVisible();
+  await expect(heading(page, "Колекція")).toBeVisible();
   await expect(page).toHaveURL("/");
 });
