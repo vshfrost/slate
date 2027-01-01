@@ -5,6 +5,7 @@ import { AccountPage } from "./account/AccountPage";
 import type { Account as AccountData } from "./account/types";
 import { Menu } from "./Menu";
 import { useNotices } from "./notices/useNotices";
+import { useEscapeBack } from "./place";
 import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
 import { SearchPage } from "./search/SearchPage";
@@ -67,9 +68,11 @@ function Layout() {
   );
 }
 
-const Account = () => (
-  <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />
-);
+// Esc у кабінеті — крок назад, і тоді, коли його дані ще вантажаться чи не завантажились.
+function Account() {
+  useEscapeBack();
+  return <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />;
+}
 const NotFound = () => (
   <section className="page-top px-8 pb-8">
     <h1 className="font-heading text-3xl">Сторінку не знайдено</h1>
