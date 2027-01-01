@@ -46,6 +46,7 @@ scenarios(
     "features/board_search_early.feature",
     "features/board_search_episodes.feature",
     "features/board_search_facts.feature",
+    "features/board_search_facts_guards.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",

@@ -1,5 +1,6 @@
 """Збірка кількох сезонів: повнота й прогрес — за сезоном, який вибрала людина."""
 
+from dataclasses import replace
 from datetime import UTC, datetime
 from typing import Any, cast
 from uuid import UUID
@@ -49,3 +50,15 @@ async def analysis(record: SearchRecord) -> Any:
 async def test_pack_with_chosen_season_2_counts_season_2() -> None:
     found = await analysis(RECORD)
     assert (found.season, found.series.have, found.series.total) == (2, 4, 10)
+
+
+@pytest.mark.anyio
+async def test_pack_without_chosen_season_counts_the_newest_season() -> None:
+    found = await analysis(replace(RECORD, season=None, chosen=False))
+    assert (found.season, found.series.have, found.series.total) == (3, 7, 10)
+
+
+@pytest.mark.anyio
+async def test_chosen_season_missing_in_the_pack_is_ignored() -> None:
+    found = await analysis(replace(RECORD, season=9))
+    assert found.season == 3
