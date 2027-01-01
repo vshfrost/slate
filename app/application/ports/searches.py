@@ -11,6 +11,7 @@ from application.ports.unit_of_work import UnitOfWork
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
 from domain.releases.file_facts import FileFacts, facts_from_json
+from domain.series.episode_count import EpisodeCount
 from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 
 SEARCH_TTL = timedelta(hours=24)
@@ -52,12 +53,20 @@ class SearchRow:
         ""  # мови (короткі коди через пробіл), для яких обрано другу спробу
     )
     retried: bool = False  # друга спроба зроблена
+    episodes: EpisodeCount | None = (
+        None  # серії сезону за файлами роздачі; None — файли не читали
+    )
 
     @classmethod
     def restore(cls, data: Mapping[str, Any]) -> SearchRow:
         """Рядок із запису `asdict(row)`: вкладені дані файлу знову стають класами."""
         file = data.get("file")
-        fields = {**data, "file": None if file is None else facts_from_json(file)}
+        episodes = data.get("episodes")
+        fields = {
+            **data,
+            "file": None if file is None else facts_from_json(file),
+            "episodes": None if episodes is None else EpisodeCount(**episodes),
+        }
         return cls(**fields)
 
 

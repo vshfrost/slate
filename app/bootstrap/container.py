@@ -293,6 +293,7 @@ def build_container(settings: Settings) -> Container:
         profile=profile,
         temporary=temporary_torrents,
         speed_seconds=settings.speed_measure_seconds,
+        catalog=catalog,
     )
     now_list = NowList(
         streamer=torrserver,
