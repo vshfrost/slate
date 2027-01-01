@@ -13,6 +13,7 @@ from application.ports.messenger import (
     BlockKind,
     Button,
     CardBlock,
+    EventDetails,
     MessageEdit,
     NoticeKind,
     Subject,
@@ -45,6 +46,7 @@ class SqlAlchemyBoardRepository:
                 version=event.version,
                 notice=None if event.notice is None else event.notice.value,
                 read_at=event.read_at,
+                details=_details_json(event.details),
             )
         )
         await self._session.flush()
@@ -196,6 +198,28 @@ def _card_json(card: tuple[CardBlock, ...] | None) -> list[dict[str, Any]] | Non
     ]
 
 
+def _details_json(details: EventDetails | None) -> dict[str, Any] | None:
+    if details is None:
+        return None
+    return {
+        "season": details.season,
+        "episodes": list(details.episodes),
+        "release": details.release,
+        "poster": details.poster,
+    }
+
+
+def _details(data: dict[str, Any] | None) -> EventDetails | None:
+    if data is None:
+        return None
+    return EventDetails(
+        season=data.get("season"),
+        episodes=tuple(data.get("episodes") or ()),
+        release=data.get("release"),
+        poster=data.get("poster"),
+    )
+
+
 def _button(data: dict[str, Any]) -> Button:
     return Button(
         data["text"],
@@ -237,4 +261,5 @@ def _event(row: BoardEventRow) -> BoardEvent:
         notice=None if row.notice is None else NoticeKind(row.notice),
         read_at=row.read_at,
         resolved=row.resolved,
+        details=_details(row.details),
     )

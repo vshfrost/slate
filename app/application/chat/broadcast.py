@@ -142,7 +142,7 @@ class Broadcast:
             if self.delivery is not None and not only_board
             else []
         )
-        event_id = self.ids.new()
+        event_id = message.event_id or self.ids.new()
         event = BoardEvent(
             id=event_id,
             created_at=self.clock.now(),
@@ -155,10 +155,13 @@ class Broadcast:
             card=message.card,
             subject=message.subject,
             notice=message.notice,
+            details=message.details,
         )
         async with self.uow() as tx:
-            await tx.board.add(event, channels=channels)
-            await tx.commit()
+            # Стале id: повтор після збою бачить подію й не додає другої.
+            if message.event_id is None or await tx.board.get(event_id) is None:
+                await tx.board.add(event, channels=channels)
+                await tx.commit()
         if channels and self.delivery is not None:
             await self.delivery.deliver(event.id)
         return SentMessage(EVENT_PREFIX + event.id.hex)

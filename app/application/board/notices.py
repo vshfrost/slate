@@ -6,7 +6,7 @@
 """
 
 from collections.abc import Callable
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Literal, Protocol
 from uuid import UUID
@@ -16,6 +16,7 @@ from application.board.wall import WAIT_PREFIX
 from application.ports.board import BoardEvent, BoardUnitOfWork
 from application.ports.clock import Clock
 from application.ports.messenger import NoticeKind, SubjectKind
+from application.ports.viewing import ViewingUnitOfWork
 from application.ports.waitlist import WaitlistUnitOfWork
 from application.ports.works import WorksUnitOfWork
 from domain.shared.errors import NotFound
@@ -25,8 +26,10 @@ SHOWN = 100  # скільки найновіших віддає список
 SNIPPET = 200  # довший текст події в дзвіночку обрізається
 
 
-class NoticesUnitOfWork(BoardUnitOfWork, WorksUnitOfWork, WaitlistUnitOfWork, Protocol):
-    """Події борди, твори й лист очікування: за записом дзвіночок знаходить тайтл чи знайдене."""
+class NoticesUnitOfWork(
+    BoardUnitOfWork, WorksUnitOfWork, WaitlistUnitOfWork, ViewingUnitOfWork, Protocol
+):
+    """Події борди, твори, лист очікування й журнал: за записом дзвіночок знаходить тайтл, знайдене чи версію."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -35,6 +38,10 @@ class NoticeLink:
 
     kind: Literal["title", "search", "wait"]
     id: str
+    season: int | None = None  # сезон, який відкрити; `None` — не задано
+    release: str | None = (
+        None  # hash версії, яку відкрити; `None` — не задано чи її вже прибрано
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -56,6 +63,11 @@ class Notice:
     link: NoticeLink | None
     actions: list[NoticeAction]  # порожньо, коли дій нема чи питання закрито
     resolved: str | None  # чим закрито питання: що вирішено й де
+    season: int | None = None
+    episodes: list[int] = field(
+        default_factory=list
+    )  # нові серії; порожньо — не про серії
+    poster: str | None = None
 
 
 @dataclass(frozen=True, slots=True)
@@ -105,6 +117,9 @@ async def _notice(tx: NoticesUnitOfWork, event: BoardEvent, kind: NoticeKind) ->
         at=event.created_at,
         unread=event.read_at is None,
         link=await _link(tx, event),
+        season=None if event.details is None else event.details.season,
+        episodes=[] if event.details is None else list(event.details.episodes),
+        poster=None if event.details is None else event.details.poster,
         actions=[NoticeAction(name, LABELS[name]) for name in actions_of(event)],
         resolved=event.resolved,
     )
@@ -122,6 +137,32 @@ async def _wait_link(tx: NoticesUnitOfWork, subject_id: str) -> NoticeLink:
 
 
 async def _link(tx: NoticesUnitOfWork, event: BoardEvent) -> NoticeLink | None:
+    link = await _subject_link(tx, event)
+    details = event.details
+    if link is None or details is None:
+        return link
+    return replace(
+        link,
+        season=details.season,
+        release=await _release(tx, link, details.release),
+    )
+
+
+async def _release(
+    tx: NoticesUnitOfWork, link: NoticeLink, release: str | None
+) -> str | None:
+    """Версія, яку відкрити, якщо вона ще є в тайтлі; прибрану чи чужу не віддаємо."""
+    if release is None or link.kind != "title":
+        return None
+    try:
+        work_id = UUID(link.id)
+    except ValueError:
+        return None
+    versions = await tx.viewing.versions_of_work(work_id)
+    return release if release.lower() in {v.info_hash for v in versions} else None
+
+
+async def _subject_link(tx: NoticesUnitOfWork, event: BoardEvent) -> NoticeLink | None:
     subject = event.subject
     if subject is None:
         return None

@@ -18,6 +18,8 @@ from application.board.notices import BoardNotices, Notice, NoticeLink
 class LinkBody(BaseModel):
     kind: Literal["title", "search", "wait"]
     id: str  # лист очікування id не має: порожньо
+    season: int | None  # сезон, який відкрити
+    release: str | None  # версія (hash), яку відкрити; `null` — не задано чи прибрана
 
 
 class ActionBody(BaseModel):
@@ -40,6 +42,9 @@ class NoticeBody(BaseModel):
     link: LinkBody | None
     actions: list[ActionBody]  # що можна зробити; закрите питання — порожньо
     resolved: str | None  # чим закрито питання
+    season: int | None  # сезон нових серій
+    episodes: list[int]  # номери нових серій за зростанням; `[]` — не про серії
+    poster: str | None  # постер тайтла; `null` — нема
 
 
 class NoticesBody(BaseModel):
@@ -48,7 +53,13 @@ class NoticesBody(BaseModel):
 
 
 def _link(link: NoticeLink | None) -> LinkBody | None:
-    return None if link is None else LinkBody(kind=link.kind, id=link.id)
+    return (
+        None
+        if link is None
+        else LinkBody(
+            kind=link.kind, id=link.id, season=link.season, release=link.release
+        )
+    )
 
 
 def _item(notice: Notice) -> NoticeBody:
@@ -62,6 +73,9 @@ def _item(notice: Notice) -> NoticeBody:
         link=_link(notice.link),
         actions=[ActionBody(action=a.action, label=a.label) for a in notice.actions],
         resolved=notice.resolved,
+        season=notice.season,
+        episodes=notice.episodes,
+        poster=notice.poster,
     )
 
 

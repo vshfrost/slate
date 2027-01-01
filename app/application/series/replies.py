@@ -45,11 +45,35 @@ def unknown(have: int | None) -> str:
     )
 
 
+def _runs(numbers: Sequence[int]) -> list[tuple[int, int]]:
+    """Безперервні відрізки впорядкованих номерів: `[3, 4, 7]` → `[(3, 4), (7, 7)]`."""
+    runs: list[tuple[int, int]] = []
+    for number in numbers:
+        if runs and number == runs[-1][1] + 1:
+            runs[-1] = (runs[-1][0], number)
+        else:
+            runs.append((number, number))
+    return runs
+
+
 def episodes_headline(season: int, episodes: Iterable[int]) -> str:
-    raise NotImplementedError
+    """«Сезон 2, нова серія 7», «нові серії 5–6», «нові серії 3, 7 та 10»: стискаються лише безперервні."""
+    numbers = sorted(set(episodes))
+    parts = [f"{a}–{b}" if a != b else str(a) for a, b in _runs(numbers)]
+    listed = f"{', '.join(parts[:-1])} та {parts[-1]}" if len(parts) > 1 else parts[0]
+    noun = "нова серія" if len(numbers) == 1 else "нові серії"
+    return f"Сезон {season}, {noun} {listed}"
 
 
-def new_episodes(added: int, have: int, total: int) -> str:
+def new_episodes(season: int, episodes: Iterable[int], have: int, total: int) -> str:
+    headline = episodes_headline(season, episodes)
+    if have >= total:
+        return f"📺 {headline}, серіал повний ({have} з {total})"
+    return f"📺 {headline} (тепер {have} з {total})"
+
+
+def new_episodes_unnamed(added: int, have: int, total: int) -> str:
+    """Коли старий список файлів прочитати не вдалося й номерів нема."""
     if have >= total:
         return f"📺 +{added} нові серії, серіал повний ({have} з {total})"
     return f"📺 +{added} нові серії (тепер {have} з {total})"

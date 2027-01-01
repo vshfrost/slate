@@ -9,6 +9,7 @@ from uuid import UUID
 from application.ports.messenger import (
     Button,
     CardBlock,
+    EventDetails,
     MessageEdit,
     NoticeKind,
     Subject,
@@ -35,6 +36,7 @@ class BoardEvent:
     read_at: datetime | None = None  # коли дзвіночок відкрили; `None` — нове
     # Чим закрито питання сповіщення (з якого каналу); `None` — ще відкрите.
     resolved: str | None = None
+    details: EventDetails | None = None  # серії події; `None` — не про серії
 
 
 @dataclass(frozen=True, slots=True)
