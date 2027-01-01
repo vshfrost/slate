@@ -16,7 +16,7 @@ export function Sheet({ labelId, art, onClose, children }: { labelId: string; ar
   useEffect(() => {
     closer.current?.focus({ preventScroll: true });
     const onKey = (event: KeyboardEvent) => {
-      if (event.key === "Escape" && document.querySelectorAll('[role="dialog"]').length === 1) close.current();
+      if (event.key === "Escape" && !event.repeat && document.querySelectorAll('[role="dialog"]').length === 1) close.current();
     };
     document.addEventListener("keydown", onKey);
     return () => { document.removeEventListener("keydown", onKey); };
