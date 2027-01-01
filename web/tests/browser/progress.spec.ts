@@ -12,7 +12,7 @@ const downloading = (percent: number, patch: Partial<Download> = {}): Release =>
 
 const block = (page: Page) => page.getByRole("group", { name: "Скачування", exact: true });
 const inBlock = (page: Page, text: string) => block(page).getByText(text, { exact: true });
-const badge = (page: Page, name: string) => page.getByRole("img", { name, exact: true });
+const badge = (page: Page, text: string) => page.getByText(text, { exact: true });
 
 test.describe("стіна: живий відсоток", () => {
   const dune = (patch: Partial<WallItem>) => item(1, { id: "t1", title: "Дюна", year: 2021, poster: null, ...patch });
@@ -22,11 +22,11 @@ test.describe("стіна: живий відсоток", () => {
     await stopClock(page);
     await mockWall(page, all);
     await page.goto("/");
-    await expect(badge(page, "Скачується, 10%")).toBeVisible();
+    await expect(badge(page, "Завантажено 10%")).toBeVisible();
     all[0] = dune({ downloading: 35 });
     await nextPoll(page);
-    await expect(badge(page, "Скачується, 35%")).toBeVisible();
-    await expect(badge(page, "Скачується, 10%")).toHaveCount(0);
+    await expect(badge(page, "Завантажено 35%")).toBeVisible();
+    await expect(badge(page, "Завантажено 10%")).toHaveCount(0);
   });
 
   test("значок «доступно» з'являється, коли скачування закінчилось", async ({ page }) => {
@@ -34,11 +34,11 @@ test.describe("стіна: живий відсоток", () => {
     await stopClock(page);
     await mockWall(page, all);
     await page.goto("/");
-    await expect(badge(page, "Скачується, 99%")).toBeVisible();
+    await expect(badge(page, "Завантажено 99%")).toBeVisible();
     all[0] = dune({ available: true });
     await nextPoll(page);
     await expect(wallLinks(page)).toHaveAccessibleName(/Доступно/);
-    await expect(page.getByRole("img", { name: /Скачується/ })).toHaveCount(0);
+    await expect(page.getByText(/Завантажено \d+%/)).toHaveCount(0);
   });
 });
 

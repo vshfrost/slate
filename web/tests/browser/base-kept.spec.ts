@@ -17,7 +17,7 @@ const SIZES = [
   { width: 2560, height: 1440 },
 ];
 const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
-  ["/", "Тайтли", (page) => mockWall(page, [])],
+  ["/", "Колекція", (page) => mockWall(page, [])],
   ["/title/7", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
@@ -53,7 +53,7 @@ test.describe("адреси", () => {
     await expect(heading(page, "Лист очікування")).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL("/");
-    await expect(heading(page, "Тайтли")).toBeVisible();
+    await expect(heading(page, "Колекція")).toBeVisible();
     await page.goForward();
     await expect(page).toHaveURL("/wait");
   });

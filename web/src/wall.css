@@ -37,101 +37,98 @@
   transition: filter 350ms;
 }
 
-/* Назву видно лише при наведенні чи фокусі, але читач екрана має її завжди. */
-.wall-title {
+/* Низ постера: підпис (назва, рік і тип) над зоною стану. Назву читає кожен, наведення лише темнить тло. */
+.wall-foot {
   position: absolute;
   inset: auto 0 0;
+  z-index: 1;
+  display: flex;
   max-height: 100%;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 10px;
   overflow: hidden;
-  padding: 70px 20px 20px;
-  background: linear-gradient(transparent, #000d);
+  padding: 70px var(--edge) max(18px, var(--edge));
+  background: linear-gradient(transparent, #000b);
   color: #fff;
+  pointer-events: none;
+  transition: background-color 180ms;
+}
+.wall-title {
+  min-height: 0;
+  max-width: 100%;
+  overflow: hidden;
   font-family: var(--font-heading);
-  font-size: clamp(18px, 2vw, 40px);
+  font-size: clamp(15px, 1.6vw, 32px);
   font-weight: 500;
   letter-spacing: -0.026em;
-  opacity: 0;
-  pointer-events: none;
 }
 .wall-name {
   display: -webkit-box;
   overflow: hidden;
   overflow-wrap: anywhere;
   -webkit-box-orient: vertical;
-  -webkit-line-clamp: 4;
+  -webkit-line-clamp: 3;
 }
 .wall-title small {
   display: block;
-  margin-top: 6px;
+  margin-top: 4px;
+  color: #ffffffd9;
   font-family: var(--font-body, inherit);
-  font-size: 0.55em;
+  font-size: 0.6em;
   font-weight: 400;
   letter-spacing: 0;
 }
 
-/* Значок внизу ліворуч: скло, один за раз. */
-.wall-mark,
-.wall-meter {
-  position: absolute;
-  left: var(--edge);
-  z-index: 2;
-  pointer-events: none;
-}
-.wall-mark {
-  bottom: max(18px, var(--edge));
-  display: grid;
-  width: var(--mark);
-  height: var(--mark);
-  place-items: center;
-  border-radius: 26%;
-  background: linear-gradient(145deg, #fff3, transparent 58%, #fff1), #16151dc4;
-  box-shadow: 0 0 0 1px #08071199, inset 0 1px 2px #ffffff90, inset 0 -1px 3px #ffffff45, 0 3px 12px #0005;
+/* Напис про стан: скляна пілюля, один за раз; справжній текст, не лише колір. */
+.wall-state {
+  display: inline-flex;
+  max-width: 100%;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  gap: 0.45em;
+  padding: 0.61em 0.82em;
+  border-radius: 2em;
+  background: #1b1729bd;
+  box-shadow: inset 0 0 0 1px #ffffff38, 0 3px 12px #08041d20;
   color: #fff;
+  font: 550 clamp(12px, 1.13vw, 20px) / 1.2 Inter, sans-serif;
+  letter-spacing: -0.02em;
   -webkit-backdrop-filter: blur(16px) saturate(155%);
   backdrop-filter: blur(16px) saturate(155%);
 }
-.wall-mark svg {
-  width: 58%;
-  height: 58%;
+.wall-state svg {
+  width: 1.2em;
+  height: 1.2em;
+  flex: none;
 }
-.wall-mark-error {
-  background-color: #501c24df;
-  color: var(--color-danger);
+.wall-state-problem {
+  background: #521c2be8;
+  color: #ffd2d4;
 }
-.wall-mark-error svg:first-child {
-  width: 72%;
-  height: 72%;
-}
-.wall-mark-error .wall-fail {
-  position: absolute;
-  top: -3px;
-  right: -3px;
-  width: 48%;
-  height: 48%;
+/* Нове й нові серії — одна крапка перед написом. */
+.wall-state-new::before,
+.wall-state-new_episodes::before {
+  width: 0.65em;
+  height: 0.65em;
   border-radius: 50%;
-  background: #56192a;
-  color: #fff;
+  background: #c39aff;
+  box-shadow: 0 0 9px #aa72ff;
+  content: "";
 }
-/* Нове й нові серії — та сама крапка без числа. */
-.wall-dot {
-  --dot: 13px;
-  width: var(--dot);
-  height: var(--dot);
-  margin: 0 0 calc((var(--mark) - var(--dot)) / 2) calc((var(--mark) - var(--dot)) / 2);
-  border-radius: 50%;
-  background: #c59aff;
-  box-shadow: 0 0 0 2px #24163abb, 0 0 12px 4px #843affba, inset 0 1px 3px #fff9;
-  -webkit-backdrop-filter: none;
-  backdrop-filter: none;
-}
+
 .wall-meter {
+  position: absolute;
   right: 10px;
   bottom: 7px;
   left: 10px;
+  z-index: 2;
   height: 4px;
   border-radius: 5px;
   background: #191723aa;
   box-shadow: 0 0 2px #0008;
+  pointer-events: none;
 }
 .wall-meter-fill {
   display: block;
@@ -159,15 +156,12 @@
   }
 }
 
-/* Наведення чи фокус: назва замість значків, постер у кольорі, решта стіни темнішає. На дотику наведення нема. */
+/* Наведення чи фокус: постер у кольорі, підпис на темнішому тлі, решта стіни темнішає. На дотику наведення нема. */
 .wall-card:focus-visible {
   --tone: saturate(1);
 }
-.wall-card:focus-visible .wall-title {
-  opacity: 1;
-}
-.wall-card:focus-visible :is(.wall-mark, .wall-meter, .wall-badges) {
-  opacity: 0;
+.wall-card:focus-visible .wall-foot {
+  background: linear-gradient(transparent, #000e);
 }
 .wall:has(.wall-card:focus-visible) .wall-card:not(:focus-visible) .wall-poster {
   filter: var(--tone) brightness(0.78);
@@ -176,12 +170,8 @@
   .wall-card:hover {
     --tone: saturate(1);
   }
-  .wall-card:hover .wall-title {
-    opacity: 1;
-    transition: opacity 180ms;
-  }
-  .wall-card:hover :is(.wall-mark, .wall-meter, .wall-badges) {
-    opacity: 0;
+  .wall-card:hover .wall-foot {
+    background: linear-gradient(transparent, #000e);
   }
   .wall:has(.wall-card:hover) .wall-card:not(:hover) .wall-poster {
     filter: var(--tone) brightness(0.78);
@@ -191,4 +181,28 @@
   .wall-poster {
     transition: none;
   }
+}
+
+/* Заголовок колекції під меню, лічильник поруч. */
+.wall-head {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  padding: var(--nav-space) 20px 12px;
+}
+.wall-head h1 {
+  margin: 0;
+  font-size: clamp(26px, 2.4vw, 44px);
+  font-weight: 600;
+  letter-spacing: -0.03em;
+}
+.wall-total {
+  color: var(--color-muted);
+  font-size: 17px;
+  font-variant-numeric: tabular-nums;
+}
+.wall-more {
+  display: flex;
+  justify-content: center;
+  padding: 24px 0 40px;
 }

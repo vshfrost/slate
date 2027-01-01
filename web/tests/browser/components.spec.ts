@@ -120,10 +120,10 @@ test.describe("вкладки", () => {
 });
 
 test.describe("значок, смуга прогресу й заглушка", () => {
-  test("скачується → відсоток у назві значка, а на постері його показує смуга", async ({ page }) => {
+  test("скачується → відсоток у написі стану, а на постері його показує смуга", async ({ page }) => {
     await mockWall(page, [item(1, { downloading: 42 })]);
     await page.goto("/");
-    await expect(wallLinks(page).getByRole("img", { name: "Скачується, 42%" })).toBeVisible();
+    await expect(wallLinks(page).getByText("Завантажено 42%", { exact: true })).toBeVisible();
     await expect(wallLinks(page).locator(".wall-meter-fill")).toHaveCSS("width", /^\d/);
   });
 
