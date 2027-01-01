@@ -54,6 +54,11 @@ def split_year(text: str, current_year: int) -> tuple[str, int | None]:
     return match[1], int(match[2])
 
 
+def split_season(text: str) -> tuple[str, int | None]:
+    """«Архів S67» → («Архів», 67); без маркера сезону запит лишається цілим."""
+    raise NotImplementedError
+
+
 def other_language(title: str) -> str:
     """Мова каталогу для другої назви: кирилична назва → англійська, інша → українська."""
     return "en-US" if _CYRILLIC.search(title) else "uk-UA"
