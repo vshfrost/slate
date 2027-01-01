@@ -20,8 +20,9 @@ async function openWall(page: Page, all = items(100)) {
 
 // Відкриває з клавіатури картку постера, верх якого вже за краєм вікна: прокрутка при цьому не міняється.
 async function openCutPoster(page: Page) {
-  const poster = wallLinks(page).nth(60);
-  const id = 61;
+  // 53-й постер: від нього до низу третьої порції далі за запас підвантаження (800 px), четверта не вантажиться.
+  const poster = wallLinks(page).nth(52);
+  const id = 53;
   await mockGet(page, `/board/titles/w${String(id)}`, { json: cardOf({ id: `w${String(id)}`, title: `Тайтл ${String(id)}`, available: false }) });
   await poster.evaluate((node) => {
     window.scrollTo(0, node.getBoundingClientRect().top + window.scrollY + 100);
@@ -29,7 +30,7 @@ async function openCutPoster(page: Page) {
   });
   const place = await scrolled(page);
   await page.keyboard.press("Enter");
-  await expect(card(page).getByRole("heading", { level: 1, name: "Тайтл 61" })).toBeVisible();
+  await expect(card(page).getByRole("heading", { level: 1, name: "Тайтл 53" })).toBeVisible();
   return { poster, place };
 }
 
@@ -72,7 +73,7 @@ test("картка → «Лист очікування» → назад двіч
   const { poster, place } = await openCutPoster(page);
   await toWaitlist(page);
   await page.goBack();
-  await expect(card(page).getByRole("heading", { level: 1, name: "Тайтл 61" })).toBeVisible();
+  await expect(card(page).getByRole("heading", { level: 1, name: "Тайтл 53" })).toBeVisible();
   await page.goBack();
   await expect(wallLinks(page)).toHaveCount(72);
   await expect(poster).toBeFocused();
