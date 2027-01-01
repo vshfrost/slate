@@ -106,3 +106,13 @@ test("«Повторити» питає жанри ще раз; вдалося �
   await expect(filters.getByText("Не вдалося завантажити жанри")).toHaveCount(0);
   expect(calls).toBe(2);
 });
+
+test("жанрів немає зовсім → поля жанру немає, решта фільтрів на місці", async ({ page }) => {
+  await mockGet(page, "/board/genres", { json: { items: [] } });
+  await mockFiltered(page, () => WHOLE);
+  await page.goto("/");
+  const filters = await openPanel(page);
+  await expect(filters.getByRole("group", { name: "Тип" })).toBeVisible();
+  await expect(filters.getByRole("group", { name: "Жанр" })).toHaveCount(0);
+  await expect(filters.getByText("Не вдалося завантажити жанри")).toHaveCount(0);
+});

@@ -78,8 +78,8 @@ describe("звужений список", () => {
 });
 
 describe("скинути", () => {
-  it("прибирає швидкий фільтр, тип, рік і доступність, порядок лишає", () => {
-    const all = { quick: "unwatched", kind: "tv", period: "from2020", availability: "ready", genre: null, sort: "title" } as const;
+  it("прибирає швидкий фільтр, тип, рік, доступність і жанр, порядок лишає", () => {
+    const all = { quick: "unwatched", kind: "tv", period: "from2020", availability: "ready", genre: "Drama", sort: "title" } as const;
     expect(resetFilters(all)).toEqual({ ...NO_FILTERS, sort: "title" });
   });
 });
