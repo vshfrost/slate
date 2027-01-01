@@ -2,7 +2,7 @@ import type { Page } from "@playwright/test";
 
 import { bell, mockNotices, notice, noticesWindow } from "./support/notices";
 import { rendered, stopClock } from "./support/page";
-import { card, mockWaitlist } from "./support/return";
+import { card, holdEscape, mockWaitlist } from "./support/return";
 import { expect, mockGet, test } from "./support/test";
 import { cardOf } from "./support/title";
 import { item, mockWall, wallLinks } from "./support/wall";
@@ -36,17 +36,6 @@ async function mockBoard(page: Page): Promise<void> {
   ]);
   await mockCard(page, "t1", "Дюна");
   await mockCard(page, "t2", "Прибуття");
-}
-
-// Esc, який не відпускають: перший натиск і автоповтори. `first` — чекає на крок першого натиску.
-async function holdEscape(page: Page, first: () => Promise<unknown>): Promise<void> {
-  await page.keyboard.down("Escape");
-  await first();
-  await page.keyboard.down("Escape");
-  await page.keyboard.down("Escape");
-  await page.keyboard.up("Escape");
-  await rendered(page);
-  await rendered(page);
 }
 
 test.describe("картку відкрито з колекції", () => {

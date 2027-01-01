@@ -1,5 +1,6 @@
 import type { Locator, Page } from "@playwright/test";
 
+import { rendered } from "./page";
 import { expect, mockGet } from "./test";
 import { wallLinks } from "./wall";
 
@@ -35,4 +36,23 @@ export async function toThirdPart(page: Page): Promise<number> {
 // Прокрутка та сама, що була (±2 px).
 export async function expectScroll(page: Page, place: number): Promise<void> {
   await expect.poll(async () => Math.abs((await scrolled(page)) - place)).toBeLessThanOrEqual(2);
+}
+
+// Прокрутка елемента, що гортається сам (`scrollTop` чи `scrollLeft`).
+export const offsetOf = (part: Locator, side: "scrollTop" | "scrollLeft" = "scrollTop"): Promise<number> =>
+  part.evaluate((node, key) => node[key], side);
+
+export async function expectOffset(part: Locator, place: number, side: "scrollTop" | "scrollLeft" = "scrollTop"): Promise<void> {
+  await expect.poll(async () => Math.abs((await offsetOf(part, side)) - place)).toBeLessThanOrEqual(2);
+}
+
+// Esc, який не відпускають: перший натиск і автоповтори. `first` — чекає на крок першого натиску.
+export async function holdEscape(page: Page, first: () => Promise<unknown>): Promise<void> {
+  await page.keyboard.down("Escape");
+  await first();
+  await page.keyboard.down("Escape");
+  await page.keyboard.down("Escape");
+  await page.keyboard.up("Escape");
+  await rendered(page);
+  await rendered(page);
 }
