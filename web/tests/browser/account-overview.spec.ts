@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { mockAccount, openCabinet, STATUSES, withStatus } from "./support/account";
+import { mockAccount, openCabinet, sectionIndex, STATUSES, withStatus } from "./support/account";
 import { expect, test } from "./support/test";
 
 // Вигляд огляду кабінету за макетом docs/web-board (розділ «Кабінет»). Числа — обчислені стилі при 1440×900, допуск ±2 px.
@@ -237,7 +237,11 @@ test("шестерня, закрита й відкрита знову шесте
 for (const [label, name] of [["в огляді", "Налаштування"], ["в налаштуваннях", "Огляд"]] as const) {
   test(`шестерня ${label} — під клавішею кабінету в меню, значок 24 px, ціль від 44×44`, async ({ page }) => {
     await open(page);
-    if (name === "Огляд") await page.getByRole("button", { name: "Налаштування", exact: true }).click();
+    if (name === "Огляд") {
+      await page.getByRole("button", { name: "Налаштування", exact: true }).click();
+      // Відповідь налаштувань перемальовує шестерню: спершу чекаємо на неї.
+      await expect(sectionIndex(page)).toBeVisible();
+    }
     const gear = page.getByRole("button", { name, exact: true });
     await expect(gear).toBeVisible();
     const key = await box(page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Кабінет", exact: true }));
