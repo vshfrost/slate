@@ -44,6 +44,7 @@ class SeasonFacts:
 
     number: int
     premiere: date | None
+    episodes: int | None = None  # серій у сезоні; `None` — каталог не знає
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)
@@ -169,6 +170,11 @@ class TitleCatalog(Protocol):
         """Найновіший сезон серіалу, зокрема анонсований; спецвипуски не рахуються."""
         ...
 
-    async def season_list(self, tmdb_id: int) -> list[SeasonFacts] | None:
-        """Сезони серіалу з датами виходу, спецвипуски не рахуються; `None` — невідомо: TVmaze серіалу не знає чи не відповів."""
+    async def season_list(
+        self, tmdb_id: int, *, strict: bool = False
+    ) -> list[SeasonFacts] | None:
+        """Сезони серіалу з датами виходу, спецвипуски не рахуються; `None` — невідомо: TVmaze серіалу не знає чи не відповів.
+
+        Raises: CatalogUnavailable: лише з `strict`, коли TVmaze не відповів.
+        """
         ...

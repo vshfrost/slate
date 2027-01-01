@@ -16,7 +16,7 @@ from application.ports.wall import WallUnitOfWork
 from application.ports.works import WorksUnitOfWork
 from application.search.selection import NO_TITLE
 from domain.search.errors import CatalogDown
-from domain.search.releases import other_language, split_year
+from domain.search.releases import other_language, split_season, split_year
 from domain.search.relevance import named_seasons
 from domain.shared.errors import InvalidValue
 
@@ -46,6 +46,41 @@ class FoundTitle:
     )
     upcoming: bool = False  # сезон ще не вийшов (дати нема чи вона попереду)
     expandable: bool = False  # серіал, сезони якого ще не питали: вибір покаже їх
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SeriesTitle:
+    """Тайтл за `group=series`: серіал один раз, а не сезонами; `seasons` — кількість сезонів (`None` — фільм чи невідомо)."""
+
+    tmdb_id: int
+    kind: Literal["movie", "tv"]
+    title: str
+    year: int | None
+    poster: str | None
+    in_collection: bool
+    in_waitlist: bool
+    seasons: int | None
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SeriesSearchResult:
+    """`title` — запит без номера сезону (рік лишається), `season` — розпізнаний номер чи `None`."""
+
+    title: str
+    season: int | None
+    items: list[SeriesTitle]
+
+
+@dataclass(frozen=True, slots=True, kw_only=True)
+class SeasonRow:
+    season: int
+    episodes: int | None  # `None` — каталог серій не знає
+    upcoming: bool
+    in_collection: bool
+    in_waitlist: bool
+
+
+SeasonsStatus = Literal["ok", "none", "catalog_down"]
 
 
 def rank_titles(
@@ -107,6 +142,73 @@ class SearchCatalog:
                     _Entry(match, expandable=by_season and match.kind == "tv")
                 )
         return await self._found(entries)
+
+    async def series(self, query: str) -> SeriesSearchResult:
+        """Тайтли за назвою без номера сезону в кінці запиту: серіал один раз, із кількістю сезонів.
+
+        Raises: InvalidValue: порожній запит, до каталогу не питали.
+            CatalogDown: каталог не відповів.
+        """
+        text = " ".join(query.split())[:MAX_QUERY]
+        if not text:
+            raise InvalidValue("query", NO_QUERY)
+        name, season = split_season(text)
+        title, year = split_year(name, self.clock.now().year)
+        try:
+            found = await self.catalog.candidates(title, year, other_language(title))
+            shown = rank_titles(title, year, found)[:LIMIT]
+            counts = [
+                len(await self.catalog.season_list(match.tmdb_id) or []) or None
+                if match.kind == "tv"
+                else None
+                for match in shown
+            ]
+        except CatalogUnavailable as error:
+            raise CatalogDown(CATALOG_DOWN) from error
+        marked = await self._found([_Entry(match) for match in shown])
+        items = [
+            SeriesTitle(
+                tmdb_id=one.tmdb_id,
+                kind=one.kind,
+                title=one.title,
+                year=one.year,
+                poster=one.poster,
+                in_collection=one.in_collection,
+                in_waitlist=one.in_waitlist,
+                seasons=count,
+            )
+            for one, count in zip(marked, counts, strict=True)
+        ]
+        return SeriesSearchResult(title=name, season=season, items=items)
+
+    async def season_grid(self, tmdb_id: int) -> tuple[SeasonsStatus, list[SeasonRow]]:
+        """Сезони серіалу за зростанням номера, з кількістю серій і позначками.
+
+        `none` — каталог відповів, але серіалу чи сезонів у ньому нема; `catalog_down` — Jellyfin чи TVmaze не відповіли.
+        """
+        try:
+            match = await self.catalog.by_id(tmdb_id, "tv")
+            found = (
+                None
+                if match is None
+                else await self.catalog.season_list(tmdb_id, strict=True)
+            )
+        except CatalogUnavailable:
+            return "catalog_down", []
+        if match is None or not found:
+            return "none", []
+        facts = sorted(found, key=lambda season: season.number)
+        marked = await self._found([_Entry(match, season) for season in facts])
+        return "ok", [
+            SeasonRow(
+                season=one.season or 0,
+                episodes=season.episodes,
+                upcoming=one.upcoming,
+                in_collection=one.in_collection,
+                in_waitlist=one.in_waitlist,
+            )
+            for one, season in zip(marked, facts, strict=True)
+        ]
 
     async def seasons_of(self, tmdb_id: int) -> list[FoundTitle]:
         """Сезони серіалу окремими тайтлами; сезонів TVmaze не дав — сам серіал одним тайтлом.
