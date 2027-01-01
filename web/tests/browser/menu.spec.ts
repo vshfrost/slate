@@ -13,7 +13,7 @@ const MENU = ["Колекція", "Пошук", "Автопошук", "Спов�
 
 // Адреса, розділ меню, що її позначає, і заголовок розділу.
 const ADDRESSES: [string, (typeof MENU)[number], string, (page: Page) => Promise<unknown>][] = [
-  ["/", "Колекція", "Тайтли", (page) => mockWall(page, [])],
+  ["/", "Колекція", "Колекція", (page) => mockWall(page, [])],
   ["/title/7", "Колекція", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/add", "Пошук", "Додати роздачу", () => Promise.resolve()],
   ["/search/abc", "Пошук", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
@@ -66,7 +66,7 @@ test.describe("«Колекція»", () => {
       await expect(heading(page, title)).toBeVisible();
       await menu(page).getByRole("link", { name: "Колекція", exact: true }).click();
       await expect(page).toHaveURL("/");
-      await expect(heading(page, "Тайтли")).toBeVisible();
+      await expect(heading(page, "Колекція")).toBeVisible();
       await expect(wallLinks(page)).toHaveCount(3);
     });
   }
