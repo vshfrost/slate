@@ -61,6 +61,7 @@ test.describe("«Назад»", () => {
     await back.click();
     await expect(page).toHaveURL("/");
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
+    await expect(page).toHaveURL("/account");
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL("/");
   });
