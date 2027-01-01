@@ -14,6 +14,8 @@ from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from application.search import replies
 from application.search.owned import Owned
 from domain.identity.access import Action
+from domain.releases.file_facts import FileFacts
+from domain.series.episode_count import from_name
 
 type Status = Literal["searching", "checking", "ready", "failed", "expired"]
 
@@ -163,8 +165,38 @@ def _name(action: Action) -> Literal["stream", "download"]:
     return "stream" if action is Action.STREAM else "download"
 
 
-def _row(
-    row: SearchRow, n: int, mark: Action | None, *, best: bool, owned: Owned
+def facts_of(file: FileFacts | None) -> FactsView | None:
+    """Те, що прочитано з файлу; `None` — файл не читали."""
+    if file is None:
+        return None
+    video = file.video
+    return FactsView(
+        video=None
+        if video is None
+        else VideoView(video.codec, video.width, video.height, video.hdr),
+        audio=tuple(AudioView(a.language, a.title, a.channels) for a in file.audio),
+        subtitles=tuple(SubtitleView(s.language, s.format) for s in file.subtitles),
+    )
+
+
+def episodes_of(row: SearchRow, *, movie: bool) -> EpisodesView | None:
+    """Серії за файлами роздачі, а коли файли не читали — за назвою; фільм серій не має."""
+    if movie:
+        return None
+    counted = row.episodes or from_name(row.title)
+    if counted is None:
+        return None
+    return EpisodesView(counted.have, counted.total, counted.source)
+
+
+def _row(  # noqa: PLR0913 — номер, мітка групи, найкраще, власник і тип твору окремо
+    row: SearchRow,
+    n: int,
+    mark: Action | None,
+    *,
+    best: bool,
+    owned: Owned,
+    movie: bool,
 ) -> RowView:
     """`mark` — ▶️ чи ⬇️ групи за мовою; `None` — «найкраще для скачування» поза групами: дія «Скачати»."""
     label = owned.label(row.info_hash) if row.info_hash else ""
@@ -185,6 +217,8 @@ def _row(
         title=row.title if row.doubt else None,
         checked=replies.is_checked(row),
         ua=row.ua,
+        facts=facts_of(row.file),
+        episodes=episodes_of(row, movie=movie),
     )
 
 
@@ -201,6 +235,7 @@ def view_of(
     shown = replace(record, rows=rows)
     layout = replies.build_layout(shown)
     best = replies.best_download_index(shown)
+    movie = record.chosen and record.match is not None and record.match.kind == "movie"
 
     def one(entry: replies.Entry) -> RowView:
         return _row(
@@ -209,6 +244,7 @@ def view_of(
             _MARKS[entry.mark],
             best=entry.index == best,
             owned=owned,
+            movie=movie,
         )
 
     return SearchView(
@@ -246,7 +282,7 @@ def view_of(
         best_download=(
             None
             if best is None
-            else _row(rows[best], best + 1, None, best=True, owned=owned)
+            else _row(rows[best], best + 1, None, best=True, owned=owned, movie=movie)
         ),
     )
 
