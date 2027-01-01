@@ -130,7 +130,8 @@ test("є незбережені зміни: Esc показує запитанн�
   await question(page).getByRole("button", { name: "Залишитися" }).click();
   await expect(time(page)).toHaveValue("10:30");
   await expect(page).toHaveURL("/account");
-  // Удруге Esc питає так само.
+  // Удруге Esc питає так само. Спершу вікно має зникнути: інакше цей Esc закрив би ще старе.
+  await expect(question(page)).toHaveCount(0);
   await time(page).blur();
   await page.keyboard.press("Escape");
   await expect(question(page)).toBeVisible();
