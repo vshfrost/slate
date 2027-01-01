@@ -644,3 +644,23 @@ def season_episodes_unknown(world: World, number: int) -> None:
 @then(parsers.parse("сезон {number:d} позначено «Ще не вийшов»: {answer}"))
 def season_upcoming(world: World, number: int, answer: str) -> None:
     assert _season(world, number)["upcoming"] is (answer == "так")
+
+
+@then(parsers.parse("сезони в колекції: {numbers}"))
+def seasons_in_collection(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "in_collection")) == _listed(numbers)
+
+
+@then(parsers.parse("сезони в листі очікування: {numbers}"))
+def seasons_in_waitlist(world: World, numbers: str) -> None:
+    assert sorted(_seasons(world, "in_waitlist")) == _listed(numbers)
+
+
+@then("у відповіді лише поле items")
+def only_items(world: World) -> None:
+    assert list(_body(world)) == ["items"]
+
+
+@then(parsers.parse("сезон {number:d} без поля episodes"))
+def season_without_episodes_field(world: World, number: int) -> None:
+    assert "episodes" not in _season(world, number)
