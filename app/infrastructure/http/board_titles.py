@@ -20,7 +20,16 @@ from application.board.title import (
     Release,
     TitleCard,
 )
-from application.board.wall import BuildWall, WallFilter, WallItem
+from application.board.wall import (
+    BuildWall,
+    WallAvailability,
+    WallFilter,
+    WallItem,
+    WallKind,
+    WallPeriod,
+    WallQuick,
+    WallSort,
+)
 from application.ports.notes import TitleNote
 from application.series.follow import FollowSeries
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
@@ -63,6 +72,7 @@ class WallItemBody(BaseModel):
     )
     new_episodes: bool = False  # є нові непереглянуті серії
     problem: ProblemBody | None = None  # скачування зупинилось: причина
+    kind: WallKind | None = None  # `null` — тайтл без твору
 
 
 class WallBody(BaseModel):
@@ -374,6 +384,7 @@ def _body(item: WallItem) -> WallItemBody:
         problem=None
         if item.problem is None
         else ProblemBody(kind=item.problem.value, reason=item.problem.reason),
+        kind=item.kind,
     )
 
 
@@ -395,13 +406,28 @@ def install_board_titles(
     router = APIRouter(tags=["board"])
 
     @router.get("/board/titles", response_model=WallBody)
-    async def titles(
+    async def titles(  # noqa: PLR0913, PLR0917 — параметри запиту за контрактом API
         limit: Annotated[int, Query(ge=1, le=MAX_LIMIT)] = DEFAULT_LIMIT,
         offset: Annotated[int, Query(ge=0)] = 0,
         q: Annotated[str, Query(max_length=MAX_QUERY)] = "",
         filter: WallFilter = "all",
+        kind: WallKind | None = None,
+        period: WallPeriod | None = None,
+        availability: WallAvailability | None = None,
+        quick: WallQuick | None = None,
+        sort: WallSort | None = None,
     ) -> WallBody:
-        page = await wall.execute(offset=offset, limit=limit, query=q, view=filter)
+        page = await wall.execute(
+            offset=offset,
+            limit=limit,
+            query=q,
+            view=filter,
+            kind=kind,
+            period=period,
+            availability=availability,
+            quick=quick,
+            sort=sort,
+        )
         return WallBody(
             items=[_body(item) for item in page.items],
             total=page.total,
