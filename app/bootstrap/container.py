@@ -26,6 +26,7 @@ from application.board.title import BuildTitle
 from application.board.wall import BuildWall
 from application.chat.broadcast import Broadcast, ChannelDelivery
 from application.chat.find_question import FindQuestion
+from application.chat.keyboard_return import KeyboardReturn, ReturningQuestioner
 from application.chat.use_cases import HandleChatClick, HandleChatMessage
 from application.dots.sync import SyncPosterDots
 from application.download.add import DownloadRelease
@@ -159,6 +160,7 @@ class Container:
     search_check: SearchCheck
     deliver_search: DeliverSearch
     search_progress: SearchProgress
+    keyboard_return: KeyboardReturn
     stream_release: StreamRelease
     measure_speed: MeasureSpeed
     download_release: DownloadRelease
@@ -341,7 +343,7 @@ def build_container(settings: Settings) -> Container:
         messenger=messenger,
         clock=clock,
         titles=played_notes,
-        questioner=_questioner(channel_messenger),
+        questioner=_returning_questioner(channel_messenger, queue, clock),
     )
     log_list = LogList(
         uow=unit_of_work, messenger=messenger, zone=ZoneInfo(settings.timezone)
@@ -488,7 +490,9 @@ def build_container(settings: Settings) -> Container:
             series_list=series_list,
             watched_notes=watched_notes,
             log_view=log_list,
-            find_question=build_find_question(channel_messenger, unit_of_work, clock),
+            find_question=build_find_question(
+                channel_messenger, unit_of_work, queue, clock
+            ),
             uow=unit_of_work,
             messenger=messenger,
             access_log=access_log,
@@ -558,6 +562,7 @@ def build_container(settings: Settings) -> Container:
             messenger=messenger,
             space=search_space,
         ),
+        keyboard_return=KeyboardReturn(uow=unit_of_work, messenger=channel_messenger),
         search_progress=SearchProgress(
             uow=unit_of_work,
             messenger=messenger,
@@ -917,10 +922,15 @@ def build_title_pick(
 
 
 def build_find_question(
-    messenger: Messenger | None, unit_of_work: UnitOfWorkFactory, clock: Clock
+    messenger: Messenger | None,
+    unit_of_work: UnitOfWorkFactory,
+    queue: JobQueue,
+    clock: Clock,
 ) -> FindQuestion:
     return FindQuestion(
-        uow=unit_of_work, questioner=_questioner(messenger), clock=clock
+        uow=unit_of_work,
+        questioner=_returning_questioner(messenger, queue, clock),
+        clock=clock,
     )
 
 
@@ -934,3 +944,12 @@ class _NoChat:
 def _questioner(messenger: Messenger | None) -> Questioner:
     """Питати вміє лише свій бот Telegram."""
     return messenger if isinstance(messenger, TelegramMessenger) else _NoChat()
+
+
+def _returning_questioner(
+    messenger: Messenger | None, queue: JobQueue, clock: Clock
+) -> Questioner:
+    """Запитання, після якого кнопки під полем вводу повернуться й без відповіді."""
+    return ReturningQuestioner(
+        questioner=_questioner(messenger), queue=queue, clock=clock
+    )

@@ -32,6 +32,9 @@ class SqlAlchemyQuestionRepository(QuestionRepository):
             )
         )
 
+    async def waiting(self, question_id: str) -> bool:
+        return await self._session.get(QuestionRow, question_id) is not None
+
     async def claim(self, question_id: str, user_id: UserId) -> bool:
         # Один DELETE: дві відповіді не знімуть запитання двічі.
         claimed = await self._session.scalar(

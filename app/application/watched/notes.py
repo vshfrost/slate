@@ -58,4 +58,4 @@ class WatchedNotes:
                 await self.titles.write(tx, found, note)
             await tx.commit()
         text = replies.GONE if found is None else replies.noted(replies.name(found))
-        await self.messenger.send(replies.message(text))
+        await self.messenger.send(replies.answer(text))
