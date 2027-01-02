@@ -28,6 +28,7 @@ class FoundRelease:
     category: int | None = None
     info_hash: str = ""  # з індексатора; порожньо — невідомий
     torrent_url: str = ""  # .torrent топіка без apikey; порожньо — лише magnet
+    page_url: str = ""  # `infoUrl` індексатора, як прийшов; порожньо — адреси нема
 
 
 def merge_releases(

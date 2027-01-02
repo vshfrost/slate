@@ -3,7 +3,7 @@
 Роздачі, що не потрапили в жодну групу, у відповіді немає; лише «найкраще для скачування» може бути поза групами.
 Рядок про місце в групі — той самий, що в чаті; залишок місця береться з запису пошуку (`space_left`).
 
-Лінка роздачі, трекера й hash у відповідь не йдуть.
+Лінка на завантаження й hash у відповідь не йдуть; назва трекера й безпечна адреса сторінки роздачі — йдуть.
 """
 
 from dataclasses import dataclass, replace
@@ -95,6 +95,8 @@ class RowView:
     language_state: Literal["confirmed", "likely", "unknown"] | None = (
         None  # `None` — файл ще не перевірено
     )
+    tracker: str = ""  # назва трекера
+    page_url: str | None = None  # сторінка роздачі на трекері; `None` — адреси нема
 
 
 @dataclass(frozen=True, slots=True)
@@ -241,6 +243,8 @@ def _row(  # noqa: PLR0913 — номер, мітка групи, найкращ
         episodes=episodes_of(row, movie=movie),
         languages=tuple(short_language(code) or code for code in row.langs.split()),
         language_state=_state_of(row),
+        tracker=row.indexer,
+        page_url=row.page_url or None,
     )
 
 

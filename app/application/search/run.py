@@ -55,6 +55,7 @@ from domain.releases.quality_sort import RankedRow, is_wanted, sort_by_quality
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import season_of, title_episodes
 from domain.search.check_order import check_order
+from domain.search.page_url import safe_page_url
 from domain.search.releases import (
     FoundRelease,
     merge_releases,
@@ -808,6 +809,7 @@ class RunSearch:
             advice=advice.advice,
             info_hash=info_hash,
             torrent_url=found.torrent_url,
+            page_url=safe_page_url(found.page_url),
             owned=owned.label(info_hash),
             leechers=found.leechers,
             doubt=ranked.doubt,
