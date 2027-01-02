@@ -1,3 +1,4 @@
+import { isClock } from "./schedule";
 import type { FieldError, SaveBody } from "./settingsApi";
 import type { SettingsData } from "./types";
 
@@ -50,8 +51,6 @@ export const CHANGED = "Налаштування щойно змінив хто�
 
 // Ціле число більше нуля: без знака, дробу й нулів попереду.
 const WHOLE = /^[1-9]\d*$/;
-// Час доби 00:00–23:59.
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function draftOf({ settings, trackers }: SettingsData): Draft {
   return {
@@ -76,7 +75,7 @@ export const isDirty = (draft: Draft, data: SettingsData): boolean => JSON.strin
 function timeErrors(times: string[], key: "wait" | "series"): Errors {
   const errors: Errors = {};
   times.forEach((time, index) => {
-    if (!CLOCK.test(time)) errors[`${key}.${String(index)}`] = NOT_TIME;
+    if (!isClock(time)) errors[`${key}.${String(index)}`] = NOT_TIME;
     else if (times.indexOf(time) !== index) errors[`${key}.${String(index)}`] = SAME_TIMES;
   });
   return errors;
