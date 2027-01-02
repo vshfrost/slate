@@ -4,7 +4,7 @@ from collections.abc import Sequence
 from itertools import groupby
 from typing import Protocol
 
-from domain.search.title_languages import listed_languages
+from domain.search.title_languages import listed_languages, worth_checking
 
 _RES = {"2160p": 3, "1080p": 2, "720p": 1}
 _HDR = {"Dolby Vision": 3, "HDR10+": 2, "HDR10": 1}  # решта (SDR) = 0
@@ -55,16 +55,27 @@ def check_order(rows: Sequence[Checkable], languages: Sequence[str] = ()) -> lis
     """
     alive = [i for i, row in enumerate(rows) if not 0 <= row.seeders < MIN_SEEDERS]
     chosen = alive or [i for i, row in enumerate(rows) if row.seeders > 0]
-    ranked = sorted(chosen, key=lambda i: _rank(rows[i]), reverse=True)
+    foreign = {i for i in chosen if _foreign(rows[i], languages)}
+    ranked = sorted(chosen, key=lambda i: _rank(rows[i], i in foreign), reverse=True)
     order: list[int] = []
-    for _, tier in groupby(ranked, key=lambda i: _tier(rows[i])):
+    for _, tier in groupby(ranked, key=lambda i: _tier(rows[i], i in foreign)):
         order += _alternated(list(tier), rows, languages)
     return order
 
 
-def _tier(row: Checkable) -> tuple[bool, int, bool]:
+def _foreign(row: Checkable, languages: Sequence[str]) -> bool:
+    """В назві названо лише мови не зі списку: файл читаємо, але після решти."""
+    return bool(languages) and not worth_checking(row.title, languages)
+
+
+def _tier(row: Checkable, foreign: bool) -> tuple[bool, bool, int, bool]:
     plausible = row.res == "2160p" and stream_estimate(row.advice) is True
-    return (row.source != "cam", _RES.get(row.res, 0), plausible)
+    return (row.source != "cam", _ahead(row, foreign), _RES.get(row.res, 0), plausible)
+
+
+def _ahead(row: Checkable, foreign: bool) -> bool:
+    """4K, де названо потрібну мову чи жодної, читається раніше за будь-яку іншу роздачу."""
+    return row.res == "2160p" and not foreign
 
 
 def _alternated(
@@ -83,10 +94,14 @@ def _alternated(
     return taken + [i for i in tier if not named[i]]
 
 
-def _rank(row: Checkable) -> tuple[bool, int, bool, int, int, bool, int]:
+def _rank(
+    row: Checkable, foreign: bool
+) -> tuple[bool, bool, int, bool, bool, int, int, bool, int]:
     return (
         row.source != "cam",
+        _ahead(row, foreign),
         _RES.get(row.res, 0),
+        not foreign,
         row.res == "2160p" and stream_estimate(row.advice) is True,
         _HDR.get(row.hdr, 0),
         _SOURCE.get(row.source, 0),

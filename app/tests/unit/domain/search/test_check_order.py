@@ -196,3 +196,35 @@ def test_estimate_tiers_stay_before_language_alternation() -> None:
         Row(res="2160p", title="Dune 2021 2160p Eng", advice=STREAMS),
     ]
     assert check_order(rows, UK_EN) == [1, 2, 0]
+
+
+def test_4k_naming_only_other_languages_goes_after_4k_without_a_named_one() -> None:
+    rows = [
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Eng", seeders=100),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL", seeders=50),
+    ]
+    assert check_order(rows, ("uk",)) == [1, 0]
+
+
+def test_4k_naming_only_other_languages_is_still_read_before_1080p() -> None:
+    rows = [
+        Row(res="1080p", title="Dune 2021 1080p WEB-DL Ukr"),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Eng"),
+    ]
+    assert check_order(rows, ("uk",)) == [1, 0]
+
+
+def test_4k_naming_a_wanted_language_goes_before_4k_naming_only_others() -> None:
+    rows = [
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Eng", seeders=100),
+        Row(res="2160p", title="Dune 2021 2160p WEB-DL Ukr", seeders=10),
+    ]
+    assert check_order(rows, ("uk",)) == [1, 0]
+
+
+def test_1080p_naming_only_other_languages_is_not_dropped_and_goes_last() -> None:
+    rows = [
+        Row(res="1080p", title="Dune 2021 1080p WEB-DL Eng", seeders=100),
+        Row(res="1080p", title="Dune 2021 1080p WEB-DL Ukr", seeders=10),
+    ]
+    assert check_order(rows, ("uk",)) == [1, 0]

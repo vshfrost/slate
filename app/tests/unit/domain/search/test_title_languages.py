@@ -5,6 +5,7 @@ import pytest
 from domain.search.title_languages import (
     listed_languages,
     named_languages,
+    track_title_languages,
     worth_checking,
 )
 
@@ -101,3 +102,16 @@ def test_track_count_inside_subtitles_does_not_name_a_voice_language() -> None:
 def test_languages_without_a_track_count_and_ukraine_stay_as_before() -> None:
     assert named_languages("Dune 2021 2160p Ukr/Eng").languages == ("uk", "en")
     assert named_languages("Dune 2021 2160p Ukraine").languages == ("uk",)
+
+
+def test_track_title_names_the_language_without_a_year_or_quality() -> None:
+    assert track_title_languages("Ukrainian 5.1") == ("uk",)
+    assert track_title_languages("Russian / English") == ("ru", "en")
+
+
+def test_dubbing_in_a_track_title_means_ukrainian() -> None:
+    assert track_title_languages("Дубляж") == ("uk",)
+
+
+def test_track_title_without_a_language_names_nothing() -> None:
+    assert track_title_languages("Commentary 2.0") == ()

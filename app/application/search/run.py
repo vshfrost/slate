@@ -63,7 +63,6 @@ from domain.search.releases import (
 )
 from domain.search.relevance import Fit, judge
 from domain.search.reuse import reuse_key
-from domain.search.title_languages import worth_checking
 from domain.series.series_check import analyze_series
 from domain.settings.values import DEFAULT_LANGUAGES, DEFAULT_MIN_QUALITY
 from domain.viewing.advisor import AdviceRequest, advise
@@ -366,7 +365,10 @@ class RunSearch:
                 return
             rows = tuple(
                 replace(
-                    row, check=replies.short_verdict(Verdict.UNKNOWN), unwanted=True
+                    row,
+                    check=replies.short_verdict(Verdict.UNKNOWN),
+                    unwanted=True,
+                    hidden="few_seeders",
                 )
                 if index in skipped and not row.check
                 else row
@@ -565,9 +567,8 @@ class RunSearch:
         named = [
             (r, fit) for r, fit in zip(releases, fits, strict=True) if fit != "other"
         ]
-        # Назва, що прямо називає лише чужі мови, файл не вартує перевірки.
-        listed = [(r, fit) for r, fit in named if worth_checking(r.title, languages)]
-        foreign = len(named) - len(listed)
+        # Назва лише підказує мови: їх визначає файл, тож читаються й роздачі, де названо лише інші.
+        listed = named
         parsed = [
             _Ranked(
                 parse_release(r.title, r.indexer),
@@ -612,7 +613,6 @@ class RunSearch:
             dropped=len(releases) - len(named),
             original=original or "",
             languages=languages,
-            foreign=foreign,
             below=len(parsed) - len(suited),
             min_quality=min_quality,
             screeners=screeners,

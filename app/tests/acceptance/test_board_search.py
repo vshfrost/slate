@@ -1,6 +1,7 @@
 """Кроки для features/board_search*.feature: пошук з борди через HTTP, воркер — задачі з черги."""
 
 import json
+import re
 import socket
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
@@ -47,6 +48,9 @@ scenarios(
     "features/board_search_episodes.feature",
     "features/board_search_facts.feature",
     "features/board_search_facts_guards.feature",
+    "features/board_search_language_hidden.feature",
+    "features/board_search_language_queue.feature",
+    "features/board_search_language_state.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",
@@ -1366,3 +1370,68 @@ def version_has_episodes(
 @given(parsers.parse("за TMDB у сезоні {count:d} серій"))
 def season_total(catalog: FakeCatalog, count: int) -> None:
     catalog.episodes = count
+
+
+# --- Мови версії за файлом (features/board_search_language_*.feature) ---
+
+
+@given(parsers.parse('у файлі роздачі "{link}" доріжки без назв: {tracks}'))
+def release_tracks_without_titles(probe: FakeProbe, link: str, tracks: str) -> None:
+    """Кожна доріжка — `"код"` чи `без мови`; назв у доріжок нема."""
+    hashed = info_hash_of(link)
+    probe.audio_languages[hashed] = tuple(
+        None if item.strip() == "без мови" else item.strip().strip('"')
+        for item in tracks.split(",")
+    )
+    probe.audio_titles[hashed] = None
+
+
+@given(parsers.parse('файл роздачі "{link}" не читається'))
+def release_unreadable(probe: FakeProbe, link: str) -> None:
+    probe.unreadable.add(info_hash_of(link))
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має стан мови "{state}"'))
+def version_language_state(world: World, quality: str, source: str, state: str) -> None:
+    assert _version(world, quality, source)["language_state"] == state
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має мови: {codes}'))
+def version_languages(world: World, quality: str, source: str, codes: str) -> None:
+    expected = [item.strip().strip('"') for item in codes.split(",")]
+    assert _version(world, quality, source)["languages"] == expected
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має доріжки зі станами: {states}'))
+def version_track_states(world: World, quality: str, source: str, states: str) -> None:
+    expected = [item.strip().strip('"') for item in states.split(",")]
+    audio = _version(world, quality, source)["facts"]["audio"]
+    assert [track["state"] for track in audio] == expected
+
+
+@then(
+    parsers.parse(
+        "сховано: без потрібної мови {no_language:d}, мало сідерів {few_seeders:d}"
+    )
+)
+def hidden_counts(world: World, no_language: int, few_seeders: int) -> None:
+    assert world.get(_last(world)).get("hidden") == {
+        "no_language": no_language,
+        "few_seeders": few_seeders,
+    }
+
+
+@then(parsers.parse('файл роздачі "{link}" не читали'))
+def release_not_read(world: World, link: str) -> None:
+    assert info_hash_of(link) not in world.streamer.added
+
+
+@then(parsers.re(r"файли читали по черзі: (?P<links>.+)$"))
+def files_read_in_order(world: World, links: str) -> None:
+    expected = [info_hash_of(link) for link in re.findall(r'"([^"]+)"', links)]
+    assert world.streamer.added == expected
+
+
+@then(parsers.parse('версія "{quality}" "{source}" не має встановлених мов'))
+def version_without_languages(world: World, quality: str, source: str) -> None:
+    assert _version(world, quality, source)["languages"] == []

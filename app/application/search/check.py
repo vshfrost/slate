@@ -28,9 +28,8 @@ from domain.releases import ownership
 from domain.releases.chain_profile import effective_hdr
 from domain.releases.file_check import FileAnalysis, Verdict, analyze
 from domain.releases.release_parse import DvProfile, parse_release
-from domain.search.title_languages import named_languages
+from domain.search.language_state import judge
 from domain.series.episode_count import EpisodeCount, season_files
-from domain.settings.values import short_language
 from domain.viewing.advisor import AdviceRequest, advise
 
 SEARCH_CHECK_JOB = "search_check"
@@ -46,7 +45,6 @@ CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
 WAIT_CHECK_ORDER = datetime(2000, 1, 2, tzinfo=UTC)
 EARLY_REFUSAL = 20.0  # с: нема ні пірів, ні списку файлів — далі не чекаємо
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
-_UKRAINIAN = ("ukr", "uk")
 
 
 def check_order_of(record: SearchRecord) -> datetime:
@@ -254,22 +252,8 @@ class CheckFile:
     def _from_file(
         self, row: SearchRow, check: FileCheck, profile: ViewProfile
     ) -> SearchRow:
-        """Мова — з доріжок файлу; порада — з його тривалості, розміру й заміру.
-
-        Без тривалості у файлі порада лишається з пошуку.
-        """
+        """Порада — з тривалості файлу, розміру й заміру; без тривалості вона лишається з пошуку."""
         analysis = check.analysis
-        row = replace(
-            row,
-            ua=any(t.language in _UKRAINIAN for t in analysis.audio),
-            langs=" ".join(
-                dict.fromkeys(
-                    language
-                    for t in analysis.audio
-                    if (language := canonical(t.language)) is not None
-                )
-            ),
-        )
         if not analysis.duration:
             return row
         advice = advise(
@@ -309,22 +293,31 @@ def _without_check(row: SearchRow) -> SearchRow:
 def _by_language(
     row: SearchRow, check: FileCheck, languages: Sequence[str]
 ) -> SearchRow:
-    """Роздача без мови зі списку у видачі не потрібна.
+    """Мови версії — за її файлом: позначка доріжки, назва доріжки, назва роздачі для непідписаних доріжок.
 
-    Файл не прочитано — мови невідомі. Мову доріжок у файлі не вказано — беремо зі списку з назви.
+    Файл не прочитано — мови невідомі, а версія лишається у видачі. Усі доріжки підписані, а потрібної мови
+    нема — версія не потрібна й рахується як схована.
     """
     if check.analysis.verdict is Verdict.UNKNOWN:
-        return replace(row, unwanted=True)
-    tracks = row.langs.split()
-    if tracks:
+        return replace(row, language_state="unknown", unwanted=False)
+    audio = () if check.analysis.facts is None else check.analysis.facts.audio
+    found = judge(audio, row.title, languages)
+    established = " ".join(canonical(code) or code for code in found.languages)
+    if found.state is None:
         return replace(
-            row, unwanted=all(short_language(code) not in languages for code in tracks)
+            row,
+            langs=established,
+            ua=False,
+            unwanted=True,
+            hidden="no_language",
+            language_state="",
         )
-    named = [code for code in named_languages(row.title).languages if code in languages]
-    if not named:
-        return replace(row, unwanted=True)
     return replace(
-        row, langs=" ".join(canonical(code) or code for code in named), unwanted=False
+        row,
+        langs=established,
+        ua="uk" in found.languages,
+        unwanted=False,
+        language_state=found.state,
     )
 
 
@@ -390,7 +383,13 @@ def _with_second_try(record: SearchRecord) -> SearchRecord:
     return replace(
         record,
         rows=tuple(
-            replace(row, check="", unwanted=False, retry_for=" ".join(chosen[i]))
+            replace(
+                row,
+                check="",
+                unwanted=False,
+                language_state="",
+                retry_for=" ".join(chosen[i]),
+            )
             if i in chosen
             else row
             for i, row in enumerate(record.rows)
