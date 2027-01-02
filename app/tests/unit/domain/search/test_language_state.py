@@ -95,3 +95,15 @@ def test_one_unlabeled_track_keeps_the_version_unknown() -> None:
 def test_languages_of_the_settings_go_first_in_their_order() -> None:
     result = judge([track("eng"), track("rus"), track("ukr")], BARE, WANTED)
     assert result.languages == ("uk", "ru", "en")
+
+
+def test_unlabeled_track_and_a_release_title_naming_more_languages_is_likely() -> None:
+    result = judge([track("eng"), track()], "Dune 2021 2160p Rus Ukr", ("uk",))
+    assert result.state == "likely"
+
+
+def test_unlabeled_track_and_a_release_title_naming_only_another_language_is_unknown() -> (
+    None
+):
+    result = judge([track("eng"), track()], "Dune 2021 2160p Rus", ("uk",))
+    assert result.state == "unknown"
