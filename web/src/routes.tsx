@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { Link, Navigate, Outlet, matchPath, useLocation, type RouteObject } from "react-router";
 
-import { SECTIONS, STATUS } from "./account/draft";
+import { ACCOUNTS, SECTIONS, STATUS } from "./account/draft";
 import { SettingsPage } from "./account/SettingsPage";
 import { Menu } from "./Menu";
 import { useNotices } from "./notices/useNotices";
@@ -92,7 +92,7 @@ export const routes: RouteObject[] = [
       { path: "/wait", element: <WaitlistPage /> },
       { path: "/account", element: <Navigate to="/settings/status" replace /> },
       // Один елемент на всі розділи: чернетка не губиться, коли людина переходить між ними.
-      { path: "/settings", element: <SettingsPage />, children: [...SECTIONS, STATUS].map((path) => ({ path, element: null })) },
+      { path: "/settings", element: <SettingsPage />, children: [...SECTIONS, STATUS, ACCOUNTS].map((path) => ({ path, element: null })) },
       { path: "*", element: <NotFound /> },
     ],
   },

@@ -22,12 +22,13 @@ const pageName = (pathname: string): string => {
   return "Колекція";
 };
 
-// Куди веде шестерня звідки її відкрили; у колекції й пошуку — до мов.
+// Куди веде шестерня звідки її відкрили; колекція — до акаунтів, пошук — до мов.
 function settingsFor(pathname: string, notices: boolean): string {
   if (notices) return "/settings/services";
   if (pathname.startsWith("/title/") || pathname.startsWith("/search/")) return "/settings/quality";
   if (pathname === "/add") return "/settings/limits";
   if (pathname === "/wait") return "/settings/schedule";
+  if (pathname === "/") return "/settings/accounts";
   return "/settings/languages";
 }
 
