@@ -19,7 +19,7 @@ const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
   ["/title/7", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", "Автопошук", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
-  ["/account", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
+  ["/settings/status", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
   ["/add", "Додати роздачу", () => Promise.resolve()],
 ];
 
@@ -33,7 +33,9 @@ for (const [path, title, mock] of ADDRESSES) {
     await expect(heading(page, title)).toBeVisible();
     await expect(page).toHaveURL(path);
     for (const [role, name] of MENU) {
-      await expect(menu(page).getByRole(role, { name, exact: true })).toBeVisible();
+      // У налаштуваннях шестерня — кнопка «крок назад», а не посилання.
+      const at = path.startsWith("/settings/") && name === "Налаштування" ? "button" : role;
+      await expect(menu(page).getByRole(at, { name, exact: true })).toBeVisible();
     }
   });
 }
@@ -54,13 +56,13 @@ test("Tab проходить пункти по порядку: колекція,
   }
 });
 
-test("Enter на шестерні «Налаштування» відкриває /account", async ({ page }) => {
+test("Enter на шестерні «Налаштування» відкриває налаштування", async ({ page }) => {
   await mockWall(page, []);
   await mockGet(page, "/board/account", NOT_FOUND);
   await page.goto("/");
   await menu(page).getByRole("link", { name: "Налаштування" }).press("Enter");
   await expect(heading(page, "Кабінет")).toBeVisible();
-  await expect(page).toHaveURL("/account");
+  await expect(page).toHaveURL("/settings/languages");
 });
 
 test("«Пошук» відкриває вікно з назвою, «Закрити» ховає його", async ({ page }) => {

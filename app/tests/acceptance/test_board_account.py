@@ -4,7 +4,7 @@ import socket
 import urllib.error
 import urllib.request
 from collections.abc import Iterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import datetime
 from typing import Any
 from zoneinfo import ZoneInfo
@@ -138,10 +138,23 @@ def free_unknown(downloads: FakeDownloads) -> None:
     )
 )
 def torrents(downloads: FakeDownloads, first: int, second: int, other: int) -> None:
-    downloads.put(info_hash_of("a"), category="slate", size=first * GB)
-    downloads.put(info_hash_of("b"), category="slate", size=second * GB)
+    downloads.put(info_hash_of("a"), category="slate", size=first * GB, progress=1.0)
+    downloads.put(info_hash_of("b"), category="slate", size=second * GB, progress=1.0)
     if other:
-        downloads.put(info_hash_of("c"), category="films", size=other * GB)
+        downloads.put(
+            info_hash_of("c"), category="films", size=other * GB, progress=1.0
+        )
+
+
+@given(
+    parsers.parse(
+        "у qBittorrent скачування slate на {size:d} ГБ, з яких ще докачується {left:d} ГБ"
+    )
+)
+def active_torrent(downloads: FakeDownloads, size: int, left: int) -> None:
+    key = info_hash_of("a")
+    downloads.put(key, category="slate", size=size * GB, finished=False)
+    downloads.items[key] = replace(downloads.items[key], amount_left=left * GB)
 
 
 @given("qBittorrent не відповідає")

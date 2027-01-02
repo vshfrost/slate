@@ -5,6 +5,7 @@ from dataclasses import dataclass, field
 from datetime import datetime
 from zoneinfo import ZoneInfo
 
+from application.download.space import SpaceLeft
 from application.ports.account import (
     Reach,
     ServiceProbe,
@@ -18,7 +19,6 @@ from application.qbittorrent_board.board import COMMAND as QBITTORRENT_COMMAND
 from application.settings.desk import AppSettings, CurrentSettings
 from application.settings.profile import CurrentProfile
 from domain.jobs.cron import next_daily
-from domain.releases.ownership import DOWNLOAD_CATEGORY
 
 TELEGRAM_COMMAND = "slate setup telegram"
 
@@ -65,9 +65,7 @@ class Disk:
     used_bytes: int  # скільки зайняли скачування slate
     limit_bytes: int  # межа скачувань slate
     free_bytes: int | None  # вільно на диску; `None` — невідомо
-    available_bytes: (
-        int  # скільки ще можна скачати: менше з залишку межі й вільного на диску
-    )
+    available_bytes: int  # скільки ще можна скачати: `Space.left`, як при видачі
 
 
 @dataclass(frozen=True, slots=True)
@@ -155,13 +153,11 @@ class AccountDesk:
         )
 
     async def _disk(self, problems: list[Problem]) -> Disk | None:
+        space = SpaceLeft(
+            viewing=self.viewing, downloads=self.downloads, profile=self.profile
+        )
         try:
-            torrents = [
-                t
-                for t in await self.downloads.torrents()
-                if t.category == DOWNLOAD_CATEGORY
-            ]
-            free = await self.downloads.free_space()
+            measured = await space.measure()
         except TorrentsUnavailable:
             problems.append(
                 Problem(
@@ -169,21 +165,12 @@ class AccountDesk:
                 )
             )
             return None
-        async with self.viewing() as tx:
-            # Як у скачуванні: magnet без метаданих qBittorrent рахує за 0, тож беремо розмір з історії.
-            stored = await tx.viewing.downloaded_sizes(
-                [t.info_hash for t in torrents if t.size <= 0]
-            )
-        used = sum(t.size for t in torrents) + sum(stored.values())
-        limit = (await self.profile.current()).limit_bytes
-        available = max(limit - used, 0)
-        if free is not None:
-            available = min(available, free)
+        # Те саме правило, за яким slate дозволяє скачування: `Space.left`.
         return Disk(
-            used_bytes=used,
-            limit_bytes=limit,
-            free_bytes=free,
-            available_bytes=available,
+            used_bytes=measured.used,
+            limit_bytes=measured.limit,
+            free_bytes=measured.free,
+            available_bytes=measured.left,
         )
 
     async def _telegram(self, problems: list[Problem]) -> Telegram:

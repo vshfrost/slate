@@ -103,11 +103,11 @@ test.describe("відлік до перевірки", () => {
     await expect(countdown(page)).toContainText("00:29:55");
   });
 
-  test("клік по відліку відкриває розклад кабінету", async ({ page }) => {
+  test("клік по відліку відкриває розклад перевірок", async ({ page }) => {
     await openWaitlist(page, [entry()]);
     await page.getByRole("button", { name: "Розклад перевірок", exact: true }).click();
-    await expect(page).toHaveURL("/account");
-    await expect(page.getByRole("heading", { level: 2, name: "Розклад", exact: true })).toBeVisible();
+    await expect(page).toHaveURL("/settings/schedule");
+    await expect(page.getByRole("heading", { level: 2, name: "Розклад перевірок", exact: true })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Лист очікування · час 1" })).toHaveValue("09:00");
   });
 
