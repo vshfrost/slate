@@ -17,7 +17,7 @@ import {
 import { recordFetches, stopClock } from "./support/page";
 import { expect, mockGet, test } from "./support/test";
 
-// Доступи Prowlarr і qBittorrent з кабінету: кнопка відкриває справжню вкладку, борда подає сигнал, поки вона відкрита.
+// Доступ Prowlarr з кабінету (qBittorrent у кабінеті лише показує стан: SL-271): кнопка відкриває справжню вкладку, борда подає сигнал, поки вона відкрита.
 // Годинник стоїть: паузи проходять лише через `page.clock.runFor`.
 
 const SECOND = 1000;
@@ -25,7 +25,6 @@ const BLOCKED = "Браузер не дав відкрити нову вклад
 
 type Service = {
   name: string;
-  about: string;
   path: string;
   url: string;
   // Чого не може бути в адресі вкладки.
@@ -38,7 +37,6 @@ type Service = {
 
 const PROWLARR: Service = {
   name: "Prowlarr",
-  about: "Додавати, змінювати, перевіряти й видаляти трекери та налаштування пошуку.",
   path: "/board/prowlarr/access",
   url: "http://prowlarr.test:8092/",
   secrets: /key|pass|token/i,
@@ -50,25 +48,7 @@ const PROWLARR: Service = {
   },
 };
 
-const QBITTORRENT: Service = {
-  name: "qBittorrent",
-  about: "Дивитися чергу скачувань, ставити на паузу й продовжувати, обмежувати швидкість.",
-  path: "/board/qbittorrent/access",
-  url: "http://qbittorrent.test:8093/",
-  secrets: /key|pass|token|sid/i,
-  down: {
-    code: "qbittorrent_unavailable",
-    message: "qBittorrent не відповідає. На сервері перевірте службу: systemctl status qbittorrent-nox.",
-  },
-  unknown: {
-    why: "slate не знає пароля qBittorrent",
-    command: "slate setup qbittorrent",
-    account: { qbittorrent: { available: false, command: "slate setup qbittorrent" } },
-  },
-};
-
-const card = (page: Page, service: Service) =>
-  page.getByRole("main").getByRole("button", { name: `${service.name} · відкрити в новій вкладці` });
+const card = (page: Page, service: Service) => page.getByRole("main").getByRole("button", { name: `Відкрити ${service.name}`, exact: true });
 
 type Options = { post?: Answer | Promise<Answer>; put?: Answer; countFocus?: boolean; blocked?: boolean };
 
@@ -103,15 +83,13 @@ async function press(page: Page, service: Service): Promise<Page> {
   return tab;
 }
 
-for (const service of [PROWLARR, QBITTORRENT]) {
+for (const service of [PROWLARR]) {
   const { name } = service;
-  const other = service === PROWLARR ? QBITTORRENT : PROWLARR;
 
-  test(`картка ${name} — кнопка з описом, не посилання з адресою`, async ({ page, context }) => {
+  test(`картка ${name} — кнопка «Відкрити», не посилання з адресою`, async ({ page, context }) => {
     await open(page, context, service);
     const button = card(page, service);
-    await expect(button.getByText(name, { exact: true })).toBeVisible();
-    await expect(button.getByText(service.about)).toBeVisible();
+    await expect(button).toHaveText(/^Відкрити/);
     await expect(button).not.toHaveAttribute("href");
     await expect(page.getByRole("main").getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
   });
@@ -138,7 +116,7 @@ for (const service of [PROWLARR, QBITTORRENT]) {
     release();
     await expect(tab).toHaveURL(service.url);
     expect(await sent("POST")).toBe(1);
-    expect(await sent("POST", other.path)).toBe(0);
+    expect(await sent("POST", "/board/qbittorrent/access")).toBe(0);
   });
 
   test(`адреса вкладки ${name} не містить ключа, пароля чи сесії`, async ({ page, context }) => {
@@ -254,20 +232,3 @@ for (const service of [PROWLARR, QBITTORRENT]) {
     expect(await openedTabs(page)).toBe(0);
   });
 }
-
-test("qBittorrent і Prowlarr відкриті разом: закриття однієї вкладки не чіпає доступ до другої", async ({ page, context }) => {
-  await mockServicePage(context, PROWLARR.url);
-  await mockAccess(page, PROWLARR.path, PROWLARR.url);
-  const { sent } = await open(page, context, QBITTORRENT);
-  const qbittorrent = await press(page, QBITTORRENT);
-  await press(page, PROWLARR);
-  await closeTab(page, qbittorrent);
-  await page.clock.runFor(10 * SECOND);
-  expect(await sent("DELETE")).toBe(1);
-  expect(await sent("DELETE", PROWLARR.path)).toBe(0);
-  const signals = await sent("PUT");
-  const others = await sent("PUT", PROWLARR.path);
-  await page.clock.runFor(60 * SECOND);
-  expect(await sent("PUT")).toBe(signals);
-  expect(await sent("PUT", PROWLARR.path)).toBeGreaterThan(others);
-});
