@@ -84,7 +84,7 @@ def test_a_lone_file_that_was_not_read_gives_no_recommendation_and_a_reason() ->
 def test_reason_is_one_plain_ukrainian_sentence_without_jargon() -> None:
     streams = speeds(checked(res="1080p"), have=27.0, need=18.0)
     slow = speeds(checked(res="2160p", advice=TOO_SLOW), have=5.0, need=40.0)
-    unmeasured = replace(checked(res="720p", advice=TOO_SLOW), speed_mbps=None)
+    unmeasured = replace(checked(res="1080p", advice=TOO_SLOW), speed_mbps=None)
     reasons = []
     for found in (record(streams), record(slow), record(unmeasured)):
         pick = advised(found).recommendation
