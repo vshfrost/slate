@@ -20,7 +20,8 @@ export function Languages({ draft, errors, change }: SectionProps) {
   const text = (query ?? "").trim().toLocaleLowerCase();
   const found = LANGUAGES.filter(([code, name]) => `${name} ${code}`.toLocaleLowerCase().includes(text));
   const addable = found.filter(([code]) => !draft.languages.includes(code));
-  const listed = found.length > addable.length;
+  // Пояснення про дубль — лише коли запит щось знайшов, а додати нічого не можна.
+  const listed = found.length > 0 && addable.length === 0;
   const add = (code: string) => {
     change({ languages: [...draft.languages, code] });
     setQuery(null);
