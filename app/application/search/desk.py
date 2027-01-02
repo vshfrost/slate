@@ -2,6 +2,7 @@
 
 from collections.abc import Callable
 from dataclasses import dataclass, replace
+from datetime import datetime
 from typing import Literal, Protocol
 from uuid import UUID
 
@@ -14,6 +15,12 @@ from application.ports.searches import SearchRecord, SearchUnitOfWork
 from application.ports.viewing import ViewingUnitOfWork
 from application.search import board_view
 from application.search.board_view import SearchView
+from application.search.check import (
+    LONG_CHECK_ORDER,
+    MEASURE_FRESH,
+    SEARCH_CHECK_JOB,
+    CheckFile,
+)
 from application.search.clicks import SearchClicks
 from application.search.owned import Owned, OwnedLookup
 from application.search.selection import Selection, TitleLookup
@@ -24,7 +31,11 @@ from application.waitlist.add import AddToWaitlist, Proposal
 from domain.identity.access import Action
 from domain.identity.channel import Channel
 from domain.identity.ids import UserId
-from domain.search.errors import NeedsConfirmation, NeedsReplaceConfirmation
+from domain.search.errors import (
+    NeedsConfirmation,
+    NeedsReplaceConfirmation,
+    SpeedDropped,
+)
 from domain.shared.errors import Conflict, InvalidValue, NotFound
 
 NO_QUERY = "Напиши, що шукати"
@@ -32,6 +43,7 @@ NO_SEARCH = "Пошук не знайдено"
 NO_ROW = "Такої роздачі нема"
 QUESTION = "Роздача не перевірена чи не радить цю дію: підтверди, що додати"
 STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще раз"
+SPEED_DROPPED = "Швидкості вже бракує для перегляду без завантаження: краще завантажити"
 
 
 class DeskUnitOfWork(SearchUnitOfWork, ViewingUnitOfWork, Protocol):
@@ -70,6 +82,8 @@ class SearchDesk:
     waiting: AddToWaitlist
     titles: TitleLookup
     space: SpaceLeft | None = None
+    # Новий замір швидкості перед стрімом, коли попередній застарів; без нього замір не міняється.
+    measure: CheckFile | None = None
 
     async def start(
         self, text: str, user_id: UserId, selection: Selection | None = None
@@ -151,6 +165,8 @@ class SearchDesk:
             action, record.rows[number - 1]
         ):
             raise NeedsConfirmation(QUESTION)
+        if action is Action.STREAM:
+            record = await self._with_fresh_speed(record, number)
         row = record.rows[number - 1]
         if (
             action is Action.STREAM
@@ -160,6 +176,67 @@ class SearchDesk:
             raise NeedsReplaceConfirmation(stream_replies.replace_text(titles))
         label = await self.clicks.add(action, record, number, user_id, Channel.BOARD)
         return Added(label)
+
+    async def check_longer(self, search_id: UUID, number: int) -> None:
+        """«Перевірити довше»: одна задача на роздачу; повторний запит під час перевірки нічого не ставить."""
+        record = await self._fresh(search_id)
+        if not 1 <= number <= len(record.rows):
+            raise NotFound(NO_ROW)
+        index = number - 1
+        async with self.uow() as tx:
+            # Під замком: два одночасні запити не поставлять дві задачі.
+            before = await tx.searches.get(search_id, for_update=True)
+            if before is None:
+                raise NotFound(NO_SEARCH)
+            if before.rows[index].long_check == "running":
+                return
+            rows = list(before.rows)
+            rows[index] = replace(rows[index], long_check="running")
+            await tx.searches.save(replace(before, rows=tuple(rows)))
+            await tx.commit()
+        await self.queue.enqueue(
+            SEARCH_CHECK_JOB,
+            {"search_id": search_id.hex, "index": index, "long": True},
+            unique_key=f"{SEARCH_CHECK_JOB}:{search_id.hex}:{index}:long:{self.ids.new().hex}",
+            run_at=LONG_CHECK_ORDER,
+        )
+
+    async def _with_fresh_speed(
+        self, record: SearchRecord, number: int
+    ) -> SearchRecord:
+        """Замір старший за годину переміряється перед стрімом. Швидкості вже бракує — `SpeedDropped`.
+
+        Не вдалося виміряти — лишається старий замір: бракує лише те, що новий замір показав.
+        """
+        row = record.rows[number - 1]
+        if (
+            self.measure is None
+            or row.speed_source != "measured"
+            or not row.measured_at
+            or self.clock.now() - datetime.fromisoformat(row.measured_at)
+            < MEASURE_FRESH
+        ):
+            return record
+        fresh = await self.measure.remeasure(row)
+        if fresh is None:
+            return record
+        async with self.uow() as tx:
+            before = await tx.searches.get(record.id, for_update=True)
+            if before is None:
+                raise NotFound(NO_SEARCH)
+            rows = list(before.rows)
+            rows[number - 1] = replace(
+                fresh, long_check=before.rows[number - 1].long_check
+            )
+            record = replace(before, rows=tuple(rows))
+            await tx.searches.save(record)
+            await tx.commit()
+        if (
+            board_view.advised(row) is Action.STREAM
+            and board_view.advised(fresh) is not Action.STREAM
+        ):
+            raise SpeedDropped(SPEED_DROPPED)
+        return record
 
     async def proposal(self, search_id: UUID) -> Proposal:
         return await self.waiting.propose(await self._fresh(search_id))

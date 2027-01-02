@@ -61,6 +61,11 @@ class SearchRow:
     episodes: EpisodeCount | None = (
         None  # серії сезону за файлами роздачі; None — файли не читали
     )
+    speed_source: str = ""  # звідки `speed_mbps`: measured, estimated (за сідерами); порожньо — невідома
+    measured_at: str = ""  # коли виміряно (ISO 8601); порожньо — не виміряно
+    long_check: str = (
+        ""  # «Перевірити довше»: running, done, failed; порожньо — не просили
+    )
 
     @classmethod
     def restore(cls, data: Mapping[str, Any]) -> SearchRow:

@@ -41,6 +41,9 @@ class AdviceRequest:
     release: ParsedRelease | None = None
     dv_convert: bool = False
     measured_mbps: float | None = None
+    bitrate_mbps: float | None = (
+        None  # потрібна швидкість уже відома: тривалість не потрібна
+    )
 
 
 @dataclass(frozen=True, slots=True)
@@ -117,7 +120,7 @@ def advise(request: AdviceRequest, cfg: AdvisorConfig) -> Advice:
     стрім лишається HDR10).
     """
     size = request.size_bytes
-    bitrate = (
+    bitrate = request.bitrate_mbps or (
         bitrate_mbps(request.file_bytes, request.runtime_min)
         if request.file_bytes
         else bitrate_mbps(size, request.runtime_min, request.episodes)

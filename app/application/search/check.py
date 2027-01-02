@@ -1,6 +1,7 @@
 """Перевірка файлу роздачі: тимчасовий торент у TorrServer → ffprobe найбільшого файлу → вердикт."""
 
 from collections.abc import Callable, Mapping, Sequence
+from contextlib import suppress
 from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime, timedelta
 from typing import cast
@@ -44,11 +45,15 @@ WAIT_DELIVER_JOB = "wait_deliver"  # те саме для перевірки л�
 CHECK_TITLE = ownership.CHECK_TITLE
 CHECK_LIMIT = timedelta(seconds=60)  # на одну роздачу: від списку до висновку
 RETRY_LIMIT = timedelta(seconds=120)  # те саме для другої спроби
+LONG_LIMIT = timedelta(minutes=5)  # «Перевірити довше»: одна роздача
+MEASURE_FRESH = timedelta(hours=1)  # стільки замір швидкості свіжий
 # `run_at` перевірок: давній час плюс місце роздачі. Черга бере їх від найякіснішої, а
 # перевірки одночасних пошуків чергуються, тож новий пошук не чекає всі перевірки старого.
 CHECK_ORDER = datetime(2000, 1, 1, tzinfo=UTC)
 # Перевірки листа очікування йдуть після перевірок людини: її пошук не чекає на лист.
 WAIT_CHECK_ORDER = datetime(2000, 1, 2, tzinfo=UTC)
+# Довша перевірка тримає одне з місць воркера до пʼяти хвилин, тож іде після звичайних.
+LONG_CHECK_ORDER = datetime(2000, 1, 3, tzinfo=UTC)
 EARLY_REFUSAL = 20.0  # с: нема ні пірів, ні списку файлів — далі не чекаємо
 SPEED_SECONDS = 8.0  # стільки міряємо швидкість перед ffprobe
 
@@ -74,6 +79,7 @@ class FileCheck:
     measured_mbps: float | None = None  # None — не виміряно
     files: tuple[TorrentFile, ...] = ()  # список файлів роздачі; порожньо — не отримано
     episodes: EpisodeCount | None = None  # серії сезону; None — файли не дали відповіді
+    runtime_min: int | None = None  # тривалість за каталогом, коли файл її не дав
 
 
 class _Failed(Exception):
@@ -99,15 +105,8 @@ class CheckFile:
         self, row: SearchRow, limit: timedelta = CHECK_LIMIT
     ) -> FileCheck:
         """Торент, якого в TorrServer не було, прибирається — і після збою."""
-        deadline = self.clock.now() + limit
+        left = self._left_within(limit)
         seconds_total = int(limit.total_seconds())
-
-        def left() -> float:
-            seconds = (deadline - self.clock.now()).total_seconds()
-            if seconds <= 0:
-                raise _Failed(f"вичерпано {seconds_total} с")
-            return seconds
-
         added = False  # тимчасовий торент, який прибираємо після перевірки
         left_behind = False
         info_hash = row.info_hash
@@ -152,13 +151,82 @@ class CheckFile:
             files=tuple(listed),
         )
 
+    def _left_within(self, limit: timedelta) -> Callable[[], float]:
+        """Скільки секунд лишилось від цієї миті на `limit`; вичерпано — `_Failed`."""
+        deadline = self.clock.now() + limit
+        seconds_total = int(limit.total_seconds())
+
+        def left() -> float:
+            seconds = (deadline - self.clock.now()).total_seconds()
+            if seconds <= 0:
+                raise _Failed(f"вичерпано {seconds_total} с")
+            return seconds
+
+        return left
+
+    async def remeasure(self, row: SearchRow) -> SearchRow | None:
+        """Рядок із новим заміром швидкості; `None` — виміряти не вдалося. Тимчасовий торент прибирається."""
+        left = self._left_within(CHECK_LIMIT)
+        added = False
+        info_hash = row.info_hash
+        try:
+            source = await self.streamer.load(row.link, left())
+            info_hash = source.info_hash
+            added = await self.temporary.take(self.streamer, source, left)
+            # Чужий торент не міряємо: скачаний чи на паузі, він нічого не качає.
+            _, measured = await self._analyze(
+                info_hash,
+                left,
+                [],
+                measure=added,
+                limit=int(CHECK_LIMIT.total_seconds()),
+            )
+        except TorrentsUnavailable, _Failed:
+            return None
+        finally:
+            if added:
+                with suppress(TorrentsUnavailable):
+                    await self.temporary.release(self.streamer, info_hash)
+        if measured is None:
+            return None
+        return await self._measured(row, measured)
+
+    async def _measured(self, row: SearchRow, mbps: float) -> SearchRow:
+        """Порада за новим заміром: потрібна швидкість та сама, що була в рядку."""
+        profile = await self.profile.current()
+        advice = advise(
+            AdviceRequest(
+                title=row.title,
+                size_bytes=row.size,
+                seeders=row.seeders,
+                leechers=row.leechers,
+                runtime_min=None,
+                episodes=1,
+                space_bytes=profile.limit_bytes,
+                measured_mbps=mbps,
+                bitrate_mbps=row.bitrate_mbps,
+            ),
+            profile.advisor,
+        )
+        row = replace(
+            row,
+            speed_mbps=advice.speed_mbps,
+            speed_source="measured",
+            measured_at=self.clock.now().isoformat(),
+        )
+        if row.bitrate_mbps is None:
+            return row
+        return replace(row, advice=advice.advice)
+
     async def counted(
         self, record: SearchRecord, row: SearchRow, check: FileCheck
     ) -> FileCheck:
         """Серії сезону за файлами роздачі: вибраний сезон збірки, кількість — з назви чи каталогу.
 
         Фільм чи файли без номерів серій — `None`: видача тоді візьме кількість з назви.
+        Тривалість, якої файл не дав, береться з каталогу.
         """
+        check = await self._with_runtime(record, check)
         match = record.match
         if not check.files or (record.chosen and match and match.kind == "movie"):
             return check
@@ -169,6 +237,21 @@ class CheckFile:
         if total is None and not row.doubt:
             total = await self._catalog_total(record, found.season)
         return replace(check, episodes=EpisodeCount(found.have, total, "files"))
+
+    async def _with_runtime(self, record: SearchRecord, check: FileCheck) -> FileCheck:
+        """Тривалість за каталогом — лише коли її нема у файлі, а швидкість виміряно."""
+        match = record.match
+        if (
+            check.analysis.duration
+            or check.measured_mbps is None
+            or self.catalog is None
+            or match is None
+        ):
+            return check
+        try:
+            return replace(check, runtime_min=await self.catalog.runtime_min(match))
+        except CatalogUnavailable:
+            return check
 
     async def _catalog_total(self, record: SearchRecord, season: int) -> int | None:
         """Скільки серій має сезон за каталогом; `None` — невідомо."""
@@ -277,8 +360,11 @@ class CheckFile:
             row = replace(row, episodes=check.episodes)
         if check.analysis.verdict is not Verdict.UNKNOWN:
             row = replace(
-                self._from_file(row, check, profile), file=check.analysis.facts
+                self._with_speed(row, check, profile, judged=True),
+                file=check.analysis.facts,
             )
+        else:
+            row = self._with_speed(row, check, profile, judged=False)
         row = _by_language(row, check, profile.languages)
         found = check.analysis.dv_profile
         named = parse_release(row.title, row.indexer)
@@ -293,12 +379,20 @@ class CheckFile:
             row, hdr=now, dv_note=replies.dv_note(named, found, was=was, now=now)
         )
 
-    def _from_file(
-        self, row: SearchRow, check: FileCheck, profile: ViewProfile
+    def _with_speed(
+        self, row: SearchRow, check: FileCheck, profile: ViewProfile, *, judged: bool
     ) -> SearchRow:
-        """Порада — з тривалості файлу, розміру й заміру; без тривалості вона лишається з пошуку."""
+        """Швидкість, потреба й порада: тривалість — з файлу, а без неї з каталогу.
+
+        Виміряна швидкість лишається й тоді, коли файл не прочитано (`judged=False`): порада тоді не міняється.
+        Без замір у цій перевірці лишається попередній замір рядка; без тривалості порада лишається з пошуку.
+        """
         analysis = check.analysis
-        if not analysis.duration:
+        minutes = analysis.duration / 60 if analysis.duration else check.runtime_min
+        measured, measured_at = check.measured_mbps, self.clock.now().isoformat()
+        if measured is None and row.speed_source == "measured":
+            measured, measured_at = row.speed_mbps, row.measured_at
+        if not minutes and measured is None:
             return row
         advice = advise(
             AdviceRequest(
@@ -306,20 +400,30 @@ class CheckFile:
                 size_bytes=row.size,
                 seeders=row.seeders,
                 leechers=row.leechers,
-                runtime_min=analysis.duration / 60,
+                runtime_min=minutes or None,
                 episodes=1,
                 space_bytes=profile.limit_bytes,
                 file_bytes=check.file_bytes,
-                measured_mbps=check.measured_mbps,
+                measured_mbps=measured,
             ),
             profile.advisor,
         )
-        return replace(
+        row = replace(
             row,
-            advice=advice.advice,
             speed_mbps=advice.speed_mbps,
-            bitrate_mbps=advice.bitrate_mbps,
+            speed_source=_speed_source(advice.speed_mbps, measured),
+            measured_at=measured_at if measured is not None else "",
         )
+        if not minutes:
+            return row
+        row = replace(row, bitrate_mbps=advice.bitrate_mbps)
+        return replace(row, advice=advice.advice) if judged else row
+
+
+def _speed_source(speed: float | None, measured: float | None) -> str:
+    if speed is None:
+        return ""
+    return "estimated" if measured is None else "measured"
 
 
 def _season(record: SearchRecord) -> int | None:
@@ -455,10 +559,14 @@ class SearchCheck(_CheckJob):
         """Перевірка, що змінила видачу, ставить надсилання чи доповнення результату; остання — завершальне.
 
         Задача другої спроби (`retry`) читає лише обрану для неї роздачу з довшим лімітом.
+        Довша перевірка (`long`) — лише роздачу, про яку попросила людина; вона нічого не надсилає.
         Повтор задачі готового висновку не переперевіряє.
         """
         search_id = UUID(str(payload["search_id"]))
         index = int(str(payload["index"]))
+        if payload.get("long"):
+            await self._long(search_id, index)
+            return
         retry = bool(payload.get("retry"))
         record = await self._fresh(search_id)
         if record is None:
@@ -492,6 +600,33 @@ class SearchCheck(_CheckJob):
                 unique_key=f"{SEARCH_DELIVER_JOB}:{search_id.hex}:{index}"
                 + (":retry" if retry else ""),
             )
+
+    async def _long(self, search_id: UUID, index: int) -> None:
+        """Одна роздача до `LONG_LIMIT`. Прочиталась — рядок оновлено; ні — лише позначка «не вдалося»."""
+        record = await self._fresh(search_id)
+        if record is None or index >= len(record.rows):
+            return
+        row = record.rows[index]
+        if row.long_check != "running":
+            return  # уже зроблено: повтор задачі нічого не міняє
+        check = await self._checked(row, LONG_LIMIT)
+        check = await self._counted(record, row, check)
+        async with self.uow() as tx:
+            # Перечитуємо під замком: поруч пишуть інші перевірки.
+            before = await tx.searches.get(search_id, for_update=True)
+            if before is None or before.rows[index].long_check != "running":
+                return
+            current = before.rows[index]
+            if check.analysis.verdict is Verdict.UNKNOWN:
+                updated = replace(current, long_check="failed")
+            else:
+                updated = replace(
+                    await self.check_file.apply(current, check), long_check="done"
+                )
+            rows = list(before.rows)
+            rows[index] = updated
+            await tx.searches.save(replace(before, rows=tuple(rows)))
+            await tx.commit()
 
     async def _counted(
         self, record: SearchRecord, row: SearchRow, check: FileCheck

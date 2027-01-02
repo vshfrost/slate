@@ -546,6 +546,7 @@ def build_container(settings: Settings) -> Container:
             waiting=add_to_waitlist,
             titles=TitleLookup(catalog=catalog),
             space=search_space,
+            measure=check_file,
         ),
         search_check=SearchCheck(
             uow=unit_of_work,
