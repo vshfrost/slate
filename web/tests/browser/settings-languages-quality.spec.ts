@@ -54,6 +54,21 @@ test.describe("мови: додавання", () => {
     expect(await languageNames(page)).toEqual(["uk", "ru"]);
   });
 
+  test("порожній пошук → пояснення про дубль нема", async ({ page }) => {
+    await open(page, "Мови пошуку");
+    await openSearch(page);
+    await expect(page.getByRole("button", { name: /^Додати / }).first()).toBeVisible();
+    await expect(page.getByText("Ця мова вже є в списку.", { exact: true })).toHaveCount(0);
+  });
+
+  test("широкий запит, що дає і нові мови, і наявну → пояснення нема", async ({ page }) => {
+    await open(page, "Мови пошуку");
+    await openSearch(page);
+    await search(page).fill("ська");
+    await expect(page.getByRole("button", { name: "Додати Польська", exact: true })).toBeVisible();
+    await expect(page.getByText("Ця мова вже є в списку.", { exact: true })).toHaveCount(0);
+  });
+
   test("нічого не знайдено → «Немає інших збігів.»", async ({ page }) => {
     await open(page, "Мови пошуку");
     await openSearch(page);
