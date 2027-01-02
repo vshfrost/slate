@@ -72,9 +72,9 @@ test("усі дії з клавіатури: перевпорядкувати м
   await page.keyboard.press("Enter");
   await sectionLink(page, "Якість відтворення").focus();
   await page.keyboard.press("Enter");
-  await page.getByRole("switch", { name: "Шукати екранки" }).focus();
+  await page.getByRole("switch", { name: "Показувати екранки" }).focus();
   await page.keyboard.press("Space");
-  await expect(page.getByRole("switch", { name: "Шукати екранки" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Показувати екранки" })).toBeChecked();
   await sectionLink(page, "Розклад перевірок").focus();
   await page.keyboard.press("Enter");
   const time = page.getByRole("textbox", { name: "Лист очікування · час 1" });

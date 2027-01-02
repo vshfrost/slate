@@ -82,6 +82,29 @@ test.describe("екран пошуку", () => {
   });
 });
 
+test.describe("Esc у мить появи екрана", () => {
+  test("екран закрито, адреса «/», фокус на посиланні «Пошук» у меню", async ({ page }) => {
+    await openBoard(page);
+    const lens = menu(page).getByRole("link", { name: "Пошук", exact: true });
+    await lens.focus();
+    // Escape шле сама сторінка, щойно екран стає частиною DOM: клавіша з тесту так рано не встигає.
+    await page.evaluate(() => {
+      const watcher = new MutationObserver(() => {
+        if (document.querySelector('section[aria-label="Пошук"]') === null) return;
+        watcher.disconnect();
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        document.body.dataset["escaped"] = "true";
+      });
+      watcher.observe(document.body, { childList: true, subtree: true });
+    });
+    await page.keyboard.press("Enter");
+    await expect(page.locator("body")).toHaveAttribute("data-escaped", "true");
+    await expect(panel(page)).toHaveCount(0);
+    await expect(page).toHaveURL("/");
+    await expect(lens).toBeFocused();
+  });
+});
+
 test.describe("стани екрана", () => {
   test("запиту нема — під полем «Знайди фільм або серіал», 18,7 px", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
