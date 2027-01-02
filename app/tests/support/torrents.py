@@ -256,7 +256,7 @@ class FakeProbe:
         # hash роздачі → назва її аудіодоріжок; інші роздачі — `audio_title`
         self.audio_titles: dict[str, str | None] = {}
         # hash роздачі → мови її аудіодоріжок (по доріжці на мову); інші роздачі — `audio_language`
-        self.audio_languages: dict[str, tuple[str, ...]] = {}
+        self.audio_languages: dict[str, tuple[str | None, ...]] = {}
         self.av1: set[str] = set()  # hash роздач, чий файл перекодовуватиме
         self.slow: set[str] = set()  # hash роздач, чий файл гальмуватиме (moov у кінці)
         self.bare = False  # доріжки без роздільності, кадрів, каналів і бітрейту

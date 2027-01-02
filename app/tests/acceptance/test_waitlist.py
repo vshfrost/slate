@@ -928,7 +928,7 @@ def wait_file_language_of(world: World, link: str, language: str) -> None:
 
 @given(parsers.parse('у файлі роздачі "{link}" доріжка без мови й без назви'))
 def wait_file_track_without_language(world: World, link: str) -> None:
-    world.probe.audio_languages[info_hash_of(link)] = (None,)  # type: ignore[assignment]
+    world.probe.audio_languages[info_hash_of(link)] = (None,)
     world.probe.audio_titles[info_hash_of(link)] = None
 
 
