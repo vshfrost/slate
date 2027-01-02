@@ -206,12 +206,12 @@ test.describe("хибне значення", () => {
     await expect(saveButton(page)).toBeEnabled();
   });
 
-  test("усі трекери вимкнено → пояснення, збереження вимкнено", async ({ page }) => {
+  test("останній увімкнений трекер не вимикається → помилки нема, збереження доступне", async ({ page }) => {
     await open(page, {}, "Трекери");
     await page.getByRole("switch", { name: "Toloka", exact: true }).click();
-    await page.getByRole("switch", { name: "Кінохвиля", exact: true }).click();
-    await expect(page.getByRole("alert")).toHaveText("Залиште ввімкненим хоча б один трекер.");
-    await expect(saveButton(page)).toBeDisabled();
+    await expect(page.getByRole("switch", { name: "Кінохвиля", exact: true })).toBeDisabled();
+    await expect(page.getByRole("alert")).toHaveCount(0);
+    await expect(saveButton(page)).toBeEnabled();
   });
 
   test("сервер відмовив (422) → його текст біля поля, відкрито розділ з помилкою, лишаємося, правки цілі", async ({ page }) => {

@@ -151,8 +151,8 @@ test.describe("перевірити всі", () => {
     const { asked } = await mockChecks(page, { 7: ok("failed"), 9: ok("timeout") });
     await open(page);
     await checkAll(page).click();
-    await expect(row(page, "Кінохвиля")).toContainText("Працює");
-    expect(asked).toEqual([7, 9, 11]);
+    await expect.poll(() => asked).toEqual([7, 9, 11]);
+    await expect(progress(page)).toContainText("Перевірено 3 з 3");
     await expect(row(page, "Toloka")).toContainText(REASONS.failed);
     await expect(row(page, "Knaben")).toContainText(REASONS.timeout);
   });
