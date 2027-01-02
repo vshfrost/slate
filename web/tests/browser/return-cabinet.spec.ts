@@ -10,7 +10,7 @@ import { mockWall } from "./support/wall";
 
 test.use({ viewport: { width: 1024, height: 500 } });
 
-const waitlist = (page: Page) => page.getByRole("heading", { level: 1, name: "Лист очікування" });
+const waitlist = (page: Page) => page.getByRole("heading", { level: 1, name: "Автопошук" });
 const section = (page: Page, name: string) => page.getByRole("heading", { level: 2, name, exact: true });
 const overview = (page: Page) => page.getByRole("region", { name: "Наступні перевірки" });
 const time = (page: Page) => page.getByRole("textbox", { name: "Лист очікування · час 1" });
@@ -60,7 +60,7 @@ test("розділ відкрито відліком листа, вибрано 
   await mockWaitlist(page);
   await openCabinet(page);
   await toWaitlist(page);
-  await page.getByRole("button", { name: /^До перевірки/ }).click();
+  await page.getByRole("button", { name: "Розклад перевірок", exact: true }).click();
   await expect(section(page, "Розклад")).toBeVisible();
   await sectionIndex(page).getByRole("button", { name: "Відтворення", exact: true }).click();
   await toWaitlist(page);
@@ -73,7 +73,7 @@ test("налаштування закрили шестернею → після 
   await mockWaitlist(page);
   await openCabinet(page);
   await toWaitlist(page);
-  await page.getByRole("button", { name: /^До перевірки/ }).click();
+  await page.getByRole("button", { name: "Розклад перевірок", exact: true }).click();
   await expect(section(page, "Розклад")).toBeVisible();
   await page.getByRole("button", { name: "Огляд", exact: true }).click();
   await toWaitlist(page);
