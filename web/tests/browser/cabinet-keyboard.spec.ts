@@ -1,11 +1,12 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { openCabinet, openSettings, saveButton, sectionIndex } from "./support/account";
+import { mockAccount, mockSettings, openCabinet, openSettings, saveButton, sectionLink } from "./support/account";
 import { expect, test } from "./support/test";
+import { mockWall } from "./support/wall";
 
-// Кабінет з клавіатури: усі дії досяжні, фокус видно, кнопки-значки мають назви, цілі для дотику від 44×44.
+// Налаштування з клавіатури: усі дії досяжні, фокус видно, кнопки-значки мають назви, цілі для дотику від 44×44.
 
-const SECTIONS = ["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"];
+const SECTIONS = ["Мови пошуку", "Якість відтворення", "Ліміти завантажень", "Розклад перевірок", "Трекери", "Сервіси", "Стан системи"];
 
 const controls = (main: Locator) => main.locator("button, a, input, select");
 
@@ -16,33 +17,38 @@ async function outline(node: Locator): Promise<{ style: string; width: number }>
   });
 }
 
-test("огляд: шестерня доступна з клавіатури, Enter відкриває налаштування, фокус видно", async ({ page }) => {
-  await openCabinet(page);
-  const gear = page.getByRole("button", { name: "Налаштування", exact: true });
+test("шестерня доступна з клавіатури, Enter відкриває налаштування, фокус видно", async ({ page }) => {
+  await mockWall(page, []);
+  await mockAccount(page);
+  await mockSettings(page);
+  await page.goto("/");
+  const gear = page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Налаштування", exact: true });
   await gear.focus();
   const ring = await outline(gear);
   expect(ring.style).not.toBe("none");
   expect(ring.width).toBeGreaterThanOrEqual(2);
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/settings/languages");
+  await expect(page.getByRole("heading", { level: 2, name: "Мови пошуку", exact: true })).toBeVisible();
 });
 
-test("розділи перемикаються з клавіатури: Tab доходить до індексу, Enter відкриває розділ", async ({ page }) => {
+test("розділи перемикаються з клавіатури: Tab доходить до меню розділів, Enter відкриває розділ", async ({ page }) => {
   await openCabinet(page);
   await openSettings(page);
-  const target = sectionIndex(page).getByRole("button", { name: "Розклад", exact: true });
+  const target = sectionLink(page, "Розклад перевірок");
   await target.focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("heading", { level: 2, name: "Розклад", exact: true })).toBeVisible();
-  await expect(target).toHaveAttribute("aria-current", "true");
+  await expect(page.getByRole("heading", { level: 2, name: "Розклад перевірок", exact: true })).toBeVisible();
+  await expect(target).toHaveAttribute("aria-current", "page");
+  await expect(page).toHaveURL("/settings/schedule");
 });
 
 test("Tab проходить усі керування розділу по черзі, і в кожного видно фокус", async ({ page }) => {
   await openCabinet(page);
-  const main = await openSettings(page, "Пошук");
+  const main = await openSettings(page, "Мови пошуку");
   const total = await controls(main).count();
   expect(total).toBeGreaterThan(10);
-  await sectionIndex(page).getByRole("button", { name: "Пошук", exact: true }).focus();
+  await sectionLink(page, "Мови пошуку").focus();
   const seen = new Set<string>();
   for (let step = 0; step < total + 3; step += 1) {
     await page.keyboard.press("Tab");
@@ -59,14 +65,17 @@ test("Tab проходить усі керування розділу по че�
 });
 
 test("усі дії з клавіатури: перевпорядкувати мову, змінити час і зберегти", async ({ page }) => {
+  await mockWall(page, []);
   const { saved } = await openCabinet(page);
   await openSettings(page);
   await page.getByRole("button", { name: "Нижче Українська", exact: true }).focus();
   await page.keyboard.press("Enter");
+  await sectionLink(page, "Якість відтворення").focus();
+  await page.keyboard.press("Enter");
   await page.getByRole("switch", { name: "Шукати екранки" }).focus();
   await page.keyboard.press("Space");
   await expect(page.getByRole("switch", { name: "Шукати екранки" })).toBeChecked();
-  await sectionIndex(page).getByRole("button", { name: "Розклад", exact: true }).focus();
+  await sectionLink(page, "Розклад перевірок").focus();
   await page.keyboard.press("Enter");
   const time = page.getByRole("textbox", { name: "Лист очікування · час 1" });
   await time.focus();
@@ -74,16 +83,17 @@ test("усі дії з клавіатури: перевпорядкувати м
   await page.keyboard.type("07:45");
   await saveButton(page).focus();
   await page.keyboard.press("Enter");
-  await expect(page.getByRole("status")).toHaveText("Збережено");
+  await expect(page).toHaveURL("/");
   expect(saved).toHaveLength(1);
   expect(saved[0]).toMatchObject({ languages: ["ru", "uk"], screeners: true, wait_times: ["07:45", "18:00"] });
 });
 
 test("у питанні про вихід фокус у вікні, Tab не виходить за нього, Escape повертає фокус на кнопку", async ({ page }) => {
+  await mockWall(page, []);
   await openCabinet(page);
-  await openSettings(page, "Завантаження");
+  await openSettings(page, "Ліміти завантажень");
   await page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" }).fill("90");
-  const back = page.getByRole("button", { name: "Огляд", exact: true });
+  const back = page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Налаштування", exact: true });
   await back.focus();
   await page.keyboard.press("Enter");
   const dialog = page.getByRole("dialog", { name: "Незбережені зміни" });
@@ -103,9 +113,9 @@ async function everyControlHasName(page: Page, where: string): Promise<void> {
   for (const node of nodes) await expect(node, where).toHaveAccessibleName(/\S/);
 }
 
-test("кнопки-значки мають назви, іконки приховані від скрінрідера, у кабінеті й усіх розділах", async ({ page }) => {
+test("кнопки-значки мають назви, іконки приховані від скрінрідера, в усіх розділах", async ({ page }) => {
   await openCabinet(page);
-  await everyControlHasName(page, "огляд");
+  await everyControlHasName(page, "стан системи");
   for (const section of SECTIONS) {
     await openSettings(page, section);
     await everyControlHasName(page, section);
@@ -114,7 +124,7 @@ test("кнопки-значки мають назви, іконки прихов
   }
 });
 
-test("цілі для дотику в кабінеті від 44×44, на 834×1194 і 1194×834", async ({ page }) => {
+test("цілі для дотику в налаштуваннях від 44×44, на 834×1194 і 1194×834", async ({ page }) => {
   await openCabinet(page);
   const small = () =>
     page.evaluate(() => {
@@ -126,9 +136,8 @@ test("цілі для дотику в кабінеті від 44×44, на 834×
     });
   for (const size of [{ width: 834, height: 1194 }, { width: 1194, height: 834 }]) {
     await page.setViewportSize(size);
-    const back = page.getByRole("button", { name: "Огляд", exact: true });
-    if ((await back.count()) > 0) await back.click();
-    expect(await small(), `${String(size.width)}×${String(size.height)} огляд`).toEqual([]);
+    await openSettings(page, "Стан системи");
+    expect(await small(), `${String(size.width)}×${String(size.height)} стан системи`).toEqual([]);
     for (const section of SECTIONS) {
       await openSettings(page, section);
       expect(await small(), `${String(size.width)}×${String(size.height)} ${section}`).toEqual([]);

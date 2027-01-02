@@ -32,7 +32,7 @@ type Service = {
   secrets: RegExp;
   // Текст slate, коли сервіс не працює.
   down: { code: string; message: string };
-  // Кабінет, коли slate не може відкрити сервіс сам.
+  // Налаштування, коли slate не може відкрити сервіс сам.
   unknown: { why: string; command: string; account: Partial<Account> };
 };
 
@@ -72,7 +72,7 @@ const card = (page: Page, service: Service) =>
 
 type Options = { post?: Answer | Promise<Answer>; put?: Answer; countFocus?: boolean; blocked?: boolean };
 
-// Кабінет із доступом до одного сервісу. `blocked` — браузер не дає відкрити вкладку.
+// Налаштування з доступом до одного сервісу. `blocked` — браузер не дає відкрити вкладку.
 async function open(page: Page, context: BrowserContext, service: Service, { countFocus = false, blocked = false, ...answers }: Options = {}) {
   const fetches = await recordFetches(page);
   if (blocked) {
@@ -87,7 +87,7 @@ async function open(page: Page, context: BrowserContext, service: Service, { cou
   await mockAccount(page);
   await mockSettings(page);
   await stopClock(page);
-  await page.goto("/account");
+  await page.goto("/settings/status");
   await openSettings(page, "Сервіси");
   await expect(card(page, service)).toBeVisible();
   const sent = (method: string, path: string = service.path) => fetches(method, path);
@@ -247,7 +247,7 @@ for (const service of [PROWLARR, QBITTORRENT]) {
     await trackTabs(page);
     await mockAccount(page, service.unknown.account);
     await mockSettings(page);
-    await page.goto("/account");
+    await page.goto("/settings/status");
     const main = await openSettings(page, "Сервіси");
     await expect(main.getByText(service.unknown.command, { exact: true })).toBeVisible();
     await expect(main.getByRole("button", { name: new RegExp(name) })).toHaveCount(0);

@@ -179,27 +179,53 @@ export async function closeTab(page: Page, tab: Page): Promise<void> {
 
 const SETTINGS_PATH = "/board/settings";
 
-// Кабінет з підміненим API налаштувань. Повертає тіла збережень і лічильники читань і збережень.
-export async function openCabinet(page: Page, { patch = {}, form = {} }: { patch?: Partial<Account>; form?: { reads?: Answer[]; saves?: Answer[] } } = {}) {
+// Розділи налаштувань у порядку бічного меню й адреси з контракту (docs/new-ui/api.md).
+export const SECTION_ADDRESSES: [string, string][] = [
+  ["Мови пошуку", "/settings/languages"],
+  ["Якість відтворення", "/settings/quality"],
+  ["Ліміти завантажень", "/settings/limits"],
+  ["Розклад перевірок", "/settings/schedule"],
+  ["Трекери", "/settings/trackers"],
+  ["Сервіси", "/settings/services"],
+];
+export const STATUS_ADDRESS = "/settings/status";
+export const addressOf = (section: string): string => SECTION_ADDRESSES.find(([name]) => name === section)?.[1] ?? STATUS_ADDRESS;
+
+// Налаштування з підміненим API. Відкриваються на «Стані системи» (або на `at`). Повертає тіла збережень і лічильники читань і збережень.
+export async function openCabinet(
+  page: Page,
+  { patch = {}, form = {}, at = STATUS_ADDRESS }: { patch?: Partial<Account>; form?: { reads?: Answer[]; saves?: Answer[] }; at?: string } = {},
+) {
   const fetches = await recordFetches(page);
   const saved = await mockSettings(page, form);
   await mockAccount(page, patch);
-  await page.goto("/account");
-  await expect(page.getByRole("button", { name: "Налаштування", exact: true })).toBeVisible();
+  await page.goto(at);
+  if (at.startsWith("/settings") || at === "/account") await expect(sectionIndex(page).or(statusHeading(page))).toBeVisible();
   return { saved, reads: () => fetches("GET", SETTINGS_PATH), saves: () => fetches("PUT", SETTINGS_PATH) };
 }
 
+// «Стан системи» — окремий вигляд без меню розділів: заголовок і перехід до налаштувань.
+export const statusHeading = (page: Page): Locator => page.getByRole("heading", { level: 2, name: "Стан системи", exact: true });
+export const enterSettings = (page: Page): Locator => page.getByRole("main").getByRole("link", { name: "Налаштування", exact: true });
+
 export const sectionIndex = (page: Page): Locator => page.getByRole("navigation", { name: "Розділи налаштувань" });
 
-// Шестерня → налаштування (якщо вони ще закриті), далі розділ з індексу.
-export async function openSettings(page: Page, section = "Пошук"): Promise<Locator> {
-  const gear = page.getByRole("button", { name: "Налаштування", exact: true });
-  await expect(gear.or(sectionIndex(page))).toBeVisible();
-  if ((await gear.count()) > 0) await gear.click();
-  await expect(sectionIndex(page)).toBeVisible();
-  await sectionIndex(page).getByRole("button", { name: section, exact: true }).click();
+// Розділ з бічного меню налаштувань: посилання з адресою.
+export const sectionLink = (page: Page, section: string): Locator => sectionIndex(page).getByRole("link", { name: section, exact: true });
+
+// Перехід до розділу з бічного меню; повертає вміст сторінки.
+export async function openSettings(page: Page, section = "Мови пошуку"): Promise<Locator> {
+  // З «Стану системи» меню розділів нема: спершу «Налаштування». Спершу чекаємо, поки сторінка покаже котрийсь із двох виглядів.
+  await expect(sectionIndex(page).or(statusHeading(page))).toBeVisible();
+  if (section !== "Стан системи" && !(await sectionIndex(page).isVisible())) await enterSettings(page).click();
+  if (section === "Стан системи" && !(await sectionIndex(page).isVisible())) {
+    await expect(statusHeading(page)).toBeVisible();
+    return page.getByRole("main");
+  }
+  await sectionLink(page, section).click();
+  await expect(page).toHaveURL(addressOf(section));
   await expect(page.getByRole("heading", { level: 2, name: section, exact: true })).toBeVisible();
   return page.getByRole("main");
 }
 
-export const saveButton = (page: Page): Locator => page.getByRole("button", { name: "Зберегти", exact: true });
+export const saveButton = (page: Page): Locator => page.getByRole("button", { name: "Зберегти й повернутися", exact: true });

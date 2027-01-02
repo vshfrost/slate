@@ -1,10 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { mockAccount, openCabinet, sectionIndex, STATUSES, withStatus } from "./support/account";
+import { enterSettings, mockAccount, openCabinet, sectionIndex, sectionLink, STATUSES, withStatus } from "./support/account";
 import { expect, test } from "./support/test";
 
-// Вигляд огляду кабінету за макетом docs/web-board (розділ «Кабінет»). Числа — обчислені стилі при 1440×900, допуск ±2 px.
+// Вигляд «Стану системи» за макетом docs/web-board (розділ «Кабінет»). Числа — обчислені стилі при 1440×900, допуск ±2 px.
 // Поведінка огляду (стани сервісів, числа, шестерня) — account.spec.ts.
 
 const GB = 1024 ** 3;
@@ -207,55 +207,56 @@ test("блоки розділено лініями #ffffff21 на всю шир�
   }
 });
 
-test("натиснуто місце → відкривається «Завантаження»", async ({ page }) => {
+test("натиснуто місце → відкриваються «Ліміти завантажень»", async ({ page }) => {
   await open(page);
   await expect(space(page).getByRole("button")).toBeVisible();
   await space(page).getByRole("button").click();
-  await expect(page.getByRole("heading", { level: 2, name: "Завантаження", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Ліміти завантажень", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/settings/limits");
 });
 
-test("натиснуто час листа чи серіалів → відкривається «Розклад»", async ({ page }) => {
+test("натиснуто час листа чи серіалів → відкривається «Розклад перевірок»", async ({ page }) => {
   await open(page);
   await expect(waitlist(page)).toBeVisible();
   await waitlist(page).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Розклад", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Огляд", exact: true }).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Розклад перевірок", exact: true })).toBeVisible();
+  await sectionLink(page, "Стан системи").click();
   await series(page).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Розклад", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Розклад перевірок", exact: true })).toBeVisible();
 });
 
-test("шестерня, закрита й відкрита знову шестернею, відкриває «Пошук», а не розділ, обраний з огляду", async ({ page }) => {
+test("«Налаштування» у «Стані системи» відкриває «Мови пошуку», а не розділ, обраний раніше", async ({ page }) => {
   await open(page);
-  await expect(space(page).getByRole("button")).toBeVisible();
   await space(page).getByRole("button").click();
-  await expect(page.getByRole("heading", { level: 2, name: "Завантаження", exact: true })).toBeVisible();
-  await page.getByRole("button", { name: "Огляд", exact: true }).click();
-  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 2, name: "Ліміти завантажень", exact: true })).toBeVisible();
+  await sectionLink(page, "Стан системи").click();
+  await enterSettings(page).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Мови пошуку", exact: true })).toBeVisible();
 });
 
-for (const [label, name] of [["в огляді", "Налаштування"], ["в налаштуваннях", "Огляд"]] as const) {
-  test(`шестерня ${label} — під клавішею кабінету в меню, значок 24 px, ціль від 44×44`, async ({ page }) => {
-    await open(page);
-    if (name === "Огляд") {
-      await page.getByRole("button", { name: "Налаштування", exact: true }).click();
-      // Відповідь налаштувань перемальовує шестерню: спершу чекаємо на неї.
-      await expect(sectionIndex(page)).toBeVisible();
-    }
-    const gear = page.getByRole("button", { name, exact: true });
-    await expect(gear).toBeVisible();
-    const key = await box(page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Налаштування", exact: true }));
-    const target = await box(gear);
-    expect(target.y).toBeGreaterThanOrEqual(key.y + key.height);
-    expect(target.y).toBeLessThanOrEqual(key.y + key.height + 16);
-    near(target.x + target.width, key.x + key.width, 1);
-    expect(target.width).toBeGreaterThanOrEqual(44);
-    expect(target.height).toBeGreaterThanOrEqual(44);
-    const icon = await box(gear.locator("svg"));
-    near(icon.width, 24, 0.5);
-    near(icon.height, 24, 0.5);
-  });
-}
+test("«Налаштування» у «Стані системи» — посилання з заголовком у одному ряду, ціль від 44×44, ліворуч від краю сторінки", async ({ page }) => {
+  await open(page);
+  const link = enterSettings(page);
+  const target = await box(link);
+  expect(target.width).toBeGreaterThanOrEqual(44);
+  expect(target.height).toBeGreaterThanOrEqual(44);
+  const title = await box(main(page).getByRole("heading", { level: 2, name: "Стан системи", exact: true }));
+  near(target.y + target.height / 2, title.y + title.height / 2, 40);
+  expect(target.x).toBeGreaterThan(title.x + title.width);
+  await link.focus();
+  const outline = await css(link, ["outline-style", "outline-width"]);
+  expect(outline["outline-style"]).not.toBe("none");
+  expect(px(outline["outline-width"])).toBeGreaterThanOrEqual(2);
+});
+
+test("меню розділів налаштувань: «Стан системи» — посилання від 44×44", async ({ page }) => {
+  await open(page);
+  await enterSettings(page).click();
+  await expect(sectionIndex(page)).toBeVisible();
+  const status = await box(sectionLink(page, "Стан системи"));
+  expect(status.width).toBeGreaterThanOrEqual(44);
+  expect(status.height).toBeGreaterThanOrEqual(44);
+});
 
 test("вільне місце на диску менше за залишок ліміту → це видно", async ({ page }) => {
   await open(page, { disk: { used_bytes: 20 * GB, limit_bytes: 70 * GB, free_bytes: 30 * GB, available_bytes: 30 * GB } });
@@ -303,7 +304,7 @@ for (const size of SIZES) {
 test("кнопки огляду не менші за 44×44, фокус видно", async ({ page }) => {
   await open(page);
   const buttons = main(page).getByRole("button");
-  await expect(buttons).toHaveCount(4);
+  await expect(buttons).toHaveCount(3);
   for (const one of await buttons.all()) {
     const found = await box(one);
     expect(found.width).toBeGreaterThanOrEqual(44);

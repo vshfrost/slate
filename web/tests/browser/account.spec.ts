@@ -1,10 +1,10 @@
 import type { Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { mockAccount, openCabinet, STATUSES, withStatus } from "./support/account";
+import { enterSettings, mockAccount, openCabinet, sectionLink, STATUSES, withStatus } from "./support/account";
 import { expect, test } from "./support/test";
 
-// Огляд кабінету й збої сервісів. Розділи налаштувань — settings-sections.spec.ts, збереження — settings-save.spec.ts,
+// «Стан системи» й збої сервісів. Розділи налаштувань — settings-sections.spec.ts, збереження — settings-save.spec.ts,
 // доступи Prowlarr і qBittorrent — access.spec.ts. Стани розділу — section-states.spec.ts.
 
 const GB = 1024 ** 3;
@@ -114,38 +114,40 @@ test("кілька сервісів не працюють → кожен каж�
     await expect(tile(page, name)).toContainText("не відповідає");
     await expect(tile(page, name)).toContainText(`Перевірте ${name}`);
   }
-  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  await enterSettings(page).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Мови пошуку", exact: true })).toBeVisible();
 });
 
-test("огляд — лише перегляд: полів і посилань на сервіси в ньому нема", async ({ page }) => {
+test("«Стан системи» — лише перегляд: полів і посилань на сервіси в ньому нема, лише вхід у налаштування", async ({ page }) => {
   await open(page);
-  for (const role of ["textbox", "checkbox", "combobox", "switch", "link"] as const) {
+  for (const role of ["textbox", "checkbox", "combobox", "switch"] as const) {
     await expect(main(page).getByRole(role)).toHaveCount(0);
   }
+  await expect(main(page).getByRole("link")).toHaveCount(1);
+  await expect(enterSettings(page)).toBeVisible();
 });
 
-test("шестерня відкриває налаштування, «Огляд» повертає огляд", async ({ page }) => {
+test("«Налаштування» відкриває розділи, «Стан системи» в меню розділів повертає", async ({ page }) => {
   await open(page);
-  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  await enterSettings(page).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Мови пошуку", exact: true })).toBeVisible();
   await expect(main(page).getByRole("region", { name: "Jellyfin", exact: true })).toHaveCount(0);
-  await page.getByRole("button", { name: "Огляд", exact: true }).click();
+  await sectionLink(page, "Стан системи").click();
   await expect(tile(page, "Jellyfin")).toBeVisible();
-  await expect(page.getByRole("button", { name: "Налаштування", exact: true })).toBeVisible();
+  await expect(enterSettings(page)).toBeVisible();
 });
 
-test("огляд читає налаштування лише тоді, коли відкрито налаштування", async ({ page }) => {
+test("«Стан системи» читає налаштування лише тоді, коли відкрито розділи", async ({ page }) => {
   const { reads } = await openCabinet(page);
   expect(await reads()).toBe(0);
-  await page.getByRole("button", { name: "Налаштування", exact: true }).click();
-  await expect(page.getByRole("heading", { level: 2, name: "Пошук", exact: true })).toBeVisible();
+  await enterSettings(page).click();
+  await expect(page.getByRole("heading", { level: 2, name: "Мови пошуку", exact: true })).toBeVisible();
   expect(await reads()).toBe(1);
 });
 
 test("порядок плиток не залежить від порядку у відповіді: плитки йдуть у порядку Jellyfin, TorrServer, Prowlarr, qBittorrent", async ({ page }) => {
   await mockAccount(page, { statuses: [...STATUSES].reverse() });
-  await page.goto("/account");
+  await page.goto("/settings/status");
   await expect(tile(page, "Jellyfin")).toBeVisible();
   const names = await main(page).getByRole("region", { name: /^(Jellyfin|TorrServer|Prowlarr|qBittorrent)$/ }).evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label")));
   expect(names).toEqual(SERVICES);
