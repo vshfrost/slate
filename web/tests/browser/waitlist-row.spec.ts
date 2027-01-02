@@ -197,7 +197,7 @@ test.describe("доступність", () => {
     await openWaitlist(page, many(8));
     await expect(following(page)).toBeVisible();
     const targets = [
-      page.getByRole("button", { name: /^До перевірки/ }),
+      page.getByRole("button", { name: "Розклад перевірок", exact: true }),
       group(page, "Усі"),
       following(page),
       tiles(page).first(),

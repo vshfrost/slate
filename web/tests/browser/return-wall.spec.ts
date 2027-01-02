@@ -51,7 +51,7 @@ test("з колекції пішли «Вперед» браузера → «Н�
   await page.goBack();
   const place = await toThirdPart(page);
   await page.goForward();
-  await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
   await page.goBack();
   await expect(wallLinks(page)).toHaveCount(72);
   await expectScroll(page, place);

@@ -24,9 +24,9 @@ const box = async (node: Locator) => {
   return found;
 };
 
-const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Лист очікування" });
-const intro = (page: Page) => page.getByText("Шукаємо роздачі за твоїми умовами.");
-const countdown = (page: Page) => page.getByRole("button", { name: /^До перевірки/ });
+const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Автопошук" });
+const intro = (page: Page) => page.getByText("За розкладом шукаємо кращі версії фільмів і серіалів.");
+const countdown = (page: Page) => page.locator("[data-clock]");
 const figure = (page: Page) => countdown(page).locator("[data-timer]");
 const caption = (page: Page) => countdown(page).locator("[data-caption]");
 const when = (page: Page) => countdown(page).locator("[data-when]");

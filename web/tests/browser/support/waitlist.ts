@@ -53,10 +53,10 @@ export async function openWaitlist(page: Page, list: WaitItem[], languages: stri
   await mockGet(page, ACCOUNT, { json: account({ next_checks: { waitlist: NEXT_CHECK, series: NEXT_CHECK } }) });
   await mockSettings(page);
   await page.goto("/wait");
-  await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
   // Заголовок видно ще до відповідей: чекаємо сам лист і відлік.
   await expect(page.getByText("Завантаження…", { exact: true })).toHaveCount(0);
-  await expect(page.getByRole("button", { name: /^До перевірки/ })).toBeVisible();
+  await expect(page.locator("[data-clock]")).toBeVisible();
 }
 
 // Конструктор умов запису: вікно з назвою тайтла.

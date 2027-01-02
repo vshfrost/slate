@@ -16,7 +16,7 @@ const titlesShown = (page: Page) => posters(page).getByRole("button").evaluateAl
 
 const LIST = [
   entry({ id: "w1", title: "Початок" }),
-  entry({ id: "w2", title: "Дюна", stage: "adding" }),
+  entry({ id: "w2", title: "Дюна" }),
   better({ id: "w3", title: "Матриця" }),
   entry({ id: "w4", title: "Інтерстеллар", state: "found" }),
   entry({ id: "w5", title: "Омен", stage: "error", auto: { method: "download", quality: "4K", others: 0, error: "Скачування зникло з qBittorrent" } }),
@@ -62,8 +62,8 @@ test.describe("групи", () => {
     await expect(page.getByRole("status")).toHaveText("У групі «Потрібне рішення» нічого немає");
   });
 
-  test("запис, який перевіряють чи додають, рішення не просить", async ({ page }) => {
-    await openWaitlist(page, [entry({ stage: "adding", check: { state: "checking", checked: 1, total: 4, last_checked_at: null, error: null } })]);
+  test("запис, який перевіряють, рішення не просить", async ({ page }) => {
+    await openWaitlist(page, [entry({ check: { state: "checking", checked: 1, total: 4, last_checked_at: null, error: null } })]);
     await expect(group(page, "Потрібне рішення")).toHaveText(/0$/);
     await expect(group(page, "Очікуємо")).toHaveText(/1$/);
   });
@@ -93,7 +93,7 @@ test.describe("групи", () => {
 });
 
 test.describe("відлік до перевірки", () => {
-  const countdown = (page: Page) => page.getByRole("button", { name: /^До перевірки/ });
+  const countdown = (page: Page) => page.locator("[data-clock]");
 
   test("іде за розкладом: до найближчої перевірки, і кожну секунду менше", async ({ page }) => {
     await stopClock(page);
@@ -105,7 +105,7 @@ test.describe("відлік до перевірки", () => {
 
   test("клік по відліку відкриває розклад кабінету", async ({ page }) => {
     await openWaitlist(page, [entry()]);
-    await countdown(page).click();
+    await page.getByRole("button", { name: "Розклад перевірок", exact: true }).click();
     await expect(page).toHaveURL("/account");
     await expect(page.getByRole("heading", { level: 2, name: "Розклад", exact: true })).toBeVisible();
     await expect(page.getByRole("textbox", { name: "Лист очікування · час 1" })).toHaveValue("09:00");
@@ -117,7 +117,7 @@ test.describe("відлік до перевірки", () => {
     await mockSettings(page);
     await page.goto("/wait");
     await expect(page.getByRole("button", { name: "Розклад перевірок", exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: /^До перевірки/ })).toHaveCount(0);
+    await expect(countdown(page)).toHaveCount(0);
   });
 });
 
@@ -137,9 +137,9 @@ test.describe("хвилі", () => {
     await openWaitlist(page, [entry()]);
     await expect(waves(page)).toBeVisible();
     expect(await motion(page)).toBe("none");
-    await expect(page.getByRole("button", { name: /^До перевірки/ })).toContainText("00:30:00");
+    await expect(page.locator("[data-clock]")).toContainText("00:30:00");
     await page.clock.runFor(3000);
-    await expect(page.getByRole("button", { name: /^До перевірки/ })).toContainText("00:29:57");
+    await expect(page.locator("[data-clock]")).toContainText("00:29:57");
   });
 
   test("хвилі прикраса: від скрінрідера сховані", async ({ page }) => {

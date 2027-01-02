@@ -15,7 +15,7 @@ export const mockWaitlist = (page: Page) => mockGet(page, "/board/waitlist", { j
 // Іде в «Лист очікування» з меню й чекає, доки він відкриється.
 export async function toWaitlist(page: Page): Promise<void> {
   await menuLink(page, "Автопошук").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
 }
 
 export const scrolled = (page: Page): Promise<number> => page.evaluate(() => window.scrollY);

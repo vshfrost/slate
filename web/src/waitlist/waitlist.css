@@ -34,14 +34,28 @@
 
 /* Відлік праворуч від вступу: підпис, цифри однакової ширини, день і час. */
 .wait-clock {
-  display: block;
   justify-self: center;
   padding: 8px 12px;
+  text-align: center;
+}
+/* Посилання над годинником: фіолетовий текст звичайної товщини, стрілка ↗, підкреслення при наведенні й фокусі. */
+.wait-schedule {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 44px;
+  padding: 0 8px;
   border: 0;
   background: none;
-  color: inherit;
-  text-align: center;
+  color: var(--color-accent);
+  font: inherit;
+  font-size: clamp(14px, 1.05vw, 18px);
+  font-weight: 400;
   cursor: pointer;
+}
+.wait-schedule:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
 }
 .wait-small {
   display: block;
