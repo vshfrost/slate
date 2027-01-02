@@ -23,8 +23,10 @@ export type Draft = {
 export const SECTIONS = ["languages", "quality", "limits", "schedule", "trackers", "services"] as const;
 export type Section = (typeof SECTIONS)[number];
 export const STATUS = "status";
-export type Page = Section | typeof STATUS;
-export const isPage = (name: string | undefined): name is Page => name === STATUS || SECTIONS.some((one) => one === name);
+// «Акаунти» стоять окремо над нумерованим списком і налаштувань не потребують.
+export const ACCOUNTS = "accounts";
+export type Page = Section | typeof STATUS | typeof ACCOUNTS;
+export const isPage = (name: string | undefined): name is Page => name === STATUS || name === ACCOUNTS || SECTIONS.some((one) => one === name);
 
 export const TITLES: Record<Page, string> = {
   languages: "Мови пошуку",
@@ -34,6 +36,7 @@ export const TITLES: Record<Page, string> = {
   trackers: "Трекери",
   services: "Сервіси",
   status: "Стан системи",
+  accounts: "Акаунти",
 };
 export const addressOf = (page: Page): string => `/settings/${page}`;
 

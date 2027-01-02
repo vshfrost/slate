@@ -6,6 +6,7 @@ from uuid import UUID
 from sqlalchemy import DateTime, ForeignKey, String, Text, UniqueConstraint, text
 from sqlalchemy.orm import Mapped, mapped_column
 
+from domain.identity.viewer import SHARED_VIEWER_ID
 from infrastructure.db.base import Base
 
 
@@ -27,6 +28,10 @@ class PlayedRow(Base):
     work_id: Mapped[UUID | None] = mapped_column(
         ForeignKey("works.id", ondelete="SET NULL"), index=True
     )
+    # Чий це перегляд; поки акаунт один, усі записи належать «Спільному».
+    viewer_id: Mapped[UUID] = mapped_column(
+        ForeignKey("viewers.id"), server_default=text(f"'{SHARED_VIEWER_ID}'")
+    )
 
 
 class PlayedVersionRow(Base):
@@ -47,3 +52,6 @@ class PlayedVersionRow(Base):
     quality: Mapped[str | None] = mapped_column(Text)
     title: Mapped[str | None] = mapped_column(Text)
     downloaded: Mapped[bool | None]
+    viewer_id: Mapped[UUID] = mapped_column(
+        ForeignKey("viewers.id"), server_default=text(f"'{SHARED_VIEWER_ID}'")
+    )

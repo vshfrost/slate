@@ -5,7 +5,8 @@ import { Icon } from "../icons/Icon";
 import { useStepBack } from "../place";
 import { Button } from "../ui/Button";
 import { Window } from "../ui/Window";
-import { addressOf, CHANGED, draftOf, fromServer, isDirty, merge, mistakes, NOT_SAVED, sectionOf, SECTIONS, STATUS, TITLES, toBody, type Draft, type Errors, type Page, type Section } from "./draft";
+import { ACCOUNTS, addressOf, CHANGED, draftOf, fromServer, isDirty, merge, mistakes, NOT_SAVED, sectionOf, SECTIONS, STATUS, TITLES, toBody, type Draft, type Errors, type Page, type Section } from "./draft";
+import { Accounts } from "./Accounts";
 import { Download } from "./sections/Download";
 import { Languages } from "./sections/Languages";
 import { Quality } from "./sections/Quality";
@@ -19,7 +20,8 @@ import type { Account, SettingsData } from "./types";
 const LOAD_FAILED = "Не вдалося завантажити налаштування";
 
 // Пояснення під заголовком розділу.
-const LEADS: Record<Section, string> = {
+const LEADS: Record<Section | typeof ACCOUNTS, string> = {
+  accounts: "Поки що один спільний акаунт, його створено автоматично. Йому належать перегляди; решта налаштувань спільна.",
   languages: "Шукаємо роздачі цими мовами; чим вище мова, тим важливіша. Порядок міняють перетягуванням або кнопками.",
   quality: "Від головного до рідкісного: мінімальна якість, межа бітрейта, екранки й сумісність із телевізором.",
   limits: "Менший ліміт нічого не видаляє: нові скачування чекають, поки місця стане.",
@@ -31,12 +33,16 @@ const pad = (number: number): string => String(number).padStart(2, "0");
 
 // Рамка розділів: меню розділів ліворуч (кожен — посилання з адресою; «Стан системи» окремо знизу), заголовок і вміст праворуч.
 // Зміна розділу замінює запис історії, тож «Назад» веде не на попередній розділ, а на екран, з якого відкрили налаштування.
-function Frame({ page, broken, children }: { page: Section; broken: Set<Section>; children: ReactNode }) {
+function Frame({ page, broken, children }: { page: Section | typeof ACCOUNTS; broken: Set<Section>; children: ReactNode }) {
   const id = useId();
   return (
     <div className="st">
       <div className="st-grid">
         <nav aria-label="Розділи налаштувань" className="st-index">
+          {/* «Акаунти» — окремо над нумерованим списком. */}
+          <Link to={addressOf(ACCOUNTS)} replace aria-current={page === ACCOUNTS ? "page" : undefined} className="st-accounts">
+            {TITLES[ACCOUNTS]}
+          </Link>
           {SECTIONS.map((name, at) => (
             <Link key={name} to={addressOf(name)} replace aria-current={name === page ? "page" : undefined} aria-label={broken.has(name) ? `${TITLES[name]} — є помилка` : undefined}
               className={broken.has(name) ? "st-bad" : undefined}>
@@ -54,7 +60,7 @@ function Frame({ page, broken, children }: { page: Section; broken: Set<Section>
           </Link>
         </nav>
         <section aria-labelledby={`${id}-title`} className="st-main">
-          <small className="st-count">{`${pad(SECTIONS.indexOf(page) + 1)} / ${pad(SECTIONS.length)}`}</small>
+          {page !== ACCOUNTS && <small className="st-count">{`${pad(SECTIONS.indexOf(page) + 1)} / ${pad(SECTIONS.length)}`}</small>}
           <h2 id={`${id}-title`} className="st-h2">{TITLES[page]}</h2>
           <p className="st-lead">{LEADS[page]}</p>
           {children}
@@ -91,6 +97,7 @@ function Loader({ retry, ...props }: Props & { retry: () => void }) {
   if (state.kind === "ready") return <Editor {...props} first={state.data} />;
   // «Стан системи» налаштувань не потребує, тож не чекає на них.
   if (page === STATUS) return <Status account={account} onDrawn={onDrawn} />;
+  if (page === ACCOUNTS) return <AccountsView onDrawn={onDrawn} />;
   return (
     <Frame page={page} broken={new Set()}>
       {state.kind === "loading" ? (
@@ -101,6 +108,15 @@ function Loader({ retry, ...props }: Props & { retry: () => void }) {
           <Button onClick={retry}>Повторити</Button>
         </div>
       )}
+    </Frame>
+  );
+}
+
+// «Акаунти» налаштувань не потребують, тож не чекають на них.
+export function AccountsView({ onDrawn }: { onDrawn: () => void }) {
+  return (
+    <Frame page={ACCOUNTS} broken={new Set()}>
+      <Accounts onDrawn={onDrawn} />
     </Frame>
   );
 }
@@ -205,6 +221,8 @@ function Editor({ account, first, page, onDrawn }: Props & { first: SettingsData
   const view =
     page === STATUS ? (
       <Status account={account} onDrawn={onDrawn} />
+    ) : page === ACCOUNTS ? (
+      <AccountsView onDrawn={onDrawn} />
     ) : (
       <Frame page={page} broken={broken}>
         <Body section={page} account={account} draft={draft} errors={errors} change={change} data={data} />

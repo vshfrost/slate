@@ -28,6 +28,7 @@ from infrastructure.db.telegram_updates.repository import (
 from infrastructure.db.torrent_files.repository import (
     SqlAlchemyTorrentFileRepository,
 )
+from infrastructure.db.viewers.repository import SqlAlchemyViewersRepository
 from infrastructure.db.viewing.repository import SqlAlchemyViewingRepository
 from infrastructure.db.waitlist.repository import SqlAlchemyWaitlistRepository
 from infrastructure.db.wall.repository import SqlAlchemyWallRepository
@@ -64,6 +65,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def searches(self) -> SqlAlchemySearchRepository:
         return SqlAlchemySearchRepository(self.session)
+
+    @property
+    def viewers(self) -> SqlAlchemyViewersRepository:
+        return SqlAlchemyViewersRepository(self.session)
 
     @property
     def viewing(self) -> SqlAlchemyViewingRepository:

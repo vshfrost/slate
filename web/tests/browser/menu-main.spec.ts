@@ -25,7 +25,7 @@ test.describe("склад і підписи", () => {
     for (const [role, name] of [["link", "Колекція"], ["link", "Пошук"], ["link", "Автопошук"]] as const) {
       await expect(menu(page).getByRole(role, { name, exact: true })).toHaveText(name);
     }
-    await expect(menu(page).getByRole("link", { name: "Налаштування" })).toHaveAttribute("href", "/settings/languages");
+    await expect(menu(page).getByRole("link", { name: "Налаштування" })).toHaveAttribute("href", "/settings/accounts");
     await expect(menu(page).getByRole("link", { name: "Додати роздачу" })).toHaveCount(0);
     await expect(menu(page).getByRole("link", { name: "Кабінет" })).toHaveCount(0);
   });
@@ -44,12 +44,12 @@ test.describe("склад і підписи", () => {
     expect(linkX).toBeCloseTo(barX, 0);
   });
 
-  test("шестерня в колекції відкриває «Мови пошуку»", async ({ page }) => {
+  test("шестерня в колекції відкриває «Акаунти»", async ({ page }) => {
     await mockWall(page, []);
     await mockAccount(page);
     await page.goto("/");
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
-    await expect(page).toHaveURL("/settings/languages");
+    await expect(page).toHaveURL("/settings/accounts");
     await expect(menu(page).locator('[aria-current="page"]')).toHaveAccessibleName("Налаштування");
   });
 });
@@ -65,7 +65,7 @@ test.describe("«Назад»", () => {
     await back.click();
     await expect(page).toHaveURL("/");
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
-    await expect(page).toHaveURL("/settings/languages");
+    await expect(page).toHaveURL("/settings/accounts");
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL("/");
   });

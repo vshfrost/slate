@@ -36,7 +36,7 @@ async function open(page: Page, form: Form = {}, section = "Мови пошук�
   // Починаємо з колекції й заходимо шестернею: тоді є куди повертатися кнопкою «Назад» браузера.
   const cabinet = await openCabinet(page, { form, at: "/" });
   await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Налаштування", exact: true }).click();
-  await expect(page).toHaveURL("/settings/languages");
+  await expect(page).toHaveURL("/settings/accounts");
   await openSettings(page, section);
   return cabinet;
 }

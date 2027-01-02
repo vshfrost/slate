@@ -78,6 +78,7 @@ from application.torrent_file.desk import TorrentFileDesk
 from application.torrent_file.measure import CleanTorrentFile, MeasureTorrentFile
 from application.torrent_file.start import StartTorrentFile
 from application.torrent_file.stored import StoredTorrentFiles
+from application.viewers.list import ListViewers
 from application.waitlist.add import AddToWaitlist
 from application.waitlist.auto import AutoAdd
 from application.waitlist.auto_done import AutoDone
@@ -183,6 +184,7 @@ class Container:
     record_playback: RecordPlayback
     fetch_poster: FetchPoster
     backfill_genres: BackfillGenres
+    list_viewers: ListViewers
     poster_dots: SyncPosterDots
     work_poster: WorkPoster
     board_wall: BuildWall
@@ -685,6 +687,7 @@ def build_container(settings: Settings) -> Container:
             posters=posters,
         ),
         backfill_genres=BackfillGenres(uow=unit_of_work, catalog=catalog, clock=clock),
+        list_viewers=ListViewers(uow=unit_of_work),
         work_poster=WorkPoster(uow=unit_of_work),
         poster_dots=SyncPosterDots(
             uow=unit_of_work,

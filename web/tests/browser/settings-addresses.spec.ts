@@ -10,10 +10,14 @@ import { mockWall } from "./support/wall";
 const NAMES = SECTION_ADDRESSES.map(([name]) => name);
 const heading = (page: Page, name: string) => page.getByRole("heading", { level: 2, name, exact: true });
 
-test("ліворуч шість розділів у порядку макета, «Стан системи» окремо знизу", async ({ page }) => {
+test("ліворуч «Акаунти» окремо зверху, шість розділів у порядку макета, «Стан системи» окремо знизу", async ({ page }) => {
   await openCabinet(page, { at: "/settings/languages" });
   const names = await sectionIndex(page).getByRole("link").evaluateAll((nodes) => nodes.map((node) => node.textContent));
-  expect(names).toEqual(["01Мови пошуку", "02Якість відтворення", "03Ліміти завантажень", "04Розклад перевірок", "05Трекери", "06Сервіси", "Стан системи"]);
+  expect(names).toEqual(["Акаунти", "01Мови пошуку", "02Якість відтворення", "03Ліміти завантажень", "04Розклад перевірок", "05Трекери", "06Сервіси", "Стан системи"]);
+  const accounts = await box(sectionLink(page, "Акаунти"));
+  const first = await box(sectionLink(page, "Мови пошуку"));
+  expect(accounts.y + accounts.height).toBeLessThanOrEqual(first.y);
+  expect(first.y - (accounts.y + accounts.height)).toBeGreaterThanOrEqual(16);
   const last = await box(sectionLink(page, "Сервіси"));
   const status = await box(sectionLink(page, "Стан системи"));
   expect(status.y).toBeGreaterThan(last.y + last.height);
