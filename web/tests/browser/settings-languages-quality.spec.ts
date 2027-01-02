@@ -1,6 +1,6 @@
 import type { Page } from "@playwright/test";
 
-import { mockAccount, mockSettings, openCabinet, openSettings, saveButton, SETTINGS, settingsForm } from "./support/account";
+import { mockAccount, mockSettings, openCabinet, openSettings, saveButton, sectionLink, SETTINGS, settingsForm } from "./support/account";
 import { expect, test } from "./support/test";
 import { cardOf, openTitle } from "./support/title";
 import { mockWall } from "./support/wall";
@@ -31,7 +31,7 @@ test.describe("мови: додавання", () => {
     await open(page, "Мови пошуку");
     await openSearch(page);
     await search(page).fill("DE");
-    await expect(page.getByRole("button", { name: /^Додати / })).toHaveText(["Німецька DE"]);
+    await expect(page.getByRole("button", { name: /^Додати / })).toHaveCount(1);
     await page.getByRole("button", { name: "Додати Німецька", exact: true }).click();
     expect(await languageNames(page)).toEqual(["uk", "ru", "de"]);
   });
@@ -140,4 +140,36 @@ test.describe("після збереження", () => {
     expect(sent.map((body) => body.tv_max_mbps)).toEqual([100]);
     await expect.poll(() => reads.length).toBeGreaterThan(before);
   });
+});
+
+// Поведінка, що вже трималася до SL-266: лишено як охорону.
+test("перетворення Dolby Vision доступне лише з увімкненим ремуксом", async ({ page }) => {
+  await open(page, "Якість відтворення", { remux: false, remux_dv: false });
+  const convert = page.getByRole("switch", { name: "Перетворювати Dolby Vision P7 на P8.1", exact: true });
+  await expect(convert).toBeDisabled();
+  await expect(page.getByText("Спочатку ввімкніть ремукс.", { exact: true })).toBeVisible();
+  await page.getByRole("switch", { name: "Автоматичний ремукс після скачування", exact: true }).click();
+  await expect(convert).toBeEnabled();
+});
+
+test("конструктор автопошуку після повернення питає мови заново", async ({ page }) => {
+  await mockWall(page, []);
+  await mockAccount(page);
+  const sent = await mockSettings(page);
+  let reads = 0;
+  await page.route((url) => url.pathname === "/board/waitlist", (route) => {
+    reads += 1;
+    return route.fulfill({ json: { items: [], languages: sent.length === 0 ? ["uk", "ru"] : ["uk"] } });
+  });
+  await page.goto("/wait");
+  await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
+  await expect.poll(() => reads).toBe(1);
+  await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Налаштування", exact: true }).click();
+  await expect(page).toHaveURL("/settings/schedule");
+  await sectionLink(page, "Мови пошуку").click();
+  await page.getByRole("button", { name: "Прибрати Російська", exact: true }).click();
+  await saveButton(page).click();
+  await expect(page).toHaveURL("/wait");
+  expect(sent.map((body) => body.languages)).toEqual([["uk"]]);
+  await expect.poll(() => reads).toBeGreaterThan(1);
 });

@@ -8,7 +8,7 @@ import { mockWall } from "./support/wall";
 // Збереження налаштувань («Зберегти й повернутися»), перевірка значень, вихід із незбереженими змінами, конфлікт.
 
 const LIMIT = "Ліміт скачувань, ГБ";
-const MBPS = "Найбільший бітрейт телевізора, Мбіт/с";
+const MBPS = "Власний бітрейт, Мбіт/с";
 
 type Form = { reads?: Answer[]; saves?: Answer[] };
 
@@ -78,8 +78,8 @@ test.describe("збереження", () => {
     await page.getByRole("switch", { name: "Телевізор показує Dolby Vision" }).click();
     await page.getByRole("switch", { name: "Автоматичний ремукс після скачування" }).click();
     await page.getByRole("switch", { name: "Перетворювати Dolby Vision P7 на P8.1" }).click();
-    await page.getByRole("group", { name: "Найнижча якість", exact: true }).getByRole("button", { name: "4K", exact: true }).click();
-    await page.getByRole("switch", { name: "Шукати екранки" }).click();
+    await page.getByRole("group", { name: "Мінімальна якість", exact: true }).getByRole("button", { name: "4K", exact: true }).click();
+    await page.getByRole("switch", { name: "Показувати екранки" }).click();
     await saveButton(page).click();
     await home(page);
     expect(saved).toEqual([
@@ -90,8 +90,8 @@ test.describe("збереження", () => {
   test("мови, час розкладу й трекери йдуть у запиті в чинному порядку", async ({ page }) => {
     const { saved } = await open(page);
     await page.getByRole("button", { name: "Нижче Українська", exact: true }).click();
-    await page.getByRole("combobox", { name: "Нова мова" }).selectOption({ label: "Польська" });
     await page.getByRole("button", { name: "Додати мову", exact: true }).click();
+    await page.getByRole("button", { name: "Додати Польська", exact: true }).click();
     await goTo(page, "Розклад перевірок");
     await page.getByRole("button", { name: "Додати час, Лист очікування", exact: true }).click();
     await page.getByRole("textbox", { name: "Нові серії · час 1" }).fill("07:00");
@@ -217,7 +217,7 @@ test.describe("хибне значення", () => {
   test("сервер відмовив (422) → його текст біля поля, відкрито розділ з помилкою, лишаємося, правки цілі", async ({ page }) => {
     await open(page, { saves: [refusal("download_limit_gb", "Ліміт замалий для вже скачаного.")] }, "Якість відтворення");
     await page.getByRole("textbox", { name: MBPS }).fill("90");
-    await page.getByRole("switch", { name: "Шукати екранки" }).click();
+    await page.getByRole("switch", { name: "Показувати екранки" }).click();
     await goTo(page, "Ліміти завантажень");
     await limit(page).fill("5");
     await goTo(page, "Якість відтворення");
@@ -226,7 +226,7 @@ test.describe("хибне значення", () => {
     await expect(limit(page)).toHaveAccessibleDescription("Ліміт замалий для вже скачаного.");
     await goTo(page, "Якість відтворення");
     await expect(page.getByRole("textbox", { name: MBPS })).toHaveValue("90");
-    await expect(page.getByRole("switch", { name: "Шукати екранки" })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "Показувати екранки" })).toBeChecked();
   });
 });
 
@@ -373,7 +373,7 @@ test.describe("налаштування змінив хтось інший", () 
     await expect(page).toHaveURL("/settings/limits");
     await expect(limit(page)).toHaveValue("90");
     await goTo(page, "Якість відтворення");
-    await expect(page.getByRole("switch", { name: "Шукати екранки" })).toBeChecked();
+    await expect(page.getByRole("switch", { name: "Показувати екранки" })).toBeChecked();
     await goTo(page, "Розклад перевірок");
     await expect(page.getByRole("combobox", { name: "Часовий пояс" })).toHaveValue("UTC");
   });

@@ -84,12 +84,11 @@ test("ліміти завантажень: «Ліміт скачувань, ГБ
   await rightOf(name, body.getByRole("textbox", { name: "Ліміт скачувань, ГБ" }));
 });
 
-test("якість відтворення: бітрейт, Dolby Vision, ремукс і перетворення — назва 20,7 px, пояснення, перемикач чи поле праворуч", async ({ page }) => {
+test("якість відтворення: Dolby Vision, ремукс і перетворення — назва 20,7 px, пояснення, перемикач праворуч; бітрейт — заголовок і поле", async ({ page }) => {
   await openSection(page, "Якість відтворення");
   const body = await shown(page, "Якість відтворення");
-  const bitrate = body.getByText("Найбільший бітрейт телевізора, Мбіт/с", { exact: true });
-  await title(bitrate);
-  await rightOf(bitrate, body.getByRole("textbox", { name: "Найбільший бітрейт телевізора, Мбіт/с" }));
+  await expect(body.getByRole("heading", { level: 3, name: "Максимальний бітрейт", exact: true })).toBeVisible();
+  await expect(body.getByRole("textbox", { name: "Власний бітрейт, Мбіт/с" })).toBeVisible();
   for (const name of ["Телевізор показує Dolby Vision", "Автоматичний ремукс після скачування", "Перетворювати Dolby Vision P7 на P8.1"]) {
     const label = body.getByText(name, { exact: true });
     await title(label);

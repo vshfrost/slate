@@ -168,7 +168,7 @@ test.describe("закриття", () => {
 
 test.describe("перемикач", () => {
   // Повзунок лишився в налаштуваннях; в умовах тайтла автододавання — клавіша (waitlist-screen.spec.ts).
-  const screeners = (page: Page) => page.getByRole("switch", { name: "Шукати екранки" });
+  const screeners = (page: Page) => page.getByRole("switch", { name: "Показувати екранки" });
 
   test("повзунок 56×32 зі склом, ціль для дотику від 44 px, роль switch лишається", async ({ page }) => {
     await openCabinet(page);

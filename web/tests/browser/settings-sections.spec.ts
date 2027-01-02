@@ -26,7 +26,7 @@ test("перемикання розділів: показаний лише од�
   await page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" }).fill("90");
   await sectionLink(page, "Якість відтворення").click();
   await expect(page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" })).toHaveCount(0);
-  await expect(page.getByRole("textbox", { name: "Найбільший бітрейт телевізора, Мбіт/с" })).toBeVisible();
+  await expect(page.getByRole("textbox", { name: "Власний бітрейт, Мбіт/с" })).toBeVisible();
   await sectionLink(page, "Ліміти завантажень").click();
   await expect(page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" })).toHaveValue("90");
 });
@@ -40,12 +40,12 @@ test.describe("пошук: мови", () => {
 
   test("додати мову: стає в кінець списку, мова, що вже є, не пропонується", async ({ page }) => {
     await open(page, "Мови пошуку");
-    const add = page.getByRole("combobox", { name: "Нова мова" });
-    await expect(add.getByRole("option", { name: "Українська" })).toHaveCount(0);
-    await add.selectOption({ label: "Польська" });
     await page.getByRole("button", { name: "Додати мову", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Додати Українська", exact: true })).toHaveCount(0);
+    await page.getByRole("button", { name: "Додати Польська", exact: true }).click();
     expect(await languageNames(page)).toEqual(["uk", "ru", "pl"]);
-    await expect(add.getByRole("option", { name: "Польська" })).toHaveCount(0);
+    await page.getByRole("button", { name: "Додати мову", exact: true }).click();
+    await expect(page.getByRole("button", { name: "Додати Польська", exact: true })).toHaveCount(0);
   });
 
   test("прибрати мову: решта лишається в порядку", async ({ page }) => {
@@ -104,10 +104,10 @@ test.describe("пошук: мови", () => {
 
 test("якість: мінімальна якість — клавіші 720p, 1080p і 4K, екранки — перемикач", async ({ page }) => {
   await open(page, "Якість відтворення", { form: withSettings({ min_quality: "720p", screeners: true }) });
-  const quality = page.getByRole("group", { name: "Найнижча якість", exact: true });
+  const quality = page.getByRole("group", { name: "Мінімальна якість", exact: true });
   expect(await quality.getByRole("button").allTextContents()).toEqual(["720p", "1080p", "4K"]);
   await expect(quality.getByRole("button", { name: "720p", exact: true })).toHaveAttribute("aria-pressed", "true");
-  const screeners = page.getByRole("switch", { name: "Шукати екранки" });
+  const screeners = page.getByRole("switch", { name: "Показувати екранки" });
   await expect(screeners).toBeChecked();
   await screeners.click();
   await expect(screeners).not.toBeChecked();
@@ -245,7 +245,7 @@ test("ліміти: ліміт місця — з чинним значенням
 test.describe("якість відтворення", () => {
   test("бітрейт, Dolby Vision, ремукс і перетворення — з чинними значеннями", async ({ page }) => {
     await open(page, "Якість відтворення", { form: withSettings({ tv_dolby_vision: false, tv_max_mbps: 80, remux: true, remux_dv: true }) });
-    await expect(page.getByRole("textbox", { name: "Найбільший бітрейт телевізора, Мбіт/с" })).toHaveValue("80");
+    await expect(page.getByRole("textbox", { name: "Власний бітрейт, Мбіт/с" })).toHaveValue("80");
     await expect(page.getByRole("switch", { name: "Телевізор показує Dolby Vision" })).not.toBeChecked();
     await expect(page.getByRole("switch", { name: "Автоматичний ремукс після скачування" })).toBeChecked();
     await expect(page.getByRole("switch", { name: "Перетворювати Dolby Vision P7 на P8.1" })).toBeChecked();
