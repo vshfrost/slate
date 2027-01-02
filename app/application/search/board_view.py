@@ -13,6 +13,7 @@ from typing import Literal
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from application.search import replies, version_list
 from application.search.owned import Owned
+from application.search.recommendation import Recommendation
 from domain.identity.access import Action
 from domain.releases.file_facts import FileFacts
 from domain.search.language_state import track_languages
@@ -147,6 +148,9 @@ class SearchView:
     versions: tuple[
         RowView, ...
     ] = ()  # усі придатні версії одним списком, найкращі першими
+    recommendation: Recommendation | None = (
+        None  # одна версія й спосіб; `None` — `message` каже чому
+    )
 
 
 def status_of(record: SearchRecord, now: datetime) -> Status:
