@@ -25,7 +25,7 @@ export function when(iso: string): { time: string; date: string | null } {
 }
 
 // «Наступна перевірка 29.03 о 09:00» з часу відповіді сервера.
-export function nextLabel(iso: string): string {
-  const { time, date } = when(iso);
+export function nextLabel(iso: string | null): string {
+  const { time, date } = when(iso ?? "");
   return date === null ? `Наступна перевірка ${time}` : `Наступна перевірка ${date} о ${time}`;
 }

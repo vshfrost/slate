@@ -32,8 +32,8 @@ export type Settings = {
 // Стан сервісу з проби на сервері; `label` — готовий текст («працює», «не відповідає»…), `advice` — що зробити, у `ok` — `null`.
 export type ServiceStatus = { id: string; name: string; state: "ok" | "down" | "not_configured" | "login_required"; label: string; advice: string | null };
 
-// Найближчі перевірки: час із зсувом зони з налаштувань, наприклад `2026-03-29T09:00:00+03:00`.
-export type NextChecks = { waitlist: string; series: string };
+// Найближчі перевірки: час із зсувом зони з налаштувань, наприклад `2026-03-29T09:00:00+03:00`; `null` — час невідомий.
+export type NextChecks = { waitlist: string | null; series: string | null };
 
 export type Account = {
   version: string;

@@ -82,12 +82,12 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
   );
 }
 
-function Check({ name, iso, open }: { name: string; iso: string; open: Open }) {
-  const { time, date } = when(iso);
+function Check({ name, iso, open }: { name: string; iso: string | null; open: Open }) {
+  const { time, date } = when(iso ?? "");
   return (
     <button type="button" className="ov-hit" onClick={() => { open("schedule"); }}>
       <Head>{name}</Head>
-      <time dateTime={iso} className="ov-time">{time}</time>
+      <time dateTime={iso ?? undefined} className="ov-time">{time}</time>
       {date !== null && <small className="ov-date">{date}</small>}
     </button>
   );
