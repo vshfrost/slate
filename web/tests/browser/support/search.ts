@@ -6,7 +6,35 @@ import { mockWall } from "./wall";
 
 export const GB = 1024 ** 3;
 
-export const row = (n: number, quality: string, source: string, patch: Partial<Row> = {}): Row => ({
+// Те, що видача версій (SL-246, SL-247) додає до рядка й до відповіді: `docs/new-ui/api.md`, «Видача версій».
+export type Facts = {
+  video: { codec: string | null; width: number | null; height: number | null; hdr: string | null } | null;
+  audio: { language: string | null; title: string | null; channels: number | null; state: "confirmed" | "likely" | "unknown" }[];
+  subtitles: { language: string | null; format: string | null }[];
+};
+export type Extra = {
+  facts: Facts | null;
+  episodes: { have: number; total: number | null; source: "files" | "name" } | null;
+  languages: string[];
+  language_state: "confirmed" | "likely" | "unknown" | null;
+  tracker: string;
+  page_url: string | null;
+  speed_source: "measured" | "estimated" | null;
+  measured_at: string | null;
+  long_check: "idle" | "running" | "done" | "failed";
+};
+export type Version = Row & Extra;
+export type Better = { n: number; reason_code: "no_space" | "downloads_down" | "unread"; reason: string; missing_bytes: number | null };
+export type Recommendation = {
+  n: number;
+  action: "stream" | "download";
+  reason_code: "speed_ok" | "download_better";
+  reason: string;
+  better: Better | null;
+};
+export type Found = SearchView & { hidden: { no_language: number; few_seeders: number }; versions: Version[]; recommendation: Recommendation | null };
+
+export const row = (n: number, quality: string, source: string, patch: Partial<Version> = {}): Version => ({
   n,
   mark: null,
   quality,
@@ -23,10 +51,19 @@ export const row = (n: number, quality: string, source: string, patch: Partial<R
   title: null,
   checked: true,
   ua: true,
+  facts: null,
+  episodes: null,
+  languages: ["uk"],
+  language_state: "confirmed",
+  tracker: "Toloka",
+  page_url: null,
+  speed_source: "measured",
+  measured_at: null,
+  long_check: "idle",
   ...patch,
 });
 
-export const searchView = (patch: Partial<SearchView> = {}): SearchView => ({
+export const searchView = (patch: Partial<Found> = {}): Found => ({
   id: "abc",
   query: "Дюна",
   title: "Дюна: Частина друга",
@@ -45,7 +82,19 @@ export const searchView = (patch: Partial<SearchView> = {}): SearchView => ({
   on_tv: null,
   groups: [],
   best_download: null,
+  hidden: { no_language: 0, few_seeders: 0 },
+  versions: [],
+  recommendation: null,
   ...patch,
+});
+
+// Видача за новим контрактом: `versions` і `recommendation` (на `n` рядка версії).
+export const advised = (n: number, action: "stream" | "download", reason: string, better: Better | null = null): Recommendation => ({
+  n,
+  action,
+  reason_code: action === "stream" ? "speed_ok" : "download_better",
+  reason,
+  better,
 });
 
 // Порожня стіна. Напис з'являється після відповіді API, тож обробники сторінки вже стоять.
