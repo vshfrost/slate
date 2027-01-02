@@ -137,6 +137,7 @@ class SearchView:
     groups: tuple[GroupView, ...]
     best_download: RowView | None
     hidden: HiddenView
+    versions: tuple[RowView, ...] = ()  # усі придатні версії одним списком, найкращі першими
 
 
 def status_of(record: SearchRecord, now: datetime) -> Status:

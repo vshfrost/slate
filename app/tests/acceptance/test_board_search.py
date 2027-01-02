@@ -61,6 +61,7 @@ scenarios(
     "features/board_search_title_reuse.feature",
     "features/board_search_title_series.feature",
     "features/board_search_title_text.feature",
+    "features/board_search_versions.feature",
 )
 
 GB = 1024**3
@@ -1544,3 +1545,22 @@ def files_read_in_order(world: World, links: str) -> None:
 @then(parsers.parse('версія "{quality}" "{source}" не має встановлених мов'))
 def version_without_languages(world: World, quality: str, source: str) -> None:
     assert _version(world, quality, source)["languages"] == []
+
+
+@then(parsers.re(r"версії пошуку \"(?P<query>[^\"]+)\" за порядком: (?P<items>.+)$"))
+def versions_in_order(world: World, query: str, items: str) -> None:
+    expected = re.findall(r'"([^"]+)" "([^"]+)"', items)
+    actual = [(v["quality"], v["source"]) for v in world.get(query)["versions"]]
+    assert actual == expected
+
+
+@then(
+    parsers.parse(
+        'у відповіді пошуку "{query}" версії без груп, а групи лишаються: "{heading}"'
+    )
+)
+def versions_without_groups(world: World, query: str, heading: str) -> None:
+    body = world.get(query)
+    assert [v["quality"] for v in body["versions"]] == ["1080p"]
+    assert all("rows" not in v and "heading" not in v for v in body["versions"])
+    assert [g["heading"] for g in body["groups"]] == [heading]
