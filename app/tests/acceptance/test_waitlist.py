@@ -121,6 +121,7 @@ scenarios(
     "features/wait_language.feature",
     "features/wait_quality.feature",
     "features/wait_conditions.feature",
+    "features/wait_version_order.feature",
     "features/wait_manual.feature",
     "features/wait_changes.feature",
     "features/wait_guards.feature",

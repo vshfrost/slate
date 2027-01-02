@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState, type KeyboardEvent, type SubmitEvent } from "react";
+import { useEffect, useId, useLayoutEffect, useRef, useState, type KeyboardEvent, type SubmitEvent } from "react";
 import { useNavigate } from "react-router";
 
 import { Icon } from "../icons/Icon";
@@ -75,7 +75,8 @@ export function SearchScreen() {
   }, [opener]);
 
   // Esc — крок назад; розгорнута сітка сезонів закривається першою (вона гасить Esc сама), вікно над екраном — теж.
-  useEffect(() => {
+  // useLayoutEffect: слухач уже є, коли екран з'являється, і Escape одразу після нього не губиться.
+  useLayoutEffect(() => {
     const onKey = (event: globalThis.KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || document.querySelector('[role="dialog"]') !== null) return;
       back();

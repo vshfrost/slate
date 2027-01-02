@@ -4,6 +4,7 @@ import { Link } from "react-router";
 import { Icon, type IconName } from "../icons/Icon";
 import { Progress } from "../ui/Progress";
 import type { Section } from "./draft";
+import { when } from "./schedule";
 import type { Account, Disk, ServiceStatus } from "./types";
 
 const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
@@ -79,12 +80,6 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
       {disk.free_bytes !== null && tight && <p className="ov-note ov-warn">{`Вільно на диску ${gb(disk.free_bytes)} — менше за залишок ліміту ${gb(left)}`}</p>}
     </section>
   );
-}
-
-// Настінний час із відповіді («2026-03-29T09:00:00+03:00» → «09:00» і «29.03»): пояс уже врахував сервер.
-function when(iso: string): { time: string; date: string | null } {
-  const match = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
-  return match === null ? { time: iso, date: null } : { time: match[3] ?? "", date: `${match[2] ?? ""}.${match[1] ?? ""}` };
 }
 
 function Check({ name, iso, open }: { name: string; iso: string; open: Open }) {

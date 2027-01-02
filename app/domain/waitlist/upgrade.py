@@ -1,12 +1,13 @@
 """Чи краща нова версія за ту, що зараз на телевізорі (чисті функції).
 
-Порівнюється за порядком якості листа ([`preference`](choice.py)): звичайна версія над екранкою, роздільність, діапазон,
+Порівнюється за спільним порядком версій ([`preference`](choice.py)): звичайна версія над екранкою, роздільність, діапазон,
 джерело, мова. Активна версія може не відповідати умовам запису (людина поставила її сама): вона однаково порівнюється.
 """
 
 from dataclasses import dataclass
 
-from domain.waitlist.choice import Release, fits, preference
+from domain.releases.version_order import quality_key
+from domain.waitlist.choice import Release, fits, preference, version_of
 from domain.waitlist.conditions import Conditions
 
 
@@ -34,9 +35,9 @@ def upgrades(conditions: Conditions, shown: OnScreen, new: OnScreen) -> bool:
         language in conditions.languages for language in shown.release.languages
     ):
         return True
-    new_key = preference(conditions, new.release)
-    shown_key = preference(conditions, shown.release)
     if not shown.languages_known:
         # Мов показаної версії не знаємо: мова не вирішує, лише якість.
-        new_key, shown_key = new_key[:-1], shown_key[:-1]
-    return new_key > shown_key
+        return quality_key(version_of(new.release)) > quality_key(
+            version_of(shown.release)
+        )
+    return preference(conditions, new.release) > preference(conditions, shown.release)
