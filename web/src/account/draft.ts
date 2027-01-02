@@ -18,8 +18,23 @@ export type Draft = {
   screeners: boolean;
 };
 
-export const SECTIONS = ["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"] as const;
+// Розділи налаштувань у порядку бічного меню; адреса розділу — `/settings/<назва>`. Окремо стоїть «Стан системи».
+export const SECTIONS = ["languages", "quality", "limits", "schedule", "trackers", "services"] as const;
 export type Section = (typeof SECTIONS)[number];
+export const STATUS = "status";
+export type Page = Section | typeof STATUS;
+export const isPage = (name: string | undefined): name is Page => name === STATUS || SECTIONS.some((one) => one === name);
+
+export const TITLES: Record<Page, string> = {
+  languages: "Мови пошуку",
+  quality: "Якість відтворення",
+  limits: "Ліміти завантажень",
+  schedule: "Розклад перевірок",
+  trackers: "Трекери",
+  services: "Сервіси",
+  status: "Стан системи",
+};
+export const addressOf = (page: Page): string => `/settings/${page}`;
 
 // Місця біля полів: `wait.<n>` і `series.<n>` — час за номером, `wait` і `series` — вся група.
 export type Errors = Record<string, string>;
@@ -31,6 +46,7 @@ export const SAME_TIMES = "Часи не мають повторюватися."
 export const NOT_LIMIT = "Вкажіть ціле число гігабайт більше нуля.";
 export const NOT_MBPS = "Вкажіть ціле число Мбіт/с більше нуля.";
 export const NOT_SAVED = "Не вдалося зберегти. Спробуйте ще раз.";
+export const CHANGED = "Налаштування щойно змінив хтось інший. Ваші зміни не втрачено: перевірте їх і збережіть ще раз.";
 
 // Ціле число більше нуля: без знака, дробу й нулів попереду.
 const WHOLE = /^[1-9]\d*$/;
@@ -77,11 +93,11 @@ export function mistakes(draft: Draft, known: boolean): Errors {
 }
 
 export function sectionOf(key: string): Section {
-  if (key.startsWith("wait") || key.startsWith("series") || key === "timezone") return "Розклад";
-  if (key === "trackers") return "Трекери";
-  if (key === "limit") return "Завантаження";
-  if (key === "mbps" || key === "dv") return "Відтворення";
-  return "Пошук";
+  if (key.startsWith("wait") || key.startsWith("series") || key === "timezone") return "schedule";
+  if (key === "trackers") return "trackers";
+  if (key === "limit") return "limits";
+  if (key === "mbps" || key === "dv" || key === "quality") return "quality";
+  return "languages";
 }
 
 const SERVER_KEYS: Record<string, string> = {

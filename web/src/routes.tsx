@@ -1,16 +1,15 @@
 import { useEffect, useState } from "react";
-import { Link, Outlet, matchPath, useLocation, type RouteObject } from "react-router";
+import { Link, Navigate, Outlet, matchPath, useLocation, type RouteObject } from "react-router";
 
-import { AccountPage } from "./account/AccountPage";
-import type { Account as AccountData } from "./account/types";
+import { SECTIONS, STATUS } from "./account/draft";
+import { SettingsPage } from "./account/SettingsPage";
 import { Menu } from "./Menu";
 import { useNotices } from "./notices/useNotices";
-import { useEscapeBack } from "./place";
+import { useVisit } from "./place";
 import { ProwlarrAccessProvider } from "./prowlarr/ProwlarrAccess";
 import { QBittorrentAccessProvider } from "./qbittorrent/QBittorrentAccess";
 import { SearchPage } from "./search/SearchPage";
 import { SearchScreen } from "./search/SearchScreen";
-import { Section } from "./Section";
 import { TitlePage } from "./title/TitlePage";
 import { AddPage } from "./torrent/AddPage";
 import { Wall } from "./Wall";
@@ -37,6 +36,7 @@ function AddedNotice({ added }: { added: Added }) {
 }
 
 function Layout() {
+  useVisit();
   const location = useLocation();
   const { pathname } = location;
   const state = location.state as { added?: Added } | null;
@@ -70,11 +70,6 @@ function Layout() {
   );
 }
 
-// Esc у кабінеті — крок назад, і тоді, коли його дані ще вантажаться чи не завантажились.
-function Account() {
-  useEscapeBack();
-  return <Section title="Кабінет" path="/board/account" render={(data) => <AccountPage account={data as AccountData} />} />;
-}
 const NotFound = () => (
   <section className="page-top px-8 pb-8">
     <h1 className="font-heading text-3xl">Сторінку не знайдено</h1>
@@ -95,7 +90,9 @@ export const routes: RouteObject[] = [
       { path: "/search/:id", element: <SearchPage /> },
       { path: "/add", element: <AddPage /> },
       { path: "/wait", element: <WaitlistPage /> },
-      { path: "/account", element: <Account /> },
+      { path: "/account", element: <Navigate to="/settings/status" replace /> },
+      // Один елемент на всі розділи: чернетка не губиться, коли людина переходить між ними.
+      { path: "/settings", element: <SettingsPage />, children: [...SECTIONS, STATUS].map((path) => ({ path, element: null })) },
       { path: "*", element: <NotFound /> },
     ],
   },

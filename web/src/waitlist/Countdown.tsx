@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 
 import { Icon } from "../icons/Icon";
 import "./waitlist.css";
@@ -44,8 +44,7 @@ export function useLeft(next: string | null): { left: number | null; now: number
 export function Countdown({ next }: { next: string | null }) {
   const { left, now } = useLeft(next);
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  const open = () => { void navigate("/account", { state: { settings: "Розклад", from: `${pathname}${search}` } }); };
+  const open = () => { void navigate("/settings/schedule"); };
   return (
     <button type="button" className="wait-clock" onClick={open}>
       {left === null || next === null ? (
