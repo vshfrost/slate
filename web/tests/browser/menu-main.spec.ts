@@ -25,7 +25,7 @@ test.describe("склад і підписи", () => {
     for (const [role, name] of [["link", "Колекція"], ["link", "Пошук"], ["link", "Автопошук"]] as const) {
       await expect(menu(page).getByRole(role, { name, exact: true })).toHaveText(name);
     }
-    await expect(menu(page).getByRole("link", { name: "Налаштування" })).toHaveAttribute("href", "/account");
+    await expect(menu(page).getByRole("link", { name: "Налаштування" })).toHaveAttribute("href", "/settings/languages");
     await expect(menu(page).getByRole("link", { name: "Додати роздачу" })).toHaveCount(0);
     await expect(menu(page).getByRole("link", { name: "Кабінет" })).toHaveCount(0);
   });
@@ -40,18 +40,18 @@ test.describe("склад і підписи", () => {
     expect(first?.x).toBeCloseTo(bar?.x ?? -1, 0);
   });
 
-  test("шестерня відкриває /account", async ({ page }) => {
+  test("шестерня в колекції відкриває «Мови пошуку»", async ({ page }) => {
     await mockWall(page, []);
     await mockAccount(page);
     await page.goto("/");
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
-    await expect(page).toHaveURL("/account");
+    await expect(page).toHaveURL("/settings/languages");
     await expect(menu(page).locator('[aria-current="page"]')).toHaveAccessibleName("Налаштування");
   });
 });
 
 test.describe("«Назад»", () => {
-  test("з /account «Назад · Колекція» веде в колекцію, як Esc", async ({ page }) => {
+  test("з налаштувань «Назад · Колекція» веде в колекцію, як Esc", async ({ page }) => {
     await mockWall(page, []);
     await mockAccount(page);
     await page.goto("/");
@@ -61,12 +61,12 @@ test.describe("«Назад»", () => {
     await back.click();
     await expect(page).toHaveURL("/");
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
-    await expect(page).toHaveURL("/account");
+    await expect(page).toHaveURL("/settings/languages");
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL("/");
   });
 
-  test("з кабінету, відкритого з автопошуку, читач екрана чує назву сторінки «Автопошук»", async ({ page }) => {
+  test("з налаштувань, відкритого з автопошуку, читач екрана чує назву сторінки «Автопошук»", async ({ page }) => {
     await mockWall(page, []);
     await mockGet(page, "/board/waitlist", { json: { items: [] } });
     await mockAccount(page);
@@ -95,7 +95,7 @@ test.describe("вхід в імпорт", () => {
 test.describe("клавіші", () => {
   test("Ctrl+K відкриває пошук на будь-якій сторінці", async ({ page }) => {
     await mockAccount(page);
-    await page.goto("/account");
+    await page.goto("/settings/status");
     await expect(menu(page)).toBeVisible();
     await page.keyboard.press("Control+k");
     await expect(search(page)).toBeVisible();
@@ -113,11 +113,11 @@ test.describe("клавіші", () => {
 
   test("«/» поза колекцією пошук не відкриває", async ({ page }) => {
     await mockAccount(page);
-    await page.goto("/account");
+    await page.goto("/settings/status");
     await expect(menu(page)).toBeVisible();
     await page.keyboard.press("/");
     await expect(search(page)).toHaveCount(0);
-    await expect(page).toHaveURL("/account");
+    await expect(page).toHaveURL("/settings/status");
   });
 });
 
@@ -145,7 +145,7 @@ test.describe("розміри екранів", () => {
       await page.setViewportSize(size);
       await mockWall(page, []);
       await mockAccount(page);
-      await page.goto("/account");
+      await page.goto("/settings/status");
       const keys = menu(page).locator("a, button");
       await expect(keys).toHaveCount(6);
       const boxes = await keys.evaluateAll((nodes) => nodes.map((node) => ({ box: node.getBoundingClientRect().toJSON() as DOMRect, clipped: node.scrollWidth > node.clientWidth })));

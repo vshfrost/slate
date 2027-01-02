@@ -33,7 +33,7 @@ test.describe("опис і розклад", () => {
     expect(link.y + link.height).toBeLessThanOrEqual(time.y + 1);
     await expect(schedule(page).locator("svg")).toHaveCount(1);
     await schedule(page).click();
-    await expect(page).toHaveURL("/account");
+    await expect(page).toHaveURL("/settings/schedule");
     await expect(page.getByRole("textbox", { name: "Лист очікування · час 1" })).toHaveValue("09:00");
   });
 

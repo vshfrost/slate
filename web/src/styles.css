@@ -663,6 +663,7 @@ kbd {
 
 /* Налаштування кабінету за макетом docs/web-board: великий список розділів ліворуч, вміст без картки праворуч, рядки з лініями. */
 .st {
+  --st-top: calc(126px + clamp(24px, 5dvh, 60px)); /* усе над вмістом: меню, заголовок сторінки й відступ над сіткою */
   --stroke: #ffffff1a;
   --about: #b3b1bc;
   font-variant-numeric: tabular-nums lining-nums;
@@ -685,29 +686,46 @@ kbd {
   display: grid;
   align-content: start;
 }
-.st-index button {
+.st-index a {
   position: relative;
   display: flex;
   align-items: baseline;
   gap: clamp(12px, 1.5vw, 25px);
   width: 100%;
-  padding: clamp(11px, 1.9dvh, 27px) 0;
+  padding: clamp(8px, 1.4dvh, 18px) 0;
   border-bottom: 1px solid var(--stroke);
   color: #93919d;
   font-family: var(--font-body);
-  font-size: clamp(26px, 3.12vw, 57px);
+  font-size: clamp(18px, 1.76vw, 32px);
   font-weight: 500;
   line-height: normal;
   letter-spacing: -0.024em;
   text-align: left;
   cursor: pointer;
 }
-.st-index button:hover,
-.st-index button[aria-current="true"] {
+.st-index a:hover,
+.st-index a[aria-current="page"] {
   color: #fff;
 }
-.st-index button.st-bad {
+.st-index a.st-bad {
   color: var(--color-danger);
+}
+/* «Стан системи» — окремо знизу, без нумерації й лінії: контекстне посилання макета (фіолетовий текст, стрілка ↗). */
+.st-index a.st-status {
+  width: fit-content;
+  min-height: 44px;
+  align-items: center;
+  gap: 6px;
+  margin-top: 18px;
+  border-bottom: 0;
+  color: var(--color-accent-light);
+  font-size: 16px;
+  font-weight: 400;
+  letter-spacing: 0;
+}
+.st-index a.st-status:is(:hover, :focus-visible) {
+  color: var(--color-accent-light);
+  text-decoration: underline;
 }
 .st-index small {
   flex: none;
@@ -716,10 +734,10 @@ kbd {
   font-weight: 500;
   letter-spacing: 0;
 }
-.st-index button[aria-current="true"] small {
+.st-index a[aria-current="page"] small {
   color: var(--color-accent);
 }
-.st-index button[aria-current="true"]::after {
+.st-index a[aria-current="page"]::after {
   content: "";
   position: absolute;
   inset: auto 0 -1px;
@@ -728,6 +746,10 @@ kbd {
   box-shadow: 0 3px 12px #894cea38;
 }
 .st-main {
+  display: flex;
+  flex-direction: column;
+  /* Панель «Зберегти й повернутися» прилягає до нижнього краю вікна й тоді, коли вміст короткий. */
+  min-height: calc(100dvh - var(--st-top));
   padding-bottom: 18px;
 }
 .st-count {
@@ -864,7 +886,7 @@ label.st-toggle {
   align-items: center;
   justify-content: space-between;
   gap: 12px 16px;
-  margin-top: 8px;
+  margin-top: auto;
   padding: 14px 0 20px;
   border-top: 1px solid var(--stroke);
   background: #19191cf2;
@@ -878,9 +900,8 @@ label.st-toggle {
     grid-template-columns: 30% minmax(0, 1fr);
     gap: 4vw;
   }
-  .st-index button {
+  .st-index a {
     gap: 9px;
-    font-size: clamp(24px, 3vw, 31px);
   }
 }
 

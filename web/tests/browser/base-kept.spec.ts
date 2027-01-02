@@ -21,7 +21,7 @@ const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
   ["/title/7", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", "Автопошук", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
-  ["/account", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
+  ["/settings/status", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
 ];
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
 const keys = (page: Page) => menu(page).locator("a, button");

@@ -30,7 +30,7 @@ const ACCOUNT: Account = {
 
 test("поки дані йдуть — «Завантаження…»", async ({ page }) => {
   await mockGet(page, "/board/account", () => new Promise<Reply>(() => undefined));
-  await page.goto("/account");
+  await page.goto("/settings/status");
   await expect(page.getByRole("status")).toHaveText("Завантаження…");
 });
 
@@ -41,14 +41,14 @@ const EMPTY: [string, Reply][] = [
 for (const [name, reply] of EMPTY) {
   test(`${name} → «Тут поки нічого немає»`, async ({ page }) => {
     await mockGet(page, "/board/account", reply);
-    await page.goto("/account");
+    await page.goto("/settings/status");
     await expect(page.getByRole("status")).toHaveText("Тут поки нічого немає");
   });
 }
 
 test("сервер відповів помилкою 500 → «Не вдалося завантажити»", async ({ page }) => {
   await mockGet(page, "/board/account", { status: 500, json: { code: "internal_error" } });
-  await page.goto("/account");
+  await page.goto("/settings/status");
   await expect(page.getByRole("alert")).toContainText("Не вдалося завантажити");
 });
 
@@ -63,7 +63,7 @@ test("API не відповідає → помилка з «Повторити»
 test("«Повторити» питає API ще раз, і дані з'являються", async ({ page }) => {
   let calls = 0;
   await mockGet(page, "/board/account", () => (++calls === 1 ? "offline" : { json: ACCOUNT }));
-  await page.goto("/account");
+  await page.goto("/settings/status");
   await page.getByRole("button", { name: "Повторити" }).click();
   await expect(page.getByText("slate 1.2.3")).toBeVisible();
   await expect(page.getByRole("alert")).toHaveCount(0);

@@ -137,7 +137,7 @@ test("запис за цей час зник: показано список, п�
 test("Esc у листі: крок назад", async ({ page }) => {
   await openFromCabinet(page);
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL("/account");
+  await expect(page).toHaveURL("/settings/schedule");
 });
 
 test("відкрили й закрили запис → Esc веде на попередній розділ, а не знову в лист", async ({ page }) => {
@@ -145,7 +145,7 @@ test("відкрили й закрили запис → Esc веде на поп
   await openEntry(page);
   await closeEntry(page);
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL("/account");
+  await expect(page).toHaveURL("/settings/schedule");
 });
 
 test("лист відкрито за прямим посиланням: Esc веде в колекцію", async ({ page }) => {
@@ -164,8 +164,8 @@ test("пряме посилання, потім інша група: Esc одн�
 
 test("утримана Esc — один крок", async ({ page }) => {
   await openFromCabinet(page);
-  await holdEscape(page, () => expect(page).toHaveURL("/account"));
-  await expect(page).toHaveURL("/account");
+  await holdEscape(page, () => expect(page).toHaveURL("/settings/schedule"));
+  await expect(page).toHaveURL("/settings/schedule");
 });
 
 test("повернення в лист надсилає лише запити GET", async ({ page }) => {
@@ -177,7 +177,7 @@ test("повернення в лист надсилає лише запити GE
   await closeEntry(page);
   await expect(posters(page)).toBeVisible();
   await page.keyboard.press("Escape");
-  await expect(page).toHaveURL("/account");
+  await expect(page).toHaveURL("/settings/schedule");
   expect(await writes()).toEqual([]);
 });
 

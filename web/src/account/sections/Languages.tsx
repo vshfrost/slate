@@ -2,14 +2,13 @@ import { useEffect, useId, useRef, useState } from "react";
 
 import { Icon } from "../../icons/Icon";
 import { Button } from "../../ui/Button";
-import { LANGUAGES, QUALITIES, languageName } from "../languages";
-import { Toggle } from "../Rows";
+import { LANGUAGES, languageName } from "../languages";
 import type { SectionProps } from "./props";
 
 type Move = { code: string; way: "up" | "down" };
 
-// Мови з пріоритетом: перетягування й кнопки «Вище», «Нижче», «Прибрати»; хоча б одна лишається.
-export function Search({ draft, errors, change }: SectionProps) {
+// Мови пошуку з пріоритетом: перетягування й кнопки «Вище», «Нижче», «Прибрати»; хоча б одна лишається.
+export function Languages({ draft, errors, change }: SectionProps) {
   const id = useId();
   const [newLanguage, setNewLanguage] = useState("");
   const [dragged, setDragged] = useState<number | null>(null);
@@ -85,19 +84,6 @@ export function Search({ draft, errors, change }: SectionProps) {
             <span className="flex items-center gap-2"><Icon name="plus" size={18} />Додати мову</span>
           </Button>
         </div>
-      </div>
-
-      <section className="grid gap-3">
-        <h3 id={`${id}-quality`} className="st-h3">Найнижча якість</h3>
-        <div role="group" aria-labelledby={`${id}-quality`} aria-describedby={errors["quality"] === undefined ? undefined : `${id}-quality-error`} className="flex flex-wrap gap-2">
-          {[...QUALITIES].reverse().map((quality) => (
-            <Button key={quality} aria-pressed={draft.quality === quality} onClick={() => { change({ quality }); }}>{quality}</Button>
-          ))}
-        </div>
-        {errors["quality"] !== undefined && <p id={`${id}-quality-error`} role="alert" className="text-danger">{errors["quality"]}</p>}
-      </section>
-      <div className="st-line">
-        <Toggle label="Шукати екранки" about="Включати записи з кінозалу в результати пошуку." checked={draft.screeners} onChange={(event) => { change({ screeners: event.target.checked }); }} />
       </div>
     </div>
   );
