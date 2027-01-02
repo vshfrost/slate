@@ -17,6 +17,7 @@ from infrastructure.db.identity.repository import SqlAlchemyUserRepository
 from infrastructure.db.notes.repository import SqlAlchemyNotesRepository
 from infrastructure.db.played.repository import SqlAlchemyPlayedRepository
 from infrastructure.db.questions.repository import SqlAlchemyQuestionRepository
+from infrastructure.db.read_files.repository import SqlAlchemyReadFilesRepository
 from infrastructure.db.remux.repository import SqlAlchemyRemuxRepository
 from infrastructure.db.search.repository import SqlAlchemySearchRepository
 from infrastructure.db.series.repository import SqlAlchemySeriesRepository
@@ -95,6 +96,10 @@ class SqlAlchemyUnitOfWork:
     @property
     def torrent_files(self) -> SqlAlchemyTorrentFileRepository:
         return SqlAlchemyTorrentFileRepository(self.session)
+
+    @property
+    def read_files(self) -> SqlAlchemyReadFilesRepository:
+        raise NotImplementedError
 
     @property
     def settings(self) -> SqlAlchemySettingsRepository:

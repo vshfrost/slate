@@ -11,6 +11,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, TitleCatalog
 from application.ports.messenger import Messenger
 from application.ports.probe import FileProbe, ProbeFailed
+from application.ports.read_files import ReadFilesUnitOfWork
 from application.ports.searches import (
     SEARCH_TTL,
     SearchRecord,
@@ -86,6 +87,8 @@ class CheckFile:
     catalog: TitleCatalog | None = (
         None  # скільки серій має сезон; без нього total — з назви
     )
+    # Памʼять прочитаних доріжок; None — файл читається щоразу.
+    read_files: Callable[[], ReadFilesUnitOfWork] | None = None
 
     async def execute(
         self, row: SearchRow, limit: timedelta = CHECK_LIMIT

@@ -1,5 +1,6 @@
 """Кроки для features/board_search*.feature: пошук з борди через HTTP, воркер — задачі з черги."""
 
+import asyncio
 import json
 import re
 import socket
@@ -18,7 +19,7 @@ from starlette.testclient import TestClient
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
-from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB
+from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB, FileCheck
 from application.search.selection import Selection
 from application.search.start import SEARCH_JOB
 from bootstrap.api import container_of, create_app
@@ -26,6 +27,7 @@ from bootstrap.container import Container
 from bootstrap.settings import Settings
 from bootstrap.worker import job_handlers
 from domain.identity.channel import Channel
+from domain.releases.file_check import Verdict
 from domain.releases.library import TorrentFile
 from domain.search.releases import FoundRelease
 from domain.works.work import Work
@@ -50,6 +52,7 @@ scenarios(
     "features/board_search_facts_guards.feature",
     "features/board_search_language_hidden.feature",
     "features/board_search_language_queue.feature",
+    "features/board_search_read_files.feature",
     "features/board_search_language_state.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
@@ -79,6 +82,7 @@ class World:
     response: Any = None
     views: list[Any] = field(default_factory=list)
     chat_id: UUID | None = None  # пошук, запущений з чату
+    checks: list[FileCheck] = field(default_factory=list)  # останні читання файлів
 
     def queue(self, *kinds: str) -> PostgresJobQueue:
         return PostgresJobQueue(self.container.engine, self.clock, only=kinds)
@@ -297,6 +301,12 @@ def prowlarr_down(index: FakeIndex) -> None:
     index.down = True
 
 
+@given(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+@when(parsers.parse("TorrServer заміряє {mbps:d} Мбіт/с"))
+def streamer_measures(world: World, mbps: int) -> None:
+    world.streamer.speeds.append(float(mbps))
+
+
 @given(parsers.parse('у файлі роздачі "{link}" мови аудіодоріжок: "{language}"'))
 def release_language(probe: FakeProbe, link: str, language: str) -> None:
     probe.audio_languages[info_hash_of(link)] = (language,)
@@ -421,6 +431,59 @@ def run_all(world: World) -> None:
     world.run_everything()
 
 
+@when("виклики читання файлів забуто")
+def forget_reads(world: World) -> None:
+    """Далі сценарій дивиться лише на те, що прочитано після цього."""
+    world.probe.calls.clear()
+
+
+def _release_row(link: str) -> SearchRow:
+    return SearchRow(
+        title="Дюна: Частина друга 2024 1080p WEB-DL",
+        link=link,
+        indexer="Toloka",
+        size=20 * GB,
+        seeders=100,
+        res="1080p",
+        source="web-dl",
+        hdr="SDR",
+        ua=False,
+        advice="",
+        info_hash=info_hash_of(link),
+    )
+
+
+@when(parsers.parse('два читання файлу "{link}" йдуть одночасно'))
+def two_reads(world: World, link: str) -> None:
+    """Обидва доходять до ffprobe раніше, ніж будь-яке встигне щось записати."""
+    check_file = world.container.search_check.check_file
+    arrived = asyncio.Event()
+    reading = 0
+
+    async def hold() -> None:
+        nonlocal reading
+        reading += 1
+        if reading >= 2:
+            arrived.set()
+        await asyncio.wait_for(arrived.wait(), 5)
+
+    async def run() -> None:
+        world.probe.on_probe = hold
+        row = _release_row(link)
+        world.checks = list(
+            await asyncio.gather(check_file.execute(row), check_file.execute(row))
+        )
+        world.probe.on_probe = None
+
+    world.client.portal.call(run)  # type: ignore[union-attr]
+
+
+@when(parsers.parse('файл "{link}" читається ще раз'))
+def read_again(world: World, link: str) -> None:
+    check_file = world.container.search_check.check_file
+    world.checks = [world.client.portal.call(check_file.execute, _release_row(link))]  # type: ignore[union-attr]
+
+
 @given(parsers.parse("проходить {hours:d} годин"))
 @when(parsers.parse("проходить {hours:d} годин"))
 def hours_pass(world: World, hours: int) -> None:
@@ -524,6 +587,21 @@ def wait_confirmed(world: World, tmdb_id: int) -> None:
 
 
 # --- Тоді ---
+
+
+@then("ffprobe нічого не читав")
+def probe_untouched(world: World) -> None:
+    assert world.probe.calls == []
+
+
+@then("обидва читання дали висновок")
+def both_read(world: World) -> None:
+    assert [c.analysis.verdict for c in world.checks] == [Verdict.STREAM_OK] * 2
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має швидкість {mbps:d} Мбіт/с'))
+def version_speed(world: World, quality: str, source: str, mbps: int) -> None:
+    assert _version(world, quality, source)["have_mbps"] == mbps
 
 
 @then("відповідь 202 з ідентифікатором пошуку")
