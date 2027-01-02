@@ -35,9 +35,13 @@ test.describe("склад і підписи", () => {
     await mockWall(page, []);
     await page.goto("/");
     await expect(menu(page).getByRole("button", { name: /^Назад/ })).toHaveCount(0);
-    const first = await menu(page).getByRole("link", { name: "Колекція" }).boundingBox();
-    const bar = await menu(page).boundingBox();
-    expect(first?.x).toBeCloseTo(bar?.x ?? -1, 0);
+    const first = await menu(page).getByRole("link", { name: "Колекція" }).elementHandle();
+    // Обидві позиції — в один момент: меню прикріплене праворуч і може зсунутися між двома окремими вимірами.
+    const [linkX, barX] = await menu(page).evaluate(
+      (bar, link) => [link.getBoundingClientRect().x, bar.getBoundingClientRect().x],
+      first,
+    );
+    expect(linkX).toBeCloseTo(barX, 0);
   });
 
   test("шестерня в колекції відкриває «Мови пошуку»", async ({ page }) => {
