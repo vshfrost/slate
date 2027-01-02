@@ -1,4 +1,4 @@
-import type { Action, CatalogTitle, Kind, RowResult, SearchView, WaitProposal, WaitResult, Work } from "./types";
+import type { Action, CatalogAnswer, Kind, RowResult, SearchView, SeasonGrid, WaitProposal, WaitResult, Work } from "./types";
 
 // Помилка API slate: `code` і `message` з єдиного тіла помилок.
 export class ApiError extends Error {
@@ -39,16 +39,19 @@ export async function startSearch(query: string, pick?: Pick): Promise<string> {
   return (await call<{ id: string }>("POST", "/board/searches", { query, ...pick })).id;
 }
 
-// До 10 тайтлів каталогу за назвою; трекерів не питає.
-export async function findTitles(query: string, signal: AbortSignal): Promise<CatalogTitle[]> {
-  const found = await call<{ items: CatalogTitle[] }>("GET", `/board/catalog?query=${encodeURIComponent(query)}`, undefined, signal);
-  return found.items;
+// До 10 тайтлів каталогу за назвою (серіал один раз) і номер сезону в кінці запиту; трекерів не питає.
+export function findTitles(query: string, signal: AbortSignal): Promise<CatalogAnswer> {
+  return call("GET", `/board/catalog?group=series&query=${encodeURIComponent(query)}`, undefined, signal);
 }
 
-// Сезони серіалу окремими тайтлами (той самий вигляд, порядок і позначки, що в списку); трекерів не питає.
-export async function findSeasons(tmdbId: number, signal: AbortSignal): Promise<CatalogTitle[]> {
-  const found = await call<{ items: CatalogTitle[] }>("GET", `/board/catalog/seasons?tmdb_id=${String(tmdbId)}`, undefined, signal);
-  return found.items;
+// Сезони серіалу за зростанням номера, з позначками; трекерів не питає.
+export function findSeasons(tmdbId: number, signal: AbortSignal): Promise<SeasonGrid> {
+  return call("GET", `/board/catalog/seasons?group=series&tmdb_id=${String(tmdbId)}`, undefined, signal);
+}
+
+// Сезон, що ще не вийшов, іде в автопошук: `season` сервер приймає, коли знає (SL-261).
+export function addToWaitlist(query: string, tmdbId: number, season: number): Promise<WaitResult> {
+  return call("POST", "/board/waitlist", { query, tmdb_id: tmdbId, kind: "tv", season });
 }
 
 // Той самий пошук наново: за вибраним тайтлом (і сезоном), якщо його вибрано, інакше за текстом.

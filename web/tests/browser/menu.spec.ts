@@ -16,6 +16,7 @@ const ADDRESSES: [string, (typeof MENU)[number], string, (page: Page) => Promise
   ["/", "Колекція", "Колекція", (page) => mockWall(page, [])],
   ["/title/7", "Колекція", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/add", "Пошук", "Додати роздачу", () => Promise.resolve()],
+  ["/search", "Пошук", "Пошук", () => Promise.resolve()],
   ["/search/abc", "Пошук", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", "Автопошук", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
   ["/account", "Налаштування", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],

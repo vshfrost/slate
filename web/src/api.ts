@@ -38,8 +38,19 @@ export type WallPage = { items: WallItem[]; total: number; unavailable: string[]
 
 export const WALL_PART = 24;
 
-export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART): Promise<WallPage | null> {
-  const params = new URLSearchParams({ limit: String(limit), offset: String(offset) });
+// Основні жанри колекції за абеткою: `GET /board/genres`. Збій — виняток.
+export async function loadGenres(signal: AbortSignal): Promise<string[]> {
+  const response = await fetch("/board/genres", { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
+  const body = (await response.json()) as { items?: unknown } | null;
+  return Array.isArray(body?.items) ? body.items.filter((name): name is string => typeof name === "string") : [];
+}
+
+// `query` — фільтри й порядок (`wallFilters.ts`); `limit` і `offset` додаються тут.
+export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART, query: URLSearchParams = new URLSearchParams()): Promise<WallPage | null> {
+  const params = new URLSearchParams(query);
+  params.set("limit", String(limit));
+  params.set("offset", String(offset));
   const response = await fetch(`/board/titles?${params.toString()}`, { signal, headers: { Accept: "application/json" } });
   if (response.status === 404) return null;
   if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
@@ -51,14 +62,14 @@ export async function loadWall(offset: number, signal: AbortSignal, limit: numbe
 
 // Порції стіни від `offset`: щонайменше одна, а далі — доки зсув не дійде до `until` (повернення в колекцію).
 // `end` — зсув наступної порції. Збій не першої порції лишає вже отримане (`failed`).
-export async function loadWallParts(offset: number, until: number, signal: AbortSignal): Promise<{ page: WallPage; end: number; failed: boolean } | null> {
-  let page = await loadWall(offset, signal);
+export async function loadWallParts(offset: number, until: number, signal: AbortSignal, query?: URLSearchParams): Promise<{ page: WallPage; end: number; failed: boolean } | null> {
+  let page = await loadWall(offset, signal, WALL_PART, query);
   if (page === null) return null;
   let end = offset + page.items.length;
   while (end < Math.min(until, page.total)) {
     let part: WallPage | null;
     try {
-      part = await loadWall(end, signal);
+      part = await loadWall(end, signal, WALL_PART, query);
     } catch (error) {
       if (signal.aborted) throw error;
       return { page, end, failed: true };
@@ -73,11 +84,11 @@ export async function loadWallParts(offset: number, until: number, signal: Abort
 export const WALL_REFRESH_PART = 200; // не більше за `MAX_LIMIT` сервера
 
 // Перечитує вже підвантажену стіну (від початку, `count` тайтлів) частинами, які сервер приймає.
-export async function reloadWall(count: number, signal: AbortSignal): Promise<WallPage | null> {
+export async function reloadWall(count: number, signal: AbortSignal, query?: URLSearchParams): Promise<WallPage | null> {
   let whole: WallPage | null = null;
   while (whole === null || whole.items.length < count) {
     const offset = whole?.items.length ?? 0;
-    const part = await loadWall(offset, signal, Math.min(WALL_REFRESH_PART, count - offset));
+    const part = await loadWall(offset, signal, Math.min(WALL_REFRESH_PART, count - offset), query);
     if (part === null) return whole;
     if (part.items.length === 0) return whole ?? part; // тайтлів поменшало: лишаємо те, що є (чи порожню стіну)
     whole = whole === null ? part : { ...part, items: [...whole.items, ...part.items] };

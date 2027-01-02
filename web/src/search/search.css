@@ -168,7 +168,7 @@
   color: var(--color-muted);
   font-size: 11px;
 }
-/* «У колекції» й «В очікуванні» лежать на самому постері вгорі ліворуч. */
+/* «У колекції» й «Автопошук» лежать на самому постері вгорі ліворуч. */
 .marks {
   position: absolute;
   top: 10px;
@@ -438,4 +438,11 @@
     margin-left: 0;
     padding: 14px;
   }
+}
+
+/* Сітка сезонів вибраного серіалу під полем. */
+.finder-seasons {
+  display: flex;
+  justify-content: center;
+  padding: 0 5.7vw 32px;
 }

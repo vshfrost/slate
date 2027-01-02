@@ -41,20 +41,20 @@ test.describe("файл приймає будь-яка сторінка, кол�
   test("екран /add пам'ятає, що це «Додати роздачу» у меню", async ({ page }) => {
     await openBoard(page);
     await openImport(page);
+    await expect(page).toHaveURL(/\/add$/);
     await expect(page.getByRole("navigation", { name: "Меню" }).locator('[aria-current="page"]')).toHaveAccessibleName("Пошук");
   });
 
-  test("відкрите вікно пошуку: скинутий файл ігнорується, нічого не надсилається", async ({ page }) => {
+  test("екран пошуку — звичайна сторінка: скинутий файл відкриває /add і читається, як на будь-якій іншій", async ({ page }) => {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     await openBoard(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
-    await expect(page.getByRole("dialog", { name: "Пошук" })).toBeVisible();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Пошук", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Пошук" })).toBeVisible();
     await dropOnPage(page, torrentFile());
     await rendered(page);
-    await expect(page).not.toHaveURL(/\/add$/);
-    await expect(page.getByRole("dialog", { name: "Пошук" })).toBeVisible();
-    expect(await uploads(calls)).toEqual([]);
+    await expect(page).toHaveURL("/add");
+    expect(await uploads(calls)).toHaveLength(1);
   });
 });
 

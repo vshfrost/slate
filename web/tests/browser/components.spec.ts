@@ -66,7 +66,7 @@ test.describe("поле", () => {
     const message = "Напиши, що шукати";
     await mockSend(page, "POST", "/board/searches", { status: 422, json: { code: "invalid_value", message } });
     await openBoard(page);
-    await page.getByRole("navigation", { name: "Меню" }).getByRole("button", { name: "Пошук" }).click();
+    await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Пошук", exact: true }).click();
     const field = page.getByRole("textbox", { name: "Що шукати" });
     await field.fill("Дюна");
     await field.press("Enter");
