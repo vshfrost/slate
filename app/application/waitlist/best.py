@@ -24,9 +24,7 @@ def best_of(entry: WaitEntry) -> Best | None:
     if record is None:
         return Best(1, offer.rows[0], True, len(offer.rows) - 1)
     picks = ranked(narrow(record, entry.conditions), entry.conditions)
-    chosen = next((pick for pick in picks if pick.stream), None) or next(
-        iter(picks), None
-    )
+    chosen = next(iter(picks), None)
     if chosen is None:
         return None
     return Best(

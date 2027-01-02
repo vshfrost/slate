@@ -112,8 +112,12 @@ class AutoDone:
             before = entry.auto.refused if entry.auto is not None else ()
             link = str(payload.get("link", ""))
             refused = (*before, link) if refuse and link not in before else before
+            told = entry.auto.no_space if entry.auto is not None else ""
             await tx.waitlist.save(
-                replace(entry, auto=_state(payload, "error", refused, error=reason))
+                replace(
+                    entry,
+                    auto=_state(payload, "error", refused, error=reason, no_space=told),
+                )
             )
             await tx.commit()
 
@@ -297,7 +301,12 @@ class AutoDone:
             entry = await tx.waitlist.get(_entry_id(payload), for_update=True)
             if entry is not None:
                 refused = entry.auto.refused if entry.auto is not None else ()
-                kept = Auto(state="waiting", refused=refused) if refused else None
+                told = entry.auto.no_space if entry.auto is not None else ""
+                kept = (
+                    Auto(state="waiting", refused=refused, no_space=told)
+                    if refused or told
+                    else None
+                )
                 await tx.waitlist.save(replace(entry, auto=kept))
                 await tx.commit()
 
@@ -320,7 +329,10 @@ class AutoDone:
             ):
                 return None
             refused = entry.auto.refused if entry.auto is not None else ()
-            moved = replace(entry, auto=_state(payload, "better", refused))
+            told = entry.auto.no_space if entry.auto is not None else ""
+            moved = replace(
+                entry, auto=_state(payload, "better", refused, no_space=told)
+            )
             await tx.waitlist.mark_added(entry)
             await tx.waitlist.save(moved)
             await tx.commit()
@@ -343,6 +355,7 @@ def _state(
     refused: tuple[str, ...],
     *,
     error: str = "",
+    no_space: str = "",
 ) -> Auto:
     info = _auto_of(payload)
     return Auto(
@@ -352,6 +365,7 @@ def _state(
         others=int(info["others"]),
         error=error,
         refused=refused,
+        no_space=no_space,
     )
 
 

@@ -81,21 +81,21 @@ class AutoAdd:
             or (v.files_kept and bool(v.kept_path))
         ]
 
-    def upgrade(
+    def better_than(
         self,
         entry: WaitEntry,
         record: SearchRecord,
         picks: list[Pick],
         versions: list[Version],
-    ) -> Pick | None:
-        """Перша з роздач (стрім раніше за скачування), яка краща за кожну активну версію; `None` — краще нема."""
+    ) -> list[Pick]:
+        """Роздачі, кращі за кожну активну версію, у порядку якості (спосіб порядку не міняє)."""
         shown = [version_on_screen(v) for v in versions]
-        ordered = [p for p in picks if p.stream] + [p for p in picks if not p.stream]
-        for pick in ordered:
+        found: list[Pick] = []
+        for pick in picks:
             new = row_on_screen(record.rows[pick.index], series=entry.kind == "tv")
             if all(upgrades(entry.conditions, old, new) for old in shown):
-                return pick
-        return None
+                found.append(pick)
+        return found
 
     async def playing(self, versions: list[Version]) -> bool:
         """Чи дивляться зараз файли цих версій; `StateUnknown` — не вдалося дізнатись."""
@@ -112,6 +112,7 @@ class AutoAdd:
         *,
         others: int,
         replaces: list[Version] | None = None,
+        no_space: str = "",
     ) -> Auto:
         """Ставить стрім чи скачування вибраної роздачі; повторний виклик для тієї самої перевірки нічого не додає."""
         row = record.rows[pick.index]
@@ -122,6 +123,7 @@ class AutoAdd:
             others=others,
             refused=() if entry.auto is None else entry.auto.refused,
             replaces=tuple(v.info_hash for v in replaces or ()),
+            no_space=no_space,
         )
         release = release_of(row)
         data: dict[str, JsonValue] = {

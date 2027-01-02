@@ -48,6 +48,7 @@ TITLES = {
     "found": "зʼявилась роздача",
     "added": ": додано",
     "add_failed": ": не додано",
+    "no_space": ": бракує місця",
 }
 
 
@@ -212,6 +213,14 @@ def added(world: World, title: str) -> None:
 def failed(world: World, title: str, reason: str) -> None:
     entry = _entry(title, auto=Auto(state="error", error=reason))
     _save_and_send(world, entry, waitlist_replies.not_added(entry, reason))
+
+
+@given(parsers.parse('у листі очікування "{title}" бракує місця: "{text}"'))
+def no_space(world: World, title: str, text: str) -> None:
+    entry = _entry(
+        title, auto=Auto(state="waiting", no_space="https://tracker.example/4k")
+    )
+    _save_and_send(world, entry, waitlist_replies.no_space(entry, text))
 
 
 @given(parsers.parse('з\'явилась новіша пропозиція для "{title}"'))

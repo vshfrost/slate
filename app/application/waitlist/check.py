@@ -17,20 +17,32 @@ from application.ports.ids import IdGenerator
 from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, IndexUnavailable, TitleMatch
 from application.ports.messenger import Messenger
-from application.ports.searches import SEARCH_TTL, SearchRecord, SearchUnitOfWork
+from application.ports.searches import (
+    SEARCH_TTL,
+    SearchRecord,
+    SearchRow,
+    SearchUnitOfWork,
+)
 from application.ports.viewing import Version
 from application.ports.waitlist import Auto, Offer, WaitEntry, WaitlistUnitOfWork
 from application.search import replies as search_replies
+from application.search.language_picks import canonical, heading
 from application.search.run import RunSearch
 from application.settings.desk import CurrentSettings
 from application.settings.profile import CurrentProfile
 from application.waitlist import check_job, replies
 from application.waitlist.auto import AutoAdd
-from application.waitlist.choice import narrow, others, ranked
+from application.waitlist.choice import Pick, narrow, others, ranked
 from domain.identity.ids import UserId
 from domain.jobs.cron import daily
 from domain.waitlist.conditions import needs_language
-from domain.waitlist.wait_picks import improved, in_season, legacy_quality, quality_of
+from domain.waitlist.wait_picks import (
+    Quality,
+    improved,
+    in_season,
+    legacy_quality,
+    quality_of,
+)
 
 WAIT_SCAN_JOB = "wait_scan"
 WAIT_CHECK_JOB = (
@@ -229,13 +241,11 @@ class DeliverWait:
             if await self._auto_add(tx, entry, checked, record, left):
                 return
             picks = ranked(record, entry.conditions)
-            chosen = next((pick for pick in picks if pick.stream), None)
+            chosen = next(iter(picks), None)
             found_all = found
             if not entry.conditions.auto_add:
-                # Одна найкраща людині; інші варіанти — рядком під нею.
-                found = (
-                    {} if chosen is None else {chosen.language: found[chosen.language]}
-                )
+                # Одна найкраща людині, якість перед способом; інші варіанти — рядком під нею.
+                found = {} if chosen is None else _quality_of_pick(record, chosen)
             legacy = (
                 None
                 if entry.notified is None
@@ -310,11 +320,14 @@ class DeliverWait:
             or entry.user_id is None  # без автора нікому приписати додавання
         ):
             return False
-        adding = entry.stage == "adding"
         try:
-            versions = [] if adding else await self.auto.versions(entry)
+            versions = (
+                [] if entry.stage == "adding" else await self.auto.versions(entry)
+            )
         except StateUnknown:
-            # qBittorrent мовчить: чи є версія, невідомо, тож нічого не додаємо й не міняємо.
+            versions = None  # qBittorrent мовчить: чи є версія, невідомо
+        if entry.stage == "adding" or versions is None:
+            # Ще йде додавання, поставлене раніше, чи стан невідомий: нічого не додаємо й не міняємо.
             await tx.waitlist.save(checked)
             await tx.commit()
             return True
@@ -325,17 +338,32 @@ class DeliverWait:
             for pick in ranked(replace(record, space_left=None), entry.conditions)
             if record.rows[pick.index].link not in refused
         ]
-        if versions:
-            # Краща за активну — заміна, інакше нічого: пропозицій для вже наявної версії нема.
-            chosen = self.auto.upgrade(entry, record, picks, versions)
-        else:
-            chosen = next((pick for pick in picks if pick.stream), None) or next(
-                iter(picks), None
-            )
-        if adding or chosen is None:
-            # Ще йде додавання, поставлене раніше, чи додавати нічого: другої роздачі нема.
-            await tx.waitlist.save(checked)
-            await tx.commit()
+        # Якість перед способом: кращою за наявну версію може бути лише роздача, яка її перевершує.
+        candidates = (
+            self.auto.better_than(entry, record, picks, versions) if versions else picks
+        )
+        chosen, blocked = None, None
+        for pick in candidates:
+            row = record.rows[pick.index]
+            if pick.stream or left is None or row.size <= left:
+                chosen = pick
+                break
+            blocked = blocked or pick
+        told = entry.auto.no_space if entry.auto is not None else ""
+        blocked_link = "" if blocked is None else record.rows[blocked.index].link
+        if blocked_link != told:
+            # Місце зʼявилось — пам'ять про брак скинуто, наступний брак знову сповістить.
+            base = entry.auto or Auto(state="waiting")
+            checked = replace(checked, auto=replace(base, no_space=blocked_link))
+        if chosen is None:
+            # Додавати нічого; краща роздача не влазить — про це одне сповіщення.
+            if blocked is None:
+                await tx.waitlist.save(checked)
+                await tx.commit()
+            else:
+                row = record.rows[blocked.index]
+                missing = row.size - (left or 0)
+                await self._no_space_only(tx, entry, checked, row=row, missing=missing)
             return True
         if versions and await self._busy(self.auto, versions):
             # Версію зараз дивляться чи Jellyfin мовчить: заміна чекає наступної перевірки, стара лишається.
@@ -343,18 +371,10 @@ class DeliverWait:
             await tx.commit()
             return True
         row = record.rows[chosen.index]
-        if not chosen.stream and left is not None and row.size > left:
-            text = (
-                f"Бракує місця: потрібно {search_replies.size_text(row.size)}, "
-                f"доступно {search_replies.left_text(left)}, "
-                f"бракує {search_replies.size_text(row.size - left)}"
+        if blocked is not None and blocked_link != told:
+            await self.messenger.send(
+                replies.no_space(entry, _added_text(record, chosen, blocked, left))
             )
-            if entry.auto is None or entry.auto.error != text:
-                await self.messenger.send(replies.not_added(entry, text))
-            failed = Auto(state="error", error=text, refused=tuple(refused))
-            await tx.waitlist.save(replace(checked, auto=failed))
-            await tx.commit()
-            return True
         # Задача ставиться до коміту, під замком запису: її результат чекатиме на цей коміт.
         started = await self.auto.start(
             entry,
@@ -363,6 +383,7 @@ class DeliverWait:
             entry.user_id,
             others=len(picks) - 1,
             replaces=versions,
+            no_space=blocked_link,
         )
         quality = quality_of(
             search_replies.quality_rank(row), screener=row.source == "cam"
@@ -376,3 +397,56 @@ class DeliverWait:
         )
         await tx.commit()
         return True
+
+    async def _no_space_only(
+        self,
+        tx: WaitlistUnitOfWork,
+        entry: WaitEntry,
+        checked: WaitEntry,
+        *,
+        row: SearchRow,
+        missing: int,
+    ) -> None:
+        """Краща роздача не влазить, а додати нічого: запис у помилці, сповіщення про брак місця один раз."""
+        left = row.size - missing
+        text = (
+            f"Бракує місця: потрібно {search_replies.size_text(row.size)}, "
+            f"доступно {search_replies.left_text(left)}, "
+            f"бракує {search_replies.size_text(missing)}"
+        )
+        told = entry.auto.no_space if entry.auto is not None else ""
+        if told != row.link:
+            shown = search_replies.screen_text(row)
+            gap = search_replies.size_text(missing)
+            await self.messenger.send(
+                replies.no_space(entry, f"Є {shown}, бракує {gap}")
+            )
+        refused = entry.auto.refused if entry.auto is not None else ()
+        failed = Auto(
+            state="error", error=text, refused=tuple(refused), no_space=row.link
+        )
+        await tx.waitlist.save(replace(checked, auto=failed))
+        await tx.commit()
+
+
+def _quality_of_pick(record: SearchRecord, pick: Pick) -> dict[str, Quality]:
+    row = record.rows[pick.index]
+    return {
+        pick.language: quality_of(
+            search_replies.quality_rank(row), screener=row.source == "cam"
+        )
+    }
+
+
+def _added_text(
+    record: SearchRecord, chosen: Pick, blocked: Pick, left: int | None
+) -> str:
+    """«Додано 1080p українською. Є 4K, бракує 12 ГБ»."""
+    shown = search_replies.screen_text(record.rows[chosen.index])
+    language = heading(canonical(chosen.language) or chosen.language, record.original)
+    missing = record.rows[blocked.index].size - (left or 0)
+    return (
+        f"Додано {shown} {language[:1].lower() + language[1:]}. "
+        f"Є {search_replies.screen_text(record.rows[blocked.index])}, "
+        f"бракує {search_replies.size_text(missing)}"
+    )

@@ -149,6 +149,7 @@ def _auto(entry: WaitEntry) -> dict[str, Any] | None:
         "refused": list(auto.refused),
         "replaces": list(auto.replaces),
         "unseen": auto.unseen,
+        "no_space": auto.no_space,
     }
 
 
@@ -164,6 +165,7 @@ def _restored_auto(data: dict[str, Any] | None) -> Auto | None:
         refused=tuple(data["refused"]),
         replaces=tuple(data.get("replaces", ())),
         unseen=int(data.get("unseen", 0)),
+        no_space=str(data.get("no_space", "")),
     )
 
 
