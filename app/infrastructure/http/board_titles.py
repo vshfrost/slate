@@ -266,10 +266,10 @@ class TitleBody(BaseModel):
     releases: list[ReleaseBody]
     history: list[HistoryBody]
     info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
-    tmdb_id: int | None = None
-    tmdb_exact: bool = True  # заглушка
-    waits: list[TitleWaitBody] = []
-    active_seasons: list[int] = [0]  # заглушка
+    tmdb_id: int | None  # id твору в TMDB; `null` — тайтл без твору чи каталог мовчав
+    tmdb_exact: bool  # `info_url` веде саме на цей тайтл, а не на пошук за назвою
+    waits: list[TitleWaitBody]  # записи автопошуку цього тайтла
+    active_seasons: list[int]  # сезони з активною, не заміненою версією, за зростанням
     running: bool  # серіал ще виходить; завершений чи невідомо — `false`
     kind: Literal["movie", "tv"] | None  # тип; `null` — тайтл без твору
     overview: str | None  # український опис, а де його нема, англійський; `null` — нема
@@ -368,6 +368,10 @@ def _title(card: TitleCard) -> TitleBody:
         releases=[_release(r) for r in card.releases],
         history=[_history(h) for h in card.history],
         info_url=card.info_url,
+        tmdb_id=card.tmdb_id,
+        tmdb_exact=card.tmdb_exact,
+        waits=[TitleWaitBody(**asdict(w)) for w in card.waits],
+        active_seasons=card.active_seasons,
         running=card.running,
         kind=card.kind,
         overview=card.overview,
