@@ -816,6 +816,7 @@ class RunSearch:
             on_disk=not found.size or found.size <= profile.limit_bytes,
             speed_mbps=advice.speed_mbps,
             bitrate_mbps=advice.bitrate_mbps,
+            speed_source="" if advice.speed_mbps is None else "estimated",
         )
 
 
