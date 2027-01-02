@@ -71,6 +71,7 @@ from application.series.stale import StaleQuestion
 from application.settings.board import SettingsBoard
 from application.settings.desk import SettingsDesk
 from application.settings.profile import LiveProfile
+from application.settings.trackers import TrackerBoard
 from application.stream.measure import MeasureSpeed
 from application.stream.run import StreamRelease
 from application.temporary_torrents import TemporaryTorrents
@@ -151,6 +152,7 @@ class Container:
     board_author: BoardAuthor
     account_desk: AccountDesk
     settings_board: SettingsBoard
+    tracker_board: TrackerBoard
     prowlarr_board: ProwlarrBoard
     qbittorrent_board: QBittorrentBoard
     # Use case-и без власного стану: UoW створюється на кожну операцію.
@@ -469,6 +471,9 @@ def build_container(settings: Settings) -> Container:
             proxy_port=settings.qbit_proxy_port,
         ),
         settings_board=SettingsBoard(desk=settings_desk, directory=prowlarr_index),
+        tracker_board=TrackerBoard(
+            checks=prowlarr_index, settings=settings_desk, clock=clock
+        ),
         account_desk=AccountDesk(
             version=settings.version,
             profile=profile,

@@ -24,6 +24,7 @@ from infrastructure.http.board_remove import install_board_remove
 from infrastructure.http.board_searches import install_board_searches
 from infrastructure.http.board_settings import install_board_settings
 from infrastructure.http.board_titles import install_board_play, install_board_titles
+from infrastructure.http.board_trackers import install_board_trackers
 from infrastructure.http.board_waitlist import install_board_waitlist
 from infrastructure.http.correlation import CorrelationIdMiddleware
 from infrastructure.http.errors import install_error_handlers
@@ -160,6 +161,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         qbittorrent_connected=container.qbittorrent_board.connected,
     )
     install_board_settings(app, board=container.settings_board)
+    install_board_trackers(app, board=container.tracker_board)
     install_board_prowlarr(app, board=container.prowlarr_board)
     install_board_qbittorrent(app, board=container.qbittorrent_board)
     install_board_searches(
