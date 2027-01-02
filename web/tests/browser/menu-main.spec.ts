@@ -66,6 +66,8 @@ test.describe("«Назад»", () => {
     await expect(page).toHaveURL("/");
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
     await expect(page).toHaveURL("/settings/languages");
+    // Адреса міняється раніше, ніж з'являється екран: без цього Escape іноді йде ще в колекцію.
+    await expect(page.getByRole("heading", { level: 1, name: "Кабінет" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page).toHaveURL("/");
   });
