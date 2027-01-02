@@ -332,6 +332,8 @@ def check_file(
         probe=probe,
         owned=owned,
         clock=clock,
+        # Контейнер `server` дивиться на вигадану базу: памʼять прочитаного ці сценарії не перевіряють.
+        read_files=None,
     )
 
 

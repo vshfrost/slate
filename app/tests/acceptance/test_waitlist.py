@@ -113,6 +113,7 @@ scenarios(
     "features/wait_schedule.feature",
     "features/wait_buttons.feature",
     "features/wait_files.feature",
+    "features/wait_read_files.feature",
     "features/wait_confirm.feature",
     "features/wait_choose.feature",
     "features/wait_confirm_limits.feature",
@@ -287,6 +288,7 @@ class World:
                 probe=self.probe,
                 owned=self.owned,
                 clock=self.clock,
+                read_files=self.uow,
                 **search_profile(self.desk),
             ),
             clock=self.clock,
@@ -836,6 +838,11 @@ def cabinet_min_quality(portal: BlockingPortal, world: World, quality: str) -> N
 @given("в кабінеті екранки ввімкнено")
 def cabinet_screeners_on(portal: BlockingPortal, world: World) -> None:
     portal.call(world.desk.change, {"screeners": True})
+
+
+@when("виклики читання файлів листа забуто")
+def forget_reads(world: World) -> None:
+    world.probe.calls.clear()
 
 
 @then("жодного файлу листа не перевірено")
