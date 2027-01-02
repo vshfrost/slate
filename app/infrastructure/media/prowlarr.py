@@ -145,6 +145,7 @@ def _release(item: Any) -> FoundRelease | None:
         indexer=str(item.get("indexer") or "?"),
         link=without_apikey(link),
         torrent_url=_torrent_url(item.get("downloadUrl")),
+        page_url=_text(item.get("infoUrl")),
         info_hash=_info_hash(item.get("infoHash"), link),
         size=_number(item.get("size")),
         seeders=-1 if seeders is None else _number(seeders),
@@ -158,6 +159,10 @@ def _release(item: Any) -> FoundRelease | None:
             None,
         ),
     )
+
+
+def _text(value: object) -> str:
+    return value if isinstance(value, str) else ""
 
 
 def _torrent_url(download: object) -> str:

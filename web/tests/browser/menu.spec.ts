@@ -18,8 +18,8 @@ const ADDRESSES: [string, (typeof MENU)[number], string, (page: Page) => Promise
   ["/add", "Пошук", "Додати роздачу", () => Promise.resolve()],
   ["/search", "Пошук", "Пошук", () => Promise.resolve()],
   ["/search/abc", "Пошук", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
-  ["/wait", "Автопошук", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
-  ["/account", "Налаштування", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
+  ["/wait", "Автопошук", "Автопошук", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
+  ["/settings/status", "Налаштування", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
 ];
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });

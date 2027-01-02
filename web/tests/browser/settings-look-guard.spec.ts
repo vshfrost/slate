@@ -1,10 +1,10 @@
 import type { Locator, Page } from "@playwright/test";
 
-import { sectionIndex } from "./support/account";
+import { sectionIndex, sectionLink } from "./support/account";
 import { box, css, openSection, SECTION_NAMES, SIZES } from "./support/look";
 import { expect, test } from "./support/test";
 
-// Вигляд налаштувань кабінету: розміри вікна, цілі для дотику, контраст, фокус. Числа макета — settings-look*.spec.ts.
+// Вигляд налаштувань: розміри вікна, цілі для дотику, контраст, фокус. Числа макета — settings-look*.spec.ts.
 
 const main = (page: Page) => page.getByRole("main");
 
@@ -28,9 +28,9 @@ const clipped = (page: Page): Promise<string[]> =>
 for (const size of SIZES) {
   test(`${String(size.width)}×${String(size.height)}: усі розділи без горизонтального прокручування й обрізаного тексту, цілі від 44×44`, async ({ page }) => {
     await page.setViewportSize(size);
-    await openSection(page, "Пошук");
+    await openSection(page, "Мови пошуку");
     for (const section of SECTION_NAMES) {
-      await sectionIndex(page).getByRole("button", { name: section, exact: true }).click();
+      await sectionLink(page, section).click();
       await expect(page.getByRole("heading", { level: 2, name: section, exact: true })).toBeVisible();
       const wide = await page.evaluate(() => document.documentElement.scrollWidth - document.documentElement.clientWidth);
       expect(wide, `${section}: прокручування вбік`).toBeLessThanOrEqual(0);
@@ -48,9 +48,9 @@ for (const size of SIZES) {
 
 test("834×1194: список розділів і вміст не накладаються", async ({ page }) => {
   await page.setViewportSize({ width: 834, height: 1194 });
-  await openSection(page, "Пошук");
+  await openSection(page, "Мови пошуку");
   for (const section of SECTION_NAMES) {
-    await sectionIndex(page).getByRole("button", { name: section, exact: true }).click();
+    await sectionLink(page, section).click();
     await expect(page.getByRole("heading", { level: 2, name: section, exact: true })).toBeVisible();
     const list = await box(sectionIndex(page));
     const title = await box(page.getByRole("heading", { level: 2, name: section, exact: true }));
@@ -82,9 +82,9 @@ const contrast = (page: Page): Promise<string[]> =>
   });
 
 test("контраст тексту від 4.5:1 у кожному розділі, і в списку розділів, де поточний білий, а решта #93919d", async ({ page }) => {
-  await openSection(page, "Пошук");
+  await openSection(page, "Мови пошуку");
   for (const section of SECTION_NAMES) {
-    await sectionIndex(page).getByRole("button", { name: section, exact: true }).click();
+    await sectionLink(page, section).click();
     await expect(page.getByRole("heading", { level: 2, name: section, exact: true })).toBeVisible();
     expect(await contrast(page), section).toEqual([]);
   }
@@ -93,13 +93,9 @@ test("контраст тексту від 4.5:1 у кожному розділ�
 const ring = (locator: Locator) => css(locator, ["outline-style", "outline-width"]);
 
 test("фокус видно: розділ, мова, перемикач, поле", async ({ page }) => {
-  await openSection(page, "Пошук");
+  await openSection(page, "Мови пошуку");
   const body = main(page);
-  const targets = [
-    sectionIndex(page).getByRole("button", { name: "Трекери", exact: true }),
-    body.getByRole("button", { name: "Нижче Українська", exact: true }),
-    body.getByRole("switch", { name: "Шукати екранки", exact: true }),
-  ];
+  const targets = [sectionLink(page, "Трекери"), body.getByRole("button", { name: "Нижче Українська", exact: true })];
   for (const target of targets) {
     await target.focus();
     await page.keyboard.press("Shift+Tab");
@@ -108,7 +104,13 @@ test("фокус видно: розділ, мова, перемикач, пол�
     expect(look["outline-style"]).not.toBe("none");
     expect(parseFloat(look["outline-width"] ?? "0")).toBeGreaterThanOrEqual(2);
   }
-  await sectionIndex(page).getByRole("button", { name: "Завантаження", exact: true }).click();
+  await sectionLink(page, "Якість відтворення").click();
+  const toggle = body.getByRole("switch", { name: "Шукати екранки", exact: true });
+  await toggle.focus();
+  await page.keyboard.press("Shift+Tab");
+  await page.keyboard.press("Tab");
+  expect(parseFloat((await ring(toggle))["outline-width"] ?? "0")).toBeGreaterThanOrEqual(2);
+  await sectionLink(page, "Ліміти завантажень").click();
   const field = body.getByRole("textbox", { name: "Ліміт скачувань, ГБ" });
   await field.focus();
   await page.keyboard.press("Shift+Tab");
@@ -117,9 +119,9 @@ test("фокус видно: розділ, мова, перемикач, пол�
 });
 
 test("перемикачі — свої повзунки 56×32, а не системні прапорці", async ({ page }) => {
-  await openSection(page, "Відтворення");
+  await openSection(page, "Якість відтворення");
   const toggles = await main(page).getByRole("switch").all();
-  expect(toggles).toHaveLength(3);
+  expect(toggles).toHaveLength(4);
   for (const toggle of toggles) {
     const look = await css(toggle, ["appearance", "width", "height"]);
     expect(look["appearance"]).toBe("none");

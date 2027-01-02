@@ -137,7 +137,7 @@ test.describe("значок, смуга прогресу й заглушка", (
 
   test("значення понад 100 обрізається", async ({ page }) => {
     await mockAccount(page, { disk: { used_bytes: 98 * GB, limit_bytes: 70 * GB, free_bytes: 500 * GB, available_bytes: 0 } });
-    await page.goto("/account");
+    await page.goto("/settings/status");
     await expect(page.getByRole("progressbar", { name: "Місце, зайняте slate" })).toHaveAttribute("aria-valuenow", "100");
   });
 

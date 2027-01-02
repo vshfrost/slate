@@ -3,8 +3,8 @@ import type { Locator } from "@playwright/test";
 import { alpha, box, css, LEAD, near, openSection, px, SECTION_NAMES, shown } from "./support/look";
 import { expect, test } from "./support/test";
 
-// Вигляд решти розділів налаштувань за макетом docs/web-board: «Розклад», «Трекери», «Завантаження», «Відтворення», «Сервіси».
-// Список розділів і «Пошук» — settings-look.spec.ts.
+// Вигляд решти розділів налаштувань за макетом docs/web-board: «Якість відтворення», «Ліміти завантажень», «Розклад перевірок», «Трекери», «Сервіси».
+// Список розділів, «Мови пошуку» й екранки — settings-look.spec.ts.
 
 test.use({ viewport: { width: 1440, height: 900 } });
 
@@ -46,9 +46,9 @@ for (const [at, section] of SECTION_NAMES.slice(1).entries()) {
   });
 }
 
-test("розклад: «Часовий пояс» — назва 20,7 px, вибір праворуч; групи часів — заголовки 25,9 px", async ({ page }) => {
-  await openSection(page, "Розклад");
-  const body = await shown(page, "Розклад");
+test("розклад перевірок: «Часовий пояс» — назва 20,7 px, вибір праворуч; групи часів — заголовки 25,9 px", async ({ page }) => {
+  await openSection(page, "Розклад перевірок");
+  const body = await shown(page, "Розклад перевірок");
   const name = body.getByText("Часовий пояс", { exact: true });
   await title(name);
   await rightOf(name, body.getByRole("combobox", { name: "Часовий пояс" }));
@@ -76,17 +76,17 @@ test("трекери: назва 20,7 px і перемикач праворуч,
   }
 });
 
-test("завантаження: «Ліміт скачувань, ГБ» — назва 20,7 px, поле праворуч", async ({ page }) => {
-  await openSection(page, "Завантаження");
-  const body = await shown(page, "Завантаження");
+test("ліміти завантажень: «Ліміт скачувань, ГБ» — назва 20,7 px, поле праворуч", async ({ page }) => {
+  await openSection(page, "Ліміти завантажень");
+  const body = await shown(page, "Ліміти завантажень");
   const name = body.getByText("Ліміт скачувань, ГБ", { exact: true });
   await title(name);
   await rightOf(name, body.getByRole("textbox", { name: "Ліміт скачувань, ГБ" }));
 });
 
-test("відтворення: бітрейт, Dolby Vision, ремукс і перетворення — назва 20,7 px, пояснення, перемикач чи поле праворуч", async ({ page }) => {
-  await openSection(page, "Відтворення");
-  const body = await shown(page, "Відтворення");
+test("якість відтворення: бітрейт, Dolby Vision, ремукс і перетворення — назва 20,7 px, пояснення, перемикач чи поле праворуч", async ({ page }) => {
+  await openSection(page, "Якість відтворення");
+  const body = await shown(page, "Якість відтворення");
   const bitrate = body.getByText("Найбільший бітрейт телевізора, Мбіт/с", { exact: true });
   await title(bitrate);
   await rightOf(bitrate, body.getByRole("textbox", { name: "Найбільший бітрейт телевізора, Мбіт/с" }));

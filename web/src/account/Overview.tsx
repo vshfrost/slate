@@ -1,8 +1,10 @@
 import type { ReactNode } from "react";
+import { Link } from "react-router";
 
 import { Icon, type IconName } from "../icons/Icon";
 import { Progress } from "../ui/Progress";
 import type { Section } from "./draft";
+import { when } from "./schedule";
 import type { Account, Disk, ServiceStatus } from "./types";
 
 const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
@@ -53,7 +55,7 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
   if (disk === null) {
     return (
       <section aria-label="Місце" className="ov-space">
-        <button type="button" className="ov-hit" onClick={() => { open("Завантаження"); }}>
+        <button type="button" className="ov-hit" onClick={() => { open("limits"); }}>
           <Head>Місце на диску</Head>
           <span className="ov-note">Місце невідоме</span>
         </button>
@@ -64,7 +66,7 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
   const tight = disk.free_bytes !== null && disk.free_bytes < left;
   return (
     <section aria-label="Місце" className="ov-space">
-      <button type="button" className="ov-hit" onClick={() => { open("Завантаження"); }}>
+      <button type="button" className="ov-hit" onClick={() => { open("limits"); }}>
         <Head>Можна скачати ще</Head>
         <span className="ov-figure"><span>{comma(disk.available_bytes / 1024 ** 3)}</span>{" "}<span className="ov-unit">ГБ</span></span>
       </button>
@@ -80,16 +82,10 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
   );
 }
 
-// Настінний час із відповіді («2026-03-29T09:00:00+03:00» → «09:00» і «29.03»): пояс уже врахував сервер.
-function when(iso: string): { time: string; date: string | null } {
-  const match = /^\d{4}-(\d\d)-(\d\d)T(\d\d:\d\d)/.exec(iso);
-  return match === null ? { time: iso, date: null } : { time: match[3] ?? "", date: `${match[2] ?? ""}.${match[1] ?? ""}` };
-}
-
 function Check({ name, iso, open }: { name: string; iso: string; open: Open }) {
   const { time, date } = when(iso);
   return (
-    <button type="button" className="ov-hit" onClick={() => { open("Розклад"); }}>
+    <button type="button" className="ov-hit" onClick={() => { open("schedule"); }}>
       <Head>{name}</Head>
       <time dateTime={iso} className="ov-time">{time}</time>
       {date !== null && <small className="ov-date">{date}</small>}
@@ -97,11 +93,15 @@ function Check({ name, iso, open }: { name: string; iso: string; open: Open }) {
   );
 }
 
-// Огляд кабінету: сервіси, місце, наступні перевірки. Збій сервісу видно в його клавіші, решта працює.
-// Місце й час відкривають свій розділ налаштувань.
+// «Стан системи»: сервіси, місце, наступні перевірки. Збій сервісу видно в його клавіші, решта працює.
+// Місце й час відкривають свій розділ налаштувань; «Налаштування» — розділи з початку.
 export function Overview({ account, open }: { account: Account; open: Open }): ReactNode {
   return (
     <div className="ov">
+      <header className="flex items-center justify-between gap-4">
+        <h2 className="font-heading text-2xl">Стан системи</h2>
+        <Link to="/settings/languages" replace className="btn">Налаштування</Link>
+      </header>
       <div role="group" aria-label="Сервіси" className="ov-tiles">
         {TILES.map(([id, name, icon]) => (
           <Tile key={id} name={name} icon={icon} status={account.statuses.find((one) => one.id === id)}

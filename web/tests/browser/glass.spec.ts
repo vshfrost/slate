@@ -167,12 +167,12 @@ test.describe("закриття", () => {
 });
 
 test.describe("перемикач", () => {
-  // Повзунок лишився в кабінеті; в умовах тайтла автододавання — клавіша (waitlist-screen.spec.ts).
+  // Повзунок лишився в налаштуваннях; в умовах тайтла автододавання — клавіша (waitlist-screen.spec.ts).
   const screeners = (page: Page) => page.getByRole("switch", { name: "Шукати екранки" });
 
   test("повзунок 56×32 зі склом, ціль для дотику від 44 px, роль switch лишається", async ({ page }) => {
     await openCabinet(page);
-    await openSettings(page, "Пошук");
+    await openSettings(page, "Якість відтворення");
     const toggle = screeners(page);
     await expect(toggle).not.toBeChecked();
     const box = await toggle.boundingBox();
@@ -191,7 +191,7 @@ test.describe("перемикач", () => {
 
   test("увімкнений повзунок фіолетовий, як вибрана клавіша", async ({ page }) => {
     await openCabinet(page);
-    await openSettings(page, "Пошук");
+    await openSettings(page, "Якість відтворення");
     const toggle = screeners(page);
     await expect(toggle).not.toHaveCSS("background-color", "rgba(88, 32, 185, 0.65)");
     await toggle.click();

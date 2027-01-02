@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useLocation, useNavigate } from "react-router";
+import { useNavigate } from "react-router";
 
 import { Icon } from "../icons/Icon";
 import "./waitlist.css";
@@ -40,23 +40,24 @@ export function useLeft(next: string | null): { left: number | null; now: number
   return { left: left === null || Number.isNaN(left) ? null : left, now };
 }
 
-// Відлік: «До перевірки», цифри, день і час. Клік відкриває розклад. Час невідомий — кнопка без відліку.
+// «Розклад перевірок ↗» над годинником відкриває розклад кабінету; сам годинник — «До перевірки», цифри, день і час.
+// Час невідомий — лише посилання, без годинника.
 export function Countdown({ next }: { next: string | null }) {
   const { left, now } = useLeft(next);
   const navigate = useNavigate();
-  const { pathname, search } = useLocation();
-  const open = () => { void navigate("/account", { state: { settings: "Розклад", from: `${pathname}${search}` } }); };
+  const open = () => { void navigate("/settings/schedule"); };
   return (
-    <button type="button" className="wait-clock" onClick={open}>
-      {left === null || next === null ? (
-        <span data-caption="" className="wait-small">Розклад перевірок</span>
-      ) : (
-        <>
-          <span data-caption="" className="wait-small">До перевірки <Icon name="arrow-up-right" size={18} /></span>
+    <div className="wait-clock">
+      <button type="button" className="wait-schedule" onClick={open}>
+        Розклад перевірок <Icon name="arrow-up-right" size={18} />
+      </button>
+      {left !== null && next !== null && (
+        <div data-clock="">
+          <span data-caption="" className="wait-small">До перевірки</span>
           <span data-timer="" className="wait-timer">{formatLeft(left)}</span>
           <span data-when="" className="wait-small">{formatWhen(next, now)}</span>
-        </>
+        </div>
       )}
-    </button>
+    </div>
   );
 }

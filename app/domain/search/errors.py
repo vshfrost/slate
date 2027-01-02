@@ -15,6 +15,12 @@ class NeedsReplaceConfirmation(Conflict):
     code = "needs_replace_confirmation"
 
 
+class SpeedDropped(Conflict):
+    """Замір застарів, а новий показав, що для перегляду без завантаження швидкості бракує."""
+
+    code = "speed_dropped"
+
+
 class CatalogDown(DomainError):
     """Каталог назв не відповів: це не «нічого не знайдено»."""
 

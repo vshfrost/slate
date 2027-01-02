@@ -2,11 +2,12 @@
 
 import asyncio
 import json
+import logging
 import re
 import socket
 from collections.abc import Iterator
 from dataclasses import asdict, dataclass, field, replace
-from datetime import timedelta
+from datetime import datetime, timedelta
 from typing import Any, Literal
 from uuid import UUID
 
@@ -52,10 +53,14 @@ scenarios(
     "features/board_search_facts_guards.feature",
     "features/board_search_language_hidden.feature",
     "features/board_search_language_queue.feature",
+    "features/board_search_long_check.feature",
     "features/board_search_read_files.feature",
     "features/board_search_language_state.feature",
+    "features/board_search_page.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
+    "features/board_search_speed.feature",
+    "features/board_search_speed_stale.feature",
     "features/board_search_title.feature",
     "features/board_search_title_first.feature",
     "features/board_search_title_reuse.feature",
@@ -84,6 +89,7 @@ class World:
     views: list[Any] = field(default_factory=list)
     chat_id: UUID | None = None  # пошук, запущений з чату
     checks: list[FileCheck] = field(default_factory=list)  # останні читання файлів
+    pressed_at: datetime | None = None  # коли людина просила довшу перевірку
 
     def queue(self, *kinds: str) -> PostgresJobQueue:
         return PostgresJobQueue(self.container.engine, self.clock, only=kinds)
@@ -292,6 +298,7 @@ def prowlarr_releases(index: FakeIndex, query: str, datatable: list[list[str]]) 
             info_hash=info_hash_of(row["лінк"]),
             seeders=int(row["сіди"]),
             size=int(row.get("ГБ", "10")) * GB,
+            page_url=row.get("сторінка", ""),
         )
         for row in (dict(zip(header, values, strict=True)) for values in rows)
     ]
@@ -503,6 +510,12 @@ def read_again(world: World, link: str) -> None:
 @when(parsers.parse("проходить {hours:d} годин"))
 def hours_pass(world: World, hours: int) -> None:
     world.clock.advance(timedelta(hours=hours))
+
+
+@given(parsers.parse("проходить {minutes:d} хвилин"))
+@when(parsers.parse("проходить {minutes:d} хвилин"))
+def minutes_pass(world: World, minutes: int) -> None:
+    world.clock.advance(timedelta(minutes=minutes))
 
 
 @when(parsers.parse('борда читає пошук "{query}"'))
@@ -817,10 +830,10 @@ def search_text(world: World, text: str) -> None:
     assert world.get(last)["message"] == text
 
 
-@then("у відповіді нема лінків, ключів і трекерів")
+@then("у відповіді нема лінків на завантаження, ключів і hash")
 def no_secrets(world: World) -> None:
     text = world.response.text
-    for forbidden in ("link", "apikey", "Toloka", info_hash_of("a"), "indexer"):
+    for forbidden in ("link", "apikey", info_hash_of("a"), "indexer"):
         assert forbidden not in text, forbidden
 
 
@@ -1545,6 +1558,213 @@ def files_read_in_order(world: World, links: str) -> None:
 @then(parsers.parse('версія "{quality}" "{source}" не має встановлених мов'))
 def version_without_languages(world: World, quality: str, source: str) -> None:
     assert _version(world, quality, source)["languages"] == []
+
+
+# --- Назва трекера й сторінка версії (features/board_search_page.feature) ---
+
+
+@given("журнал пише все")
+def log_everything(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+
+
+@given(
+    parsers.parse(
+        'запис пошуку "{query}" збережено до оновлення: без поля сторінки в рядках'
+    )
+)
+def record_saved_before_page(world: World, query: str) -> None:
+    async def strip() -> None:
+        async with world.container.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE searches SET data = jsonb_set(data, '{rows}',"
+                    " (SELECT jsonb_agg(r - 'page_url') FROM jsonb_array_elements(data->'rows') r))"
+                    " WHERE id = :id"
+                ),
+                {"id": UUID(world.ids[query])},
+            )
+
+    world.client.portal.call(strip)  # type: ignore[union-attr]
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має трекер "{name}"'))
+def version_tracker(world: World, quality: str, source: str, name: str) -> None:
+    assert _version(world, quality, source).get("tracker") == name
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має сторінку "{url}"'))
+def version_page(world: World, quality: str, source: str, url: str) -> None:
+    assert _version(world, quality, source).get("page_url") == url
+
+
+@then(parsers.parse('версія "{quality}" "{source}" не має сторінки'))
+def version_without_page(world: World, quality: str, source: str) -> None:
+    row = _version(world, quality, source)
+    assert "page_url" in row
+    assert row["page_url"] is None
+
+
+@then(parsers.parse('у базі, відповіді борди й журналі нема "{secret}"'))
+def secret_nowhere(world: World, caplog: pytest.LogCaptureFixture, secret: str) -> None:
+    body = world.get(_last(world))
+    assert secret not in json.dumps(body, ensure_ascii=False)
+
+    async def stored() -> str:
+        async with world.container.engine.connect() as conn:
+            result = await conn.execute(text("SELECT data::text FROM searches"))
+            return "\n".join(row[0] for row in result)
+
+    assert secret not in world.client.portal.call(stored)  # type: ignore[union-attr]
+    logs = "\n".join(
+        record.getMessage()
+        for record in caplog.records
+        if not record.name.startswith(("httpx", "httpcore", "pytest_bdd", "asyncio"))
+    )
+    assert secret not in logs
+
+
+# --- Швидкість і довша перевірка ---
+
+
+@given("TorrServer не вимірює швидкість")
+def streamer_not_measuring(world: World) -> None:
+    world.streamer.speeds.clear()
+
+
+@given("виклики заміру швидкості забуто")
+def forget_speed_calls(world: World) -> None:
+    world.streamer.speed_waits.clear()
+
+
+@then("швидкість не міряли")
+def speed_not_measured(world: World) -> None:
+    assert world.streamer.speed_waits == []
+
+
+@given(parsers.parse("TorrServer віддає список файлів через {seconds:d} с"))
+def files_delay(world: World, seconds: int) -> None:
+    world.streamer.files_delay = float(seconds)
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має джерело швидкості "{kind}"'))
+def version_speed_source(world: World, quality: str, source: str, kind: str) -> None:
+    assert _version(world, quality, source).get("speed_source") == kind
+
+
+@then(
+    parsers.parse(
+        'час заміру версії "{quality}" "{source}" — момент, коли швидкість виміряли'
+    )
+)
+def version_measured_at(world: World, quality: str, source: str) -> None:
+    measured = _version(world, quality, source).get("measured_at")
+    assert measured is not None, "часу заміру нема"
+    assert datetime.fromisoformat(measured) == world.clock.now()
+
+
+@then(parsers.parse('версія "{quality}" "{source}" без часу заміру'))
+def version_without_measured_at(world: World, quality: str, source: str) -> None:
+    row = _version(world, quality, source)
+    assert "measured_at" in row
+    assert row["measured_at"] is None
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має потребу {need} Мбіт/с'))
+def version_need(world: World, quality: str, source: str, need: str) -> None:
+    assert _version(world, quality, source).get("need_mbps") == float(need)
+
+
+@then(parsers.parse('версія "{quality}" "{source}" не має потреби у швидкості'))
+def version_without_need(world: World, quality: str, source: str) -> None:
+    row = _version(world, quality, source)
+    assert "need_mbps" in row
+    assert row["need_mbps"] is None
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має причину "{reason}"'))
+def version_reason(world: World, quality: str, source: str, reason: str) -> None:
+    assert _version(world, quality, source)["reason"] == reason
+
+
+@then(
+    parsers.parse('версія "{quality}" "{source}" має стан довшої перевірки "{state}"')
+)
+def version_long_check(world: World, quality: str, source: str, state: str) -> None:
+    assert _version(world, quality, source).get("long_check") == state
+
+
+@then(
+    parsers.parse(
+        'у пошуку "{query}" версія "{quality}" "{source}" має стан довшої перевірки "{state}"'
+    )
+)
+def search_version_long_check(
+    world: World, query: str, quality: str, source: str, state: str
+) -> None:
+    assert world.row(query, quality, source).get("long_check") == state
+
+
+@when(parsers.parse('людина тисне «Перевірити довше» в рядку "{quality}" "{source}"'))
+def press_long_check(world: World, quality: str, source: str) -> None:
+    number = _number(world, quality, source)
+    world.pressed_at = world.clock.now()
+    world.response = world.client.post(
+        f"{BOARD_PATH}/{world.ids[_last(world)]}/rows/{number}/check"
+    )
+
+
+@when(parsers.parse("людина просить довшу перевірку рядка з номером {number:d}"))
+def press_long_check_number(world: World, number: int) -> None:
+    world.response = world.client.post(
+        f"{BOARD_PATH}/{world.ids[_last(world)]}/rows/{number}/check"
+    )
+
+
+@then(parsers.parse('в черзі одна задача "{kind}" для цього пошуку'))
+def one_job_of_search(world: World, kind: str) -> None:
+    jobs = _queued(world, kind)
+    assert len(jobs) == 1, jobs
+    assert jobs[0]["search_id"] == world.ids[_last(world)]
+
+
+@then(parsers.parse("довша перевірка тривала від {low:d} до {high:d} с"))
+def long_check_took(world: World, low: int, high: int) -> None:
+    assert world.pressed_at is not None, "довшу перевірку не просили"
+    took = (world.clock.now() - world.pressed_at).total_seconds()
+    assert low <= took <= high, took
+
+
+@then("у TorrServer нема тимчасових торентів")
+def no_temporary_torrents(world: World) -> None:
+    assert world.streamer.torrents == {}
+
+
+@when("воркер зупиняється посеред довшої перевірки")
+def worker_stops_mid_check(world: World) -> None:
+    """Як зупинка служби: задача перервана на заміру швидкості й повернута в чергу."""
+
+    async def interrupted() -> None:
+        raise asyncio.CancelledError
+
+    world.streamer.on_speed = interrupted
+    handlers = job_handlers(world.container)
+
+    async def work() -> None:
+        queue = world.queue(SEARCH_CHECK_JOB)
+        job = await queue.claim("test")
+        assert job is not None, "довшої перевірки в черзі нема"
+        try:
+            await handlers[job.kind](job.payload)
+        except asyncio.CancelledError:
+            await queue.requeue(job.id, attempt=job.attempts)
+        else:
+            raise AssertionError("перевірка мала бути перервана")
+
+    try:
+        world.client.portal.call(work)  # type: ignore[union-attr]
+    finally:
+        world.streamer.on_speed = None
 
 
 @then(parsers.re(r"версії пошуку \"(?P<query>[^\"]+)\" за порядком: (?P<items>.+)$"))

@@ -37,6 +37,7 @@ class SearchRow:
     dv_note: str = ""  # профіль Dolby Vision у файлі інший, ніж у назві
     leechers: int = 0
     torrent_url: str = ""  # для оновлення серіалу; у чат не йде
+    page_url: str = ""  # сторінка роздачі на трекері без ключів; порожньо — адреси нема
     doubt: bool = False  # не певно, що це той твір: показуємо назву роздачі
     langs: str = ""  # мови аудіодоріжок файлу через пробіл; порожньо — файл не читали
     on_disk: bool = True  # влізе на диск
@@ -59,6 +60,11 @@ class SearchRow:
     hidden: str = ""  # чому роздачі нема у видачі: no_language (мови зі списку нема), few_seeders (0–2 сідери)
     episodes: EpisodeCount | None = (
         None  # серії сезону за файлами роздачі; None — файли не читали
+    )
+    speed_source: str = ""  # звідки `speed_mbps`: measured, estimated (за сідерами); порожньо — невідома
+    measured_at: str = ""  # коли виміряно (ISO 8601); порожньо — не виміряно
+    long_check: str = (
+        ""  # «Перевірити довше»: running, done, failed; порожньо — не просили
     )
 
     @classmethod

@@ -3,7 +3,7 @@
 Роздачі, що не потрапили в жодну групу, у відповіді немає; лише «найкраще для скачування» може бути поза групами.
 Рядок про місце в групі — той самий, що в чаті; залишок місця береться з запису пошуку (`space_left`).
 
-Лінка роздачі, трекера й hash у відповідь не йдуть.
+Лінка на завантаження й hash у відповідь не йдуть; назва трекера й безпечна адреса сторінки роздачі — йдуть.
 """
 
 from dataclasses import dataclass, replace
@@ -95,6 +95,13 @@ class RowView:
     language_state: Literal["confirmed", "likely", "unknown"] | None = (
         None  # `None` — файл ще не перевірено
     )
+    tracker: str = ""  # назва трекера
+    page_url: str | None = None  # сторінка роздачі на трекері; `None` — адреси нема
+    speed_source: Literal["measured", "estimated"] | None = (
+        None  # звідки `have_mbps`; `None` — швидкість невідома
+    )
+    measured_at: str | None = None  # коли виміряно (ISO 8601); `None` — не виміряно
+    long_check: Literal["idle", "running", "done", "failed"] = "idle"
 
 
 @dataclass(frozen=True, slots=True)
@@ -244,7 +251,26 @@ def _row(  # noqa: PLR0913 — номер, мітка групи, найкращ
         episodes=episodes_of(row, movie=movie),
         languages=tuple(short_language(code) or code for code in row.langs.split()),
         language_state=_state_of(row),
+        tracker=row.indexer,
+        page_url=row.page_url or None,
+        speed_source=_speed_source(row),
+        measured_at=row.measured_at or None,
+        long_check=_long_check(row),
     )
+
+
+def _speed_source(row: SearchRow) -> Literal["measured", "estimated"] | None:
+    if row.speed_source == "measured":
+        return "measured"
+    return "estimated" if row.speed_source == "estimated" else None
+
+
+def _long_check(row: SearchRow) -> Literal["idle", "running", "done", "failed"]:
+    if row.long_check == "running":
+        return "running"
+    if row.long_check == "done":
+        return "done"
+    return "failed" if row.long_check == "failed" else "idle"
 
 
 def _state_of(row: SearchRow) -> Literal["confirmed", "likely", "unknown"] | None:

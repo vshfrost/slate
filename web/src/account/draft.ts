@@ -1,3 +1,4 @@
+import { isClock } from "./schedule";
 import type { FieldError, SaveBody } from "./settingsApi";
 import type { SettingsData } from "./types";
 
@@ -18,8 +19,23 @@ export type Draft = {
   screeners: boolean;
 };
 
-export const SECTIONS = ["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"] as const;
+// Розділи налаштувань у порядку бічного меню; адреса розділу — `/settings/<назва>`. Окремо стоїть «Стан системи».
+export const SECTIONS = ["languages", "quality", "limits", "schedule", "trackers", "services"] as const;
 export type Section = (typeof SECTIONS)[number];
+export const STATUS = "status";
+export type Page = Section | typeof STATUS;
+export const isPage = (name: string | undefined): name is Page => name === STATUS || SECTIONS.some((one) => one === name);
+
+export const TITLES: Record<Page, string> = {
+  languages: "Мови пошуку",
+  quality: "Якість відтворення",
+  limits: "Ліміти завантажень",
+  schedule: "Розклад перевірок",
+  trackers: "Трекери",
+  services: "Сервіси",
+  status: "Стан системи",
+};
+export const addressOf = (page: Page): string => `/settings/${page}`;
 
 // Місця біля полів: `wait.<n>` і `series.<n>` — час за номером, `wait` і `series` — вся група.
 export type Errors = Record<string, string>;
@@ -31,11 +47,10 @@ export const SAME_TIMES = "Часи не мають повторюватися."
 export const NOT_LIMIT = "Вкажіть ціле число гігабайт більше нуля.";
 export const NOT_MBPS = "Вкажіть ціле число Мбіт/с більше нуля.";
 export const NOT_SAVED = "Не вдалося зберегти. Спробуйте ще раз.";
+export const CHANGED = "Налаштування щойно змінив хтось інший. Ваші зміни не втрачено: перевірте їх і збережіть ще раз.";
 
 // Ціле число більше нуля: без знака, дробу й нулів попереду.
 const WHOLE = /^[1-9]\d*$/;
-// Час доби 00:00–23:59.
-const CLOCK = /^([01]\d|2[0-3]):[0-5]\d$/;
 
 export function draftOf({ settings, trackers }: SettingsData): Draft {
   return {
@@ -60,7 +75,7 @@ export const isDirty = (draft: Draft, data: SettingsData): boolean => JSON.strin
 function timeErrors(times: string[], key: "wait" | "series"): Errors {
   const errors: Errors = {};
   times.forEach((time, index) => {
-    if (!CLOCK.test(time)) errors[`${key}.${String(index)}`] = NOT_TIME;
+    if (!isClock(time)) errors[`${key}.${String(index)}`] = NOT_TIME;
     else if (times.indexOf(time) !== index) errors[`${key}.${String(index)}`] = SAME_TIMES;
   });
   return errors;
@@ -77,11 +92,11 @@ export function mistakes(draft: Draft, known: boolean): Errors {
 }
 
 export function sectionOf(key: string): Section {
-  if (key.startsWith("wait") || key.startsWith("series") || key === "timezone") return "Розклад";
-  if (key === "trackers") return "Трекери";
-  if (key === "limit") return "Завантаження";
-  if (key === "mbps" || key === "dv") return "Відтворення";
-  return "Пошук";
+  if (key.startsWith("wait") || key.startsWith("series") || key === "timezone") return "schedule";
+  if (key === "trackers") return "trackers";
+  if (key === "limit") return "limits";
+  if (key === "mbps" || key === "dv" || key === "quality") return "quality";
+  return "languages";
 }
 
 const SERVER_KEYS: Record<string, string> = {

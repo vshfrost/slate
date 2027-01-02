@@ -20,7 +20,7 @@ const ADDRESSES: [string, (page: Page) => Promise<unknown>][] = [
   ["/title/7", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
   ["/wait", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
-  ["/account", (page) => mockGet(page, "/board/account", NOT_FOUND)],
+  ["/settings/status", (page) => mockGet(page, "/board/account", NOT_FOUND)],
   ["/add", () => Promise.resolve()],
 ];
 
@@ -51,14 +51,14 @@ test.describe("розміри без горизонтального прокру
   }
 });
 
-const SECTIONS = ["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"];
+const SECTIONS = ["Мови пошуку", "Якість відтворення", "Ліміти завантажень", "Розклад перевірок", "Трекери", "Сервіси", "Стан системи"];
 
-test.describe("кабінет без горизонтального прокручування", () => {
+test.describe("налаштування без горизонтального прокручування", () => {
   const overflow = (page: Page) =>
     page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth, body: document.body.scrollWidth }));
 
   for (const size of SIZES) {
-    test(`${String(size.width)}×${String(size.height)}: огляд і кожен із шести розділів`, async ({ page }) => {
+    test(`${String(size.width)}×${String(size.height)}: стан системи й кожен із шести розділів`, async ({ page }) => {
       await page.setViewportSize(size);
       await openCabinet(page, { form: { reads: [{ json: { revision: "r1", settings: { disabled_trackers: [], wait_times: ["06:00", "09:00", "12:00", "18:00", "23:30"], series_times: ["08:00", "21:15"], timezone: "Europe/Warsaw", remux: true, remux_dv: false, download_limit_gb: 70, tv_dolby_vision: true, tv_max_mbps: 150, languages: ["uk", "ru", "en", "pl", "de", "fr"], min_quality: "1080p", screeners: false }, trackers: ["Rutracker", "Toloka", "Кінохвиля", "NoNaMe Club", "UATorrent", "Nyaa.si", "TorrentGalaxy"] } }] } });
       const shown = await overflow(page);
@@ -142,7 +142,7 @@ test.describe("шрифти", () => {
     });
     await mockGet(page, "/board/waitlist", { json: { items: [] } });
     await page.goto("/wait");
-    await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
     const families = await page.evaluate(async () => {
       await document.fonts.ready;
       const family = (selector: string) => getComputedStyle(document.querySelector(selector) as Element).fontFamily;

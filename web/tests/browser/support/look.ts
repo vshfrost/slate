@@ -13,7 +13,7 @@ export const SIZES = [
   { width: 2560, height: 1440 },
 ];
 
-export const SECTION_NAMES = ["Пошук", "Розклад", "Трекери", "Завантаження", "Відтворення", "Сервіси"];
+export const SECTION_NAMES = ["Мови пошуку", "Якість відтворення", "Ліміти завантажень", "Розклад перевірок", "Трекери", "Сервіси"];
 
 export const WHITE = "rgb(255, 255, 255)";
 export const GREY = "rgb(147, 145, 157)";

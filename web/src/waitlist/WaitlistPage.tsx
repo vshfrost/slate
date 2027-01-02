@@ -23,7 +23,7 @@ const POLL = 2000;
 type Place = { page: number; row: number };
 const label = (item: WaitItem) => (item.season === null ? item.title : `${item.title} · сезон ${String(item.season)}`);
 
-// Розділ «Лист очікування»: відлік до перевірки, групи й постери; клік по постеру відкриває умови тайтла.
+// Розділ «Автопошук» (`/wait`): відлік до перевірки, групи й постери; клік по постеру відкриває умови тайтла.
 // Адреса тримає групу (`?group=`) і відкритий запис (`?entry=`): «Назад» і оновлення сторінки працюють.
 // Esc — крок назад.
 export function WaitlistPage() {
@@ -86,8 +86,8 @@ export function WaitlistPage() {
     <section aria-labelledby="section-title" className="wait-page page-top">
       <div className="wait-stage">
         <div className="wait-intro">
-          <h1 id="section-title">Лист очікування</h1>
-          <p>Шукаємо роздачі за твоїми умовами. Коли знайдемо кращу версію, перевіримо її та сповістимо про результат.</p>
+          <h1 id="section-title">Автопошук</h1>
+          <p>За розкладом шукаємо кращі версії фільмів і серіалів. Перевіримо відтворення й автоматично оновимо версію в колекції. Якщо автоматичне додавання вимкнено, спершу запитаємо тебе.</p>
         </div>
         <Countdown next={next} />
       </div>
@@ -98,7 +98,11 @@ export function WaitlistPage() {
   );
 }
 
-const flag = (item: WaitItem) => (item.check.state === "checking" ? "Перевіряємо…" : groupName(groupOf(item)));
+const flag = (item: WaitItem) => {
+  const group = groupOf(item);
+  if (group === "adding") return "Додаю…";
+  return item.check.state === "checking" ? "Перевіряємо…" : groupName(group);
+};
 
 function Body({ state, group, row, onRetry }: { state: State; group: GroupKey; row: RefObject<HTMLUListElement | null>; onRetry: () => void }) {
   const navigate = useNavigate();

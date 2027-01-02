@@ -280,3 +280,18 @@ def test_chain_without_dolby_vision_gains_nothing_from_conversion() -> None:
 def test_non_p7_release_is_not_convertible() -> None:
     assert not dv_convertible(replace(P7_REMUX, dv_profile="P8"), load_chain_config({}))
     assert not dv_convertible(None, load_chain_config({}))
+
+
+def test_a_known_bitrate_is_used_without_a_runtime() -> None:
+    """Потрібна швидкість 20 Мбіт/с, виміряно 45: удвічі більше — «стрім»."""
+    advice = advise(
+        request(runtime_min=None, measured_mbps=45.0, bitrate_mbps=20.0), cfg()
+    )
+    assert (advice.advice, advice.bitrate_mbps) == ("🟢 стрім", 20.0)
+
+
+def test_a_known_bitrate_and_a_low_measurement_say_to_download() -> None:
+    advice = advise(
+        request(runtime_min=None, measured_mbps=10.0, bitrate_mbps=20.0), cfg()
+    )
+    assert advice.advice.startswith("🔵 скачати")

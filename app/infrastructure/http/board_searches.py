@@ -1,6 +1,6 @@
 """Пошук у мережі з борди: запуск, стан, дії з рядком і «Чекати».
 
-У відповідях нема лінків роздач, ключів трекерів, hash і назв трекерів. Помилки — тіло slate з `errors.py`.
+У відповідях нема лінків на завантаження, ключів трекерів і hash; назва трекера й безпечна адреса сторінки роздачі є. Помилки — тіло slate з `errors.py`.
 """
 
 from dataclasses import asdict
@@ -87,6 +87,11 @@ def install_board_searches(
             # Роздача вже є: нічого не поставлено, тож не 202.
             return JSONResponse({"status": "already", "added": added.added})
         return JSONResponse({"status": "adding"}, status_code=202)
+
+    @router.post("/{search_id}/rows/{number}/check", status_code=202)
+    async def check_longer(search_id: UUID, number: int) -> dict[str, str]:
+        await desk.check_longer(search_id, number)
+        return {"status": "checking"}
 
     @router.get("/{search_id}/wait")
     async def proposal(search_id: UUID) -> dict[str, Any]:

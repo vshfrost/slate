@@ -30,16 +30,30 @@ export function useKeepPlace<T>(screen: string, shown: boolean, save: () => T, r
   }, [key, shown]);
 }
 
+const indexOf = (): number => (history.state as { idx?: number } | null)?.idx ?? 0;
+
+// Записи історії, які ця сторінка бачила від завантаження: після оновлення в історії лишаються записи, яких вона не памʼятає.
+const visited = new Set<number>();
+
+// Позначає поточний запис історії баченим; викликає каркас борди.
+export function useVisit(): void {
+  const { key } = useLocation();
+  useLayoutEffect(() => { visited.add(indexOf()); }, [key]);
+}
+
 // Чи є в цій вкладці куди ступити назад у межах борди: react-router нумерує записи історії (`idx`). У прямого
 // посилання це 0, і заміна адреси (`replace`) номер не міняє, хоч `location.key` уже не "default".
-const hasPrevious = (): boolean => ((history.state as { idx?: number } | null)?.idx ?? 0) > 0;
+// `seen` — лише на запис, який бачили від завантаження сторінки.
+const hasPrevious = (seen: boolean): boolean => indexOf() > 0 && (!seen || visited.has(indexOf() - 1));
 
 // «Закрити» й Esc — той самий крок, що й «Назад» браузера; коли назад нема куди — в колекцію.
+// Налаштування після оновлення сторінки не знають, звідки їх відкрили: назад веде в колекцію.
 export function useStepBack(): () => void {
   const navigate = useNavigate();
+  const inSettings = useLocation().pathname.startsWith("/settings/");
   const stepping = useRef(false); // крок уже зроблено: другий клік не ступає ще раз
   return useCallback(() => {
-    if (!hasPrevious()) {
+    if (!hasPrevious(inSettings)) {
       void navigate("/");
       return;
     }
@@ -47,7 +61,7 @@ export function useStepBack(): () => void {
     stepping.current = true;
     window.addEventListener("popstate", () => { stepping.current = false; }, { once: true });
     void navigate(-1);
-  }, [navigate]);
+  }, [navigate, inSettings]);
 }
 
 // Поле введення: Esc у ньому сторінку не закриває.

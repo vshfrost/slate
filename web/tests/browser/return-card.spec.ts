@@ -76,7 +76,7 @@ test("поки людини не було, вибраний сезон зник 
   let current = series([1, 2]);
   await chooseOnCard(page, () => current);
   await menuLink(page, "Автопошук").click();
-  await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+  await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
   current = series([2]);
   await page.goBack();
   await expect(seasonToggle(page)).toHaveText("Сезон 2");
