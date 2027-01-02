@@ -14,6 +14,9 @@ const GENRES = "/board/genres";
 // Лист очікування питає кабінет про час наступної перевірки. Типово кабінет не відповідає (відлік без часу); свій `mockGet` це перекриває.
 const ACCOUNT = "/board/account";
 
+// Розділ «Трекери» питає перелік трекерів. Типово Prowlarr мовчить (`items: null`); свій `mockGet` це перекриває.
+const TRACKERS = "/board/trackers";
+
 // Відповідь підміненого API: код (типово 200) і тіло JSON, або "offline" — мережа не відповіла.
 export type Reply = { status?: number; json?: unknown } | "offline";
 export type Responder = (url: URL) => Reply | Promise<Reply>;
@@ -53,6 +56,10 @@ export const test = base.extend<{ unmocked: string[] }>({
       await context.route(
         (url) => url.origin === board && url.pathname === ACCOUNT,
         (route) => (route.request().method() === "GET" ? route.fulfill({ status: 503, json: { code: "unavailable", message: "Кабінет не відповідає" } }) : route.fallback()),
+      );
+      await context.route(
+        (url) => url.origin === board && url.pathname === TRACKERS,
+        (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: null } }) : route.fallback()),
       );
       await provide(unmocked);
       expect(unmocked, "запити до непідміненого API").toEqual([]);

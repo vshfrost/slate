@@ -24,7 +24,7 @@ const LEADS: Record<Section, string> = {
   quality: "Від головного до рідкісного: мінімальна якість, межа бітрейта, екранки й сумісність із телевізором.",
   limits: "Менший ліміт нічого не видаляє: нові скачування чекають, поки місця стане.",
   schedule: "Щоденні перевірки листа очікування й нових серій за вибраним часовим поясом.",
-  trackers: "Додавати трекери й входити в них треба в Prowlarr: slate лише вмикає чи вимикає їх для пошуку.",
+  trackers: "Додавати трекери й входити в них треба в Prowlarr: slate вмикає, вимикає й перевіряє їх.",
   services: "Сервіси, до яких підключений slate, і його версія.",
 };
 const pad = (number: number): string => String(number).padStart(2, "0");
@@ -111,7 +111,7 @@ function Body({ section, ...props }: { section: Section; account: Account; draft
     case "quality": return <Quality {...props} />;
     case "limits": return <Download {...props} />;
     case "schedule": return <Schedule {...props} />;
-    case "trackers": return <Trackers {...props} prowlarr={props.account.prowlarr} />;
+    case "trackers": return <Trackers {...props} />;
     case "services": return <Services account={props.account} />;
   }
 }
