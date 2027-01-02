@@ -244,6 +244,13 @@ class FoundBody(BaseModel):
     search: dict[str, Any] | None
 
 
+class TitleWaitBody(BaseModel):
+    id: str
+    season: int | None
+    state: Literal["waiting", "found"]
+    stage: Literal["waiting", "adding", "better", "error"]
+
+
 class TitleBody(BaseModel):
     id: str
     title: str
@@ -259,6 +266,10 @@ class TitleBody(BaseModel):
     releases: list[ReleaseBody]
     history: list[HistoryBody]
     info_url: str  # сторінка твору в TMDB українською чи пошук за назвою
+    tmdb_id: int | None = None
+    tmdb_exact: bool = True  # заглушка
+    waits: list[TitleWaitBody] = []
+    active_seasons: list[int] = [0]  # заглушка
     running: bool  # серіал ще виходить; завершений чи невідомо — `false`
     kind: Literal["movie", "tv"] | None  # тип; `null` — тайтл без твору
     overview: str | None  # український опис, а де його нема, англійський; `null` — нема
