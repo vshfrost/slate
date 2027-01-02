@@ -87,7 +87,7 @@ test.describe("пошук застарів", () => {
     await mockGet(page, FRESH, { json: viewOf({ id: "def" }) });
     await openSearch(page, viewOf({ status: "expired", message: "Пошук застарів, повтори.", groups: [{ heading: "Українською", rows: [row(1, "1080p", "WEB-DL")] }] }));
     await expect(results(page).getByText("Пошук застарів, повтори.")).toBeVisible();
-    await expect(results(page).getByRole("button", { name: "Стрімити" })).toHaveCount(0);
+    await expect(results(page).getByRole("button", { name: "Додати до колекції" })).toHaveCount(0);
     await again(page).click();
     await expect(page).toHaveURL("/search/def");
     expect(bodies(sent)).toEqual([dune]);
@@ -95,12 +95,12 @@ test.describe("пошук застарів", () => {
 });
 
 test.describe("нічого не знайдено", () => {
-  test("окремий стан із текстом сервера, «Повторити» й лист очікування", async ({ page }) => {
+  test("окремий стан із текстом сервера, «Повторити» й «Увімкнути автопошук»", async ({ page }) => {
     const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "def" } });
     await mockGet(page, FRESH, { json: viewOf({ id: "def" }) });
     await openSearch(page, viewOf({ total: 0, checked: 0, message: "Нічого не знайдено." }));
     await expect(results(page).getByText("Нічого не знайдено.")).toBeVisible();
-    await expect(results(page).getByRole("button", { name: "Додати до листа очікування" })).toBeVisible();
+    await expect(results(page).getByRole("button", { name: "Увімкнути автопошук" })).toBeVisible();
     await again(page).click();
     await expect(page).toHaveURL("/search/def");
     expect(bodies(sent)).toEqual([dune]);

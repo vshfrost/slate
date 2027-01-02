@@ -1,6 +1,15 @@
 // Відповіді API пошуку з борди (app/infrastructure/http/board_searches.py). Лінків роздач у них нема.
 export type Action = "stream" | "download";
 
+// Що прочитано з файлу роздачі (`docs/new-ui/api.md`, «Видача версій»); `null` у рядку — файл не читали.
+export type Facts = {
+  video: { codec: string | null; width: number | null; height: number | null; hdr: string | null } | null;
+  audio: { language: string | null; title: string | null; channels: number | null; state: LanguageState }[];
+  subtitles: { language: string | null; format: string | null }[];
+};
+
+export type LanguageState = "confirmed" | "likely" | "unknown";
+
 export type Row = {
   n: number;
   mark: Action | null;
@@ -18,6 +27,27 @@ export type Row = {
   title: string | null;
   checked: boolean;
   ua: boolean;
+  facts: Facts | null;
+  episodes: { have: number; total: number | null; source: "files" | "name" } | null;
+  languages: string[]; // короткі коди мов, які вдалося встановити
+  language_state: LanguageState | null; // null — файл ще не перевіряли
+  tracker: string;
+  page_url: string | null; // сторінка роздачі на трекері; null — адреси нема
+  speed_source: "measured" | "estimated" | null; // звідки have_mbps; null — швидкість невідома
+  measured_at: string | null;
+  long_check: "idle" | "running" | "done" | "failed";
+};
+
+// Краща версія, яку зараз додати не можна.
+export type Better = { n: number; reason_code: "no_space" | "downloads_down" | "unread"; reason: string; missing_bytes: number | null };
+
+// Одна версія й спосіб: `n` — номер рядка в `versions`.
+export type Recommendation = {
+  n: number;
+  action: Action;
+  reason_code: "speed_ok" | "download_better";
+  reason: string;
+  better: Better | null;
 };
 
 export type Group = { heading: string; rows: Row[]; space_line?: string | null };
@@ -67,6 +97,9 @@ export type SearchView = {
   on_tv: { hint: string } | null;
   groups: Group[];
   best_download: Row | null;
+  hidden: { no_language: number; few_seeders: number };
+  versions: Row[]; // усі придатні версії, найкращі першими
+  recommendation: Recommendation | null; // null — `message` каже чому
 };
 
 export type Work = { tmdb_id: number; kind: Kind; title: string; year: number | null };

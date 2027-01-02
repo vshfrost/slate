@@ -81,17 +81,6 @@ test.describe("шапка панелі", () => {
     expect((await style(results(page).getByText("2024 · Фільм", { exact: true }), ["fontSize"])).fontSize).toBe("11px");
   });
 
-  test("заголовок мови — Manrope 700, 18 px, з кількістю роздач", async ({ page }) => {
-    await page.setViewportSize({ width: 1440, height: 900 });
-    await openSearch(page);
-    const heading = results(page).getByRole("heading", { level: 2, name: /Українською/ });
-    await expect(heading).toHaveText("Українською · 2");
-    const found = await style(heading, ["fontFamily", "fontWeight", "fontSize"]);
-    expect(found.fontFamily).toMatch(/^"?Manrope/);
-    expect(found.fontWeight).toBe("700");
-    near(parseFloat(found.fontSize), 18, 0.5);
-    await expect(results(page).getByRole("heading", { level: 2, name: /Англійською/ })).toHaveText("Англійською · 1");
-  });
 });
 
 test.describe("рядок роздачі", () => {
@@ -114,18 +103,6 @@ test.describe("рядок роздачі", () => {
     });
   });
 
-  test("якість 18,7 px, джерело й розмір 14 px, один рядок заввишки 74 px", async ({ page }) => {
-    const item = line(page, "4K Dolby Vision · WEB-DL");
-    near(parseFloat((await style(item.getByText("4K Dolby Vision", { exact: true }), ["fontSize"])).fontSize), 18.7, 0.3);
-    expect((await style(item.getByText("WEB-DL · 20 ГБ", { exact: true }), ["fontSize"])).fontSize).toBe("14px");
-    near((await box(item)).height, 74);
-  });
-
-  test("рядок із порадою й попередженням — не вищий за 122 px", async ({ page }) => {
-    expect((await box(line(page, "4K HDR10 · WEB-DL"))).height).toBeLessThanOrEqual(124);
-    expect((await box(line(page, "1080p · WEB-DL"))).height).toBeLessThanOrEqual(124);
-  });
-
   test("порада #c6a6ff, а «Можливі паузи під час стріму» #efc187, не колір помилки", async ({ page }) => {
     const advice = line(page, "4K HDR10 · WEB-DL").getByText(STABLE, { exact: true });
     expect((await style(advice, ["color"])).color).toBe("rgb(198, 166, 255)");
@@ -134,23 +111,23 @@ test.describe("рядок роздачі", () => {
     expect((await style(warning, ["color"])).color).toBe("rgb(239, 193, 135)");
   });
 
-  test("«Стрімити» і «Скачати» — клавіша в правому краї рядка", async ({ page }) => {
-    for (const [name, action] of [["4K Dolby Vision · WEB-DL", "Стрімити"], ["1080p · BDRip", "Скачати"]] as const) {
+  test("«Додати до колекції» і «Завантажити» — клавіша в правому краї рядка", async ({ page }) => {
+    for (const [name, action] of [["4K Dolby Vision · WEB-DL", "Додати до колекції"], ["1080p · BDRip", "Завантажити · 12 ГБ"]] as const) {
       const item = line(page, name);
       const frame = await box(item);
       const key = await box(item.getByRole("button", { name: action }));
       near(key.x + key.width, frame.x + frame.width, 2);
       expect(key.y).toBeGreaterThanOrEqual(frame.y);
       expect(key.y + key.height).toBeLessThanOrEqual(frame.y + frame.height);
-      const text = await box(item.getByText("4K Dolby Vision", { exact: true }).or(item.getByText("1080p", { exact: true })));
+      const text = await box(item.getByRole("heading"));
       expect(key.x).toBeGreaterThanOrEqual(text.x + text.width);
     }
   });
 
-  test("унизу «Чекаєш на іншу версію?» і «Додати до листа очікування» праворуч", async ({ page }) => {
+  test("унизу «Чекаєш на іншу версію?» і «Додати до автопошуку» праворуч", async ({ page }) => {
     const ask = results(page).getByText("Чекаєш на іншу версію?", { exact: true });
     await expect(ask).toBeVisible();
-    const key = results(page).getByRole("button", { name: "Додати до листа очікування", exact: true });
+    const key = results(page).getByRole("button", { name: "Додати до автопошуку", exact: true });
     const [a, b, last] = [await box(ask), await box(key), await box(line(page, "1080p · BDRip"))];
     expect(b.x).toBeGreaterThanOrEqual(a.x + a.width);
     expect(a.y).toBeGreaterThanOrEqual(last.y + last.height - 1);
@@ -162,7 +139,7 @@ test.describe("під меню", () => {
   test("вміст панелі прокручується під меню, заголовок починається нижче меню й esc", async ({ page }) => {
     await page.setViewportSize({ width: 1194, height: 834 });
     const many = Array.from({ length: 12 }, (_, n) => row(10 + n, `${String(1000 + n)}p`, "WEB-DL"));
-    await openSearch(page, { ...VIEW, groups: [{ heading: "Українською", rows: many }] });
+    await openSearch(page, { ...VIEW, versions: many });
     const keys = await Promise.all((await menu(page).locator("a, button").all()).map(box));
     const menuBottom = Math.max(...keys.map((key) => key.y + key.height));
     const close = await box(results(page).getByRole("button", { name: "Закрити" }));
@@ -180,7 +157,7 @@ test.describe("під меню", () => {
 
   test("пошук за текстом без тайтла починається під меню", async ({ page }) => {
     await page.setViewportSize({ width: 1440, height: 900 });
-    await openSearch(page, searchView({ chosen: false, tmdb_id: null, kind: null, year: null, poster: null, groups: VIEW.groups }));
+    await openSearch(page, searchView({ chosen: false, tmdb_id: null, kind: null, year: null, poster: null, versions: VIEW.versions }));
     const keys = await Promise.all((await menu(page).locator("a, button").all()).map(box));
     const menuBottom = Math.max(...keys.map((key) => key.y + key.height));
     await expect(results(page).locator(".sheet-panel")).toBeVisible();
@@ -202,7 +179,7 @@ test.describe("розміри", () => {
   for (const size of SIZES) {
     test(`${String(size.width)}×${String(size.height)}: без горизонтального прокручування, текст не обрізано`, async ({ page }) => {
       await page.setViewportSize(size);
-      await openSearch(page, { ...VIEW, groups: [{ heading: "Українською", rows: [LONG, plain, advised, pauses] }] });
+      await openSearch(page, { ...VIEW, versions: [LONG, plain, advised, pauses] });
       await expect(results(page).locator(".sheet-panel")).toBeVisible();
       const found = await page.evaluate(() => {
         const dialog = document.querySelector('[role="dialog"]') as HTMLElement;
@@ -271,6 +248,6 @@ test.describe("доступність", () => {
       seen.push(await page.locator(":focus").evaluate((node) => ({ name: node.textContent.trim().slice(0, 20) || (node.getAttribute("aria-label") ?? ""), outline: `${getComputedStyle(node).outlineStyle} ${getComputedStyle(node).outlineWidth}` })));
     }
     expect(seen.filter((found) => found.outline.startsWith("none"))).toEqual([]);
-    expect(seen.some((found) => found.name === "Стрімити")).toBe(true);
+    expect(seen.some((found) => found.name === "Додати до колекції")).toBe(true);
   });
 });

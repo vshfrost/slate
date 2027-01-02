@@ -82,7 +82,7 @@ test.describe("пошук у мережі: стан", () => {
     expect(first).toMatchObject({ method: "GET", path: SEARCH, search: "", file: null });
   });
 
-  test("шукає — «Шукаю в мережі…», потім «Перевірено N зі M» зі смугою", async ({ page }) => {
+  test("шукає — «Шукаю», потім «Перевірено N з M» зі смугою", async ({ page }) => {
     const replies = [
       searchView({ status: "searching", checked: 0, total: 0 }),
       searchView({ status: "checking", checked: 2, total: 5 }),
@@ -91,9 +91,9 @@ test.describe("пошук у мережі: стан", () => {
     await mockGet(page, SEARCH, () => ({ json: replies.shift() ?? READY }));
     await stopClock(page);
     await page.goto("/search/abc");
-    await expect(page.getByText("Шукаю в мережі…")).toBeVisible();
+    await expect(page.getByText("Шукаю", { exact: true })).toBeVisible();
     await page.clock.runFor(POLL_MS);
-    await expect(page.getByText("Перевірено 2 зі 5")).toBeVisible();
+    await expect(page.getByText("Перевірено 2 з 5")).toBeVisible();
     await expect(page.getByRole("progressbar", { name: "Перевірено" })).toHaveAttribute("aria-valuenow", "40");
     await page.clock.runFor(POLL_MS);
     await expect(page.getByText(/Перевірено/)).toHaveCount(0);
@@ -118,12 +118,12 @@ test.describe("пошук у мережі: стан", () => {
     const calls = await spyFetch(page);
     const polls = async () => (await calls()).filter((call) => call.path === SEARCH);
     const kept = async () => {
-      await expect(page.getByText("Перевірено 2 зі 5")).toBeVisible();
+      await expect(page.getByText("Перевірено 2 з 5")).toBeVisible();
       await expect(line(page, "4K Dolby Vision · WEB-DL")).toBeVisible();
       await expect(page.getByRole("alert")).toHaveCount(0);
     };
     await page.goto("/search/abc");
-    await expect(page.getByText("Перевірено 2 зі 5")).toBeVisible();
+    await expect(page.getByText("Перевірено 2 з 5")).toBeVisible();
     await page.clock.runFor(POLL_MS);
     // Другий запит зірвався, і сторінка це вже опрацювала: наступний таймер стоїть.
     await expect.poll(async () => (await polls()).map((call) => call.done)).toEqual([true, true]);
@@ -133,7 +133,7 @@ test.describe("пошук у мережі: стан", () => {
     await kept();
     await page.clock.runFor(1500);
     expect(await polls()).toHaveLength(3);
-    await expect(page.getByText("Перевірено 4 зі 5")).toBeVisible();
+    await expect(page.getByText("Перевірено 4 з 5")).toBeVisible();
   });
 
   test("перше завантаження не вдалося → помилка й «Повторити», і повтор показує пошук", async ({ page }) => {
@@ -146,11 +146,11 @@ test.describe("пошук у мережі: стан", () => {
     await expect(results(page)).toBeVisible();
   });
 
-  test("пошук не знайдено (404) — зрозумілий текст і лист очікування не пропонується", async ({ page }) => {
+  test("пошук не знайдено (404) — зрозумілий текст і автопошук не пропонується", async ({ page }) => {
     await mockGet(page, SEARCH, { status: 404, json: { code: "not_found" } });
     await page.goto("/search/abc");
     await expect(page.getByText("Пошук застарів або не знайдений. Повтори пошук.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Додати до листа очікування", exact: true })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Додати до автопошуку", exact: true })).toHaveCount(0);
   });
 
   test("збій пошуку — текст помилки", async ({ page }) => {
@@ -160,16 +160,16 @@ test.describe("пошук у мережі: стан", () => {
     await expect(page.getByRole("alert")).toContainText(message);
   });
 
-  test("нічого не знайдено — текст сервера й «Додати до листа очікування»", async ({ page }) => {
+  test("нічого не знайдено — текст сервера й «Увімкнути автопошук»", async ({ page }) => {
     await openSearch(page, searchView({ total: 0, checked: 0, message: "Нічого не знайдено." }));
     await expect(page.getByText("Нічого не знайдено.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Додати до листа очікування", exact: true })).toBeVisible();
+    await expect(page.getByRole("button", { name: "Увімкнути автопошук", exact: true })).toBeVisible();
   });
 
   test("пошук старший за добу — текст сервера, дій нема", async ({ page }) => {
     await openSearch(page, searchView({ status: "expired", message: "Пошук застарів, повтори.", groups: GROUPS }));
     await expect(page.getByText("Пошук застарів, повтори.")).toBeVisible();
-    await expect(page.getByRole("button", { name: "Стрімити" })).toHaveCount(0);
+    await expect(page.getByRole("button", { name: "Додати до колекції" })).toHaveCount(0);
   });
 
   test("«Закрити» веде на борду", async ({ page }) => {
@@ -181,31 +181,15 @@ test.describe("пошук у мережі: стан", () => {
 });
 
 test.describe("пошук у мережі: результати", () => {
-  test("групи за мовами з заголовками й рядками", async ({ page }) => {
-    await openSearch(page);
-    await expect(results(page).getByRole("heading", { name: "Українською" })).toBeVisible();
-    await expect(results(page).getByRole("heading", { name: "Англійською" })).toBeVisible();
-    await expect(line(page, "4K Dolby Vision · WEB-DL")).toBeVisible();
-    await expect(line(page, "4K HDR10 · WEB-DL")).toBeVisible();
-  });
-
-  test("рядок показує відзнаку, швидкість, потребу, розмір і причину", async ({ page }) => {
+  test("рядок показує відзнаку, а в характеристиках — розмір, швидкість і потребу", async ({ page }) => {
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
     await expect(item.getByText(STABLE, { exact: true })).toBeVisible();
+    await item.getByRole("button", { name: "Технічні характеристики" }).click();
     await expect(item.getByText("WEB-DL · 20 ГБ", { exact: true })).toBeVisible();
-    await item.getByRole("button", { expanded: false }).click();
     await expect(item.getByText("Доступно 150 Мбіт/с", { exact: true })).toBeVisible();
     await expect(item.getByText("Потрібно 17,9 Мбіт/с", { exact: true })).toBeVisible();
-    await expect(item.getByText("стрім", { exact: true })).toBeVisible();
-    await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
-  });
-
-  test("відзнака є в усіх мовах", async ({ page }) => {
-    await openSearch(page);
-    await expect(page.getByText(STABLE, { exact: true })).toHaveCount(2);
-    await expect(line(page, "4K Dolby Vision · WEB-DL").getByText(STABLE, { exact: true })).toBeVisible();
-    await expect(line(page, "4K HDR10 · WEB-DL").getByText(STABLE, { exact: true })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toBeVisible();
   });
 
   test("запас від 1,3 до 2 — без відзнаки, з попередженням про паузи", async ({ page }) => {
@@ -219,54 +203,42 @@ test.describe("пошук у мережі: результати", () => {
     const unknown = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", have_mbps: null, need_mbps: null });
     await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [unknown] }] }));
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { expanded: false }).click();
-    await expect(item.getByText("Доступно невідомо", { exact: true })).toBeVisible();
-    await expect(item.getByText("Потрібно невідомо", { exact: true })).toBeVisible();
+    await item.getByRole("button", { name: "Технічні характеристики" }).click();
+    await expect(item.getByText("Швидкість невідома", { exact: true })).toBeVisible();
+    await expect(item.getByRole("img", { name: "Шкала швидкості" })).toHaveCount(0);
     await expect(item.getByText(STABLE)).toHaveCount(0);
-  });
-
-  test("«Найкраще для скачування» — одна позначка, дія «Скачати»", async ({ page }) => {
-    await openSearch(page);
-    await expect(page.getByText("Найкраще для скачування", { exact: true })).toHaveCount(1);
-    await expect(line(page, "1080p · BDRip").getByRole("button", { name: "Скачати" })).toBeVisible();
-  });
-
-  test("кнопки «Інші варіанти» нема: показано лише групи й найкраще для скачування", async ({ page }) => {
-    await openSearch(page);
-    await expect(page.getByRole("listitem")).toHaveCount(3);
-    await expect(page.getByRole("button", { name: "Інші варіанти" })).toHaveCount(0);
   });
 
   test("тайтл уже на телевізорі — підказка й усі роздачі", async ({ page }) => {
     await openSearch(page, { ...READY, on_tv: { hint: "Уже на телевізорі" } });
     await expect(page.getByText("Уже на телевізорі")).toBeVisible();
     await expect(line(page, "4K Dolby Vision · WEB-DL")).toBeVisible();
-    await expect(line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Стрімити" })).toBeEnabled();
+    await expect(line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Додати до колекції" })).toBeEnabled();
   });
 
   test("роздача, яку вже додано, каже про це й не має кнопки дії", async ({ page }) => {
     const added = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", added: "✅ вже на стрімі" });
     await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [added] }] }));
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
-    await expect(item.getByRole("button", { name: "Стрімити" })).toHaveCount(0);
+    await expect(item.getByText("У колекції", { exact: true })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toHaveCount(0);
   });
 });
 
 test.describe("пошук у мережі: дії", () => {
-  test("«Стрімити» шле дію рядка й показує, що роздачу додають", async ({ page }) => {
+  test("«Додати до колекції» шле дію рядка й показує, що роздачу додають", async ({ page }) => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByText("Додається…")).toBeVisible();
     await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }]);
   });
 
-  test("«Скачати» шле дію download", async ({ page }) => {
+  test("«Завантажити» шле дію download", async ({ page }) => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/4`, { status: 202, json: { status: "adding" } });
     await openSearch(page);
-    await line(page, "1080p · BDRip").getByRole("button", { name: "Скачати" }).click();
+    await line(page, "1080p · BDRip").getByRole("button", { name: "Завантажити · 20 ГБ" }).click();
     await expect.poll(() => bodies(sent)).toEqual([{ action: "download", confirmed: false }]);
   });
 
@@ -274,8 +246,8 @@ test.describe("пошук у мережі: дії", () => {
     await mockSend(page, "POST", `${SEARCH}/rows/1`, { json: { status: "already", added: "✅ вже на стрімі" } });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
-    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
+    await expect(item.getByText("У колекції", { exact: true })).toBeVisible();
   });
 
   test("стрім видалить скачане — рядок питає, «Замінити» шле запит із підтвердженням заміни", async ({ page }) => {
@@ -288,7 +260,7 @@ test.describe("пошук у мережі: дії", () => {
     });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByRole("alert")).toContainText("скачана версія");
     await item.getByRole("button", { name: "Замінити" }).click();
     await expect(item.getByText("Додається…")).toBeVisible();
@@ -298,13 +270,13 @@ test.describe("пошук у мережі: дії", () => {
     ]);
   });
 
-  test("«Скасувати» під питанням про заміну повертає кнопку «Стрімити» без нового запиту", async ({ page }) => {
+  test("«Скасувати» під питанням про заміну повертає кнопку «Додати до колекції» без нового запиту", async ({ page }) => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 409, json: { code: "needs_replace_confirmation", message: "Замінити скачану версію?" } });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await item.getByRole("button", { name: "Скасувати" }).click();
-    await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toBeVisible();
     expect(sent).toHaveLength(1);
   });
 
@@ -312,7 +284,7 @@ test.describe("пошук у мережі: дії", () => {
     await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 409, json: { code: "conflict", message: "Пошук застарів, повтори." } });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByRole("alert")).toContainText("Пошук застарів, повтори.");
   });
 });
@@ -320,7 +292,7 @@ test.describe("пошук у мережі: дії", () => {
 test.describe("пошук у мережі: лист очікування", () => {
   const work: Work = { tmdb_id: 1, kind: "movie", title: "Дюна: Частина друга", year: 2024 };
   const question = (page: Page) => page.getByRole("dialog", { name: "Додати до листа очікування", exact: true });
-  const wait = (page: Page) => page.getByRole("button", { name: "Додати до листа очікування", exact: true }).click();
+  const wait = (page: Page) => page.getByRole("button", { name: "Додати до автопошуку", exact: true }).click();
 
   test("«Додати до листа очікування» питає, чи це той твір, і «Так» додає в лист очікування", async ({ page }) => {
     await mockGet(page, WAIT, { json: { status: "confirm", work, season: null } });

@@ -80,7 +80,7 @@ test.describe("два вікна одне над одним", () => {
     await mockGet(page, `${SEARCH}/wait`, { json: { status: "confirm", work, season: null } });
     await page.goto("/search/abc");
     const results = page.getByRole("dialog", { name: "Дюна: Частина друга" });
-    const opener = results.getByRole("button", { name: "Додати до листа очікування", exact: true });
+    const opener = results.getByRole("button", { name: "Увімкнути автопошук", exact: true });
     await opener.focus();
     await page.keyboard.press("Enter");
     const question = page.getByRole("dialog", { name: "Додати до листа очікування", exact: true });
