@@ -37,6 +37,7 @@
 | лист очікування | `GET /board/waitlist` (власна сторінка, [нижче](#лист-очікування)) |
 | кабінет | `GET /board/account` |
 | налаштування кабінету | `GET` і `PUT /board/settings` |
+| трекери: перелік і перевірка одного | `GET /board/trackers`, `POST /board/trackers/<id>/test` ([нижче](#трекери-перелік-і-перевірка)) |
 | дзвіночок | `GET /board/notifications` ([нижче](#центр-сповіщень)) |
 
 - 404 чи порожня відповідь (`[]`, `{}`, `null`) — «Тут поки нічого немає»; у повній картці тайтла — «Тайтла вже нема. Його могли прибрати.».
@@ -369,6 +370,13 @@
 - Збій сервісу не закриває кабінет: відповідь 200, частина сервісу `null` (`disk`) чи без назв (`telegram.group`/`bot`), у `problems` — `{service, text}` (qBittorrent, Telegram), на борді збій qBittorrent стоїть текстом у його плитці огляду, збій Telegram — у розділі «Сервіси» налаштувань; місце й назви читаються «невідоме»/«невідомо». Не відповів сам slate — звичайна помилка розділу з «Повторити».
 - У відповідях API токенів, ключів і паролів нема: кожне поле названо явно, налаштування середовища цілком не віддаються. Нове поле додавай, лише переконавшись, що воно не секрет; тест «Токенів, ключів і паролів нема у відповіді» (`board_account.feature`) стереже це.
 - Тести — BDD `board_account.feature` (API з фейками qBittorrent і Telegram Bot API), Playwright `web/tests/browser/account.spec.ts` (огляд і збої сервісів), `account-overview.spec.ts` (вигляд огляду: розміри, шрифти, лінії, шестерня, розміри екрана, контраст), `access.spec.ts` (доступи), `layout.spec.ts` і `cabinet-keyboard.spec.ts` (розміри, клавіатура, назви). Доступ до обох сервісів — один код `web/src/access/ServiceAccess.tsx`, у кожного свій стан; повернення в кабінет і Esc — `return-cabinet.spec.ts`.
+
+## Трекери: перелік і перевірка
+
+- `GET /board/trackers` — трекери Prowlarr: `id`, `name`, `privacy` (`public`, `semi_private`, `private`), `enabled` (не вимкнений у Slate, тобто нема в `disabled_trackers`), `problem`. `problem`: «Трекер вимкнений у Prowlarr», «Prowlarr тимчасово не питає цей трекер…» (коли `disabledTill` у майбутньому) або `null`. За назвою, без урахування регістру. Prowlarr мовчить → `items: null`. Старе поле `trackers` у `GET /board/settings` не змінилося.
+- `POST /board/trackers/<id>/test` — `{status, reason}`. Сервер сам бере тіло трекера з Prowlarr (`GET /indexer/<id>`) і повертає його без змін у `POST /indexer/test`, тож пароль удруге не вводять. `ok` — 200; `failed` — 400 від Prowlarr; `timeout` — понад 30 с; `gone` — Prowlarr не знає id; `off` — трекер вимкнений у Prowlarr (перевірку не шлемо). `reason` — наше речення, тексту від Prowlarr у ньому нема.
+- Перевірка **одна за раз на весь сервер**: друга під час першої — 409 `test_running`. Prowlarr недосяжний — 503 `prowlarr_unavailable`. Невдалу перевірку сервер не повторює.
+- Тіло трекера може містити відкриті паролі: воно живе в памʼяті на час запиту й не потрапляє ні в базу, ні в лог, ні в помилку, ні у відповідь (`infrastructure/media/http.py: post_for_status` не читає тіл).
 
 ## Налаштування кабінету
 

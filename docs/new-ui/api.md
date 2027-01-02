@@ -135,7 +135,7 @@
 
 `GET /board/trackers` → `{"items": [{"id", "name", "privacy", "enabled", "problem"}]}` (SL-269). `id` — сталий id із Prowlarr; `privacy` — `public`, `semi_private`, `private`; `enabled` — увімкнено у Slate; `problem` — готовий текст або `null`. Prowlarr мовчить → `items: null`.
 
-`POST /board/trackers/<id>/test` → `{"status", "reason"}` (SL-269). `status`: `ok`, `failed`, `timeout`, `gone`, `off`. `reason` — зрозуміле речення без тексту від Prowlarr. Перевірка вже йде → 409, `code: "test_running"`.
+`POST /board/trackers/<id>/test` → `{"status", "reason"}` (SL-269). `status`: `ok`, `failed`, `timeout`, `gone`, `off`. `reason` — зрозуміле речення без тексту від Prowlarr. Перевірка вже йде → 409, `code: "test_running"`; вона одна за раз на весь сервер, а не на трекер. Prowlarr недосяжний → 503, `code: "prowlarr_unavailable"`. `problem`: вимкнений у Prowlarr чи тимчасово заблокований ним трекер має текст, решта — `null`.
 
 ## Імпорт `.torrent`
 
