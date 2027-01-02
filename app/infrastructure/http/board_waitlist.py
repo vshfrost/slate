@@ -15,7 +15,7 @@ from application.ports.media import TitleMatch
 from application.ports.waitlist import CheckState, WaitEntry
 from application.waitlist import replies
 from application.waitlist.best import best_of
-from application.waitlist.desk import WaitDesk
+from application.waitlist.desk import NewWait, WaitDesk
 from domain.identity.access import Action
 from domain.waitlist.conditions import Conditions, needs_language, searchable
 
@@ -82,10 +82,20 @@ class WaitListBody(BaseModel):
     languages: list[str]  # мови з налаштувань у їхньому порядку: з них людина вибирає
 
 
+class NewConditionsBody(BaseModel):
+    resolutions: list[StrictStr]
+    ranges: list[StrictStr]
+    sources: list[StrictStr]
+    languages: list[StrictStr]
+    auto_add: StrictBool
+
+
 class AddBody(BaseModel):
     query: StrictStr
     tmdb_id: StrictInt
     kind: Literal["movie", "tv"]
+    season: StrictInt | None = None  # лише серіал; не вказано — найновіший сезон
+    conditions: NewConditionsBody | None = None  # не вказано — початкові з налаштувань
 
 
 class RowBody(BaseModel):
@@ -210,8 +220,31 @@ def install_board_waitlist(
     @router.post("")
     async def add(body: AddBody) -> dict[str, Any]:
         user = await author.resolve()
-        result = await desk.add(body.query, body.tmdb_id, body.kind, user.id)
-        return {"status": result.status, "message": result.message or None}
+        wanted = body.conditions
+        result = await desk.add(
+            NewWait(
+                body.query,
+                body.tmdb_id,
+                body.kind,
+                body.season,
+                None
+                if wanted is None
+                else Conditions(
+                    resolutions=tuple(wanted.resolutions),
+                    ranges=tuple(wanted.ranges),
+                    sources=tuple(wanted.sources),
+                    languages=tuple(wanted.languages),
+                    auto_add=wanted.auto_add,
+                ),
+            ),
+            user.id,
+        )
+        return {
+            "status": result.status,
+            "message": result.message or None,
+            "id": None if result.entry is None else result.entry.id.hex,
+            "version": None if result.entry is None else result.entry.version,
+        }
 
     @router.put("/{entry_id}/conditions", response_model=WaitItemBody)
     async def conditions(entry_id: UUID, body: ConditionsBody) -> WaitItemBody:

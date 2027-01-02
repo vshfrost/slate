@@ -19,7 +19,8 @@ from application.waitlist import replies
 from domain.identity.access import Action
 from domain.identity.ids import UserId
 from domain.search.releases import other_language, split_year
-from domain.waitlist.conditions import initial
+from domain.shared.errors import InvalidValue
+from domain.waitlist.conditions import Conditions, initial
 from domain.waitlist.confirm_title import sure_match
 
 
@@ -105,17 +106,43 @@ class AddToWaitlist:
         return True
 
     async def add_work(
-        self, match: TitleMatch, user_id: UserId, season: int | None = None
+        self,
+        match: TitleMatch,
+        user_id: UserId,
+        season: int | None = None,
+        conditions: Conditions | None = None,
     ) -> tuple[WaitEntry, bool]:
         """Кладе твір у лист: (запис, чи він новий). `CatalogUnavailable` — каталог мовчить, нічого не додано.
 
-        `season` — вибраний сезон серіалу; не вказано — найновіший.
+        `season` — вибраний сезон серіалу; не вказано — найновіший. `conditions` — умови запису; не вказано —
+        початкові з налаштувань. Така пара вже в листі — повертаємо наявний запис, його умови не міняємо.
         """
-        entry = await self._entry(match, user_id, season)
+        entry = await self._entry(match, user_id, season, conditions)
         async with self.uow() as tx:
             created = await tx.waitlist.add(entry)
+            if not created:
+                entry = next(
+                    other
+                    for other in await tx.waitlist.all()
+                    if (other.kind, other.tmdb_id, other.season)
+                    == (entry.kind, entry.tmdb_id, entry.season)
+                )
             await tx.commit()
         return entry, created
+
+    async def check_season(self, match: TitleMatch, season: int) -> None:
+        """Сезон, який вибрала людина: число від 1, лише серіалу й лише такий, який знає каталог (також невипущений).
+
+        Каталог сезонів серіалу не знає (`None`) — судити нема з чого, сезон дозволено.
+        Raises: InvalidValue: `season` хибний. CatalogUnavailable: TVmaze не відповів.
+        """
+        if match.kind != "tv":
+            raise InvalidValue("season", "Сезон можна вибрати лише для серіалу")
+        if season < 1:
+            raise InvalidValue("season", "Сезон — число від 1")
+        known = await self.catalog.season_list(match.tmdb_id, strict=True)
+        if known and season not in {facts.number for facts in known}:
+            raise InvalidValue("season", "Такого сезону в каталозі нема")
 
     async def _add(
         self, match: TitleMatch, user_id: UserId, season: int | None = None
@@ -130,7 +157,11 @@ class AddToWaitlist:
         )
 
     async def _entry(
-        self, match: TitleMatch, user_id: UserId, chosen_season: int | None
+        self,
+        match: TitleMatch,
+        user_id: UserId,
+        chosen_season: int | None,
+        chosen: Conditions | None = None,
     ) -> WaitEntry:
         work = await self.catalog.details(match)
         current = await self.settings.current()
@@ -148,7 +179,8 @@ class AddToWaitlist:
             season=season,
             added_at=self.clock.now(),
             user_id=user_id,
-            conditions=initial(
+            conditions=chosen
+            or initial(
                 languages=current.languages,
                 min_quality=current.min_quality,
                 screeners=current.screeners,
