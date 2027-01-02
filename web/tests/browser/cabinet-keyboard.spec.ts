@@ -28,8 +28,8 @@ test("шестерня доступна з клавіатури, Enter відк�
   expect(ring.style).not.toBe("none");
   expect(ring.width).toBeGreaterThanOrEqual(2);
   await page.keyboard.press("Enter");
-  await expect(page).toHaveURL("/settings/languages");
-  await expect(page.getByRole("heading", { level: 2, name: "Мови пошуку", exact: true })).toBeVisible();
+  await expect(page).toHaveURL("/settings/accounts");
+  await expect(page.getByRole("heading", { level: 2, name: "Акаунти", exact: true })).toBeVisible();
 });
 
 test("розділи перемикаються з клавіатури: Tab доходить до меню розділів, Enter відкриває розділ", async ({ page }) => {

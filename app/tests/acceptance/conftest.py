@@ -77,8 +77,13 @@ def engine(portal: BlockingPortal, database_url: str) -> Iterator[AsyncEngine]:
 
 @pytest.fixture(autouse=True)
 def _empty_tables(portal: BlockingPortal, engine: AsyncEngine) -> None:
-    """Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`."""
-    tables = ", ".join(table.name for table in metadata.sorted_tables)
+    """Перед кожним сценарієм таблиці порожні; дані створює крок `Дано`.
+
+    Окрім `viewers`: акаунт «Спільний» створює міграція, як і в справжній базі, тож він є завжди.
+    """
+    tables = ", ".join(
+        table.name for table in metadata.sorted_tables if table.name != "viewers"
+    )
     if not tables:
         return
 

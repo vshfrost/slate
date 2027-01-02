@@ -189,7 +189,10 @@ export const SECTION_ADDRESSES: [string, string][] = [
   ["Сервіси", "/settings/services"],
 ];
 export const STATUS_ADDRESS = "/settings/status";
-export const addressOf = (section: string): string => SECTION_ADDRESSES.find(([name]) => name === section)?.[1] ?? STATUS_ADDRESS;
+// «Акаунти» стоять окремо над нумерованим списком.
+export const ACCOUNTS_ADDRESS = "/settings/accounts";
+export const addressOf = (section: string): string =>
+  section === "Акаунти" ? ACCOUNTS_ADDRESS : (SECTION_ADDRESSES.find(([name]) => name === section)?.[1] ?? STATUS_ADDRESS);
 
 // Налаштування з підміненим API. Відкриваються на «Стані системи» (або на `at`). Повертає тіла збережень і лічильники читань і збережень.
 export async function openCabinet(

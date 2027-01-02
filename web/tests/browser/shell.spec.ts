@@ -62,7 +62,7 @@ test("Enter на шестерні «Налаштування» відкрива�
   await page.goto("/");
   await menu(page).getByRole("link", { name: "Налаштування" }).press("Enter");
   await expect(heading(page, "Кабінет")).toBeVisible();
-  await expect(page).toHaveURL("/settings/languages");
+  await expect(page).toHaveURL("/settings/accounts");
 });
 
 test("«Пошук» відкриває вікно з назвою, «Закрити» ховає його", async ({ page }) => {

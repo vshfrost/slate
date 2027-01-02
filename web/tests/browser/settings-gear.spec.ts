@@ -27,7 +27,7 @@ async function mockApi(page: Page): Promise<void> {
 
 // Звідки відкривають шестерню й куди вона веде.
 const GEAR: [string, string, string, (page: Page) => Promise<unknown>][] = [
-  ["колекція", "/", "/settings/languages", () => Promise.resolve()],
+  ["колекція", "/", "/settings/accounts", () => Promise.resolve()],
   ["пошук", "/search", "/settings/languages", () => Promise.resolve()],
   ["картка тайтла", "/title/7", "/settings/quality", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["версії пошуку", "/search/abc", "/settings/quality", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
@@ -121,7 +121,7 @@ test.describe("зміна розділу й «Назад»", () => {
     await page.goto("/");
     const place = await toThirdPart(page);
     await gear(page).click();
-    await expect(page).toHaveURL("/settings/languages");
+    await expect(page).toHaveURL("/settings/accounts");
     await sectionLink(page, "Трекери").click();
     await back(page).click();
     await expect(wallLinks(page)).toHaveCount(72);

@@ -11,6 +11,9 @@ const NO_NOTICES: NoticeList = { unread: 0, items: [] };
 const CATALOG = "/board/catalog";
 // Панель «Фільтри» питає список жанрів колекції. Типово жанрів нема (поля жанру нема); свій `mockGet` це перекриває.
 const GENRES = "/board/genres";
+// Розділ «Акаунти» питає список акаунтів. Типово один «Спільний»; свій `mockGet` це перекриває.
+export const VIEWERS = "/board/viewers";
+export const SHARED_VIEWERS = { items: [{ id: "6f1c9a52-3d0e-4f7b-8a21-5c9e4b7d1a30", name: "Спільний" }] };
 // Лист очікування питає кабінет про час наступної перевірки. Типово кабінет не відповідає (відлік без часу); свій `mockGet` це перекриває.
 const ACCOUNT = "/board/account";
 
@@ -49,6 +52,10 @@ export const test = base.extend<{ unmocked: string[] }>({
       await context.route(
         (url) => url.origin === board && url.pathname === GENRES,
         (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [] } }) : route.fallback()),
+      );
+      await context.route(
+        (url) => url.origin === board && url.pathname === VIEWERS,
+        (route) => (route.request().method() === "GET" ? route.fulfill({ json: SHARED_VIEWERS }) : route.fallback()),
       );
       await context.route(
         (url) => url.origin === board && url.pathname === ACCOUNT,
