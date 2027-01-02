@@ -84,7 +84,7 @@ test("показники «Стану системи» ведуть до сво�
   await expect(page).toHaveURL("/settings/limits");
   await expect(heading(page, "Ліміти завантажень")).toBeVisible();
   await sectionLink(page, "Стан системи").click();
-  await page.getByRole("button", { name: /Лист очікування/ }).click();
+  await page.getByRole("button", { name: /Автопошук/ }).click();
   await expect(page).toHaveURL("/settings/schedule");
   await expect(heading(page, "Розклад перевірок")).toBeVisible();
 });

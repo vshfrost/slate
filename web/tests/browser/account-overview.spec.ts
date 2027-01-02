@@ -24,8 +24,8 @@ const tile = (page: Page, name: string) => main(page).getByRole("region", { name
 const tiles = (page: Page) => main(page).getByRole("group", { name: "Сервіси", exact: true });
 const space = (page: Page) => main(page).getByRole("region", { name: "Місце", exact: true });
 const checks = (page: Page) => main(page).getByRole("region", { name: "Наступні перевірки", exact: true });
-const waitlist = (page: Page) => checks(page).getByRole("button", { name: /Лист очікування/ });
-const series = (page: Page) => checks(page).getByRole("button", { name: /Нові серії/ });
+const waitlist = (page: Page) => checks(page).getByRole("button", { name: /Автопошук/ });
+const series = (page: Page) => checks(page).getByRole("button", { name: /Оновлення серіалів/ });
 
 async function open(page: Page, patch: Partial<Account> = {}): Promise<void> {
   await openCabinet(page, { patch });
@@ -71,11 +71,11 @@ test("поля сторінки 82 px з боків, заголовок «Каб
   near((await box(title)).x, 82);
 });
 
-test("сервіси — чотири клавіші в ряд, 96–128 px заввишки, радіус 18 px, назва Inter 18 px, значок світлий акцент", async ({ page }) => {
+test("сервіси — дві клавіші в ряд, 96–128 px заввишки, радіус 18 px, назва Inter 18 px, значок світлий акцент", async ({ page }) => {
   await open(page);
   await expect(tiles(page)).toBeVisible();
   const boxes = [];
-  for (const name of ["Jellyfin", "TorrServer", "Prowlarr", "qBittorrent"]) {
+  for (const name of ["Jellyfin", "Prowlarr"]) {
     const one = tile(page, name);
     boxes.push(await box(one));
     near(px((await css(one, ["border-top-left-radius"]))["border-top-left-radius"]), 18);
@@ -91,7 +91,7 @@ test("сервіси — чотири клавіші в ряд, 96–128 px за
   }
   const lefts = boxes.map((one) => one.x);
   expect([...lefts].sort((a, b) => a - b)).toEqual(lefts);
-  expect(new Set(lefts).size).toBe(4);
+  expect(new Set(lefts).size).toBe(2);
 });
 
 for (const size of SIZES) {
@@ -104,8 +104,8 @@ for (const size of SIZES) {
     await expect(tile(page, "Jellyfin")).toContainText("не відповідає");
     await expect(tile(page, "Jellyfin")).toContainText(LONG_ADVICE);
     await expect(tile(page, "Jellyfin")).toContainText("Jellyfin не відповів: час очікування вичерпано");
-    await expect(tile(page, "TorrServer")).not.toContainText("systemctl");
-    for (const name of ["Jellyfin", "TorrServer", "Prowlarr", "qBittorrent"]) {
+    await expect(tile(page, "Prowlarr")).not.toContainText("systemctl");
+    for (const name of ["Jellyfin", "Prowlarr"]) {
       const one = await box(tile(page, name));
       expect(one.height, name).toBeGreaterThanOrEqual(96);
       expect(one.height, name).toBeLessThanOrEqual(128);
@@ -161,7 +161,7 @@ test("смуга місця — на всю ширину, 6 px, градієнт
   near(px((await css(limit, ["font-size"]))["font-size"]), 17.7, 1);
 });
 
-test("наступні перевірки листа й серіалів — дві колонки, час Manrope 500, 90 px, світлий акцент", async ({ page }) => {
+test("наступні перевірки автопошуку й серіалів — дві колонки, час Manrope 500, 90 px, світлий акцент", async ({ page }) => {
   await open(page);
   await expect(waitlist(page)).toBeVisible();
   await expect(series(page)).toBeVisible();
@@ -215,7 +215,7 @@ test("натиснуто місце → відкриваються «Ліміт�
   await expect(page).toHaveURL("/settings/limits");
 });
 
-test("натиснуто час листа чи серіалів → відкривається «Розклад перевірок»", async ({ page }) => {
+test("натиснуто час автопошуку чи серіалів → відкривається «Розклад перевірок»", async ({ page }) => {
   await open(page);
   await expect(waitlist(page)).toBeVisible();
   await waitlist(page).click();
@@ -306,7 +306,7 @@ for (const size of SIZES) {
 test("кнопки огляду не менші за 44×44, фокус видно", async ({ page }) => {
   await open(page);
   const buttons = main(page).getByRole("button");
-  await expect(buttons).toHaveCount(3);
+  await expect(buttons).toHaveCount(5);
   for (const one of await buttons.all()) {
     const found = await box(one);
     expect(found.width).toBeGreaterThanOrEqual(44);
@@ -320,7 +320,7 @@ test("кнопки огляду не менші за 44×44, фокус видн
 
 test("контраст тексту огляду від 4.5:1, і коли сервіс не працює", async ({ page }) => {
   await open(page, {
-    statuses: STATUSES.map((status) => (status.id === "qbittorrent" ? { ...status, state: "down", label: "не відповідає", advice: "Перевірте qBittorrent" } : status)),
+    statuses: STATUSES.map((status) => (status.id === "prowlarr" ? { ...status, state: "down", label: "не відповідає", advice: "Перевірте Prowlarr" } : status)),
     disk: { used_bytes: 20 * GB, limit_bytes: 70 * GB, free_bytes: 30 * GB, available_bytes: 30 * GB },
   });
   await expect(space(page).getByText("менше за залишок", { exact: false })).toBeVisible();
