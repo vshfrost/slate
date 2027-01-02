@@ -79,7 +79,7 @@ export function Version({ row, main, season, action, note, better, tv, block, lo
             </p>
           )}
           <p>{note}</p>
-          {main && row.badge !== null && <p className="rel-rec"><Icon name="sparkle" size={18} />{row.badge}</p>}
+          {row.badge !== null && <p className="rel-rec"><Icon name="sparkle" size={18} />{row.badge}</p>}
           {row.warning !== null && <p className="rel-warn"><Icon name="warning" size={18} />{row.warning}</p>}
           {row.title !== null && <p className="rel-bad">{`Сумнівний збіг: ${row.title}`}</p>}
           {better !== null && <p className="rel-dim">{better}</p>}
