@@ -312,6 +312,20 @@ def release_language(probe: FakeProbe, link: str, language: str) -> None:
     probe.audio_languages[info_hash_of(link)] = (language,)
 
 
+@given(parsers.parse('Prowlarr не знає hash роздачі "{link}"'))
+def release_without_hash(index: FakeIndex, link: str) -> None:
+    for query, found in index.releases.items():
+        index.releases[query] = [
+            replace(r, info_hash="") if r.link == link else r for r in found
+        ]
+
+
+@given("ffprobe знову читає файли")
+@when("ffprobe знову читає файли")
+def probe_works(probe: FakeProbe) -> None:
+    probe.failing = False
+
+
 @given("ffprobe не читає файли")
 def probe_failing(probe: FakeProbe) -> None:
     probe.failing = True
@@ -592,6 +606,23 @@ def wait_confirmed(world: World, tmdb_id: int) -> None:
 @then("ffprobe нічого не читав")
 def probe_untouched(world: World) -> None:
     assert world.probe.calls == []
+
+
+@then(parsers.parse("ffprobe читав файл {count:d} раз"))
+def probe_read(world: World, count: int) -> None:
+    assert len(world.probe.calls) == count
+
+
+@then(
+    parsers.re(r"у памʼяті прочитаних доріжок (?P<count>\d+) (?:запис|записи|записів)$")
+)
+def remembered_count(world: World, count: str) -> None:
+    async def count_rows() -> int:
+        async with world.container.engine.connect() as conn:
+            found = await conn.execute(text("SELECT count(*) FROM release_files"))
+            return int(found.scalar_one())
+
+    assert world.client.portal.call(count_rows) == int(count)  # type: ignore[union-attr]
 
 
 @then("обидва читання дали висновок")
