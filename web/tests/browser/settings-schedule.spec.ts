@@ -1,5 +1,6 @@
 import { group, openSchedule, save, SERIES, time, WAIT, WARNING } from "./support/schedule";
 import { expect, test } from "./support/test";
+import { mockWall } from "./support/wall";
 
 // «Розклад перевірок» (SL-268): копіювання часу, попередження про близькі часи, наступна перевірка й відлік після збереження.
 
@@ -60,6 +61,7 @@ test.describe("наступна перевірка", () => {
   });
 
   test("змінили часовий пояс і зберегли → при наступному відкритті підпис новий", async ({ page }) => {
+    await mockWall(page, []);
     await openSchedule(page);
     await page.getByRole("combobox", { name: "Часовий пояс" }).selectOption("UTC");
     await expect(group(page, WAIT).getByText("Наступна перевірка 29.03 о 09:00", { exact: true })).toBeVisible();
