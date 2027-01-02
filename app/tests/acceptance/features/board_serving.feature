@@ -49,6 +49,7 @@
       | /settings/trackers   |
       | /settings/services   |
       | /settings/status     |
+      | /settings/accounts   |
 
   Сценарій: Невідомий розділ налаштувань — 404 у єдиному форматі помилок
     Коли відкривають "/settings/nothing"

@@ -29,11 +29,12 @@ test("акаунти беруться з відповіді сервера, а �
 test("кнопок додавання, перемикання й входу нема: у розділі немає ні кнопок, ні посилань, ні полів", async ({ page }) => {
   await openCabinet(page, { at: ACCOUNTS_ADDRESS });
   await expect(heading(page)).toBeVisible();
-  const main = page.getByRole("main");
-  await expect(main.getByRole("button")).toHaveCount(0);
-  await expect(main.getByRole("link")).toHaveCount(0);
-  await expect(main.getByRole("textbox")).toHaveCount(0);
-  await expect(main.getByText(/Додати|Перемкнути|Увійти|Вийти/)).toHaveCount(0);
+  // Сам розділ, без меню розділів ліворуч: воно лежить у тому самому `main`.
+  const section = page.getByRole("region", { name: "Акаунти", exact: true });
+  await expect(section.getByRole("button")).toHaveCount(0);
+  await expect(section.getByRole("link")).toHaveCount(0);
+  await expect(section.getByRole("textbox")).toHaveCount(0);
+  await expect(section.getByText(/Додати|Перемкнути|Увійти|Вийти/)).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Зберегти й повернутися", exact: true })).toHaveCount(0);
 });
 
