@@ -138,10 +138,12 @@ def free_unknown(downloads: FakeDownloads) -> None:
     )
 )
 def torrents(downloads: FakeDownloads, first: int, second: int, other: int) -> None:
-    downloads.put(info_hash_of("a"), category="slate", size=first * GB)
-    downloads.put(info_hash_of("b"), category="slate", size=second * GB)
+    downloads.put(info_hash_of("a"), category="slate", size=first * GB, progress=1.0)
+    downloads.put(info_hash_of("b"), category="slate", size=second * GB, progress=1.0)
     if other:
-        downloads.put(info_hash_of("c"), category="films", size=other * GB)
+        downloads.put(
+            info_hash_of("c"), category="films", size=other * GB, progress=1.0
+        )
 
 
 @given(
