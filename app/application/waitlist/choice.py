@@ -6,10 +6,11 @@ from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import Version
 from application.search.language_picks import canonical, heading
 from application.search.replies import screen_text, usable
+from application.search.version_list import ordered
 from domain.releases.release_parse import parse_release
 from domain.releases.seasons import title_episodes
 from domain.settings.values import short_language
-from domain.waitlist.choice import Release, fits, preference
+from domain.waitlist.choice import Release, fits
 from domain.waitlist.conditions import Conditions
 from domain.waitlist.upgrade import OnScreen
 
@@ -108,7 +109,7 @@ def version_on_screen(version: Version) -> OnScreen:
 
 def ranked(record: SearchRecord, conditions: Conditions) -> list[Pick]:
     """Перевірені роздачі, що підходять умовам і телевізору (для стріму чи скачування), найкращі першими."""
-    found: list[tuple[tuple[int, ...], Pick]] = []
+    found: list[Pick] = []
     searched = {short_language(code) for code in record.languages}
     for index, row in enumerate(record.rows):
         stream, download = usable(record, row)
@@ -126,9 +127,10 @@ def ranked(record: SearchRecord, conditions: Conditions) -> list[Pick]:
         )
         if language is None:
             continue
-        found.append((preference(conditions, release), Pick(index, stream, language)))
-    found.sort(key=lambda item: item[0], reverse=True)
-    return [pick for _, pick in found]
+        found.append(Pick(index, stream, language))
+    # Порядок той самий, що й у версіях борди.
+    places = ordered([record.rows[pick.index] for pick in found], conditions.languages)
+    return [found[place] for place in places]
 
 
 def narrow(record: SearchRecord, conditions: Conditions) -> SearchRecord:
