@@ -237,6 +237,12 @@
   margin-top: 12px;
   padding-bottom: 12px;
 }
+.wall-genres-failed {
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  margin-top: 14px;
+}
 .wall-reset {
   margin-top: 14px;
 }

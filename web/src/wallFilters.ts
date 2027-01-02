@@ -5,9 +5,9 @@ export type Period = "from2020" | "2010s" | "2000s" | "before2000";
 export type Availability = "ready" | "downloading" | "problem" | "unavailable";
 export type Sort = "relevance" | "added" | "title" | "year" | "last_played";
 
-export type Filters = { quick: Quick; kind: Kind | null; period: Period | null; availability: Availability | null; sort: Sort };
+export type Filters = { quick: Quick; kind: Kind | null; period: Period | null; availability: Availability | null; genre: string | null; sort: Sort };
 
-export const NO_FILTERS: Filters = { quick: "all", kind: null, period: null, availability: null, sort: "relevance" };
+export const NO_FILTERS: Filters = { quick: "all", kind: null, period: null, availability: null, genre: null, sort: "relevance" };
 
 // Параметри запиту (без `limit` і `offset`); порядок завжди названо явно.
 export function wallQuery(filters: Filters): URLSearchParams {
@@ -16,13 +16,14 @@ export function wallQuery(filters: Filters): URLSearchParams {
   if (filters.kind !== null) query.set("kind", filters.kind);
   if (filters.period !== null) query.set("period", filters.period);
   if (filters.availability !== null) query.set("availability", filters.availability);
+  if (filters.genre !== null) query.set("genre", filters.genre);
   query.set("sort", filters.sort);
   return query;
 }
 
 // Скільки фільтрів із рядка «Фільтри» застосовано: швидкий фільтр і порядок не рахуються.
 export function appliedCount(filters: Filters): number {
-  return [filters.kind, filters.period, filters.availability].filter((value) => value !== null).length;
+  return [filters.kind, filters.period, filters.availability, filters.genre].filter((value) => value !== null).length;
 }
 
 // Чи звужено список: швидким фільтром чи рядком «Фільтри».

@@ -9,6 +9,8 @@ export const BELL = "/board/notifications";
 const NO_NOTICES: NoticeList = { unread: 0, items: [] };
 // Поле пошуку питає каталог на кожне введення. Типово збігів нема; свій `mockGet` цю відповідь перекриває.
 const CATALOG = "/board/catalog";
+// Панель «Фільтри» питає список жанрів колекції. Типово жанрів нема (поля жанру нема); свій `mockGet` це перекриває.
+const GENRES = "/board/genres";
 // Лист очікування питає кабінет про час наступної перевірки. Типово кабінет не відповідає (відлік без часу); свій `mockGet` це перекриває.
 const ACCOUNT = "/board/account";
 
@@ -42,6 +44,10 @@ export const test = base.extend<{ unmocked: string[] }>({
       );
       await context.route(
         (url) => url.origin === board && url.pathname === CATALOG,
+        (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [] } }) : route.fallback()),
+      );
+      await context.route(
+        (url) => url.origin === board && url.pathname === GENRES,
         (route) => (route.request().method() === "GET" ? route.fulfill({ json: { items: [] } }) : route.fallback()),
       );
       await context.route(

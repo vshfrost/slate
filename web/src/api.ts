@@ -38,6 +38,14 @@ export type WallPage = { items: WallItem[]; total: number; unavailable: string[]
 
 export const WALL_PART = 24;
 
+// Основні жанри колекції за абеткою: `GET /board/genres`. Збій — виняток.
+export async function loadGenres(signal: AbortSignal): Promise<string[]> {
+  const response = await fetch("/board/genres", { signal, headers: { Accept: "application/json" } });
+  if (!response.ok) throw new Error(`API відповів ${String(response.status)}`);
+  const body = (await response.json()) as { items?: unknown } | null;
+  return Array.isArray(body?.items) ? body.items.filter((name): name is string => typeof name === "string") : [];
+}
+
 // `query` — фільтри й порядок (`wallFilters.ts`); `limit` і `offset` додаються тут.
 export async function loadWall(offset: number, signal: AbortSignal, limit: number = WALL_PART, query: URLSearchParams = new URLSearchParams()): Promise<WallPage | null> {
   const params = new URLSearchParams(query);
