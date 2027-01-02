@@ -1,7 +1,9 @@
 """Адреса сторінки роздачі на трекері: без ключів і сесій, лише http(s) (чиста функція)."""
 
-from urllib.parse import unquote_plus, urlsplit
+import re
 
+_ADDRESS = re.compile(r"(?P<scheme>[A-Za-z][A-Za-z0-9+.-]*)://(?P<authority>[^/?#]*)")
+_PERCENT = re.compile(r"%([0-9A-Fa-f]{2})")
 _SECRET_PARAMS = frozenset({"sid", "passkey", "apikey", "token", "auth", "key"})
 
 
@@ -13,13 +15,13 @@ def safe_page_url(raw: object) -> str:
     if not isinstance(raw, str):
         return ""
     address = raw.strip()
-    try:
-        parts = urlsplit(address)
-    except ValueError:
+    found = _ADDRESS.match(address)
+    if found is None or found["scheme"].lower() not in ("http", "https"):
         return ""
-    if parts.scheme.lower() not in ("http", "https") or not parts.hostname:
+    authority = found["authority"]
+    if "@" in authority:  # логін чи пароль в адресі
         return ""
-    if "@" in parts.netloc:  # логін чи пароль в адресі
+    if not authority.rsplit(":", 1)[0].strip("[]"):  # без хоста
         return ""
     before, hash_mark, fragment = address.partition("#")
     path, _, query = before.partition("?")
@@ -30,4 +32,5 @@ def safe_page_url(raw: object) -> str:
 
 
 def _name_of(pair: str) -> str:
-    return unquote_plus(pair.partition("=")[0]).strip().casefold()
+    name = pair.partition("=")[0].replace("+", " ")
+    return _PERCENT.sub(lambda m: chr(int(m[1], 16)), name).strip().casefold()
