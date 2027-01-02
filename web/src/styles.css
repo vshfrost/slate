@@ -211,12 +211,13 @@ kbd {
 }
 .ov-tiles {
   display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
+  grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(10px, 1vw, 16px);
   padding: 16px 0 var(--space);
   border-bottom: 1px solid #ffffff21;
 }
 .ov-tile {
+  position: relative;
   display: flex;
   min-width: 0;
   height: clamp(96px, 13dvh, 128px);
@@ -235,6 +236,26 @@ kbd {
 }
 .ov-tile > * {
   flex: none;
+}
+.ov-tile-hit {
+  min-height: 44px;
+  color: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.ov-tile-hit::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  border-radius: inherit;
+}
+.ov-tile-hit:focus-visible {
+  outline-offset: 5px;
+  border-radius: 6px;
+}
+.ov-tile:is(:hover, :has(.ov-tile-hit:focus-visible)) .ov-jump {
+  color: var(--color-accent-light);
+  transform: translate(3px, -3px);
 }
 .ov-tile-head {
   display: flex;
@@ -258,6 +279,7 @@ kbd {
   font-weight: 500;
 }
 .ov-reason {
+  position: relative;
   flex: 0 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -321,6 +343,15 @@ kbd {
   font-weight: 500;
   letter-spacing: -0.026em;
   line-height: 1;
+}
+.ov-unknown {
+  color: #c2bfcc;
+  font-size: clamp(32px, min(4vw, 6dvh), 64px);
+  letter-spacing: -0.02em;
+}
+.ov-problem {
+  display: block;
+  color: var(--color-danger);
 }
 .ov-unit {
   font-size: 0.46em;

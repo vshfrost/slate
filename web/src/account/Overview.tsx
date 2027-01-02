@@ -5,35 +5,45 @@ import { Icon, type IconName } from "../icons/Icon";
 import { Progress } from "../ui/Progress";
 import type { Section } from "./draft";
 import { when } from "./schedule";
+import { wholeGb } from "./space";
 import type { Account, Disk, ServiceStatus } from "./types";
 
-const comma = (value: number) => String(Math.round(value * 10) / 10).replace(".", ",");
-const gb = (bytes: number) => `${comma(bytes / 1024 ** 3)} ГБ`;
+// Цілі гігабайти, як у «Лімітах завантажень»: одна цифра в обох місцях.
+const gb = (bytes: number) => `${String(wholeGb(bytes))} ГБ`;
 
-// Чотири сервіси в порядку макета; Telegram — у «Сервісах» налаштувань.
+const UNKNOWN = "Невідомо";
+
+// Два сервіси в порядку макета; решта (TorrServer, qBittorrent, Telegram) — у «Сервісах» налаштувань.
 const TILES: [string, string, IconName][] = [
   ["jellyfin", "Jellyfin", "monitor-play"],
-  ["torrserver", "TorrServer", "screencast"],
   ["prowlarr", "Prowlarr", "magnifying-glass-plus"],
-  ["qbittorrent", "qBittorrent", "download-simple"],
 ];
 
 type Open = (section: Section) => void;
 
+const problemsOf = (account: Account, name: string) => account.problems.filter((one) => one.service.toLowerCase() === name.toLowerCase()).map((one) => one.text);
+
+// Клавіша сервісу веде в «Сервіси»; причина лежить поруч із кнопкою, а не в ній: її блок фокусований і прокручується.
 // Клавіша сервісу заввишки 96–128 px: причина збою лежить у власному блоці, що прокручується, тож висота ряду не росте.
-function Tile({ name, icon, status, problems }: { name: string; icon: IconName; status: ServiceStatus | undefined; problems: string[] }) {
+function Tile({ name, icon, status, problems, open }: { name: string; icon: IconName; status: ServiceStatus | undefined; problems: string[]; open: Open }) {
   const trouble = status !== undefined && status.state !== "ok";
   const advice = trouble ? status.advice : null;
+  const label = status === undefined ? UNKNOWN : status.label;
   return (
     <section aria-label={name} className="ov-tile">
       <div className="ov-tile-head">
         <Icon name={icon} size={28} className="shrink-0 text-accent-light" />
         <h3>{name}</h3>
+        <Icon name="arrow-up-right" size={19} className="ov-jump" />
       </div>
-      {status !== undefined && <strong className={trouble ? "text-danger" : ""}>{status.label}</strong>}
-      {(problems.length > 0 || advice !== null) && (
+      {/* Кнопка накриває всю клавішу (`::after`), тож заголовок лишається заголовком, а не вмістом кнопки. */}
+      <button type="button" aria-label={`${name}: ${label}`} className="ov-tile-hit" onClick={() => { open("services"); }}>
+        <strong className={trouble ? "text-danger" : ""}>{label}</strong>
+      </button>
+      {(status === undefined || problems.length > 0 || advice !== null) && (
         // Прокрутка клавіатурою: без фокуса текст причини, що не вмістився, був би недосяжний.
         <div className="ov-reason" tabIndex={0}>
+          {status === undefined && <p>Сервер не повідомив стан сервісу.</p>}
           {problems.map((text) => <p key={text} className="text-danger">{text}</p>)}
           {advice !== null && <p>{advice}</p>}
         </div>
@@ -51,13 +61,15 @@ function Head({ children }: { children: ReactNode }) {
   );
 }
 
-function Space({ disk, open }: { disk: Disk | null; open: Open }) {
+function Space({ disk, problems, open }: { disk: Disk | null; problems: string[]; open: Open }) {
   if (disk === null) {
     return (
       <section aria-label="Місце" className="ov-space">
         <button type="button" className="ov-hit" onClick={() => { open("limits"); }}>
-          <Head>Місце на диску</Head>
-          <span className="ov-note">Місце невідоме</span>
+          <Head>Можна скачати ще</Head>
+          <span className="ov-figure ov-unknown">{UNKNOWN}</span>
+          <span className="ov-note">Не вдалося перевірити вільне місце.</span>
+          {problems.map((text) => <span key={text} className="ov-note ov-problem">{text}</span>)}
         </button>
       </section>
     );
@@ -68,7 +80,7 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
     <section aria-label="Місце" className="ov-space">
       <button type="button" className="ov-hit" onClick={() => { open("limits"); }}>
         <Head>Можна скачати ще</Head>
-        <span className="ov-figure"><span>{comma(disk.available_bytes / 1024 ** 3)}</span>{" "}<span className="ov-unit">ГБ</span></span>
+        <span className="ov-figure"><span>{String(wholeGb(disk.available_bytes))}</span>{" "}<span className="ov-unit">ГБ</span></span>
       </button>
       <Progress label="Місце, зайняте slate" value={(disk.used_bytes / disk.limit_bytes) * 100} className="ov-bar" />
       <div className="ov-meta">
@@ -82,13 +94,22 @@ function Space({ disk, open }: { disk: Disk | null; open: Open }) {
   );
 }
 
-function Check({ name, iso, open }: { name: string; iso: string; open: Open }) {
-  const { time, date } = when(iso);
+function Check({ name, iso, open }: { name: string; iso: string | null; open: Open }) {
+  const { time, date } = when(iso ?? "");
   return (
     <button type="button" className="ov-hit" onClick={() => { open("schedule"); }}>
       <Head>{name}</Head>
-      <time dateTime={iso} className="ov-time">{time}</time>
-      {date !== null && <small className="ov-date">{date}</small>}
+      {iso === null || iso === "" ? (
+        <>
+          <span className="ov-time ov-unknown">{UNKNOWN}</span>
+          <small className="ov-date">Сервер не повідомив час наступної перевірки.</small>
+        </>
+      ) : (
+        <>
+          <time dateTime={iso} className="ov-time">{time}</time>
+          {date !== null && <small className="ov-date">{date}</small>}
+        </>
+      )}
     </button>
   );
 }
@@ -105,13 +126,13 @@ export function Overview({ account, open }: { account: Account; open: Open }): R
       <div role="group" aria-label="Сервіси" className="ov-tiles">
         {TILES.map(([id, name, icon]) => (
           <Tile key={id} name={name} icon={icon} status={account.statuses.find((one) => one.id === id)}
-            problems={account.problems.filter((one) => one.service.toLowerCase() === name.toLowerCase()).map((one) => one.text)} />
+            problems={problemsOf(account, name)} open={open} />
         ))}
       </div>
-      <Space disk={account.disk} open={open} />
+      <Space disk={account.disk} problems={problemsOf(account, "qBittorrent")} open={open} />
       <section aria-label="Наступні перевірки" className="ov-checks">
-        <Check name="Лист очікування" iso={account.next_checks.waitlist} open={open} />
-        <Check name="Нові серії" iso={account.next_checks.series} open={open} />
+        <Check name="Автопошук" iso={account.next_checks.waitlist} open={open} />
+        <Check name="Оновлення серіалів" iso={account.next_checks.series} open={open} />
       </section>
       <small className="ov-version">{`slate ${account.version}`}</small>
     </div>

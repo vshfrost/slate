@@ -63,7 +63,7 @@ test.describe("налаштування без горизонтального п
       await openCabinet(page, { form: { reads: [{ json: { revision: "r1", settings: { disabled_trackers: [], wait_times: ["06:00", "09:00", "12:00", "18:00", "23:30"], series_times: ["08:00", "21:15"], timezone: "Europe/Warsaw", remux: true, remux_dv: false, download_limit_gb: 70, tv_dolby_vision: true, tv_max_mbps: 150, languages: ["uk", "ru", "en", "pl", "de", "fr"], min_quality: "1080p", screeners: false }, trackers: ["Rutracker", "Toloka", "Кінохвиля", "NoNaMe Club", "UATorrent", "Nyaa.si", "TorrentGalaxy"] } }] } });
       const shown = await overflow(page);
       expect(shown.scroll).toBeLessThanOrEqual(shown.client);
-      await expect(page.getByRole("region", { name: "qBittorrent", exact: true })).toBeVisible();
+      await expect(page.getByRole("region", { name: "Prowlarr", exact: true })).toBeVisible();
       for (const section of SECTIONS) {
         await openSettings(page, section);
         const now = await overflow(page);

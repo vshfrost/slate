@@ -53,3 +53,9 @@ describe("nextLabel", () => {
     expect(nextLabel("скоро")).toBe("Наступна перевірка скоро");
   });
 });
+
+describe("nextLabel, час невідомий", () => {
+  it("null → «Наступна перевірка невідома», а не порожній час", () => {
+    expect(nextLabel(null)).toBe("Наступна перевірка невідома");
+  });
+});
