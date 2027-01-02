@@ -1,6 +1,6 @@
 """Вердикт за даними ffprobe: стрім ок, гальмуватиме чи краще інша роздача (чисті функції)."""
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Mapping, Sequence
 from dataclasses import dataclass
 from enum import StrEnum
 from typing import Any
@@ -25,6 +25,7 @@ class Verdict(StrEnum):
     UNKNOWN = "unknown"
 
 
+_DV = "Dolby Vision "  # початок `VideoFacts.hdr` для Dolby Vision: далі профіль
 _WARN = "на клієнті без підтримки Jellyfin перекодовуватиме"
 # (тип доріжки, codec_name) → (повідомлення, чи радимо іншу роздачу).
 # PGS/DTS/TrueHD клієнт (Xiaomi TV Stick 4K) декодує сам: лише попередження.
@@ -53,6 +54,7 @@ class FileAnalysis:
     subtitles: tuple[Track, ...] = ()
     dv_profile: str | None = None  # «P7» — з DOVI configuration record
     slow: bool = False  # погане переплетення чи moov у кінці: лікується ремуксом
+    slowness: tuple[str, ...] = ()  # чому `slow`: для памʼяті прочитаних доріжок
     duration: float | None = None  # секунд
     frame_rate: str = ""  # «24000/1001»
     facts: FileFacts | None = None  # для журналу; None — файл не читали
@@ -83,6 +85,51 @@ def _dv_profile(video: Sequence[Mapping[str, Any]]) -> str | None:
     return None
 
 
+def _judge(
+    slow: Sequence[str], profile: str | None, codecs: Iterable[tuple[str, str]]
+) -> tuple[Verdict, tuple[str, ...]]:
+    """(вердикт, проблеми) за причинами повільності, профілем DV і кодеками доріжок (тип, codec_name)."""
+    warnings: list[str] = []
+    if profile == "P5":
+        warnings.append("Dolby Vision профілю 5: лише DV-плеєр")
+    other: list[str] = []
+    seen: set[str] = set()
+    for kind, codec in codecs:
+        hit = _TRANSCODE.get((kind, codec))
+        if hit and hit[0] not in seen:
+            seen.add(hit[0])
+            (other if hit[1] else warnings).append(hit[0])
+    verdict = (
+        Verdict.BETTER_RELEASE if other else Verdict.SLOW if slow else Verdict.STREAM_OK
+    )
+    return verdict, (*slow, *other, *warnings)
+
+
+def analysis_of_facts(facts: FileFacts, slowness: Sequence[str] = ()) -> FileAnalysis:
+    """Вердикт за фактами, колись прочитаними з файлу, і причинами його повільності."""
+    video = facts.video
+    hdr = video.hdr if video else None
+    profile = hdr.removeprefix(_DV) if hdr and hdr.startswith(_DV) else None
+    verdict, problems = _judge(
+        slowness,
+        profile,
+        [
+            *([("video", video.codec or "")] if video else []),
+            *(("audio", track.codec or "") for track in facts.audio),
+            *(("subtitle", track.format or "") for track in facts.subtitles),
+        ],
+    )
+    return FileAnalysis(
+        verdict=verdict,
+        problems=problems,
+        dv_profile=profile,
+        slow=bool(slowness),
+        slowness=tuple(slowness),
+        duration=facts.duration,
+        facts=facts,
+    )
+
+
 def analyze(
     info: Mapping[str, Any],
     *,
@@ -98,29 +145,24 @@ def analyze(
         slow.append("повільний старт стріму: moov у кінці файлу")
 
     profile = _dv_profile(by_kind["video"])
-    warnings: list[str] = []
-    if profile == "P5":
-        warnings.append("Dolby Vision профілю 5: лише DV-плеєр")
-    other: list[str] = []
-    seen: set[str] = set()
-    for kind, streams in by_kind.items():
-        for stream in streams:
-            hit = _TRANSCODE.get((kind, stream.get("codec_name", "")))
-            if hit and hit[0] not in seen:
-                seen.add(hit[0])
-                (other if hit[1] else warnings).append(hit[0])
-
-    verdict = (
-        Verdict.BETTER_RELEASE if other else Verdict.SLOW if slow else Verdict.STREAM_OK
+    verdict, problems = _judge(
+        slow,
+        profile,
+        [
+            (kind, str(stream.get("codec_name", "")))
+            for kind, streams in by_kind.items()
+            for stream in streams
+        ],
     )
     return FileAnalysis(
         verdict=verdict,
-        problems=(*slow, *other, *warnings),
+        problems=problems,
         video=tuple(map(_track, by_kind["video"])),
         audio=tuple(map(_track, by_kind["audio"])),
         subtitles=tuple(map(_track, by_kind["subtitle"])),
         dv_profile=profile,
         slow=bool(slow),
+        slowness=tuple(slow),
         duration=_duration(info),
         frame_rate=str(by_kind["video"][0].get("r_frame_rate", ""))
         if by_kind["video"]

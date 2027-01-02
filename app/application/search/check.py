@@ -11,6 +11,7 @@ from application.ports.job_queue import JobQueue, JsonValue
 from application.ports.media import CatalogUnavailable, TitleCatalog
 from application.ports.messenger import Messenger
 from application.ports.probe import FileProbe, ProbeFailed
+from application.ports.read_files import ReadFile, ReadFilesUnitOfWork
 from application.ports.searches import (
     SEARCH_TTL,
     SearchRecord,
@@ -26,7 +27,12 @@ from application.settings.profile import CurrentProfile, ViewProfile
 from application.temporary_torrents import TemporaryTorrents
 from domain.releases import ownership
 from domain.releases.chain_profile import effective_hdr
-from domain.releases.file_check import FileAnalysis, Verdict, analyze
+from domain.releases.file_check import (
+    FileAnalysis,
+    Verdict,
+    analysis_of_facts,
+    analyze,
+)
 from domain.releases.release_parse import DvProfile, parse_release
 from domain.search.language_state import judge
 from domain.series.episode_count import EpisodeCount, season_files
@@ -86,6 +92,8 @@ class CheckFile:
     catalog: TitleCatalog | None = (
         None  # скільки серій має сезон; без нього total — з назви
     )
+    # Памʼять прочитаних доріжок; None — файл читається щоразу.
+    read_files: Callable[[], ReadFilesUnitOfWork] | None = None
 
     async def execute(
         self, row: SearchRow, limit: timedelta = CHECK_LIMIT
@@ -108,6 +116,7 @@ class CheckFile:
         measured: float | None = None
         listed: list[TorrentFile] = []
         try:
+            read = await self._remembered(row.info_hash)
             # Без списку не знаємо, чий торент: тоді нічого не додаємо.
             present = await self.streamer.listed()
             snapshot = await self.owned.snapshot(present)
@@ -116,9 +125,13 @@ class CheckFile:
             owned = snapshot.label(info_hash)
             added = await self.temporary.take(self.streamer, source, left)
             # Чужий торент не міряємо: скачаний чи на паузі, він нічого не качає.
-            analysis, file_bytes, measured = await self._analyze(
+            biggest, measured = await self._analyze(
                 info_hash, left, listed, measure=added, limit=seconds_total
             )
+            file_bytes = biggest.length
+            analysis = await self._read(info_hash, biggest, left, read)
+            if read is None:
+                await self._remember(row.info_hash, analysis)
             reason = ""
         except (TorrentsUnavailable, ProbeFailed, _Failed) as error:
             analysis, reason = FileAnalysis(verdict=Verdict.UNKNOWN), str(error)
@@ -175,8 +188,8 @@ class CheckFile:
         *,
         measure: bool,
         limit: int,
-    ) -> tuple[FileAnalysis, int, float | None]:
-        """(висновок, розмір файлу, виміряна швидкість)."""
+    ) -> tuple[TorrentFile, float | None]:
+        """(найбільший файл роздачі, виміряна швидкість)."""
         files = await self.streamer.files(info_hash, min(EARLY_REFUSAL, left()))
         if not files and not await self._has_peers(info_hash):
             raise _Failed("за 20 с нема ні пірів, ні списку файлів")
@@ -185,15 +198,46 @@ class CheckFile:
             raise _Failed(f"TorrServer не віддав список файлів за {limit} с")
         listed.extend(files)
         biggest = max(files, key=lambda f: f.length)
-        url = self.streamer.stream_url(info_hash, biggest.id)
         measured = await self._speed(info_hash, biggest.id, left) if measure else None
-        data = await self.probe.probe(url, left())
-        analysis = analyze(
+        return biggest, measured
+
+    async def _read(
+        self,
+        info_hash: str,
+        file: TorrentFile,
+        left: Callable[[], float],
+        remembered: ReadFile | None,
+    ) -> FileAnalysis:
+        """Висновок за файлом; файл, що є в памʼяті, ffprobe не читає."""
+        if remembered is not None:
+            return analysis_of_facts(remembered.facts, remembered.slowness)
+        data = await self.probe.probe(
+            self.streamer.stream_url(info_hash, file.id), left()
+        )
+        return analyze(
             data.info,
             moov_at_end=data.moov_at_end,
             interleave_gap=data.interleave_gap,
         )
-        return analysis, biggest.length, measured
+
+    async def _remembered(self, info_hash: str) -> ReadFile | None:
+        """Що про файл роздачі прочитано раніше; без памʼяті чи без відомого hash — нічого."""
+        if self.read_files is None or not info_hash:
+            return None
+        async with self.read_files() as tx:
+            return await tx.read_files.get(info_hash)
+
+    async def _remember(self, info_hash: str, analysis: FileAnalysis) -> None:
+        """Вдало прочитане лишається в памʼяті; невдале туди не йде."""
+        if self.read_files is None or not info_hash or analysis.facts is None:
+            return
+        async with self.read_files() as tx:
+            await tx.read_files.remember(
+                info_hash,
+                ReadFile(analysis.facts, analysis.slowness),
+                self.clock.now(),
+            )
+            await tx.commit()
 
     async def _has_peers(self, info_hash: str) -> bool:
         """Піри невідомі — вважаємо, що є: тоді роздачу чекаємо весь ліміт."""
