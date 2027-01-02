@@ -27,6 +27,7 @@ from application.ports.notes import TitleNote
 from application.ports.remux import RemuxUnitOfWork
 from application.ports.torrents import DownloadTorrent
 from application.ports.viewing import SeasonProgress
+from application.ports.waitlist import WaitEntry, WaitlistUnitOfWork
 from application.ports.wall import WallPlay, WallRelease, WallSeries
 from application.ports.works import WorksUnitOfWork
 from application.search.board_view import SearchView, view_of
@@ -36,6 +37,7 @@ from application.series.progress import COMPLETE, NO_LINK, refusal
 from application.settings.desk import CurrentSettings
 from domain.releases.download_problem import Problem
 from domain.releases.file_facts import AudioFacts, SubtitleFacts, VideoFacts
+from domain.releases.seasons import season_of
 from domain.shared.errors import NotFound
 from domain.works.links import tmdb_url
 from domain.works.work import Work
@@ -46,8 +48,8 @@ Origin = Literal["slate", "outside", "watched", "found"]
 CARD_DETAILS_TTL = timedelta(days=1)
 
 
-class TitleWorld(NotesWorld, WorksUnitOfWork, Protocol):
-    """Нотатки, стіна й твори в одній транзакції."""
+class TitleWorld(NotesWorld, WorksUnitOfWork, WaitlistUnitOfWork, Protocol):
+    """Нотатки, стіна, твори й лист очікування в одній транзакції."""
 
 
 @dataclass(frozen=True, slots=True)
@@ -191,6 +193,16 @@ class Found:
 
 
 @dataclass(frozen=True, slots=True)
+class TitleWait:
+    """Запис автопошуку цього тайтла: `found` — знайшлися роздачі й людина ще не вирішила."""
+
+    id: str
+    season: int | None
+    state: Literal["waiting", "found"]
+    stage: Literal["waiting", "adding", "better", "error"]
+
+
+@dataclass(frozen=True, slots=True)
 class TitleCard:
     item: WallItem
     poster: str | None
@@ -205,6 +217,10 @@ class TitleCard:
     plays: list[PlayGroup] = field(default_factory=list)
     info_url: str = ""
     tmdb_id: int | None = None
+    tmdb_exact: bool = False  # `info_url` веде на сам тайтл, а не на пошук за назвою
+    waits: list[TitleWait] = field(default_factory=list)  # записи автопошуку тайтла
+    # Сезони серіалу, що мають активну, не замінену версію, за зростанням.
+    active_seasons: list[int] = field(default_factory=list)
     kind: Literal["movie", "tv"] | None = None  # `None` — твору нема
     overview: str | None = None  # український опис, а де його нема, англійський
     genres: list[str] | None = None  # англійською, без перекладу
@@ -409,6 +425,7 @@ class BuildTitle:
             note = await tx.notes.get(entry.key)
             plays = await tx.wall.plays(entry.played_ids)
             work = None if entry.work is None else await tx.works.get(entry.work.id)
+            waits = _waits(entry, await tx.waitlist.all())
             # Відкриття картки знімає «ще не відкрито» для всіх; сповіщень це не стосується.
             await tx.wall.open(entry.hashes)
             await tx.commit()
@@ -468,6 +485,9 @@ class BuildTitle:
             history=_history(additions),
             info_url=_info_url(entry),
             tmdb_id=entry.work.tmdb_id if entry.work else None,
+            tmdb_exact=entry.work is not None and entry.work.tmdb_id is not None,
+            waits=waits,
+            active_seasons=_active_seasons(entry, releases),
             kind=None if work is None else work.kind,
             overview=(work.overview or None) if work else None,
             genres=None if work is None or work.genres is None else list(work.genres),
@@ -531,6 +551,30 @@ def _download(
         remux=remuxes.get(torrent.info_hash.lower()),
         problem=torrent.problem,
     )
+
+
+def _waits(entry: Entry, waiting: list[WaitEntry]) -> list[TitleWait]:
+    """Записи автопошуку твору цього тайтла; тайтл без твору записів не має."""
+    work = entry.work
+    if work is None or work.tmdb_id is None:
+        return []
+    return [
+        TitleWait(
+            id=wait.id.hex,
+            season=wait.season,
+            state="found" if wait.found else "waiting",
+            stage=wait.stage,
+        )
+        for wait in waiting
+        if (wait.kind, wait.tmdb_id) == (work.kind, work.tmdb_id)
+    ]
+
+
+def _active_seasons(entry: Entry, releases: list[Release]) -> list[int]:
+    """Номери сезонів серіалу, що мають незамінену версію; фільм сезонів не має."""
+    if entry.work is None or entry.work.kind != "tv":
+        return []
+    return sorted({season_of(r.name) for r in releases if not r.replaced})
 
 
 def _play_groups(plays: list[WallPlay]) -> list[PlayGroup]:
