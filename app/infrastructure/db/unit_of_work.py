@@ -99,7 +99,7 @@ class SqlAlchemyUnitOfWork:
 
     @property
     def read_files(self) -> SqlAlchemyReadFilesRepository:
-        raise NotImplementedError
+        return SqlAlchemyReadFilesRepository(self.session)
 
     @property
     def settings(self) -> SqlAlchemySettingsRepository:

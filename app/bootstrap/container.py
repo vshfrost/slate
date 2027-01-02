@@ -294,6 +294,7 @@ def build_container(settings: Settings) -> Container:
         temporary=temporary_torrents,
         speed_seconds=settings.speed_measure_seconds,
         catalog=catalog,
+        read_files=unit_of_work,
     )
     now_list = NowList(
         streamer=torrserver,

@@ -171,7 +171,7 @@
 |---|---|---|
 | `board_events.details` (JSONB, може бути `NULL`) | `season`, `episodes`, `release` і `poster` події | SL-235 |
 | `genres` (`id`, `name` — унікальна без урахування регістру), `work_genres` (`work_id`, `genre_id`, разом ключ) | довідник і звʼязки; `works.genres` лишається до SL-283 | SL-236 |
-| `release_files` (`info_hash` — ключ, `file` JSONB, `read_at`) | прочитані доріжки | SL-243 |
+| `release_files` (`info_hash` — ключ, `file` JSONB, `read_at`) | прочитані доріжки; у `file` — факти й `slowness` | SL-243 |
 | `viewers` (`id`, `name`, `created_at`); `played.viewer_id`, `played_versions.viewer_id` | акаунти й чиї це перегляди | SL-275 |
 | `playback_positions` (`viewer_id`, `work_id`, `season`, `episode`, `position_s`, `duration_s`, `at`) | незавершені перегляди; унікальні акаунт, твір, сезон і серія, `NULL` рівні між собою | SL-276 |
 | `viewer_wants` (`viewer_id`, `work_id`, `added_at`; перші два — ключ) | «Хочу подивитися» | SL-279 |
