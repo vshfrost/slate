@@ -253,6 +253,8 @@ test("меню розділів налаштувань: «Стан систем�
   await open(page);
   await enterSettings(page).click();
   await expect(sectionIndex(page)).toBeVisible();
+  // Поки налаштування вантажаться, меню перемальовується: міряємо вже готове.
+  await expect(page.getByText("Завантаження…")).toHaveCount(0);
   const status = await box(sectionLink(page, "Стан системи"));
   expect(status.width).toBeGreaterThanOrEqual(44);
   expect(status.height).toBeGreaterThanOrEqual(44);

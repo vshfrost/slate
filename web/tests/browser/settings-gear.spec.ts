@@ -144,7 +144,7 @@ test.describe("зміна розділу й «Назад»", () => {
 test("посилання «Розклад перевірок» на екрані автопошуку веде на /settings/schedule", async ({ page }) => {
   await mockApi(page);
   await page.goto("/wait");
-  await page.locator(".wait-clock").click();
+  await page.getByRole("button", { name: "Розклад перевірок", exact: true }).click();
   await expect(page).toHaveURL("/settings/schedule");
   await expect(heading(page, "Розклад перевірок")).toBeVisible();
 });
