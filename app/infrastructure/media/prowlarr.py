@@ -3,10 +3,10 @@
 import asyncio
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from application.ports.media import IndexUnavailable, TrackerState
+from application.ports.media import Indexer, IndexUnavailable, TrackerState
 from domain.releases.ownership import magnet_hash
 from domain.search.releases import FoundRelease
 from infrastructure.media.http import RequestFailed, get_json
@@ -78,6 +78,12 @@ class ProwlarrIndex:
         if not isinstance(indexers, list) or not isinstance(statuses, list):
             raise IndexUnavailable("Prowlarr відповів не списком")
         return _tracker_states(indexers, statuses)
+
+    async def indexers(self) -> list[Indexer]:
+        raise NotImplementedError
+
+    async def check(self, indexer_id: int) -> Literal["ok", "failed", "gone", "off"]:
+        raise NotImplementedError
 
     def _get(self, path: str) -> Any:
         return get_json(

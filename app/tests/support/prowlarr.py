@@ -61,6 +61,14 @@ class FakeProwlarrApi:
         self.timeouts: dict[tuple[str, str], list[float | None]] = {}
         # Дійсні логін і пароль індексаторів з акаунтом: назва → (логін, пароль).
         self.logins: dict[str, tuple[str, str]] = {}
+        # `GET /indexerstatus`: стани трекерів, які Prowlarr тимчасово не питає.
+        self.statuses: list[dict[str, Any]] = []
+        # Перевірка трекера (`POST /indexer/test`): id → текст відмови 400; `slow` — id, що не встигають за ліміт;
+        # `checking` — викликається на початку кожної перевірки; `tested` — тіла, які прийшли на перевірку.
+        self.test_failures: dict[int, str] = {}
+        self.slow: set[int] = set()
+        self.checking: Any = None
+        self.tested: list[dict[str, Any]] = []
         self.tags: list[dict[str, Any]] = []
         self.proxies: list[dict[str, Any]] = []
         self.indexers: list[dict[str, Any]] = []
@@ -105,7 +113,7 @@ class FakeProwlarrApi:
         )
         return self._answer(self._handle(request, route, body))
 
-    def _handle(  # noqa: PLR0911 — таблиця маршрутів
+    def _handle(  # noqa: PLR0911, PLR0912 — таблиця маршрутів
         self, request: urllib.request.Request, route: tuple[str, str], body: Any
     ) -> Any:
         match route:
@@ -131,6 +139,12 @@ class FakeProwlarrApi:
                 return copy.deepcopy(self.schemas)
             case ("GET", "indexer"):
                 return self.indexers
+            case ("GET", "indexerstatus"):
+                return self.statuses
+            case ("POST", "indexer/test"):
+                return self._test_indexer(request, body)
+            case ("GET", path) if path.startswith("indexer/"):
+                return self._indexer(request, int(path.removeprefix("indexer/")))
             case ("POST", "indexer"):
                 return self._add_indexer(request, body)
             case ("DELETE", path) if path.startswith("indexer/"):
@@ -184,6 +198,32 @@ class FakeProwlarrApi:
         }
         self.indexers.append(indexer)
         return indexer
+
+    def _indexer(self, request: urllib.request.Request, indexer_id: int) -> Any:
+        found = next((i for i in self.indexers if i["id"] == indexer_id), None)
+        if found is None:
+            raise self._refused(request, 404, {"message": "NotFound"})
+        return copy.deepcopy(found)
+
+    def _test_indexer(self, request: urllib.request.Request, body: Any) -> Any:
+        """Перевірка не міняє нічого: успіх — порожній `{}`, відмова — 400 з текстом, що може нести ключ."""
+        self.tested.append(copy.deepcopy(body))
+        if self.checking is not None:
+            self.checking()
+        if body["id"] in self.slow:
+            raise TimeoutError("timed out")
+        if body["id"] in self.test_failures:
+            raise self._refused(
+                request,
+                400,
+                [
+                    {
+                        "propertyName": "",
+                        "errorMessage": self.test_failures[body["id"]],
+                    }
+                ],
+            )
+        return {}
 
     def _remove_indexer(self, indexer_id: int) -> dict[str, Any]:
         assert any(i["id"] == indexer_id for i in self.indexers), (
