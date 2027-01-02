@@ -24,7 +24,7 @@ const uploads = async (calls: () => Promise<{ method: string; path: string }[]>)
 const button = (screen: Locator, name: string) => screen.getByRole("button", { name });
 
 test.describe("файл приймає будь-яка сторінка, коли вікно не відкрите", () => {
-  for (const path of ["/", "/wait", "/account"]) {
+  for (const path of ["/", "/wait", "/settings/status"]) {
     test(`файл, скинутий на ${path}, відкриває екран /add з даними роздачі`, async ({ page }) => {
       await mockTorrent(page, {});
       await mockWall(page, []);
@@ -66,7 +66,7 @@ test.describe("незбережені налаштування", () => {
     await mockTorrent(page, {});
     const calls = await spyFetch(page);
     const { saved } = await openCabinet(page);
-    await openSettings(page, "Завантаження");
+    await openSettings(page, "Ліміти завантажень");
     await limit(page).fill("123");
     return { calls, saved };
   }
@@ -79,7 +79,7 @@ test.describe("незбережені налаштування", () => {
     expect(await uploads(calls)).toEqual([]);
     await question(page).getByRole("button", { name: "Залишитися" }).click();
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(page).toHaveURL(/\/account$/);
+    await expect(page).toHaveURL(/\/settings\/limits$/);
     await expect(limit(page)).toHaveValue("123");
     expect(await uploads(calls)).toEqual([]);
   });
@@ -93,10 +93,10 @@ test.describe("незбережені налаштування", () => {
     expect(saved).toEqual([]);
   });
 
-  test("«Зберегти» зберігає налаштування, далі відкриває екран /add і читає скинутий файл", async ({ page }) => {
+  test("«Зберегти й вийти» зберігає налаштування, далі відкриває екран /add і читає скинутий файл", async ({ page }) => {
     const { saved } = await editing(page);
     await dropOnPage(page, torrentFile());
-    await question(page).getByRole("button", { name: "Зберегти" }).click();
+    await question(page).getByRole("button", { name: "Зберегти й вийти" }).click();
     await expect(page).toHaveURL(/\/add$/);
     await readFile(page);
     expect(saved.map((body) => body.download_limit_gb)).toEqual([123]);
