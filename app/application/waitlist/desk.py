@@ -33,6 +33,7 @@ NO_QUERY = "Напиши назву"
 NO_POSTER = "Постера нема"
 STALE_PROPOSAL = "Пропозиція застаріла: спробуй ще раз"
 NO_SEASON = "Сезон можна вибрати лише для серіалу"
+SEASON_FROM_ONE = "Сезон — число від 1"
 SEASON_TAKEN = "Цей сезон уже в листі очікування"
 
 
@@ -40,6 +41,20 @@ SEASON_TAKEN = "Цей сезон уже в листі очікування"
 class WaitResult:
     status: Literal["added", "already", "catalog_down"]
     message: str = ""
+    entry: WaitEntry | None = (
+        None  # запис, який додано чи який уже був; `None` — не додано
+    )
+
+
+@dataclass(frozen=True, slots=True)
+class NewWait:
+    """Що людина додає в лист: твір із пропозиції листа, сезон серіалу й умови (не вказано — найновіший і початкові)."""
+
+    query: str
+    tmdb_id: int
+    kind: str
+    season: int | None = None
+    wanted: Conditions | None = None
 
 
 @dataclass(frozen=True, kw_only=True)
@@ -148,24 +163,34 @@ class WaitDesk:
     async def proposal(self, text: str) -> Proposal:
         return await self.waiting.propose_query(_query(text))
 
-    async def add(
-        self, text: str, tmdb_id: int, kind: str, user_id: UserId
-    ) -> WaitResult:
-        """Лише твір, який лист щойно запропонував на цю назву."""
-        proposal = await self.proposal(text)
+    async def add(self, new: NewWait, user_id: UserId) -> WaitResult:
+        """Лише твір, який лист щойно запропонував на цю назву.
+
+        Хибні сезон чи умови — `InvalidValue` з назвою поля, нічого не створено.
+        """
+        proposal = await self.proposal(new.query)
         if proposal.problem:
             return WaitResult("catalog_down", proposal.problem)
         offered = [proposal.sure] if proposal.sure is not None else proposal.options
         match = next(
-            (m for m in offered if (m.tmdb_id, m.kind) == (tmdb_id, kind)), None
+            (m for m in offered if (m.tmdb_id, m.kind) == (new.tmdb_id, new.kind)), None
         )
         if match is None:
             raise Conflict(STALE_PROPOSAL)
+        conditions = (
+            None
+            if new.wanted is None
+            else choose(new.wanted, available=await self.languages())
+        )
         try:
-            _, created = await self.waiting.add_work(match, user_id)
+            if new.season is not None:
+                await self.waiting.check_season(match, new.season)
+            entry, created = await self.waiting.add_work(
+                match, user_id, new.season, conditions
+            )
         except CatalogUnavailable:
             return WaitResult("catalog_down", replies.CATALOG_DOWN)
-        return WaitResult("added" if created else "already")
+        return WaitResult("added" if created else "already", entry=entry)
 
     async def remove(self, entry_id: UUID) -> None:
         async with self.uow() as tx:
@@ -211,7 +236,7 @@ def _check_season(entry: WaitEntry, season: int, entries: list[WaitEntry]) -> No
     if entry.kind != "tv":
         raise InvalidValue("season", NO_SEASON)
     if season < 1:
-        raise InvalidValue("season", "Сезон — число від 1")
+        raise InvalidValue("season", SEASON_FROM_ONE)
     if any(
         other.id != entry.id
         and (other.kind, other.tmdb_id, other.season)
