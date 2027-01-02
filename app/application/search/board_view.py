@@ -11,7 +11,7 @@ from datetime import datetime
 from typing import Literal
 
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
-from application.search import replies
+from application.search import replies, version_list
 from application.search.owned import Owned
 from domain.identity.access import Action
 from domain.releases.file_facts import FileFacts
@@ -144,6 +144,9 @@ class SearchView:
     groups: tuple[GroupView, ...]
     best_download: RowView | None
     hidden: HiddenView
+    versions: tuple[
+        RowView, ...
+    ] = ()  # усі придатні версії одним списком, найкращі першими
 
 
 def status_of(record: SearchRecord, now: datetime) -> Status:
@@ -293,6 +296,11 @@ def view_of(
     best = replies.best_download_index(shown)
     movie = record.chosen and record.match is not None and record.match.kind == "movie"
 
+    def listed(index: int) -> RowView:
+        row = rows[index]
+        mark = Action.STREAM if replies.usable(shown, row)[0] else Action.DOWNLOAD
+        return _row(row, index + 1, mark, best=index == best, owned=owned, movie=movie)
+
     def one(entry: replies.Entry) -> RowView:
         return _row(
             rows[entry.index],
@@ -344,6 +352,7 @@ def view_of(
             no_language=sum(row.hidden == "no_language" for row in rows),
             few_seeders=sum(row.hidden == "few_seeders" for row in rows),
         ),
+        versions=tuple(listed(index) for index in version_list.suited(shown)),
     )
 
 

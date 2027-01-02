@@ -1,12 +1,13 @@
 """Вибір роздачі листа очікування за умовами запису: що підходить і яка з підхожих краща (чисті функції).
 
-Між категоріями умов мають виконуватися всі, усередині категорії досить одного збігу. Порядок якості:
-звичайна версія над екранкою, далі роздільність, динамічний діапазон, джерело, і лише потім пріоритет мов.
+Між категоріями умов мають виконуватися всі, усередині категорії досить одного збігу. Порядок спільний з бордою:
+[`domain.releases.version_order`](../releases/version_order.py).
 """
 
 from collections.abc import Sequence
 from dataclasses import dataclass
 
+from domain.releases.version_order import Version, language_key, quality_key
 from domain.waitlist.conditions import Conditions
 
 
@@ -18,14 +19,6 @@ class Release:
     range: str
     source: str
     languages: tuple[str, ...]
-
-
-# Роздільність, діапазон і джерело — за зростанням якості. Джерела так само, як у порядку пошуку: Remux, далі WEB-DL, далі BDRip.
-_RESOLUTION = {"720p": 1, "1080p": 2, "4K": 3}
-_RANGE = {"SDR": 0, "HDR": 1, "Dolby Vision": 2}
-_SOURCE = {"cam": 0, "bluray": 0, "web-dl": 1, "remux": 2}
-_CAM = "cam"
-_NO_LANGUAGE = 1_000
 
 
 def fits_screen(conditions: Conditions, release: Release) -> bool:
@@ -44,27 +37,15 @@ def fits(conditions: Conditions, release: Release) -> bool:
     )
 
 
-def preference(conditions: Conditions, release: Release) -> tuple[int, ...]:
-    """Ключ порядку: що більший, то краща роздача.
+def version_of(release: Release) -> Version:
+    """Роздача в термінах спільного порядку версій."""
+    return Version(release.resolution, release.range, release.source, release.languages)
 
-    Звичайна версія над екранкою, далі роздільність, діапазон, джерело; мова вирішує лише за рівної якості:
-    раніша в умовах запису перемагає.
-    """
-    priority = min(
-        (
-            conditions.languages.index(language)
-            for language in release.languages
-            if language in conditions.languages
-        ),
-        default=_NO_LANGUAGE,
-    )
-    return (
-        0 if release.source == _CAM else 1,
-        _RESOLUTION.get(release.resolution, 0),
-        _RANGE.get(release.range, 0),
-        _SOURCE.get(release.source, 0),
-        -priority,
-    )
+
+def preference(conditions: Conditions, release: Release) -> tuple[int, ...]:
+    """Ключ порядку: що більший, то краща роздача. Якість, а за її рівності — мова за умовами запису."""
+    version = version_of(release)
+    return (*quality_key(version), *language_key(version, conditions.languages))
 
 
 def best(conditions: Conditions, releases: Sequence[Release]) -> int | None:
