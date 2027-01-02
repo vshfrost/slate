@@ -216,12 +216,12 @@ def limited_to_30_seconds(world: World) -> None:
 
 
 @then("Prowlarr не отримав жодної перевірки")
-def nothing_tested(world: World) -> None:
+def no_check_received(world: World) -> None:
     assert world.prowlarr.tested == []
 
 
 @then("Prowlarr отримав рівно одну перевірку")
-def tested_once(world: World) -> None:
+def one_check_received(world: World) -> None:
     assert len(world.prowlarr.tested) == 1
 
 
@@ -261,7 +261,7 @@ def password_nowhere(
     assert password in str(world.prowlarr.tested), "пароля в тілі перевірки нема"
     assert password not in world.response.text
     assert password not in _database_text(world, portal, engine)
-    assert password not in caplog.text
+    assert password not in _app_log(caplog)
 
 
 @then(parsers.parse('у відповіді й журналі нема "{fragment}"'))
@@ -269,7 +269,16 @@ def fragment_nowhere(
     world: World, fragment: str, caplog: pytest.LogCaptureFixture
 ) -> None:
     assert fragment not in world.response.text
-    assert fragment not in caplog.text
+    assert fragment not in _app_log(caplog)
+
+
+def _app_log(caplog: pytest.LogCaptureFixture) -> str:
+    """Журнал застосунку; записи самого pytest-bdd несуть тексти кроків сценарію, а не роботу сервера."""
+    return "\n".join(
+        record.getMessage()
+        for record in caplog.records
+        if not record.name.startswith("pytest_bdd")
+    )
 
 
 @pytest.fixture(autouse=True)
