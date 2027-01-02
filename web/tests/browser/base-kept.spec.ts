@@ -20,7 +20,7 @@ const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
   ["/", "Колекція", (page) => mockWall(page, [])],
   ["/title/7", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
-  ["/wait", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
+  ["/wait", "Автопошук", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
   ["/settings/status", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
 ];
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
@@ -45,12 +45,12 @@ test.describe("адреси", () => {
     await mockGet(page, "/board/account", NOT_FOUND);
     await page.goto("/");
     await menu(page).getByRole("link", { name: "Автопошук" }).click();
-    await expect(heading(page, "Лист очікування")).toBeVisible();
+    await expect(heading(page, "Автопошук")).toBeVisible();
     await menu(page).getByRole("link", { name: "Налаштування" }).click();
     await expect(heading(page, "Кабінет")).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL("/wait");
-    await expect(heading(page, "Лист очікування")).toBeVisible();
+    await expect(heading(page, "Автопошук")).toBeVisible();
     await page.goBack();
     await expect(page).toHaveURL("/");
     await expect(heading(page, "Колекція")).toBeVisible();

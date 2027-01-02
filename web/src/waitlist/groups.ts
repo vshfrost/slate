@@ -1,7 +1,7 @@
 import type { WaitItem } from "./types";
 
 // Групи листа. «Потрібне рішення» — лише коли slate справді чекає на людину (знайдено, а вона ще не вирішила);
-// додана версія — вже «Шукаємо краще».
+// додана версія — вже «Шукаємо краще». Запис, який саме додаємо (`adding`), лежить лише в «Усі»: власної групи в нього нема.
 export const GROUPS = [
   { key: "all", name: "Усі" },
   { key: "waiting", name: "Очікуємо" },
@@ -12,7 +12,8 @@ export const GROUPS = [
 
 export type GroupKey = (typeof GROUPS)[number]["key"];
 
-export function groupOf(item: WaitItem): Exclude<GroupKey, "all"> {
+export function groupOf(item: WaitItem): Exclude<GroupKey, "all"> | "adding" {
+  if (item.stage === "adding") return "adding";
   if (item.stage === "error") return "error";
   if (item.state === "found") return "decision";
   if (item.stage === "better") return "better";

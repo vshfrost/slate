@@ -14,7 +14,7 @@ test.use({ viewport: { width: 1024, height: 500 } });
 
 const many = () => Array.from({ length: 24 }, (_, n) => entry({ id: `w${String(n + 1)}`, title: `Фільм ${String(n + 1)}` }));
 
-const title = (page: Page) => page.getByRole("heading", { level: 1, name: "Лист очікування" });
+const title = (page: Page) => page.getByRole("heading", { level: 1, name: "Автопошук" });
 const posters = (page: Page) => page.getByRole("list", { name: "Постери" });
 const group = (page: Page) => page.getByRole("button", { name: /^Очікуємо/ });
 const dialogs = (page: Page) => page.getByRole("dialog");
@@ -92,7 +92,7 @@ test("час наступної перевірки прийшов пізніше
   await expect(posters(page)).toBeVisible();
   await rendered(page);
   answer();
-  await expect(page.getByRole("button", { name: /^До перевірки/ })).toBeVisible();
+  await expect(page.locator("[data-clock]")).toBeVisible();
   await expectChosen(page, place);
 });
 

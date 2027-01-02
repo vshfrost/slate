@@ -279,7 +279,7 @@ test.describe("клавіатура й назви", () => {
         return node?.getAttribute("aria-label") ?? node?.textContent.replace(/\s+/g, " ").trim() ?? "";
       }));
     }
-    for (const name of [/^До перевірки/, /^Усі\s*2$/, /^Очікуємо\s*2$/, /^Помилка\s*0$/, /^Початок$/, /^Дюна$/]) expect(seen.some((one) => name.test(one)), String(name)).toBe(true);
+    for (const name of [/^Розклад перевірок/, /^Усі\s*2$/, /^Очікуємо\s*2$/, /^Помилка\s*0$/, /^Початок$/, /^Дюна$/]) expect(seen.some((one) => name.test(one)), String(name)).toBe(true);
   });
 
   test("Enter відкриває запис, Escape закриває, фокус повертається на постер", async ({ page }) => {

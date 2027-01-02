@@ -163,7 +163,7 @@ test.describe("розміри екранів", () => {
       await page.setViewportSize(size);
       await mockGet(page, "/board/waitlist", { json: { items: [] } });
       await page.goto("/wait");
-      const heading = page.getByRole("heading", { level: 1, name: "Лист очікування" });
+      const heading = page.getByRole("heading", { level: 1, name: "Автопошук" });
       await expect(heading).toBeVisible();
       // Межі самого тексту: сам заголовок — блок на всю ширину.
       const title = await heading.evaluate((node) => {

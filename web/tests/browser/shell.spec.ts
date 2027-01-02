@@ -18,7 +18,7 @@ const ADDRESSES: [string, string, (page: Page) => Promise<unknown>][] = [
   ["/", "Колекція", (page) => mockWall(page, [])],
   ["/title/7", "Тайтл", (page) => mockGet(page, "/board/titles/7", NOT_FOUND)],
   ["/search/abc", "Пошук у мережі", (page) => mockGet(page, "/board/searches/abc", NOT_FOUND)],
-  ["/wait", "Лист очікування", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
+  ["/wait", "Автопошук", (page) => mockGet(page, "/board/waitlist", { json: { items: [] } })],
   ["/settings/status", "Кабінет", (page) => mockGet(page, "/board/account", NOT_FOUND)],
   ["/add", "Додати роздачу", () => Promise.resolve()],
 ];
@@ -80,7 +80,7 @@ test("«Назад» після переходу з борди в лист оч�
   await mockGet(page, "/board/waitlist", { json: { items: [] } });
   await page.goto("/");
   await menu(page).getByRole("link", { name: "Автопошук" }).click();
-  await expect(heading(page, "Лист очікування")).toBeVisible();
+  await expect(heading(page, "Автопошук")).toBeVisible();
   await page.goBack();
   await expect(heading(page, "Колекція")).toBeVisible();
   await expect(page).toHaveURL("/");

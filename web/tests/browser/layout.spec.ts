@@ -142,7 +142,7 @@ test.describe("шрифти", () => {
     });
     await mockGet(page, "/board/waitlist", { json: { items: [] } });
     await page.goto("/wait");
-    await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
     const families = await page.evaluate(async () => {
       await document.fonts.ready;
       const family = (selector: string) => getComputedStyle(document.querySelector(selector) as Element).fontFamily;

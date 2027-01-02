@@ -176,7 +176,7 @@ for (const service of [PROWLARR, QBITTORRENT]) {
     const { sent } = await open(page, context, service);
     await press(page, service);
     await page.getByRole("navigation", { name: "Меню" }).getByRole("link", { name: "Автопошук" }).click();
-    await expect(page.getByRole("heading", { level: 1, name: "Лист очікування" })).toBeVisible();
+    await expect(page.getByRole("heading", { level: 1, name: "Автопошук" })).toBeVisible();
     await expect(card(page, service)).toHaveCount(0);
     await page.clock.runFor(15 * SECOND);
     const before = await sent("PUT");

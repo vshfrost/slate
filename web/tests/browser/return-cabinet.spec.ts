@@ -10,7 +10,7 @@ import { mockWall } from "./support/wall";
 
 test.use({ viewport: { width: 1024, height: 500 } });
 
-const waitlist = (page: Page) => page.getByRole("heading", { level: 1, name: "Лист очікування" });
+const waitlist = (page: Page) => page.getByRole("heading", { level: 1, name: "Автопошук" });
 const section = (page: Page, name: string) => page.getByRole("heading", { level: 2, name, exact: true });
 const time = (page: Page) => page.getByRole("textbox", { name: "Лист очікування · час 1" });
 const question = (page: Page) => page.getByRole("dialog", { name: "Незбережені зміни" });
@@ -65,7 +65,7 @@ test("розділ відкрито відліком листа, вибрано 
   await mockAccount(page);
   await mockSettings(page);
   await page.goto("/wait");
-  await page.getByRole("button", { name: /^До перевірки/ }).click();
+  await page.getByRole("button", { name: "Розклад перевірок", exact: true }).click();
   await expect(section(page, "Розклад перевірок")).toBeVisible();
   await sectionLink(page, "Якість відтворення").click();
   await toWaitlist(page);
