@@ -268,68 +268,73 @@
   font-size: 11px;
   letter-spacing: 0.09em;
 }
-.sheet-lang {
-  margin: 24px 0 8px;
-  font-size: 18px;
-  letter-spacing: -0.012em;
-}
 
-/* Рядок роздачі: лінія зверху, зліва якість і джерело, праворуч дія; швидкість — у розгортанні. */
+/* Версія: картка «Рекомендуємо» й рядки «Інших версій». Зліва заголовок, причина й мови, праворуч дія; характеристики — у розгортанні. */
+.rel-main {
+  display: grid;
+  gap: 10px;
+  padding: 18px 20px 6px;
+  border: 1px solid #ffffff1c;
+  border-radius: 15px;
+  background: #ffffff08;
+}
+.rel-badge {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  color: var(--color-accent-light);
+  font-size: 14px;
+  font-weight: 500;
+}
 .rel-list {
   list-style: none;
   margin: 0;
   padding: 0;
 }
-.rel-row {
+.rel-other {
   display: grid;
-  grid-template-columns: minmax(0, 1fr) auto;
-  align-items: center;
-  column-gap: 12px;
+  gap: 6px;
+  padding: 16px 0 4px;
   border-top: 1px solid #ffffff1c;
 }
-.rel-summary {
-  position: relative;
+.rel-top {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: start;
+  column-gap: 16px;
+}
+.rel-title {
+  display: grid;
+  gap: 4px;
   min-width: 0;
-  padding: 14px 0 14px 24px;
-  text-align: left;
-  cursor: pointer;
+  color: #bab6c6;
+  font-size: 14px;
+  line-height: 1.4;
 }
-.rel-summary:hover {
-  background: #ffffff04;
-}
-.rel-summary strong {
-  display: block;
-  margin-bottom: 3px;
+.rel-title :is(h2, h3) {
+  margin: 0;
+  color: #fff;
   font-size: clamp(16px, 1.3vw, 21px);
   font-weight: 500;
   line-height: 1.2;
   letter-spacing: -0.012em;
 }
-.rel-summary small {
-  display: block;
-  color: #bab6c6;
-  font-size: 14px;
-  line-height: 1.4;
-  letter-spacing: 0;
+.rel-title p {
+  margin: 0;
 }
-.rel-caret {
-  position: absolute;
-  top: 18px;
-  left: 0;
+.rel-eps {
+  color: #eeeef2;
+}
+.rel-dim {
   color: #a8a6af;
-  transition: transform 0.2s;
-}
-.rel-summary[aria-expanded="true"] .rel-caret {
-  transform: rotate(90deg);
 }
 .rel-rec,
 .rel-warn,
 .rel-bad {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 6px;
-  margin-top: 5px;
-  font-size: 14px;
   font-weight: 500;
 }
 .rel-rec {
@@ -345,6 +350,9 @@
   display: grid;
   justify-items: end;
   gap: 4px;
+  max-width: 280px;
+  font-size: 14px;
+  text-align: right;
 }
 .rel-owned {
   display: flex;
@@ -355,26 +363,82 @@
   font-weight: 500;
 }
 .rel-ask {
-  grid-column: 1 / -1;
   display: grid;
   gap: 8px;
-  padding: 0 0 14px 24px;
+  padding: 0 0 8px;
+}
+/* Розкривна смуга: «Технічні характеристики» й «Інші версії»; стрілка повертається, коли відкрито. */
+.rel-fold {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 44px;
+  color: #bab6c6;
+  font-size: 14px;
+  text-align: left;
+  cursor: pointer;
+}
+.rel-fold:hover {
+  color: #fff;
+}
+.rel-fold[aria-expanded="true"] .rel-caret {
+  transform: rotate(90deg);
+}
+.rel-caret {
+  flex: none;
+  color: #a8a6af;
+  transition: transform 0.2s;
+}
+.rel-others {
+  display: grid;
+  gap: 2px;
+}
+.rel-others > .rel-fold {
+  font-size: 18px;
+  color: #fff;
+}
+.rel-others [hidden] {
+  display: none;
+}
+.rel-specs {
+  display: grid;
+  gap: 12px;
+  padding: 0 0 12px 24px;
+  color: #b8b6c1;
+  font-size: 14px;
+}
+.rel-specs[hidden] {
+  display: none;
+}
+.rel-specs dl {
+  display: grid;
+  grid-template-columns: max-content minmax(0, 1fr);
+  gap: 6px 20px;
+  margin: 0;
+}
+.rel-specs dl > div {
+  display: contents;
+}
+.rel-specs dt {
+  color: #a8a6af;
+}
+.rel-specs dd {
+  margin: 0;
+  color: #eeeef2;
+  overflow-wrap: anywhere;
+}
+.rel-specs p {
+  margin: 0;
 }
 .rel-speed {
-  grid-column: 1 / -1;
   display: grid;
   grid-template-columns: 1fr 1fr;
   gap: 12px;
-  margin: 0 0 16px 24px;
   padding: 17px 20px;
   border-radius: 12px;
   background: var(--color-bg);
   color: #b8b6c1;
-  font-size: 14px;
   font-variant-numeric: tabular-nums;
-}
-.rel-speed[hidden] {
-  display: none;
 }
 .rel-speed b {
   color: #eeeef2;
@@ -383,11 +447,8 @@
 .rel-speed div:nth-child(2) {
   text-align: right;
 }
-.rel-speed p {
+.rel-speed .rel-dim {
   grid-column: 1 / -1;
-  margin: 0;
-  color: #c4c0ce;
-  line-height: 1.5;
 }
 .rel-rail {
   position: relative;
@@ -413,6 +474,24 @@
   border-radius: 2px;
   background: #fff;
 }
+/* Посилання: фіолетовий текст звичайної товщини, стрілка ↗, підкреслення при наведенні й фокусі. */
+.rel-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 44px;
+  margin-left: 0.6em;
+  color: var(--color-accent);
+  font-weight: 400;
+}
+.rel-slot .rel-link,
+.rel-links .rel-link {
+  margin-left: 0;
+}
+.rel-link:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .rel-wait {
   display: flex;
   flex-wrap: wrap;
@@ -427,16 +506,24 @@
   color: #bbb8c8;
   font-weight: 500;
 }
+.rel-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px 24px;
+  width: 100%;
+}
 @media (max-width: 950px) {
-  .rel-summary {
-    padding-left: 17px;
+  .rel-specs {
+    padding-left: 0;
   }
-  .rel-caret {
-    left: 1px;
+  .rel-top {
+    grid-template-columns: minmax(0, 1fr);
+    row-gap: 10px;
   }
-  .rel-speed {
-    margin-left: 0;
-    padding: 14px;
+  .rel-slot {
+    justify-items: start;
+    max-width: none;
+    text-align: left;
   }
 }
 
