@@ -107,6 +107,7 @@ test.describe("клавіші", () => {
     await expect(menu(page)).toBeVisible();
     await page.keyboard.press("/");
     await expect(search(page)).toBeVisible();
+    await expect(search(page).getByRole("textbox", { name: "Що шукати" })).toBeFocused();
     await page.keyboard.type("/ab");
     await expect(search(page).getByRole("textbox", { name: "Що шукати" })).toHaveValue("/ab");
   });
