@@ -309,37 +309,31 @@ test.describe("сервіси", () => {
     await expect(fact(page, "Бот")).toHaveText("невідомо");
   });
 
-  test("Jellyfin і TorrServer — посилання з описом у новій вкладці, інших посилань нема", async ({ page, context }) => {
-    const services = [
-      { name: "Jellyfin", url: "http://jellyfin.test:8096/", about: "Дивитися фільми та серіали, вибирати озвучення й субтитри." },
-      { name: "TorrServer", url: "http://torrserver.test:8090/", about: "Перевіряти активні стріми й підготовку відео до перегляду." },
-    ];
-    for (const service of services) await mockServicePage(context, service.url);
+  test("Jellyfin — посилання «Відкрити» в новій вкладці, інших посилань нема", async ({ page, context }) => {
+    const url = "http://jellyfin.test:8096/";
+    await mockServicePage(context, url);
     const main = await open(page, "Сервіси");
     // Посилання бічного меню розділів не рахуємо.
-    await expect(main.locator("a:not(nav a)")).toHaveCount(2);
-    for (const service of services) {
-      const link = main.getByRole("link", { name: `${service.name} · відкрити в новій вкладці` });
-      await expect(link).toHaveAttribute("href", service.url);
-      await expect(link).toHaveAttribute("target", "_blank");
-      await expect(link).toHaveAttribute("rel", /noopener/);
-      await expect(link.getByText(service.about)).toBeVisible();
-      const opened = context.waitForEvent("page");
-      await link.click();
-      const tab = await opened;
-      await expect(tab).toHaveURL(service.url);
-      expect(await tab.evaluate(() => window.opener === null)).toBe(true);
-      await tab.close();
-    }
+    await expect(main.locator("a:not(nav a)")).toHaveCount(1);
+    const link = main.getByRole("link", { name: "Відкрити Jellyfin", exact: true });
+    await expect(link).toHaveAttribute("href", url);
+    await expect(link).toHaveAttribute("target", "_blank");
+    await expect(link).toHaveAttribute("rel", /noopener/);
+    await expect(main.getByText("Дивитися фільми та серіали, вибирати озвучення й субтитри.")).toBeVisible();
+    const opened = context.waitForEvent("page");
+    await link.click();
+    const tab = await opened;
+    await expect(tab).toHaveURL(url);
+    expect(await tab.evaluate(() => window.opener === null)).toBe(true);
+    await tab.close();
     await expect(page).toHaveURL("/settings/services");
   });
 
-  test("Prowlarr і qBittorrent — кнопки з описом, не посилання з адресою", async ({ page }) => {
+  test("Prowlarr — кнопка «Відкрити», не посилання з адресою; qBittorrent без кнопки", async ({ page }) => {
     const main = await open(page, "Сервіси");
-    for (const name of ["Prowlarr", "qBittorrent"]) {
-      await expect(main.getByRole("button", { name: `${name} · відкрити в новій вкладці` })).toBeVisible();
-      await expect(main.getByRole("link", { name: new RegExp(name) })).toHaveCount(0);
-    }
+    await expect(main.getByRole("button", { name: "Відкрити Prowlarr", exact: true })).toBeVisible();
+    await expect(main.getByRole("link", { name: /Prowlarr/ })).toHaveCount(0);
+    await expect(main.getByRole("button", { name: /qBittorrent/ })).toHaveCount(0);
   });
 
   test("налаштування не прочиталися → пояснення й «Повторити», «Стан системи» доступний", async ({ page }) => {
