@@ -3,18 +3,34 @@
 import asyncio
 import re
 from datetime import datetime
-from typing import Any
+from typing import Any, Literal
 from urllib.parse import parse_qsl, urlencode, urlsplit, urlunsplit
 
-from application.ports.media import IndexUnavailable, TrackerState
+from application.ports.media import (
+    CheckTimedOut,
+    Indexer,
+    IndexUnavailable,
+    TrackerState,
+)
 from domain.releases.ownership import magnet_hash
 from domain.search.releases import FoundRelease
-from infrastructure.media.http import RequestFailed, get_json
+from infrastructure.media.http import (
+    RequestFailed,
+    RequestTimedOut,
+    get_json,
+    post_for_status,
+)
 
 # Фільми, серіали, відео (концерти, стендап). Музику, ігри, книги й XXX не беремо.
 CATEGORIES = (2000, 5000, 3020)
 # Типові 100 губили роздачі, коли трекерів кілька.
 LIMIT = 1000
+# Перевірка трекера в Prowlarr триває 0,4–9 с; довше — вважаємо, що трекер не відповів (docs/new-ui/services.md).
+CHECK_LIMIT_SECONDS = 30
+
+
+HTTP_NOT_FOUND = 404
+HTTP_BAD_REQUEST = 400
 
 
 class ProwlarrIndex:
@@ -79,6 +95,52 @@ class ProwlarrIndex:
             raise IndexUnavailable("Prowlarr відповів не списком")
         return _tracker_states(indexers, statuses)
 
+    async def indexers(self) -> list[Indexer]:
+        """Усі трекери Prowlarr із приватністю й станом блокування."""
+        if not self._api_key:
+            raise IndexUnavailable("Ключ Prowlarr не задано")
+        try:
+            indexers = await asyncio.to_thread(self._get, "indexer")
+            statuses = await asyncio.to_thread(self._get, "indexerstatus")
+        except RequestFailed as error:
+            raise IndexUnavailable(str(error)) from None
+        if not isinstance(indexers, list) or not isinstance(statuses, list):
+            raise IndexUnavailable("Prowlarr відповів не списком")
+        return _indexers(indexers, statuses)
+
+    async def check(self, indexer_id: int) -> Literal["ok", "failed", "gone", "off"]:
+        """`GET /indexer/{id}`, потім те саме тіло без змін у `POST /indexer/test`: одна спроба, без повтору.
+
+        Тіло може містити відкриті паролі: воно живе лише в цьому виклику й ніде не пишеться. Текст відмови Prowlarr
+        (400) не читається.
+        """
+        if not self._api_key:
+            raise IndexUnavailable("Ключ Prowlarr не задано")
+        try:
+            body = await asyncio.to_thread(self._get, f"indexer/{indexer_id}")
+        except RequestFailed as error:
+            if error.status == HTTP_NOT_FOUND:
+                return "gone"
+            raise IndexUnavailable(str(error)) from None
+        if not isinstance(body, dict):
+            raise IndexUnavailable("Prowlarr відповів не тим")
+        if not body.get("enable"):
+            return "off"
+        try:
+            status = await asyncio.to_thread(
+                post_for_status,
+                "Prowlarr",
+                f"{self._base_url}/api/v1/indexer/test",
+                body,
+                headers={"X-Api-Key": self._api_key},
+                timeout=CHECK_LIMIT_SECONDS,
+            )
+        except RequestTimedOut:
+            raise CheckTimedOut from None
+        except RequestFailed as error:
+            raise IndexUnavailable(str(error)) from None
+        return "ok" if status < HTTP_BAD_REQUEST else "failed"
+
     def _get(self, path: str) -> Any:
         return get_json(
             "Prowlarr",
@@ -103,6 +165,28 @@ def _tracker_states(indexers: list[Any], statuses: list[Any]) -> list[TrackerSta
         )
         for item in indexers
         if isinstance(item, dict)
+        and isinstance(item.get("name"), str)
+        and item["name"].strip()
+    ]
+
+
+def _indexers(indexers: list[Any], statuses: list[Any]) -> list[Indexer]:
+    till = {
+        item["indexerId"]: _moment(item.get("disabledTill"))
+        for item in statuses
+        if isinstance(item, dict) and isinstance(item.get("indexerId"), int)
+    }
+    return [
+        Indexer(
+            id=item["id"],
+            name=item["name"].strip(),
+            privacy=str(item.get("privacy") or ""),
+            enabled=bool(item.get("enable")),
+            blocked_till=till.get(item["id"]),
+        )
+        for item in indexers
+        if isinstance(item, dict)
+        and isinstance(item.get("id"), int)
         and isinstance(item.get("name"), str)
         and item["name"].strip()
     ]

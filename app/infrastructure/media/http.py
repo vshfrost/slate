@@ -15,6 +15,7 @@ from typing import Any
 logger = logging.getLogger(__name__)
 
 MAX_BODY = 20 * 1024 * 1024
+HTTP_OK = 200
 
 
 class RequestFailed(Exception):
@@ -78,3 +79,48 @@ def post_json(
         method="POST",
     )
     return _read_json(service, request, timeout)
+
+
+class RequestTimedOut(RequestFailed):
+    """Сервіс не відповів за відведений час."""
+
+
+def post_for_status(  # noqa: PLR0913 — адреса, тіло й межі окремими іменованими аргументами
+    service: str,
+    url: str,
+    body: Any,
+    *,
+    headers: Mapping[str, str],
+    timeout: float,
+    expected: tuple[int, ...] = (400,),
+) -> int:
+    """POST без розбору відповіді: 200 для успіху чи один із `expected` (відмова сервісу по суті).
+
+    Тіло запиту й відповіді не читаються й не потрапляють ні в текст помилки, ні в лог: у них можуть бути паролі й ключі.
+    """
+    request = urllib.request.Request(  # noqa: S310 (адреса з налаштувань)
+        url,
+        data=json.dumps(body).encode("utf-8"),
+        headers={"Content-Type": "application/json", **headers},
+        method="POST",
+    )
+    try:
+        with urllib.request.urlopen(request, timeout=timeout):  # noqa: S310
+            return HTTP_OK
+    except urllib.error.HTTPError as error:
+        reason, status = f"HTTP {error.code}", error.code
+        error.close()
+        if status in expected:
+            return status
+    except (OSError, http.client.HTTPException) as error:
+        if _timed_out(error):
+            logger.warning("%s не відповів за %s с", service, timeout)
+            raise RequestTimedOut(f"{service} не відповів вчасно") from None
+        reason, status = type(error).__name__, None
+    logger.warning("%s не відповідає: %s", service, reason)
+    raise RequestFailed(f"{service} не відповідає: {reason}", status) from None
+
+
+def _timed_out(error: Exception) -> bool:
+    inner = error.reason if isinstance(error, urllib.error.URLError) else error
+    return isinstance(inner, TimeoutError)

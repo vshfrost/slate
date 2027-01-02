@@ -96,6 +96,35 @@ class TrackerStatus(Protocol):
         ...
 
 
+@dataclass(frozen=True, slots=True, kw_only=True)
+class Indexer:
+    """Трекер у Prowlarr: `privacy` як у Prowlarr (`public`, `semiPrivate`, `private`); `blocked_till` — як у `TrackerState`."""
+
+    id: int
+    name: str
+    privacy: str
+    enabled: bool
+    blocked_till: datetime | None = None
+
+
+class CheckTimedOut(Exception):
+    """Prowlarr не відповів на перевірку трекера за відведений час."""
+
+
+class TrackerChecks(Protocol):
+    async def indexers(self) -> list[Indexer]:
+        """Усі трекери Prowlarr; `IndexUnavailable`, якщо Prowlarr їх не віддав."""
+        ...
+
+    async def check(self, indexer_id: int) -> Literal["ok", "failed", "gone", "off"]:
+        """Одна перевірка трекера без повтору: `gone` — Prowlarr трекера вже не знає, `off` — вимкнений у Prowlarr.
+
+        Raises: CheckTimedOut: Prowlarr не відповів за 30 с.
+                IndexUnavailable: Prowlarr недосяжний.
+        """
+        ...
+
+
 class MovieRuntimes(Protocol):
     async def runtime_min(self, imdb_id: str) -> int | None:
         """Тривалість фільму за IMDb-id, хвилини; `None` — невідомо чи джерело не відповіло вчасно."""
