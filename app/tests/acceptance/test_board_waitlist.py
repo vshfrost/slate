@@ -3,7 +3,7 @@
 import socket
 from collections.abc import Iterator
 from dataclasses import dataclass, field, replace
-from datetime import UTC, datetime
+from datetime import UTC, date, datetime
 from pathlib import Path
 from typing import Any, Literal, cast
 from uuid import UUID
@@ -13,7 +13,7 @@ from pydantic import AnyHttpUrl, SecretStr
 from pytest_bdd import given, parsers, scenarios, then, when
 from starlette.testclient import TestClient
 
-from application.ports.media import TitleMatch, WorkDetails
+from application.ports.media import SeasonFacts, TitleMatch, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
 from application.ports.waitlist import Auto, AutoState, Offer, WaitEntry
@@ -1131,3 +1131,166 @@ def one_wait_check(world: World, title: str) -> None:
         if job["wait_id"] == world.entries[title].hex
     ]
     assert len(mine) == 1, mine
+
+
+# --- Додавання серіалу з сезоном і умовами ---
+
+_CONDITIONS_TEXT = (
+    r'роздільність "(?P<resolutions>[^"]*)", діапазон "(?P<ranges>[^"]*)", '
+    r'джерело "(?P<sources>[^"]*)", мови "(?P<languages>[^"]*)", '
+    r'автододавання "(?P<auto_add>[^"]*)"'
+)
+
+
+@given(
+    parsers.re(
+        r'каталог пропонує серіал "(?P<title>[^"]*)" з id (?P<tmdb_id>\d+), '
+        r"сезони (?P<seasons>[\d, ]+?)(?: і невипущений (?P<unreleased>\d+))?, "
+        r"найновіший (?P<newest>\d+)"
+    )
+)
+def catalog_offers_series(
+    world: World,
+    title: str,
+    tmdb_id: str,
+    seasons: str,
+    unreleased: str | None,
+    newest: str,
+) -> None:
+    found_id = int(tmdb_id)
+    world.catalog.options[title, "en-US"] = [
+        TitleMatch(tmdb_id=found_id, kind="tv", title=title, year=2024)
+    ]
+    world.catalog.works[found_id] = WorkDetails(ua="", en=title, year=2024)
+    world.catalog.season = int(newest)
+    world.catalog.season_dates[found_id] = [
+        SeasonFacts(number=int(n), premiere=date(2020 + int(n) % 5, 1, 1))
+        for n in _words(seasons)
+    ] + (
+        []
+        if unreleased is None
+        else [SeasonFacts(number=int(unreleased), premiere=None)]
+    )
+
+
+@then("у відповіді є id і версія запису")
+def response_has_id_and_version(world: World) -> None:
+    body = world.response.json()
+    assert "id" in body, body
+    UUID(body["id"])
+    assert isinstance(body["version"], int), body
+
+
+@then("у відповіді id запису той самий")
+def response_same_id(world: World) -> None:
+    body = world.response.json()
+    assert "id" in body, body
+    assert body["id"] == world.entries["запамʼятований"].hex
+
+
+@then(parsers.re(r"запис у відповіді має умови: " + _CONDITIONS_TEXT))
+def response_conditions(
+    world: World,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    assert world.response.status_code == 200, world.response.text
+    body = world.response.json()
+    assert "id" in body, body
+    entry_id = body["id"]
+    listed = world.client.get("/board/waitlist").json()["items"]
+    item = next(item for item in listed if item["id"] == entry_id)
+    _has_conditions(world, item, resolutions, ranges, sources, languages, auto_add)
+
+
+@then(
+    parsers.re(r"запис сезону (?P<season>\d+) у списку має умови: " + _CONDITIONS_TEXT)
+)
+def season_conditions(
+    world: World,
+    season: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    item = next(item for item in _list(world) if item["season"] == int(season))
+    _has_conditions(world, item, resolutions, ranges, sources, languages, auto_add)
+
+
+@then(parsers.parse('відповідь 422 про поле "{field_name}"'))
+def invalid_field(world: World, field_name: str) -> None:
+    assert world.response.status_code == 422, world.response.text
+    fields = [error["field"] for error in world.response.json()["field_errors"]]
+    assert fields == [field_name], world.response.text
+
+
+@then(parsers.parse("у листі очікування {count:d} записи"))
+def waitlist_count(world: World, count: int) -> None:
+    assert _count(world) == count
+
+
+def _add_series(
+    world: World, title: str, tmdb_id: int, extra: dict[str, Any] | None = None
+) -> None:
+    world.response = world.client.post(
+        "/board/waitlist",
+        json={"query": title, "tmdb_id": tmdb_id, "kind": "tv", **(extra or {})},
+    )
+
+
+@when(
+    parsers.parse('додають у лист серіал "{title}" з id {tmdb_id:d}, сезон {season:d}')
+)
+def add_series_season(world: World, title: str, tmdb_id: int, season: int) -> None:
+    _add_series(world, title, tmdb_id, {"season": season})
+
+
+@when(parsers.parse('додають у лист серіал "{title}" з id {tmdb_id:d} без сезону'))
+def add_series_newest(world: World, title: str, tmdb_id: int) -> None:
+    _add_series(world, title, tmdb_id)
+
+
+@when(
+    parsers.re(
+        r'додають у лист серіал "(?P<title>[^"]*)" з id (?P<tmdb_id>\d+), '
+        r"сезон (?P<season>\d+) і умовами: " + _CONDITIONS_TEXT
+    )
+)
+def add_series_with_conditions(
+    world: World,
+    title: str,
+    tmdb_id: str,
+    season: str,
+    resolutions: str,
+    ranges: str,
+    sources: str,
+    languages: str,
+    auto_add: str,
+) -> None:
+    _add_series(
+        world,
+        title,
+        int(tmdb_id),
+        {
+            "season": int(season),
+            "conditions": {
+                "resolutions": _words(resolutions),
+                "ranges": _words(ranges),
+                "sources": _words(sources),
+                "languages": _words(languages),
+                "auto_add": auto_add == "так",
+            },
+        },
+    )
+
+
+@when("запамʼятовують id запису")
+def remember_id(world: World) -> None:
+    body = world.response.json()
+    assert "id" in body, body
+    world.entries["запамʼятований"] = UUID(body["id"])
