@@ -1564,3 +1564,12 @@ def versions_without_groups(world: World, query: str, heading: str) -> None:
     assert [v["quality"] for v in body["versions"]] == ["1080p"]
     assert all("rows" not in v and "heading" not in v for v in body["versions"])
     assert [g["heading"] for g in body["groups"]] == [heading]
+
+
+@then(
+    parsers.re(r"мови версій пошуку \"(?P<query>[^\"]+)\" за порядком: (?P<items>.+)$")
+)
+def version_languages_in_order(world: World, query: str, items: str) -> None:
+    expected = re.findall(r'"([^"]*)"', items)
+    actual = [" ".join(v["languages"]) for v in world.get(query)["versions"]]
+    assert actual == expected
