@@ -36,6 +36,7 @@ def board_router(directory: Path) -> APIRouter:
         "/settings/trackers",
         "/settings/services",
         "/settings/status",
+        "/settings/accounts",
         "/title/{title_id}",
         "/search",
         "/search/{search_id}",

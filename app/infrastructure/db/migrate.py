@@ -5,10 +5,12 @@ from collections.abc import Callable
 from alembic import command
 from alembic.config import Config
 from alembic.script import ScriptDirectory
-from sqlalchemy import Connection
+from sqlalchemy import Connection, text
 from sqlalchemy.ext.asyncio import AsyncEngine
 
 SCRIPT_LOCATION = "infrastructure.db:migrations"
+# Два процеси міграції (два контейнери) не йдуть разом: другий чекає, бачить уже накочену версію й нічого не робить.
+MIGRATION_LOCK = 5_128_275
 
 
 def alembic_config() -> Config:
@@ -38,4 +40,7 @@ async def _run(
         action(config, revision)
 
     async with engine.begin() as connection:
+        await connection.execute(
+            text("SELECT pg_advisory_xact_lock(:key)"), {"key": MIGRATION_LOCK}
+        )
         await connection.run_sync(run)

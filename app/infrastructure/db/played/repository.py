@@ -10,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from application.ports.played import Play, Played
 from domain.identity.ids import UserId
+from domain.identity.viewer import SHARED_VIEWER_ID
 from infrastructure.db.played.tables import PlayedRow, PlayedVersionRow
 
 
@@ -22,7 +23,7 @@ class SqlAlchemyPlayedRepository:
         return None if row is None else _played(row)
 
     async def add(self, played: Played) -> None:
-        self._session.add(PlayedRow(**_values(played)))
+        self._session.add(PlayedRow(**_values(played), viewer_id=SHARED_VIEWER_ID))
         await self._session.flush()
 
     async def update(self, played: Played) -> None:
@@ -54,6 +55,7 @@ class SqlAlchemyPlayedRepository:
                 quality=None if version is None else version.quality,
                 title=None if version is None else version.title,
                 downloaded=None if version is None else version.downloaded,
+                viewer_id=SHARED_VIEWER_ID,
             )
         )
         await self._session.flush()
