@@ -46,6 +46,8 @@ class Auto:
     replaces: tuple[str, ...] = ()
     # Скільки разів поспіль Jellyfin ще не бачив скачану заміну: за межею заміна скасовується.
     unseen: int = 0
+    # Лінк кращої роздачі, якій бракувало місця і про яку вже сповістили; порожньо — браку місця не було.
+    no_space: str = ""
 
 
 @dataclass(frozen=True, slots=True, kw_only=True)

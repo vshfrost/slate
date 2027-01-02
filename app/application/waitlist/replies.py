@@ -214,4 +214,10 @@ def not_added(entry: WaitEntry, reason: str) -> OutgoingMessage:
 
 def no_space(entry: WaitEntry, text: str) -> OutgoingMessage:
     """Для кращої версії бракує місця: що додано натомість і скільки бракує."""
-    raise NotImplementedError
+    return OutgoingMessage(
+        title=f"🎬 {label(entry)}: бракує місця",
+        text=text,
+        subject=Subject(SubjectKind.WAITLIST, entry.id.hex),
+        notice=NoticeKind.NO_SPACE,
+        mention=entry.user_id,
+    )
