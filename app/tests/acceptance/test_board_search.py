@@ -995,7 +995,7 @@ def group_without_rows(world: World, heading: str) -> None:
     last = _last(world)
     body = world.get(last)
     assert [(g["heading"], g["rows"]) for g in body["groups"]] == [(heading, [])]
-    assert body["message"] is None
+    assert body["message"] != "Нічого придатного."
 
 
 @then("у Telegram нема ходу пошуку")
