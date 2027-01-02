@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef } from "react";
 import { useLocation, useNavigate } from "react-router";
 
 // Повернення на екран: що на ньому було, памʼятає вкладка під ключем запису історії (`location.key`).
@@ -70,7 +70,8 @@ const FIELD = "input:not([type=checkbox], [type=radio]), textarea, select, [cont
 // Esc на сторінці — крок назад. Вікно над нею закривається першим; утримана клавіша — один крок.
 export function useEscapeBack(): void {
   const back = useStepBack();
-  useEffect(() => {
+  // useLayoutEffect: слухач уже є, коли сторінка з'являється, і Escape одразу після неї не губиться.
+  useLayoutEffect(() => {
     const onKey = (event: KeyboardEvent) => {
       if (event.key !== "Escape" || event.repeat || document.querySelector('[role="dialog"]') !== null) return;
       if (event.target instanceof Element && event.target.closest(FIELD) !== null) return;
