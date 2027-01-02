@@ -10,13 +10,23 @@ type Move = { code: string; way: "up" | "down" };
 // Мови пошуку з пріоритетом: перетягування й кнопки «Вище», «Нижче», «Прибрати»; хоча б одна лишається.
 export function Languages({ draft, errors, change }: SectionProps) {
   const id = useId();
-  const [newLanguage, setNewLanguage] = useState("");
+  const [query, setQuery] = useState<string | null>(null); // null — пошук закритий
   const [dragged, setDragged] = useState<number | null>(null);
   // Після переміщення кнопкою фокус лишається на ній, щоб клавіатурою можна було йти далі.
   const [moved, setMoved] = useState<Move | null>(null);
   const list = useRef<HTMLUListElement>(null);
+  const addButton = useRef<HTMLButtonElement>(null);
   const only = draft.languages.length === 1;
-  const addable = LANGUAGES.filter(([code]) => !draft.languages.includes(code));
+  const text = (query ?? "").trim().toLocaleLowerCase();
+  const found = LANGUAGES.filter(([code, name]) => `${name} ${code}`.toLocaleLowerCase().includes(text));
+  const addable = found.filter(([code]) => !draft.languages.includes(code));
+  // Пояснення про дубль — лише коли запит щось знайшов, а додати нічого не можна.
+  const listed = found.length > 0 && addable.length === 0;
+  const add = (code: string) => {
+    change({ languages: [...draft.languages, code] });
+    setQuery(null);
+    addButton.current?.focus();
+  };
 
   useEffect(() => {
     if (moved === null) return;
@@ -43,6 +53,7 @@ export function Languages({ draft, errors, change }: SectionProps) {
   return (
     <div className="grid gap-8">
       <div className="grid gap-3">
+        <p className="st-about">Розташуй мови за пріоритетом. Перша мова найважливіша. Її шукаємо першою. Якість важливіша за мову.</p>
         <ul ref={list} aria-label="Мови пошуку" aria-describedby={errors["languages"] === undefined ? undefined : `${id}-languages`}>
           {draft.languages.map((code, index) => (
             <li key={code} data-language={code} draggable
@@ -75,15 +86,47 @@ export function Languages({ draft, errors, change }: SectionProps) {
         </ul>
         {only && <small className="text-muted">Хоча б одна мова має лишитися.</small>}
         {errors["languages"] !== undefined && <p id={`${id}-languages`} role="alert" className="text-danger">{errors["languages"]}</p>}
-        <div className="flex flex-wrap items-center gap-2">
-          <select aria-label="Нова мова" className="field !w-auto" value={newLanguage} onChange={(event) => { setNewLanguage(event.target.value); }}>
-            {addable.map(([code, name]) => <option key={code} value={code}>{name}</option>)}
-          </select>
-          <Button disabled={addable.length === 0}
-            onClick={() => { change({ languages: [...draft.languages, addable.some(([code]) => code === newLanguage) ? newLanguage : (addable[0]?.[0] ?? "")] }); }}>
-            <span className="flex items-center gap-2"><Icon name="plus" size={18} />Додати мову</span>
-          </Button>
-        </div>
+        {query === null ? (
+          <div>
+            <Button ref={addButton} onClick={() => { setQuery(""); }}>
+              <span className="flex items-center gap-2"><Icon name="plus" size={18} />Додати мову</span>
+            </Button>
+          </div>
+        ) : (
+          <div className="grid gap-2">
+            <div className="flex items-center gap-2">
+              <input type="search" autoFocus aria-label="Назва або код мови" placeholder="Назва або код мови" className="field" value={query}
+                onChange={(event) => { setQuery(event.target.value); }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    const first = addable[0];
+                    if (first !== undefined) add(first[0]);
+                  } else if (event.key === "Escape") {
+                    event.preventDefault();
+                    setQuery(null);
+                    addButton.current?.focus();
+                  }
+                }} />
+              <Button aria-label="Закрити пошук" className="st-mini" onClick={() => { setQuery(null); }}>
+                <Icon name="x" size={18} />
+              </Button>
+            </div>
+            <ul aria-label="Мови, які можна додати" className="grid gap-1">
+              {addable.map(([code, name]) => (
+                <li key={code} className="st-lang">
+                  <b className="st-title">{name}</b>
+                  <small className="st-small">{code.toUpperCase()}</small>
+                  <Button aria-label={`Додати ${name}`} className="st-mini" onClick={() => { add(code); }}>
+                    <Icon name="plus" size={18} />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+            {listed && <small className="text-muted">Ця мова вже є в списку.</small>}
+            {addable.length === 0 && !listed && <small className="text-muted">Немає інших збігів.</small>}
+          </div>
+        )}
       </div>
     </div>
   );

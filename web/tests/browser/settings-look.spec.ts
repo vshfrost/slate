@@ -82,29 +82,30 @@ test("мова: рядок 65 px із лінією знизу — ручка, н
 
 test("мінімальна якість: три клавіші 720p, 1080p, 4K замість випадного списку", async ({ page }) => {
   await openSection(page, "Якість відтворення", { patch: { min_quality: "1080p" } });
-  const group = page.getByRole("group", { name: "Найнижча якість", exact: true });
+  const group = page.getByRole("group", { name: "Мінімальна якість", exact: true });
   await expect(group.getByRole("button")).toHaveText(["720p", "1080p", "4K"]);
   await expect(group.getByRole("button", { name: "1080p", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(group.getByRole("button", { name: "4K", exact: true })).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByRole("combobox", { name: "Найнижча якість" })).toHaveCount(0);
+  await expect(page.getByRole("combobox", { name: "Мінімальна якість" })).toHaveCount(0);
   await group.getByRole("button", { name: "4K", exact: true }).click();
   await expect(group.getByRole("button", { name: "4K", exact: true })).toHaveAttribute("aria-pressed", "true");
   await expect(group.getByRole("button", { name: "1080p", exact: true })).toHaveAttribute("aria-pressed", "false");
   await expect(page.getByText("Є незбережені зміни", { exact: true })).toBeVisible();
 });
 
-test("мови пошуку: серед полів лишається лише вибір нової мови, системного списку якості нема", async ({ page }) => {
+test("мови пошуку: системних списків нема, нову мову шукають у полі за назвою чи кодом", async ({ page }) => {
   await openSection(page, "Мови пошуку");
   const body = await shown(page, "Мови пошуку");
-  await expect(body.locator("select")).toHaveCount(1);
-  await expect(body.getByRole("combobox", { name: "Нова мова" })).toBeVisible();
+  await expect(body.locator("select")).toHaveCount(0);
+  await body.getByRole("button", { name: "Додати мову", exact: true }).click();
+  await expect(body.getByRole("searchbox", { name: "Назва або код мови" })).toBeVisible();
 });
 
 test("екранки: назва 20,7 px, пояснення ліворуч, перемикач праворуч", async ({ page }) => {
   await openSection(page, "Якість відтворення");
-  const toggle = page.getByRole("switch", { name: "Шукати екранки", exact: true });
+  const toggle = page.getByRole("switch", { name: "Показувати екранки", exact: true });
   const body = await shown(page, "Якість відтворення");
-  const title = body.getByText("Шукати екранки", { exact: true });
+  const title = body.getByText("Показувати екранки", { exact: true });
   near(px((await css(title, ["font-size"]))["font-size"]), 20.7);
   await expect(toggle).toHaveAccessibleDescription(/\S/);
   expect((await box(toggle)).x).toBeGreaterThan((await box(title)).x + (await box(title)).width);

@@ -91,10 +91,10 @@ test("показники «Стану системи» ведуть до сво�
 
 test.describe("кожне чинне налаштування доступне", () => {
   const WHERE: [string, string[]][] = [
-    ["Мови пошуку", ["list:Мови пошуку", "combobox:Нова мова"]],
+    ["Мови пошуку", ["list:Мови пошуку", "button:Додати мову"]],
     [
       "Якість відтворення",
-      ["group:Найнижча якість", "textbox:Найбільший бітрейт телевізора, Мбіт/с", "switch:Телевізор показує Dolby Vision", "switch:Автоматичний ремукс після скачування", "switch:Перетворювати Dolby Vision P7 на P8.1", "switch:Шукати екранки"],
+      ["group:Мінімальна якість", "textbox:Власний бітрейт, Мбіт/с", "switch:Телевізор показує Dolby Vision", "switch:Автоматичний ремукс після скачування", "switch:Перетворювати Dolby Vision P7 на P8.1", "switch:Показувати екранки"],
     ],
     ["Ліміти завантажень", ["textbox:Ліміт скачувань, ГБ"]],
     ["Розклад перевірок", ["combobox:Часовий пояс", "list:Лист очікування", "list:Нові серії"]],
@@ -120,8 +120,8 @@ test.describe("кожне чинне налаштування доступне",
   test("в одному розділі лише його налаштування: мови без якості, якість без мов", async ({ page }) => {
     await openCabinet(page);
     const main = await openSettings(page, "Мови пошуку");
-    await expect(main.getByRole("group", { name: "Найнижча якість", exact: true })).toHaveCount(0);
-    await expect(main.getByRole("switch", { name: "Шукати екранки" })).toHaveCount(0);
+    await expect(main.getByRole("group", { name: "Мінімальна якість", exact: true })).toHaveCount(0);
+    await expect(main.getByRole("switch", { name: "Показувати екранки" })).toHaveCount(0);
     await openSettings(page, "Якість відтворення");
     await expect(main.getByRole("list", { name: "Мови пошуку", exact: true })).toHaveCount(0);
   });
@@ -133,10 +133,10 @@ test("зміна розділу не скидає чернетку", async ({ pa
   await openSettings(page, "Ліміти завантажень");
   await page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" }).fill("90");
   await openSettings(page, "Якість відтворення");
-  await page.getByRole("switch", { name: "Шукати екранки" }).click();
+  await page.getByRole("switch", { name: "Показувати екранки" }).click();
   await openSettings(page, "Стан системи");
   await openSettings(page, "Ліміти завантажень");
   await expect(page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" })).toHaveValue("90");
   await openSettings(page, "Якість відтворення");
-  await expect(page.getByRole("switch", { name: "Шукати екранки" })).toBeChecked();
+  await expect(page.getByRole("switch", { name: "Показувати екранки" })).toBeChecked();
 });

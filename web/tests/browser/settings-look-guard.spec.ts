@@ -105,7 +105,7 @@ test("фокус видно: розділ, мова, перемикач, пол�
     expect(parseFloat(look["outline-width"] ?? "0")).toBeGreaterThanOrEqual(2);
   }
   await sectionLink(page, "Якість відтворення").click();
-  const toggle = body.getByRole("switch", { name: "Шукати екранки", exact: true });
+  const toggle = body.getByRole("switch", { name: "Показувати екранки", exact: true });
   await toggle.focus();
   await page.keyboard.press("Shift+Tab");
   await page.keyboard.press("Tab");
