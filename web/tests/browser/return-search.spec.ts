@@ -16,8 +16,8 @@ const view = searchView({ groups: [{ heading: "Українською", rows }] 
 
 const heading = (page: Page) => page.getByRole("heading", { level: 1, name: "Дюна: Частина друга" });
 const sheet = (page: Page) => page.getByRole("dialog", { name: "Дюна: Частина друга" });
-// Кнопка рядка роздачі, що розгортає пояснення.
-const summary = (page: Page, n: number) => page.getByRole("listitem", { name: `1080p №${String(n)} · Toloka`, exact: true }).locator(".rel-summary");
+// «Технічні характеристики» версії: розгортають швидкість і факти про файл.
+const summary = (page: Page, n: number) => page.getByRole("listitem", { name: `1080p №${String(n)} · Toloka`, exact: true }).getByRole("button", { name: "Технічні характеристики" });
 
 const mockSearch = (page: Page, id: string, current = () => view) =>
   mockGet(page, `/board/searches/${id}`, () => ({ json: { ...current(), id } }));
@@ -78,7 +78,7 @@ for (const [name, chosen, part] of PARTS) {
     await toWaitlist(page);
     await page.goBack();
     await expect(summary(page, 7)).toHaveAttribute("aria-expanded", "true");
-    await expect(page.locator('.rel-summary[aria-expanded="true"]')).toHaveCount(1);
+    await expect(page.getByRole("button", { name: "Технічні характеристики", expanded: true })).toHaveCount(1);
     await expectOffset(page.locator(part), place);
   });
 }

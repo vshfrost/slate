@@ -84,22 +84,22 @@ test.describe("сезон серіалу", () => {
 });
 
 test.describe("хід перевірки", () => {
-  test("видно «Перевірено 2 зі 5», готову роздачу можна додати, у лист очікування — теж", async ({ page }) => {
+  test("видно «Перевірено 2 з 5», готову роздачу можна додати, у лист очікування — теж", async ({ page }) => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page, { ...READY, status: "checking", checked: 2, total: 5 });
-    await expect(results(page).getByText("Перевірено 2 зі 5")).toBeVisible();
+    await expect(results(page).getByText("Перевірено 2 з 5")).toBeVisible();
     await expect(results(page).getByRole("progressbar", { name: "Перевірено" })).toHaveAttribute("aria-valuenow", "40");
-    await expect(results(page).getByRole("button", { name: "Додати до листа очікування" })).toBeVisible();
-    await line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Стрімити" }).click();
+    await expect(results(page).getByRole("button", { name: "Додати до автопошуку" })).toBeVisible();
+    await line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Додати до колекції" }).click();
     await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }]);
   });
 });
 
 test.describe("місце", () => {
-  test("роздача не вміщається — «Скачати» вимкнено, видно, скільки бракує", async ({ page }) => {
+  test("роздача не вміщається — «Завантажити» вимкнено, видно, скільки бракує", async ({ page }) => {
     await openSearch(page, { ...READY, space_left: 10 * GB });
     const item = line(page, "1080p · BDRip");
-    await expect(item.getByRole("button", { name: "Скачати" })).toBeDisabled();
+    await expect(item.getByRole("button", { name: "Завантажити · 12 ГБ" })).toBeDisabled();
     await expect(item.getByText("Бракує 2 ГБ. Потрібно 12 ГБ, доступно 10 ГБ", { exact: true })).toBeVisible();
   });
 
@@ -108,22 +108,22 @@ test.describe("місце", () => {
 });
 
 test.describe("роздача вже є", () => {
-  test("«Вже додано» замість дії, з тим, що сказав сервер", async ({ page }) => {
+  test("«У колекції» замість дії, з тим, що сказав сервер", async ({ page }) => {
     const added = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", added: "✅ вже на стрімі" });
     await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [added] }] }));
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
+    await expect(item.getByText("У колекції", { exact: true })).toBeVisible();
     await expect(item.getByText("вже на стрімі", { exact: true })).toBeVisible();
     await expect(item.getByText(/✅/)).toHaveCount(0);
-    await expect(item.getByRole("button", { name: "Стрімити" })).toHaveCount(0);
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toHaveCount(0);
   });
 
-  test("сервер каже, що роздача вже додана, — рядок стає «Вже додано»", async ({ page }) => {
+  test("сервер каже, що роздача вже додана, — рядок стає «У колекції»", async ({ page }) => {
     await mockSend(page, "POST", `${SEARCH}/rows/1`, { json: { status: "already", added: "✅ вже на стрімі" } });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
-    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
+    await expect(item.getByText("У колекції", { exact: true })).toBeVisible();
   });
 });
 
@@ -135,7 +135,7 @@ test.describe("заміна активної версії", () => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page, onTv);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByRole("alert")).toContainText(ask);
     expect(sent).toHaveLength(0);
   });
@@ -144,7 +144,7 @@ test.describe("заміна активної версії", () => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page, onTv);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await item.getByRole("button", { name: "Замінити" }).click();
     await expect(item.getByText("Додається…")).toBeVisible();
     await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }]);
@@ -154,9 +154,9 @@ test.describe("заміна активної версії", () => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page, onTv);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await item.getByRole("button", { name: "Скасувати" }).click();
-    await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toBeVisible();
     expect(sent).toHaveLength(0);
   });
 
@@ -174,7 +174,7 @@ test.describe("дія проти поради", () => {
     });
     await openSearch(page);
     const item = line(page, "1080p · BDRip");
-    await item.getByRole("button", { name: "Скачати" }).click();
+    await item.getByRole("button", { name: "Завантажити · 12 ГБ" }).click();
     await expect(item.getByRole("alert")).toContainText(question);
     await item.getByRole("button", { name: "Додати все одно" }).click();
     await expect(item.getByText("Додається…")).toBeVisible();
@@ -188,9 +188,9 @@ test.describe("дія проти поради", () => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/4`, { status: 409, json: { code: "needs_confirmation", message: question } });
     await openSearch(page);
     const item = line(page, "1080p · BDRip");
-    await item.getByRole("button", { name: "Скачати" }).click();
+    await item.getByRole("button", { name: "Завантажити · 12 ГБ" }).click();
     await item.getByRole("button", { name: "Скасувати" }).click();
-    await expect(item.getByRole("button", { name: "Скачати" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Завантажити · 12 ГБ" })).toBeVisible();
     expect(sent).toHaveLength(1);
   });
 });
@@ -217,7 +217,7 @@ test.describe("лист очікування з видачі", () => {
     await mockGet(page, WAIT, { json: { status: "chosen", work, season: null } });
     const sent = await mockSend(page, "POST", WAIT, { json: { status: "added" } });
     await openSearch(page);
-    await results(page).getByRole("button", { name: "Додати до листа очікування" }).click();
+    await results(page).getByRole("button", { name: "Додати до автопошуку" }).click();
     await expect(page.getByText("Додано в лист очікування")).toBeVisible();
     await expect(page.getByText("Це той фільм?")).toHaveCount(0);
     expect(bodies(sent)).toEqual([{ tmdb_id: 1, kind: "movie" }]);
@@ -227,7 +227,7 @@ test.describe("лист очікування з видачі", () => {
     await mockGet(page, WAIT, { json: { status: "chosen", work: { ...work, kind: "tv", tmdb_id: 33 }, season: 2 } });
     const sent = await mockSend(page, "POST", WAIT, { json: { status: "added" } });
     await openSearch(page, series());
-    await results(page).getByRole("button", { name: "Додати до листа очікування" }).click();
+    await results(page).getByRole("button", { name: "Додати до автопошуку" }).click();
     await expect(page.getByText("Додано в лист очікування")).toBeVisible();
     expect(bodies(sent)).toEqual([{ tmdb_id: 33, kind: "tv" }]);
   });
@@ -235,7 +235,7 @@ test.describe("лист очікування з видачі", () => {
   test("пошук за текстом, як і раніше, питає, чи це той твір", async ({ page }) => {
     await mockGet(page, WAIT, { json: { status: "confirm", work, season: null } });
     await openSearch(page, searchView({ chosen: false, tmdb_id: null, kind: null, groups: READY.groups }));
-    await results(page).getByRole("button", { name: "Додати до листа очікування" }).click();
+    await results(page).getByRole("button", { name: "Додати до автопошуку" }).click();
     await expect(page.getByText("Це той фільм?")).toBeVisible();
   });
 });
@@ -313,35 +313,35 @@ test.describe("клавіатура й назви", () => {
     const names = await results(page).getByRole("button").evaluateAll((nodes) => nodes.map((node) => node.getAttribute("aria-label") ?? node.textContent.trim()));
     expect(names.length).toBeGreaterThanOrEqual(5);
     expect(names.filter((name) => name === "")).toEqual([]);
-    expect(names).toEqual(expect.arrayContaining(["Закрити", "Попередній сезон", "Наступний сезон", "Стрімити", "Скачати", "Додати до листа очікування"]));
+    expect(names).toEqual(expect.arrayContaining(["Закрити", "Попередній сезон", "Наступний сезон", "Додати сезон 2 до колекції", "Завантажити сезон 2 · 12 ГБ", "Технічні характеристики", "Додати до автопошуку"]));
   });
 
 });
 
 // Поведінка, яка вже була на червоному коміті: тести пройшли б і без коду, тож вони тут, а не в червоних комітах.
 test.describe("запобіжники", () => {
-  test("роздача вміщається — «Скачати» ввімкнено, про брак нічого нема", async ({ page }) => {
+  test("роздача вміщається — «Завантажити» ввімкнено, про брак нічого нема", async ({ page }) => {
     await openSearch(page, { ...READY, space_left: 12 * GB });
     const item = line(page, "1080p · BDRip");
-    await expect(item.getByRole("button", { name: "Скачати" })).toBeEnabled();
+    await expect(item.getByRole("button", { name: "Завантажити · 12 ГБ" })).toBeEnabled();
     await expect(item.getByText(/Бракує/)).toHaveCount(0);
   });
 
-  test("залишок не рахували — «Скачати» ввімкнено", async ({ page }) => {
+  test("залишок не рахували — «Завантажити» ввімкнено", async ({ page }) => {
     await openSearch(page, { ...READY, space_left: null });
-    await expect(line(page, "1080p · BDRip").getByRole("button", { name: "Скачати" })).toBeEnabled();
+    await expect(line(page, "1080p · BDRip").getByRole("button", { name: "Завантажити · 12 ГБ" })).toBeEnabled();
   });
 
-  test("стрім місця не потребує: «Стрімити» ввімкнено, хоч місця нема", async ({ page }) => {
+  test("стрім місця не потребує: «Додати до колекції» ввімкнено, хоч місця нема", async ({ page }) => {
     await openSearch(page, { ...READY, space_left: 0 });
-    await expect(line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Стрімити" })).toBeEnabled();
+    await expect(line(page, "4K Dolby Vision · WEB-DL").getByRole("button", { name: "Додати до колекції" })).toBeEnabled();
   });
 
   test("активної версії нема — додається одразу, без питання", async ({ page }) => {
     const sent = await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page);
     const item = line(page, "4K Dolby Vision · WEB-DL");
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByRole("alert")).toHaveCount(0);
     await expect.poll(() => bodies(sent)).toEqual([{ action: "stream", confirmed: false }]);
   });
@@ -357,7 +357,7 @@ test.describe("запобіжники", () => {
     let found = false;
     for (let step = 0; step < 12 && !found; step += 1) {
       await page.keyboard.press("Tab");
-      found = (await page.locator(":focus").getAttribute("aria-label")) === null && (await page.locator(":focus").textContent()) === "Стрімити";
+      found = (await page.locator(":focus").getAttribute("aria-label")) === null && (await page.locator(":focus").textContent()) === "Додати до колекції";
     }
     expect(found).toBe(true);
     const outline = await page.locator(":focus").evaluate((node) => ({ style: getComputedStyle(node).outlineStyle, width: parseFloat(getComputedStyle(node).outlineWidth) }));

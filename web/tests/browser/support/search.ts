@@ -63,6 +63,14 @@ export const row = (n: number, quality: string, source: string, patch: Partial<V
   ...patch,
 });
 
+// Видача за старою формою (`groups` і `best_download`) дає ті самі роздачі одним списком `versions` без поради:
+// екран показує їх усі в «Усіх версіях». Нову форму задають через `versions` і `recommendation`.
+const listed = (patch: Partial<Found>): Version[] => {
+  const rows = (patch.groups ?? []).flatMap((group) => group.rows);
+  const best = patch.best_download;
+  return best != null && !rows.some((one) => one.n === best.n) ? [...rows, best] : rows;
+};
+
 export const searchView = (patch: Partial<Found> = {}): Found => ({
   id: "abc",
   query: "Дюна",
@@ -83,7 +91,7 @@ export const searchView = (patch: Partial<Found> = {}): Found => ({
   groups: [],
   best_download: null,
   hidden: { no_language: 0, few_seeders: 0 },
-  versions: [],
+  versions: listed(patch),
   recommendation: null,
   ...patch,
 });

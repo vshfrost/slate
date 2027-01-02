@@ -3,7 +3,7 @@ import type { Locator, Page } from "@playwright/test";
 import { mockCatalogPosters, row, searchView, GB } from "./support/search";
 import { bodies, expect, mockGet, mockSend, test, type Reply } from "./support/test";
 
-// Рядок роздачі: розгортання з порівнянням швидкості й пояснення, стани, що видно без розгортання.
+// Версія: «Технічні характеристики» з порівнянням швидкості, стани, що видно без розгортання.
 
 const SEARCH = "/board/searches/abc";
 const NAME = "4K Dolby Vision · WEB-DL";
@@ -15,7 +15,7 @@ const VIEW = searchView({ groups: [{ heading: "Українською", rows: [s
 
 const results = (page: Page) => page.getByRole("dialog", { name: /Дюна/ });
 const line = (page: Page, name: string) => page.getByRole("listitem", { name, exact: true });
-const summary = (item: Locator) => item.getByRole("button", { expanded: false }).or(item.getByRole("button", { expanded: true }));
+const summary = (item: Locator) => item.getByRole("button", { name: "Технічні характеристики" });
 
 async function openSearch(page: Page, view = VIEW): Promise<void> {
   await mockCatalogPosters(page);
@@ -44,20 +44,18 @@ test.describe("розгортання рядка", () => {
     await expect(summary(item)).toHaveAttribute("aria-expanded", "false");
     await expect(item.getByText(/Доступно/)).toBeHidden();
     await expect(item.getByText(/Потрібно/)).toBeHidden();
-    await expect(item.getByText("швидкості достатньо для перегляду без пауз")).toBeHidden();
   });
 
-  test("натиснуто рядок → доступна й потрібна швидкість з поясненням", async ({ page }) => {
+  test("натиснуто «Технічні характеристики» → доступна й потрібна швидкість", async ({ page }) => {
     await openSearch(page);
     const item = await collapsed(page);
     await summary(item).click();
     await expect(summary(item)).toHaveAttribute("aria-expanded", "true");
     await expect(item.getByText("Доступно 150 Мбіт/с", { exact: true })).toBeVisible();
     await expect(item.getByText("Потрібно 17,9 Мбіт/с", { exact: true })).toBeVisible();
-    await expect(item.getByText("швидкості достатньо для перегляду без пауз", { exact: true })).toBeVisible();
   });
 
-  test("повторне натискання згортає, сусідній рядок не чіпає", async ({ page }) => {
+  test("повторне натискання згортає, сусідня версія не змінюється", async ({ page }) => {
     await openSearch(page);
     const item = await collapsed(page);
     await summary(item).click();
@@ -67,7 +65,7 @@ test.describe("розгортання рядка", () => {
     await expect(item.getByText(/Доступно/)).toBeHidden();
   });
 
-  test("з клавіатури: Enter на рядку розгортає його", async ({ page }) => {
+  test("з клавіатури: Enter на «Технічних характеристиках» розгортає їх", async ({ page }) => {
     await openSearch(page);
     const item = await collapsed(page);
     await summary(item).focus();
@@ -86,31 +84,30 @@ test.describe("розгортання рядка", () => {
     await expect.poll(async () => Math.round(await angle(caret))).toBe(Math.round(closed));
   });
 
-  test("швидкість невідома → «невідомо»", async ({ page }) => {
+  test("швидкість невідома → так і написано", async ({ page }) => {
     const unknown = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", have_mbps: null, need_mbps: null });
-    await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [unknown] }] }));
+    await openSearch(page, searchView({ versions: [unknown] }));
     const item = await collapsed(page);
     await summary(item).click();
-    await expect(item.getByText("Доступно невідомо", { exact: true })).toBeVisible();
-    await expect(item.getByText("Потрібно невідомо", { exact: true })).toBeVisible();
+    await expect(item.getByText("Швидкість невідома", { exact: true })).toBeVisible();
   });
 });
 
 test.describe("стани видно без розгортання", () => {
-  test("«Вже додано» з відповіддю сервера, дії нема", async ({ page }) => {
+  test("«У колекції» з відповіддю сервера, дії нема", async ({ page }) => {
     const added = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", added: "✅ вже на стрімі" });
-    await openSearch(page, searchView({ groups: [{ heading: "Українською", rows: [added] }] }));
+    await openSearch(page, searchView({ versions: [added] }));
     const item = line(page, NAME);
-    await expect(item.getByText("Вже додано", { exact: true })).toBeVisible();
+    await expect(item.getByText("У колекції", { exact: true })).toBeVisible();
     await expect(item.getByText("вже на стрімі", { exact: true })).toBeVisible();
-    await expect(item.getByRole("button", { name: "Стрімити" })).toHaveCount(0);
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toHaveCount(0);
     await expect(summary(item)).toHaveAttribute("aria-expanded", "false");
   });
 
-  test("бракує місця → «Скачати» вимкнено й видно, скільки бракує", async ({ page }) => {
+  test("бракує місця → «Завантажити» вимкнено й видно, скільки бракує", async ({ page }) => {
     await openSearch(page, { ...VIEW, space_left: 10 * GB });
     const item = line(page, "1080p · BDRip");
-    await expect(item.getByRole("button", { name: "Скачати" })).toBeDisabled();
+    await expect(item.getByRole("button", { name: "Завантажити · 12 ГБ" })).toBeDisabled();
     await expect(item.getByText("Бракує 2 ГБ. Потрібно 12 ГБ, доступно 10 ГБ", { exact: true })).toBeVisible();
     await expect(summary(item)).toHaveAttribute("aria-expanded", "false");
   });
@@ -125,7 +122,7 @@ test.describe("стани видно без розгортання", () => {
     });
     await openSearch(page);
     const item = line(page, NAME);
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByRole("alert")).toHaveText(ask);
     await expect(summary(item)).toHaveAttribute("aria-expanded", "false");
     await item.getByRole("button", { name: "Додати все одно" }).click();
@@ -140,13 +137,13 @@ test.describe("запобіжники", () => {
     await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 202, json: { status: "adding" } });
     await openSearch(page);
     const item = line(page, NAME);
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByText(/Доступно/)).toBeHidden();
   });
 
   test("сумнівний збіг видно в рядку", async ({ page }) => {
     const doubtful = row(1, "4K Dolby Vision", "WEB-DL", { mark: "stream", title: "Dune.1984.1080p.WEB-DL" });
-    await openSearch(page, searchView({ chosen: false, tmdb_id: null, kind: null, groups: [{ heading: "Українською", rows: [doubtful] }] }));
+    await openSearch(page, searchView({ chosen: false, tmdb_id: null, kind: null, versions: [doubtful] }));
     await expect(line(page, NAME).getByText("Сумнівний збіг: Dune.1984.1080p.WEB-DL", { exact: true })).toBeVisible();
   });
 
@@ -154,8 +151,8 @@ test.describe("запобіжники", () => {
     await mockSend(page, "POST", `${SEARCH}/rows/1`, { status: 409, json: { code: "conflict", message: "Пошук застарів, повтори." } });
     await openSearch(page);
     const item = line(page, NAME);
-    await item.getByRole("button", { name: "Стрімити" }).click();
+    await item.getByRole("button", { name: "Додати до колекції" }).click();
     await expect(item.getByRole("alert")).toContainText("Пошук застарів, повтори.");
-    await expect(item.getByRole("button", { name: "Стрімити" })).toBeVisible();
+    await expect(item.getByRole("button", { name: "Додати до колекції" })).toBeVisible();
   });
 });
