@@ -210,3 +210,8 @@ def not_added(entry: WaitEntry, reason: str) -> OutgoingMessage:
         notice=NoticeKind.ADD_FAILED,
         mention=entry.user_id,
     )
+
+
+def no_space(entry: WaitEntry, text: str) -> OutgoingMessage:
+    """Для кращої версії бракує місця: що додано натомість і скільки бракує."""
+    raise NotImplementedError

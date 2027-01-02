@@ -75,6 +75,7 @@ class NoticeKind(StrEnum):
     ADD_FAILED = "add_failed"  # роздачу не додано
     SEARCH_READY = "search_ready"  # пошук завершився
     DOWNLOAD_FAILED = "download_failed"  # скачування зупинилось: помилка чи зависло
+    NO_SPACE = "no_space"  # для кращої версії бракує місця
 
 
 @dataclass(frozen=True, slots=True)

@@ -27,7 +27,7 @@ from application.now.show import NowList
 from application.one_version import ONE_VERSION_JOB, OneVersion
 from application.ports.job_queue import Job
 from application.ports.media import TitleMatch, WorkDetails
-from application.ports.messenger import Button, OutgoingMessage
+from application.ports.messenger import Button, NoticeKind, OutgoingMessage
 from application.ports.playback import Found
 from application.ports.searches import SearchRecord
 from application.ports.torrents import TorrentFile
@@ -128,6 +128,8 @@ scenarios(
     "features/wait_auto_add.feature",
     "features/wait_auto_state.feature",
     "features/wait_auto_failures.feature",
+    "features/wait_auto_quality.feature",
+    "features/wait_auto_space.feature",
     "features/wait_auto_legacy.feature",
     "features/wait_replace.feature",
     "features/wait_replace_failures.feature",
@@ -1289,6 +1291,11 @@ def nothing_ordered(portal: BlockingPortal, world: World) -> None:
     assert _jobs(portal, world, STREAM_JOB, DOWNLOAD_JOB) == []
 
 
+@then(parsers.parse("з листа замовлено рівно {count:d}"))
+def ordered_count(portal: BlockingPortal, world: World, count: int) -> None:
+    assert len(_jobs(portal, world, STREAM_JOB, DOWNLOAD_JOB)) == count
+
+
 @then(parsers.parse('у теці .strm листа є "{path}"'))
 def strm_written(world: World, path: str) -> None:
     assert (world.root / "strm" / path).is_file()
@@ -1598,6 +1605,20 @@ def index_up(world: World) -> None:
 
 def _added(world: World) -> list[OutgoingMessage]:
     return [m for m in world.messenger.sent if m.title.endswith(ADDED_END)]
+
+
+def _no_space(world: World) -> list[OutgoingMessage]:
+    return [m for m in world.messenger.sent if m.notice == NoticeKind.NO_SPACE]
+
+
+@then(parsers.parse("сповіщень про брак місця {count:d}"))
+def no_space_count(world: World, count: int) -> None:
+    assert len(_no_space(world)) == count
+
+
+@then(parsers.parse('сповіщення про брак місця: "{text}"'))
+def no_space_text(world: World, text: str) -> None:
+    assert [m.text for m in _no_space(world)][-1] == text
 
 
 @given("автододавання листа підключено")
