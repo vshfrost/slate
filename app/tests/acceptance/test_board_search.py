@@ -1816,7 +1816,7 @@ def _stored_row(world: World, query: str, n: int) -> SearchRow:
         assert record is not None
         return record.rows[n - 1]
 
-    return world.client.portal.call(read)  # type: ignore[union-attr,no-any-return]
+    return world.client.portal.call(read)  # type: ignore[union-attr]
 
 
 @then(
