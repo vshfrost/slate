@@ -29,7 +29,15 @@ export type WaitConditions = { resolutions: string[]; ranges: string[]; sources:
 
 export type WaitCheck = { state: "idle" | "checking"; checked: number; total: number; last_checked_at: string | null; error: string | null };
 
-export type WaitOffer = { n: number; quality: string; method: "stream" | "download"; others: number };
+export type WaitOffer = {
+  n: number;
+  quality: string;
+  method: "stream" | "download";
+  others: number;
+  // Чому пропозиція чекає людину: невідомі мови чи вимкнене автододавання; `count` — скільки версій у пропозиції.
+  reason?: "unknown_languages" | "confirm";
+  count?: number;
+};
 
 // `GET /board/waitlist`: усі записи й мови налаштувань у їхньому порядку (з них вибирають мови умов).
 export type WaitList = { items: WaitItem[]; languages: string[] };
