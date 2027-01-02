@@ -5,7 +5,7 @@ import { mockWall } from "./support/wall";
 
 const MENU = [
   ["link", "Колекція"],
-  ["button", "Пошук"],
+  ["link", "Пошук"],
   ["link", "Автопошук"],
   ["button", "Сповіщення"],
   ["link", "Налаштування"],
@@ -66,10 +66,11 @@ test("Enter на шестерні «Налаштування» відкрива�
 test("«Пошук» відкриває вікно з назвою, «Закрити» ховає його", async ({ page }) => {
   await mockWall(page, []);
   await page.goto("/");
-  await menu(page).getByRole("button", { name: "Пошук" }).click();
-  const dialog = page.getByRole("dialog", { name: "Пошук" });
+  await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
+  const dialog = page.getByRole("region", { name: "Пошук" });
   await dialog.getByRole("button", { name: "Закрити" }).click();
-  await expect(page.getByRole("dialog")).toHaveCount(0);
+  await expect(dialog).toHaveCount(0);
+  await expect(page).toHaveURL("/");
 });
 
 test("«Назад» після переходу з борди в лист очікування повертає на борду", async ({ page }) => {

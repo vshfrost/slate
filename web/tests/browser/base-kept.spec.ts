@@ -94,8 +94,8 @@ test.describe("зменшення руху", () => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await mockWall(page, []);
     await page.goto("/");
-    await menu(page).getByRole("button", { name: "Пошук" }).click();
-    await expect(page.getByRole("dialog", { name: "Пошук" })).toBeVisible();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
+    await expect(page.getByRole("region", { name: "Пошук" })).toBeVisible();
     expect(await page.evaluate(() => document.getAnimations().length)).toBe(0);
     const durations = await keys(page).evaluateAll((nodes) => nodes.map((node) => getComputedStyle(node).transitionDuration));
     expect(durations.every((value) => value.split(",").every((part) => parseFloat(part) === 0))).toBe(true);
@@ -108,8 +108,8 @@ test.describe("вікно пошуку й назви кнопок", () => {
       await page.setViewportSize(size);
       await mockWall(page, items(6));
       await page.goto("/");
-      await menu(page).getByRole("button", { name: "Пошук" }).click();
-      await expect(page.getByRole("dialog", { name: "Пошук" })).toBeVisible();
+      await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
+      await expect(page.getByRole("region", { name: "Пошук" })).toBeVisible();
       expect(await page.evaluate(() => document.documentElement.scrollWidth <= document.documentElement.clientWidth)).toBe(true);
     });
   }

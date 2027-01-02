@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
-import type { CatalogTitle, Kind, Row, SearchView } from "../../../src/search/types";
-import { expect, mockGet, type Responder } from "./test";
+import type { Kind, Row, SearchView } from "../../../src/search/types";
+import { expect, mockGet, type Reply, type Responder } from "./test";
 import { mockWall } from "./wall";
 
 export const GB = 1024 ** 3;
@@ -59,6 +59,18 @@ export async function openBoard(page: Page): Promise<void> {
 
 export const CATALOG = "/board/catalog";
 
+// Тайтл каталогу за `group=series`: серіал один раз, `seasons` — кількість сезонів (null — фільм чи невідомо).
+export type CatalogTitle = {
+  tmdb_id: number;
+  kind: Kind;
+  title: string;
+  year: number | null;
+  poster: string | null;
+  in_collection: boolean;
+  in_waitlist: boolean;
+  seasons: number | null;
+};
+
 export const catalogTitle = (tmdb_id: number, kind: Kind, title: string, year: number | null, patch: Partial<CatalogTitle> = {}): CatalogTitle => ({
   tmdb_id,
   kind,
@@ -67,22 +79,32 @@ export const catalogTitle = (tmdb_id: number, kind: Kind, title: string, year: n
   poster: null,
   in_collection: false,
   in_waitlist: false,
-  season: null,
-  upcoming: false,
-  expandable: false,
+  seasons: null,
   ...patch,
 });
 
+// Відповідь каталогу: `title` — запит без номера сезону, `season` — розпізнаний номер (null — нема).
+export const found = (items: CatalogTitle[], season: number | null = null, title = ""): Reply => ({ json: { title, season, items } });
+
 export const SEASONS = "/board/catalog/seasons";
 
-// Сезон серіалу окремим тайтлом: назва серіалу, номер і рік виходу сезону (null — дати нема).
-export const seasonTitle = (tmdb_id: number, title: string, season: number, year: number | null, patch: Partial<CatalogTitle> = {}): CatalogTitle =>
-  catalogTitle(tmdb_id, "tv", title, year, { season, upcoming: year === null, ...patch });
+// Сезон у сітці сезонів серіалу (`GET /board/catalog/seasons?group=series`).
+export type SeasonRow = { season: number; episodes: number | null; upcoming: boolean; in_collection: boolean; in_waitlist: boolean };
+export const seasonRow = (season: number, patch: Partial<SeasonRow> = {}): SeasonRow =>
+  ({ season, episodes: 10, upcoming: false, in_collection: false, in_waitlist: false, ...patch });
+
+// Сезони 1…count: усі вийшли й нічого в колекції нема.
+export const seasonRows = (count: number, patch: Partial<SeasonRow> = {}): SeasonRow[] =>
+  Array.from({ length: count }, (_, index) => seasonRow(index + 1, patch));
+
+export async function mockSeasons(page: Page, rows: SeasonRow[], status: "ok" | "none" | "catalog_down" = "ok"): Promise<void> {
+  await mockGet(page, SEASONS, { json: { status, items: rows } });
+}
 
 // Каталог тайтлів: список (той самий на кожен запит) чи свій відповідач.
-export async function mockCatalog(page: Page, reply: CatalogTitle[] | Responder): Promise<void> {
+export async function mockCatalog(page: Page, reply: CatalogTitle[] | Responder, season: number | null = null): Promise<void> {
   await mockCatalogPosters(page);
-  await mockGet(page, CATALOG, (url) => (Array.isArray(reply) ? { json: { items: reply } } : reply(url)));
+  await mockGet(page, CATALOG, (url) => (Array.isArray(reply) ? found(reply, season, url.searchParams.get("query") ?? "") : reply(url)));
 }
 
 // Постери каталогу лежать у TMDB; тест віддає їм картинку 2×3 і нічого не качає з мережі.
@@ -91,3 +113,7 @@ export async function mockCatalogPosters(page: Page): Promise<void> {
     route.fulfill({ contentType: "image/svg+xml", body: '<svg xmlns="http://www.w3.org/2000/svg" width="2" height="3"/>' }),
   );
 }
+
+// Екран пошуку `/search`: область з назвою «Пошук» (не вікно), поле і збіги.
+export const searchScreen = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
+export const searchField = (page: Page) => searchScreen(page).getByRole("textbox", { name: "Що шукати" });

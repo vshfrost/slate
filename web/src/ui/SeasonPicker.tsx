@@ -21,13 +21,14 @@ const cellName = (season: number, marks: SeasonMark[]) => [`Сезон ${String(
 
 // Вибір сезону: рядок «‹ Сезон N ›», який розгортається в сітку на місці. Сезони (за зростанням), позначки й вибір приходять
 // ззовні, сам компонент нічого не завантажує. Сітка: стрілки, Home, End, Enter; Esc згортає її й не йде далі.
-export function SeasonPicker({ seasons, current, marks = {}, onPick }: {
+export function SeasonPicker({ seasons, current, marks = {}, open: startOpen = false, onPick }: {
   seasons: number[];
   current: number;
   marks?: Record<number, SeasonMark[]>;
+  open?: boolean; // сітка розгорнута від початку
   onPick: (season: number) => void;
 }) {
-  const [expanded, setExpanded] = useState(false);
+  const [expanded, setExpanded] = useState(startOpen);
   const [focus, setFocus] = useState(current);
   const [range, setRange] = useState(rangeIndexOf(current));
   const [error, setError] = useState("");

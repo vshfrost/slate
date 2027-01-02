@@ -15,14 +15,14 @@ const SIZES = [
 ];
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const search = (page: Page) => page.getByRole("dialog", { name: "Пошук" });
+const search = (page: Page) => page.getByRole("region", { name: "Пошук" });
 const mockAccount = (page: Page) => mockGet(page, "/board/account", NOT_FOUND);
 
 test.describe("склад і підписи", () => {
   test("«Колекція», «Пошук», «Автопошук» мають видимий підпис; плюса й кабінету нема", async ({ page }) => {
     await mockWall(page, []);
     await page.goto("/");
-    for (const [role, name] of [["link", "Колекція"], ["button", "Пошук"], ["link", "Автопошук"]] as const) {
+    for (const [role, name] of [["link", "Колекція"], ["link", "Пошук"], ["link", "Автопошук"]] as const) {
       await expect(menu(page).getByRole(role, { name, exact: true })).toHaveText(name);
     }
     await expect(menu(page).getByRole("link", { name: "Налаштування" })).toHaveAttribute("href", "/account");
@@ -83,7 +83,7 @@ test.describe("вхід в імпорт", () => {
   test("у вікні пошуку «Відкрити .torrent-файл» веде на /add і відкриває вибір файлу", async ({ page }) => {
     await mockWall(page, []);
     await page.goto("/");
-    await menu(page).getByRole("button", { name: "Пошук", exact: true }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     const chooser = page.waitForEvent("filechooser");
     await search(page).getByRole("button", { name: "Відкрити .torrent-файл" }).click();
     await expect(page).toHaveURL("/add");
@@ -116,7 +116,8 @@ test.describe("клавіші", () => {
     await page.goto("/account");
     await expect(menu(page)).toBeVisible();
     await page.keyboard.press("/");
-    await expect(page.getByRole("dialog")).toHaveCount(0);
+    await expect(search(page)).toHaveCount(0);
+    await expect(page).toHaveURL("/account");
   });
 });
 

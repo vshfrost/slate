@@ -1,7 +1,7 @@
 import type { Page } from "@playwright/test";
 
 import { spyFetch, stopClock } from "./support/page";
-import { catalogTitle, mockCatalog, mockCatalogPosters, openBoard, searchView } from "./support/search";
+import { catalogTitle, found, mockCatalog, mockCatalogPosters, mockSeasons, openBoard, searchView } from "./support/search";
 import { bodies, expect, mockGet, mockSend, test } from "./support/test";
 
 // Вибір тайтла: ⌘K, пауза 350 мс, постери з каталогу, стрілки й Enter, «Шукати за текстом». Трекерів до вибору не питаємо.
@@ -14,7 +14,7 @@ const PROPHECY = catalogTitle(33, "tv", "Дюна: Пророцтво", 2024);
 const TITLES = [DUNE_2021, DUNE_1984, PROPHECY];
 
 const menu = (page: Page) => page.getByRole("navigation", { name: "Меню" });
-const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 const field = (page: Page) => panel(page).getByRole("textbox", { name: "Що шукати" });
 const option = (page: Page, name: RegExp | string) => panel(page).getByRole("option", { name });
 const textSearch = (page: Page) => panel(page).getByRole("button", { name: "Шукати за текстом" });
@@ -24,7 +24,7 @@ async function openPicker(page: Page, titles = TITLES): Promise<void> {
   await mockCatalogPosters(page);
   await mockCatalog(page, titles);
   await openBoard(page);
-  await menu(page).getByRole("button", { name: "Пошук" }).click();
+  await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
   await expect(field(page)).toBeFocused();
 }
 
@@ -41,22 +41,25 @@ test.describe("відкриття пошуку", () => {
     });
   }
 
-  test("Ctrl+K, коли пошук уже відкрито, закриває його", async ({ page }) => {
+  test("Ctrl+K, коли екран пошуку вже відкрито, лишає його й ставить фокус у поле", async ({ page }) => {
     await openBoard(page);
     await page.keyboard.press("Control+K");
     await expect(panel(page)).toBeVisible();
+    await menu(page).getByRole("link", { name: "Колекція" }).focus();
     await page.keyboard.press("Control+K");
-    await expect(panel(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    await expect(page).toHaveURL("/search");
+    await expect(field(page)).toBeFocused();
   });
 
-  test("Ctrl+K працює й з поля вводу, не відкриваючи нічого стороннього", async ({ page }) => {
+  test("Ctrl+K працює й з поля вводу: екран лишається, введене не губиться", async ({ page }) => {
     await openBoard(page);
     await page.keyboard.press("Control+K");
     await field(page).fill("дюна");
     await page.keyboard.press("Control+K");
-    await expect(panel(page)).toHaveCount(0);
+    await expect(panel(page)).toBeVisible();
+    await expect(field(page)).toHaveValue("дюна");
   });
-
 });
 
 test.describe("пошук тайтлів у каталозі", () => {
@@ -94,9 +97,9 @@ test.describe("пошук тайтлів у каталозі", () => {
     await mockCatalog(page, async (url) => {
       if (url.searchParams.get("query") === "Дю") {
         await old;
-        return { json: { items: [catalogTitle(1, "movie", "Дюймовочка", 1964)] } };
+        return found([catalogTitle(1, "movie", "Дюймовочка", 1964)]);
       }
-      return { json: { items: [PROPHECY] } };
+      return found([PROPHECY]);
     });
     const calls = await spyFetch(page);
     await openBoard(page);
@@ -113,7 +116,7 @@ test.describe("пошук тайтлів у каталозі", () => {
     await expect(option(page, /Дюна: Пророцтво/)).toBeVisible();
   });
 
-  test("тайтл показано з постером, роком і типом; «У колекції» й «В очікуванні» видно", async ({ page }) => {
+  test("тайтл показано з постером, роком і типом; «У колекції» й «Автопошук» видно", async ({ page }) => {
     await openPicker(page);
     await field(page).fill("Дюна");
     await expect(panel(page).getByRole("option")).toHaveCount(3);
@@ -121,10 +124,10 @@ test.describe("пошук тайтлів у каталозі", () => {
     await expect(dune).toContainText("Фільм");
     await expect(dune).toContainText("У колекції");
     await expect(dune.locator("img")).toHaveAttribute("src", "https://image.tmdb.org/t/p/w500/dune.jpg");
-    await expect(option(page, /Дюна.*1984/)).toContainText("В очікуванні");
+    await expect(option(page, /Дюна.*1984/)).toContainText("Автопошук");
     await expect(option(page, /Дюна.*1984/)).not.toContainText("У колекції");
     await expect(option(page, /Пророцтво.*2024/)).toContainText("Серіал");
-    await expect(option(page, /Пророцтво.*2024/)).not.toContainText("В очікуванні");
+    await expect(option(page, /Пророцтво.*2024/)).not.toContainText("Автопошук");
   });
 
   test("тайтл без постера малює «Без постера»", async ({ page }) => {
@@ -153,6 +156,7 @@ test.describe("вибір тайтла з клавіатури й мишею", (
 
   test("Enter шле вибраний тайтл: id, тип і назву, і веде на видачу", async ({ page }) => {
     await pick(page);
+    await mockSeasons(page, [], "none");
     const sent = await mockSend(page, "POST", "/board/searches", { status: 202, json: { id: "abc" } });
     await openPicker(page);
     await field(page).fill("Дюна");
@@ -241,7 +245,7 @@ test.describe("шукати за текстом", () => {
     await mockCatalogPosters(page);
     await mockCatalog(page, () => ({ status: 503, json: { code: "catalog_unavailable", message: "Каталог не відповідає. Спробуй пізніше." } }));
     await openBoard(page);
-    await menu(page).getByRole("button", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await field(page).fill("Дюна");
     await expect(panel(page).getByRole("alert")).toContainText("Каталог не відповідає. Спробуй пізніше.");
     await expect(textSearch(page)).toBeVisible();
@@ -251,7 +255,7 @@ test.describe("шукати за текстом", () => {
   test("каталог не на зв'язку — загальний текст і «Шукати за текстом»", async ({ page }) => {
     await mockCatalog(page, () => "offline");
     await openBoard(page);
-    await menu(page).getByRole("button", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await field(page).fill("Дюна");
     await expect(panel(page).getByRole("alert")).toContainText("Не вдалося запитати каталог");
     await expect(textSearch(page)).toBeVisible();
@@ -294,7 +298,7 @@ test.describe("шукати за текстом", () => {
 test.describe("запобіжники", () => {
   test("кнопка «Пошук» у меню відкриває той самий пошук", async ({ page }) => {
     await openBoard(page);
-    await menu(page).getByRole("button", { name: "Пошук" }).click();
+    await menu(page).getByRole("link", { name: "Пошук", exact: true }).click();
     await expect(field(page)).toBeFocused();
   });
 });

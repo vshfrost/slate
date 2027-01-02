@@ -5,21 +5,28 @@ import { NoPoster } from "../ui/NoPoster";
 import type { CatalogTitle } from "./types";
 import "./search.css";
 
-const KIND = { movie: "Фільм", tv: "Серіал" } as const;
+export const optionId = (title: CatalogTitle) => `title-${title.kind}-${String(title.tmdb_id)}`;
 
-export const optionId = (title: CatalogTitle) => `title-${title.kind}-${String(title.tmdb_id)}${title.season === null ? "" : `-s${String(title.season)}`}`;
+const seasonsWord = (count: number) => {
+  const tail = count % 100;
+  const last = count % 10;
+  if (tail >= 11 && tail <= 14) return "сезонів";
+  if (last === 1) return "сезон";
+  return last >= 2 && last <= 4 ? "сезони" : "сезонів";
+};
 
-// Друга строка під назвою: «2026 · Серіал», а в сезону — «Сезон 9 · 2026» (без дати — лише «Сезон 10»).
-const caption = (title: CatalogTitle) => {
-  const year = title.year === null ? null : String(title.year);
-  if (title.season !== null) return [`Сезон ${String(title.season)}`, year].filter((part) => part !== null).join(" · ");
-  return year === null ? KIND[title.kind] : `${year} · ${KIND[title.kind]}`;
+// Друга строка під назвою: «2026 · Фільм»; серіал — «1990 · Серіал · 145 сезонів», а з номером у запиті — «1990 · Серіал · Сезон 67».
+const caption = (title: CatalogTitle, named: number | null) => {
+  const year = title.year === null ? [] : [String(title.year)];
+  if (title.kind === "movie") return [...year, "Фільм"].join(" · ");
+  const seasons = named !== null ? [`Сезон ${String(named)}`] : title.seasons === null ? [] : [`${String(title.seasons)} ${seasonsWord(title.seasons)}`];
+  return [...year, "Серіал", ...seasons].join(" · ");
 };
 
 // Тайтли каталогу одним рядом: «Збігів — N / Обери тайтл» і клавіші гортання над ним, під постером назва, рік і тип,
-// «У колекції» чи «В очікуванні» на самому постері. Фокус лишається в полі: виділений тайтл вибирають стрілки
+// «У колекції» й «Автопошук» на самому постері. Фокус лишається в полі: виділений тайтл вибирають стрілки
 // (`aria-activedescendant` поля) і Enter, клік вибирає одразу. Виділений постер завжди видно.
-export function Titles({ id, titles, active, heading = "Обери тайтл", onPick }: { id: string; titles: CatalogTitle[]; active: number; heading?: string; onPick: (title: CatalogTitle) => void }) {
+export function Titles({ id, titles, active, named, onPick }: { id: string; titles: CatalogTitle[]; active: number; named: number | null; onPick: (title: CatalogTitle) => void }) {
   const list = useRef<HTMLUListElement>(null);
   const [reach, setReach] = useState({ back: false, forth: false });
 
@@ -53,7 +60,7 @@ export function Titles({ id, titles, active, heading = "Обери тайтл", 
   return (
     <>
       <div className="matchbar">
-        <small>Збігів — {titles.length} / {heading}</small>
+        <small>Збігів — {titles.length} / Обери тайтл</small>
         {titles.length > 1 && (
           <div className="flex gap-2">
             <button type="button" className="btn match-key" aria-label="Попередній тайтл" disabled={!reach.back}
@@ -69,12 +76,11 @@ export function Titles({ id, titles, active, heading = "Обери тайтл", 
             className="match" onMouseDown={(event) => { event.preventDefault(); }} onClick={() => { onPick(title); }}>
             {title.poster === null ? <NoPoster className="match-art" /> : <img src={title.poster} alt="" className="match-art" />}
             <strong>{title.title}</strong>
-            <small>{caption(title)}</small>
-            {(title.in_collection || title.in_waitlist || title.upcoming) && (
+            <small>{caption(title, named)}</small>
+            {(title.in_collection || title.in_waitlist) && (
               <span className="marks">
-                {title.upcoming && <span className="mark"><Icon name="clock" size={18} />Ще не вийшов</span>}
                 {title.in_collection && <span className="mark"><Icon name="check" size={18} />У колекції</span>}
-                {title.in_waitlist && <span className="mark"><Icon name="clock" size={18} />В очікуванні</span>}
+                {title.in_waitlist && <span className="mark"><Icon name="clock" size={18} />Автопошук</span>}
               </span>
             )}
           </li>

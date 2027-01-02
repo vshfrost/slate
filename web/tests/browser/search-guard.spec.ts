@@ -17,7 +17,7 @@ const DUNE = catalogTitle(22, "movie", "Дюна", 2021);
 const OLD = catalogTitle(11, "movie", "Дюна", 1984);
 const PROPHECY = catalogTitle(33, "tv", "Дюна: Пророцтво", 2024);
 
-const panel = (page: Page) => page.getByRole("dialog", { name: "Пошук", exact: true });
+const panel = (page: Page) => page.getByRole("region", { name: "Пошук", exact: true });
 const field = (page: Page) => panel(page).getByRole("textbox", { name: "Що шукати" });
 const option = (page: Page, name: RegExp | string) => panel(page).getByRole("option", { name });
 const retry = (page: Page) => panel(page).getByRole("button", { name: "Повторити" });
@@ -34,10 +34,10 @@ test.describe("пошук на весь екран: що вже було", () =>
   const clipped = (page: Page) =>
     page.evaluate(() => {
       const found: string[] = [];
-      for (const node of document.querySelectorAll<HTMLElement>("[role=dialog] *")) {
+      for (const node of document.querySelectorAll<HTMLElement>("[aria-label=Пошук] *")) {
         const own = [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
         const rect = node.getBoundingClientRect();
-        if (!own || rect.width === 0) continue;
+        if (!own || rect.width === 0 || node.closest(".sr-only") !== null) continue; // прихований заголовок екрана 1×1 px навмисно
         const label = node.textContent.trim().slice(0, 30);
         if (rect.left < -1 || rect.right > window.innerWidth + 1) found.push(`${label}: поза вікном`);
         if (getComputedStyle(node).overflowX !== "visible" && node.scrollWidth > node.clientWidth + 1) found.push(`${label}: обрізано`);
@@ -66,7 +66,7 @@ test.describe("пошук на весь екран: що вже було", () =>
     await field(page).fill("Дюна");
     await expect(panel(page).getByRole("option")).toHaveCount(2);
     const small = await page.evaluate(() =>
-      [...document.querySelectorAll<HTMLElement>("[role=dialog] button, [role=dialog] a, [role=dialog] input")]
+      [...document.querySelectorAll<HTMLElement>("[aria-label=Пошук] button, [aria-label=Пошук] a, [aria-label=Пошук] input")]
         .map((node) => ({ name: node.getAttribute("aria-label") ?? node.textContent.slice(0, 30), rect: node.getBoundingClientRect() }))
         .filter(({ rect }) => rect.width > 0 && (rect.width < 44 || rect.height < 44))
         .map(({ name, rect }) => `${name}: ${String(Math.round(rect.width))}×${String(Math.round(rect.height))}`),
@@ -84,7 +84,7 @@ test.describe("пошук на весь екран: що вже було", () =>
         const lum = (rgb: number[]) => 0.2126 * light(rgb[0] ?? 0) + 0.7152 * light(rgb[1] ?? 0) + 0.0722 * light(rgb[2] ?? 0);
         const back = lum([25, 25, 28]);
         const bad: string[] = [];
-        for (const node of document.querySelectorAll<HTMLElement>("[role=dialog] *")) {
+        for (const node of document.querySelectorAll<HTMLElement>("[aria-label=Пошук] *")) {
           const own = [...node.childNodes].some((child) => child.nodeType === Node.TEXT_NODE && (child.textContent ?? "").trim() !== "");
           if (!own || node.getBoundingClientRect().width === 0 || node.closest("button:disabled") !== null) continue;
           const parts = /rgba?\(([^)]+)\)/.exec(getComputedStyle(node).color)?.[1]?.split(",").map((part) => parseFloat(part)) ?? [];

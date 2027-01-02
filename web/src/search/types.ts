@@ -26,7 +26,8 @@ export type Status = "searching" | "checking" | "ready" | "failed" | "expired";
 
 export type Kind = "movie" | "tv";
 
-// Тайтл каталогу: `GET /board/catalog?query=` (app/application/board/catalog_search.py).
+// Тайтл каталогу: `GET /board/catalog?query=&group=series` (app/application/board/catalog_search.py).
+// Серіал іде один раз; `seasons` — кількість сезонів (null — фільм чи невідомо).
 export type CatalogTitle = {
   tmdb_id: number;
   kind: Kind;
@@ -35,10 +36,17 @@ export type CatalogTitle = {
   poster: string | null;
   in_collection: boolean;
   in_waitlist: boolean;
-  season: number | null; // сезон серіалу окремим тайтлом; null — фільм чи серіал цілком
-  upcoming: boolean; // сезон ще не вийшов
-  expandable: boolean; // серіал, сезони якого ще не питали: вибір покаже їх
+  seasons: number | null;
 };
+
+// `title` — запит без номера сезону, `season` — розпізнаний номер у його кінці (null — нема).
+export type CatalogAnswer = { title: string; season: number | null; items: CatalogTitle[] };
+
+// Сезон серіалу в сітці: `GET /board/catalog/seasons?tmdb_id=&group=series`.
+export type SeasonRow = { season: number; episodes: number | null; upcoming: boolean; in_collection: boolean; in_waitlist: boolean };
+
+// `none` — каталог відповів, але сезонів нема; `catalog_down` — не відповів.
+export type SeasonGrid = { status: "ok" | "none" | "catalog_down"; items: SeasonRow[] };
 
 export type SearchView = {
   id: string;
