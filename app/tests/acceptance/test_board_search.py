@@ -1,6 +1,7 @@
 """Кроки для features/board_search*.feature: пошук з борди через HTTP, воркер — задачі з черги."""
 
 import json
+import logging
 import re
 import socket
 from collections.abc import Iterator
@@ -51,6 +52,7 @@ scenarios(
     "features/board_search_language_hidden.feature",
     "features/board_search_language_queue.feature",
     "features/board_search_language_state.feature",
+    "features/board_search_page.feature",
     "features/board_search_replace.feature",
     "features/board_search_space.feature",
     "features/board_search_title.feature",
@@ -287,6 +289,7 @@ def prowlarr_releases(index: FakeIndex, query: str, datatable: list[list[str]]) 
             info_hash=info_hash_of(row["лінк"]),
             seeders=int(row["сіди"]),
             size=int(row.get("ГБ", "10")) * GB,
+            page_url=row.get("сторінка", ""),
         )
         for row in (dict(zip(header, values, strict=True)) for values in rows)
     ]
@@ -707,10 +710,10 @@ def search_text(world: World, text: str) -> None:
     assert world.get(last)["message"] == text
 
 
-@then("у відповіді нема лінків, ключів і трекерів")
+@then("у відповіді нема лінків на завантаження, ключів і hash")
 def no_secrets(world: World) -> None:
     text = world.response.text
-    for forbidden in ("link", "apikey", "Toloka", info_hash_of("a"), "indexer"):
+    for forbidden in ("link", "apikey", info_hash_of("a"), "indexer"):
         assert forbidden not in text, forbidden
 
 
@@ -1435,3 +1438,67 @@ def files_read_in_order(world: World, links: str) -> None:
 @then(parsers.parse('версія "{quality}" "{source}" не має встановлених мов'))
 def version_without_languages(world: World, quality: str, source: str) -> None:
     assert _version(world, quality, source)["languages"] == []
+
+
+# --- Назва трекера й сторінка версії (features/board_search_page.feature) ---
+
+
+@given("журнал пише все")
+def log_everything(caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+
+
+@given(
+    parsers.parse(
+        'запис пошуку "{query}" збережено до оновлення: без поля сторінки в рядках'
+    )
+)
+def record_saved_before_page(world: World, query: str) -> None:
+    async def strip() -> None:
+        async with world.container.engine.begin() as conn:
+            await conn.execute(
+                text(
+                    "UPDATE searches SET data = jsonb_set(data, '{rows}',"
+                    " (SELECT jsonb_agg(r - 'page_url') FROM jsonb_array_elements(data->'rows') r))"
+                    " WHERE id = :id"
+                ),
+                {"id": UUID(world.ids[query])},
+            )
+
+    world.client.portal.call(strip)  # type: ignore[union-attr]
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має трекер "{name}"'))
+def version_tracker(world: World, quality: str, source: str, name: str) -> None:
+    assert _version(world, quality, source).get("tracker") == name
+
+
+@then(parsers.parse('версія "{quality}" "{source}" має сторінку "{url}"'))
+def version_page(world: World, quality: str, source: str, url: str) -> None:
+    assert _version(world, quality, source).get("page_url") == url
+
+
+@then(parsers.parse('версія "{quality}" "{source}" не має сторінки'))
+def version_without_page(world: World, quality: str, source: str) -> None:
+    row = _version(world, quality, source)
+    assert "page_url" in row
+    assert row["page_url"] is None
+
+
+@then(parsers.parse('у базі, відповіді борди й журналі нема "{secret}"'))
+def secret_nowhere(world: World, caplog: pytest.LogCaptureFixture, secret: str) -> None:
+    body = world.get(_last(world))
+    assert secret not in json.dumps(body, ensure_ascii=False)
+
+    async def stored() -> str:
+        async with world.container.engine.connect() as conn:
+            result = await conn.execute(text("SELECT data::text FROM searches"))
+            return "\n".join(row[0] for row in result)
+
+    assert secret not in world.client.portal.call(stored)  # type: ignore[union-attr]
+    logs = "\n".join(
+        record.getMessage()
+        for record in caplog.records
+        if not record.name.startswith(("httpx", "httpcore", "pytest_bdd", "asyncio"))
+    )
+    assert secret not in logs
