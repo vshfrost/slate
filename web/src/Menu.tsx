@@ -18,14 +18,23 @@ const pageName = (pathname: string): string => {
   if (pathname === "/search" || pathname.startsWith("/search/")) return "Пошук";
   if (pathname === "/add") return "Відкрити .torrent";
   if (pathname === "/wait") return "Автопошук";
-  if (pathname === "/account") return "Налаштування";
+  if (pathname.startsWith("/settings/")) return "Налаштування";
   return "Колекція";
 };
+
+// Куди веде шестерня звідки її відкрили; у колекції й пошуку — до мов.
+function settingsFor(pathname: string, notices: boolean): string {
+  if (notices) return "/settings/services";
+  if (pathname.startsWith("/title/") || pathname.startsWith("/search/")) return "/settings/quality";
+  if (pathname === "/add") return "/settings/limits";
+  if (pathname === "/wait") return "/settings/schedule";
+  return "/settings/languages";
+}
 
 // Поле введення: «/» у ньому друкується.
 const FIELD = "input, textarea, select, [contenteditable]";
 
-// Меню завжди вгорі праворуч: «← Назад» (крім колекції), «Колекція», «Пошук» (/search), «Автопошук», дзвоник, шестерня (кабінет, /account).
+// Меню завжди вгорі праворуч: «← Назад» (крім колекції), «Колекція», «Пошук» (/search), «Автопошук», дзвоник, шестерня (налаштування, /settings/…).
 // Поточний розділ — aria-current="page". Імпорт .torrent (/add) відкривається з екрана пошуку й теж позначає «Пошук».
 // notices — живі сповіщення дзвіночка; unread — лише число для лічильника, коли списку нема.
 export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notices }) {
@@ -37,6 +46,7 @@ export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notic
   pages.set(index, pageName(pathname));
   const previous = pages.get(index - 1) ?? "Колекція";
   const onWall = pathname === "/";
+  const inSettings = pathname.startsWith("/settings/");
   // Перехід на іншу адресу (зокрема «Колекція» поверх вікна) закриває вікна меню.
   const [seen, setSeen] = useState(pathname);
   if (seen !== pathname) {
@@ -88,9 +98,16 @@ export function Menu({ unread = 0, notices }: { unread?: number; notices?: Notic
         <Link to="/search" className={NAMED} aria-current={searching ? "page" : undefined}>{label("Пошук", "magnifying-glass")}</Link>
         <Link to="/wait" className={NAMED} aria-current={pathname === "/wait" ? "page" : undefined}>{label("Автопошук", "clock")}</Link>
         <BellKey count={notices?.unread ?? unread} open={open === "Сповіщення"} onOpen={() => { setOpen("Сповіщення"); }} />
-        <Link to="/account" aria-label="Налаштування" className={KEY} aria-current={pathname === "/account" ? "page" : undefined}>
-          <Icon name="gear" />
-        </Link>
+        {inSettings ? (
+          // У налаштуваннях шестерня повертає туди, звідки їх відкрили.
+          <button type="button" aria-label="Налаштування" aria-current="page" className={KEY} onClick={back}>
+            <Icon name="gear" />
+          </button>
+        ) : (
+          <Link to={settingsFor(pathname, open === "Сповіщення")} aria-label="Налаштування" className={KEY}>
+            <Icon name="gear" />
+          </Link>
+        )}
       </nav>
       <AddTorrent />
       {open === "Сповіщення" && notices !== undefined && <NoticesWindow notices={notices} onClose={() => { setOpen(null); }} />}
