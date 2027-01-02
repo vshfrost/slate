@@ -20,6 +20,7 @@ from starlette.testclient import TestClient
 from application.ports.media import TitleMatch, WorkDetails
 from application.ports.searches import SearchRecord, SearchRow
 from application.ports.viewing import View
+from application.search import replies
 from application.search.check import SEARCH_CHECK_JOB, SEARCH_DELIVER_JOB, FileCheck
 from application.search.selection import Selection
 from application.search.start import SEARCH_JOB
@@ -55,6 +56,7 @@ scenarios(
     "features/board_search_language_queue.feature",
     "features/board_search_long_check.feature",
     "features/board_search_read_files.feature",
+    "features/board_search_recommendation.feature",
     "features/board_search_language_state.feature",
     "features/board_search_page.feature",
     "features/board_search_replace.feature",
@@ -318,6 +320,11 @@ def streamer_measures(world: World, mbps: int) -> None:
 @given(parsers.parse('у файлі роздачі "{link}" мови аудіодоріжок: "{language}"'))
 def release_language(probe: FakeProbe, link: str, language: str) -> None:
     probe.audio_languages[info_hash_of(link)] = (language,)
+
+
+@given("qBittorrent не відповідає")
+def qbittorrent_down(downloads: FakeDownloads) -> None:
+    downloads.down = True
 
 
 @given(parsers.parse('Prowlarr не знає hash роздачі "{link}"'))
@@ -988,7 +995,7 @@ def group_without_rows(world: World, heading: str) -> None:
     last = _last(world)
     body = world.get(last)
     assert [(g["heading"], g["rows"]) for g in body["groups"]] == [(heading, [])]
-    assert body["message"] is None
+    assert body["message"] != "Нічого придатного."
 
 
 @then("у Telegram нема ходу пошуку")
@@ -1793,3 +1800,88 @@ def version_languages_in_order(world: World, query: str, items: str) -> None:
     expected = re.findall(r'"([^"]*)"', items)
     actual = [" ".join(v["languages"]) for v in world.get(query)["versions"]]
     assert actual == expected
+
+
+def _advice(world: World, query: str) -> dict[str, Any] | None:
+    advice: dict[str, Any] | None = world.get(query)["recommendation"]
+    return advice
+
+
+def _stored_row(world: World, query: str, n: int) -> SearchRow:
+    """Рядок видачі за номером `n`: версії, яких не можна додати, у списку `versions` не йдуть."""
+
+    async def read() -> SearchRow:
+        async with world.container.unit_of_work() as tx:
+            record = await tx.searches.get(UUID(world.ids[query]))
+        assert record is not None
+        return record.rows[n - 1]
+
+    return world.client.portal.call(read)  # type: ignore[union-attr]
+
+
+@then(
+    parsers.parse(
+        'рекомендація пошуку "{query}": "{quality}" "{source}", дія "{action}", причина "{code}"'
+    )
+)
+def recommendation_is(
+    world: World, query: str, quality: str, source: str, action: str, code: str
+) -> None:
+    advice = _advice(world, query)
+    assert advice is not None, world.get(query)["message"]
+    version = next(v for v in world.get(query)["versions"] if v["n"] == advice["n"])
+    assert (version["quality"], version["source"]) == (quality, source)
+    assert (advice["action"], advice["reason_code"]) == (action, code)
+    assert advice["reason"]
+
+
+def _better(
+    world: World, query: str, quality: str, source: str, code: str
+) -> dict[str, Any]:
+    advice = _advice(world, query)
+    assert advice is not None, world.get(query)["message"]
+    better = advice["better"]
+    assert better is not None, advice
+    row = _stored_row(world, query, better["n"])
+    assert (replies.screen_text(row), replies.SOURCE[row.source]) == (quality, source)
+    assert better["reason_code"] == code
+    assert better["reason"]
+    result: dict[str, Any] = better
+    return result
+
+
+@then(
+    parsers.parse(
+        'краща версія пошуку "{query}": "{quality}" "{source}", причина "{code}", бракує {gb:d} ГБ'
+    )
+)
+def better_is_short_of_space(
+    world: World, query: str, quality: str, source: str, code: str, gb: int
+) -> None:
+    better = _better(world, query, quality, source, code)
+    assert better["missing_bytes"] == gb * GB
+
+
+@then(
+    parsers.parse(
+        'краща версія пошуку "{query}": "{quality}" "{source}", причина "{code}", без розміру'
+    )
+)
+def better_without_size(
+    world: World, query: str, quality: str, source: str, code: str
+) -> None:
+    assert _better(world, query, quality, source, code)["missing_bytes"] is None
+
+
+@then(parsers.parse('у рекомендації пошуку "{query}" нема кращої версії'))
+def no_better(world: World, query: str) -> None:
+    advice = _advice(world, query)
+    assert advice is not None, world.get(query)["message"]
+    assert advice["better"] is None
+
+
+@then(parsers.parse('у пошуку "{query}" нема рекомендації, а повідомлення: "{text}"'))
+def no_recommendation(world: World, query: str, text: str) -> None:
+    body = world.get(query)
+    assert body["recommendation"] is None
+    assert body["message"] == text

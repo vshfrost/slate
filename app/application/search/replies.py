@@ -282,6 +282,11 @@ def _too_big(row: SearchRow, left: int | None) -> bool:
     )
 
 
+def oversized(record: SearchRecord, row: SearchRow) -> bool:
+    """Перевірена й придатна, та не влізає в залишок місця запису пошуку."""
+    return _too_big(row, record.space_left)
+
+
 def recommended(row: SearchRow) -> Action | None:
     """Що радить рядок: стрім чи скачування; `None` — не перевірена чи не годиться, спершу питання."""
     if _can_stream(row):

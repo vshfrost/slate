@@ -13,6 +13,7 @@ from typing import Literal
 from application.ports.searches import SEARCH_TTL, SearchRecord, SearchRow
 from application.search import replies, version_list
 from application.search.owned import Owned
+from application.search.recommendation import Advice, Recommendation, recommend
 from domain.identity.access import Action
 from domain.releases.file_facts import FileFacts
 from domain.search.language_state import track_languages
@@ -147,6 +148,9 @@ class SearchView:
     versions: tuple[
         RowView, ...
     ] = ()  # усі придатні версії одним списком, найкращі першими
+    recommendation: Recommendation | None = (
+        None  # одна версія й спосіб; `None` — `message` каже чому
+    )
 
 
 def status_of(record: SearchRecord, now: datetime) -> Status:
@@ -311,6 +315,7 @@ def view_of(
             movie=movie,
         )
 
+    advice = recommend(shown, owned) if status == "ready" else Advice(None, None)
     return SearchView(
         id=record.id.hex,
         query=record.query,
@@ -329,6 +334,7 @@ def view_of(
             record,
             status,
             has_view=bool(layout.buttons) or any(i is not None for i in layout.tight),
+            advice=advice,
         ),
         notes=() if status == "expired" else record.notes,
         on_tv=on_tv and status != "expired",
@@ -353,14 +359,20 @@ def view_of(
             few_seeders=sum(row.hidden == "few_seeders" for row in rows),
         ),
         versions=tuple(listed(index) for index in version_list.suited(shown)),
+        recommendation=advice.recommendation,
     )
 
 
-def _message(record: SearchRecord, status: Status, *, has_view: bool) -> str | None:
+def _message(
+    record: SearchRecord, status: Status, *, has_view: bool, advice: Advice
+) -> str | None:
     if status == "expired":
         return EXPIRED
     if status == "failed":
         return record.failure
-    if status == "ready" and not has_view:
-        return replies.nothing_shown(record)
+    if status == "ready":
+        if advice.message:
+            return advice.message
+        if not has_view:
+            return replies.nothing_shown(record)
     return None
