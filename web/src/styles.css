@@ -828,6 +828,34 @@ label.st-toggle {
   flex: none;
   text-align: right;
 }
+/* «Ліміти завантажень»: головна цифра, шкала й підписи. */
+.st-left {
+  font-family: var(--font-heading);
+  font-size: clamp(19px, 1.8vw, 33px);
+  font-weight: 500;
+  letter-spacing: -0.012em;
+}
+.st-left strong {
+  display: block;
+  margin-top: 0.1em;
+  font-size: clamp(64px, min(8vw, 12dvh), 140px);
+  font-weight: 500;
+  letter-spacing: -0.026em;
+  line-height: 1;
+}
+/* Посилання: фіолетовий текст звичайної товщини, стрілка ↗, підкреслення при наведенні й фокусі. */
+.st-jump {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3em;
+  min-height: 44px;
+  color: var(--color-accent);
+  font-weight: 400;
+}
+.st-jump:is(:hover, :focus-visible) {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
 .st-open {
   display: flex;
   align-items: center;
