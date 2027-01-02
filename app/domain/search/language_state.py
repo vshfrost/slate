@@ -40,20 +40,37 @@ def _tagged(track: AudioFacts) -> str | None:
     return short_language(tag) or tag
 
 
+def _open_tracks(tracks: Sequence[AudioFacts]) -> int:
+    """Скільки доріжок без позначки й без мови в назві доріжки: їхню мову можна лише припустити."""
+    return sum(
+        1
+        for t in tracks
+        if _tagged(t) is None and not track_title_languages(t.title or "")
+    )
+
+
+def _release_candidates(tracks: Sequence[AudioFacts], release_title: str) -> list[str]:
+    """Мови з назви роздачі, яких не підтверджує жодна підписана доріжка."""
+    tags = [_tagged(track) for track in tracks]
+    return [
+        named for named in named_languages(release_title).languages if named not in tags
+    ]
+
+
 def track_languages(
     tracks: Sequence[AudioFacts], release_title: str
 ) -> tuple[TrackLanguage, ...]:
     """Позначка мови доріжки → назва доріжки → назва роздачі (лише для непідписаних доріжок).
 
-    З назви роздачі беруться мови, яких не підтверджує жодна підписана доріжка.
+    Мови з назви роздачі роздаються доріжкам по черзі, лише коли їх не більше, ніж доріжок без мови:
+    інакше незрозуміло, яка доріжка яка, і вони лишаються `unknown`.
     """
-    tags = [_tagged(track) for track in tracks]
-    from_title = [
-        named for named in named_languages(release_title).languages if named not in tags
-    ]
+    from_title = _release_candidates(tracks, release_title)
+    if len(from_title) > _open_tracks(tracks):
+        from_title = []
     result: list[TrackLanguage] = []
-    for track, tag in zip(tracks, tags, strict=True):
-        if tag is not None:
+    for track in tracks:
+        if (tag := _tagged(track)) is not None:
             result.append(TrackLanguage(tag, "confirmed"))
         elif named := track_title_languages(track.title or ""):
             result.append(TrackLanguage(named[0], "likely"))
@@ -70,7 +87,8 @@ def judge(
     """Стан версії щодо мов із налаштувань `wanted`.
 
     Мова зі списку є на підписаній доріжці — `confirmed`; лише за назвою доріжки чи роздачі — `likely`;
-    потрібної мови нема, а якась доріжка лишилась без мови — `unknown`; усі доріжки підписані — `None`.
+    потрібної мови нема, а якась доріжка лишилась без підпису й без мови в назві — `unknown`;
+    усі доріжки названі — `None`. Назва роздачі сама версію не ховає: вона лише здогад про доріжки без підпису.
     """
     found = track_languages(tracks, release_title)
     codes = dict.fromkeys(t.language for t in found if t.language is not None)
@@ -83,6 +101,9 @@ def judge(
         return Judgement("confirmed", languages)
     if "likely" in states:
         return Judgement("likely", languages)
-    if any(t.state == "unknown" for t in found) or not found:
+    if _open_tracks(tracks) or not found:
+        named = _release_candidates(tracks, release_title)
+        if _open_tracks(tracks) and any(code in wanted for code in named):
+            return Judgement("likely", languages)
         return Judgement("unknown", languages)
     return Judgement(None, languages)
