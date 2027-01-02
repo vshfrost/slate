@@ -3,7 +3,7 @@ import type { BrowserContext, Locator, Page } from "@playwright/test";
 import type { SaveBody } from "../../../src/account/settingsApi";
 import type { Account, ServiceStatus, Settings, SettingsData } from "../../../src/account/types";
 import { recordFetches } from "./page";
-import { expect, mockGet } from "./test";
+import { expect, mockGet, type Reply } from "./test";
 
 // Помічники кабінету: налаштування, доступи до сервісів, вкладки.
 
@@ -191,14 +191,32 @@ export const SECTION_ADDRESSES: [string, string][] = [
 export const STATUS_ADDRESS = "/settings/status";
 export const addressOf = (section: string): string => SECTION_ADDRESSES.find(([name]) => name === section)?.[1] ?? STATUS_ADDRESS;
 
+// Трекер у `GET /board/trackers`.
+export type TrackerItem = { id: number; name: string; privacy: "public" | "semi_private" | "private"; enabled: boolean; problem: string | null };
+
+export const tracker = (id: number, name: string, patch: Partial<TrackerItem> = {}): TrackerItem => ({ id, name, privacy: "private", enabled: true, problem: null, ...patch });
+
+// Перелік трекерів, що збігається з формою налаштувань: назви з `trackers`, вимкнені в slate — з `disabled_trackers`.
+function trackersOf(form: { reads?: Answer[] }): TrackerItem[] | null {
+  const data = (form.reads?.[0]?.json ?? settingsForm()) as Partial<SettingsData>;
+  const { trackers, settings } = data;
+  if (!Array.isArray(trackers) || settings === undefined) return null;
+  return trackers.map((name, at) => tracker(at + 1, name, { enabled: !settings.disabled_trackers.includes(name) }));
+}
+
+export const mockTrackers = (page: Page, reply: TrackerItem[] | null | Reply): Promise<void> =>
+  mockGet(page, "/board/trackers", Array.isArray(reply) || reply === null ? { json: { items: reply } } : reply);
+
 // Налаштування з підміненим API. Відкриваються на «Стані системи» (або на `at`). Повертає тіла збережень і лічильники читань і збережень.
+// `trackers` — відповідь `GET /board/trackers`; типово це трекери з форми.
 export async function openCabinet(
   page: Page,
-  { patch = {}, form = {}, at = STATUS_ADDRESS }: { patch?: Partial<Account>; form?: { reads?: Answer[]; saves?: Answer[] }; at?: string } = {},
+  { patch = {}, form = {}, at = STATUS_ADDRESS, trackers }: { patch?: Partial<Account>; form?: { reads?: Answer[]; saves?: Answer[] }; at?: string; trackers?: TrackerItem[] | null | Reply } = {},
 ) {
   const fetches = await recordFetches(page);
   const saved = await mockSettings(page, form);
   await mockAccount(page, patch);
+  await mockTrackers(page, trackers === undefined ? trackersOf(form) : trackers);
   await page.goto(at);
   if (at.startsWith("/settings") || at === "/account") await expect(sectionIndex(page).or(statusHeading(page))).toBeVisible();
   return { saved, reads: () => fetches("GET", SETTINGS_PATH), saves: () => fetches("PUT", SETTINGS_PATH) };

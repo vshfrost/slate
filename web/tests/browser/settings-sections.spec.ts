@@ -1,7 +1,7 @@
 import type { Locator, Page } from "@playwright/test";
 
 import type { Account } from "../../src/account/types";
-import { enterSettings, fact, mockAccess, mockServicePage, openCabinet, openSettings, sectionLink, SETTINGS, settingsForm, trackTabs, withStatus, type Answer } from "./support/account";
+import { enterSettings, fact, mockServicePage, openCabinet, openSettings, sectionLink, SETTINGS, settingsForm, withStatus, type Answer } from "./support/account";
 import { expect, test } from "./support/test";
 
 // Розділи налаштувань: що в них видно й що вони міняють у чернетці. Адреси й меню розділів — settings-addresses.spec.ts. Збереження й вихід — settings-save.spec.ts.
@@ -197,37 +197,10 @@ test.describe("трекери", () => {
     await expect(trackerSwitch(page, "Toloka")).not.toBeChecked();
   });
 
-  test("додавання й вхід — кнопки, що відкривають Prowlarr, каталогу й паролів у slate нема", async ({ page, context }) => {
-    const url = "http://prowlarr.test:8092/";
-    await trackTabs(page);
-    const visits = await mockServicePage(context, url);
-    await mockAccess(page, "/board/prowlarr/access", url);
-    await open(page, "Трекери");
-    for (const name of ["Додати трекер", "Вхід у трекер"]) {
-      const popup = page.waitForEvent("popup");
-      await page.getByRole("button", { name, exact: true }).click();
-      const tab = await popup;
-      await expect(tab).toHaveURL(url);
-      await tab.close();
-    }
-    expect(visits.length).toBeGreaterThanOrEqual(2);
-    await expect(page.getByRole("textbox")).toHaveCount(0);
-    await expect(page.getByLabel(/пароль|torznab/i)).toHaveCount(0);
-  });
-
-  test("slate не може увійти в Prowlarr → замість кнопок команда з сервера", async ({ page }) => {
-    await open(page, "Трекери", { patch: { prowlarr: { available: false, command: "slate prowlarr" } } });
-    await expect(page.getByText("slate prowlarr", { exact: true })).toBeVisible();
-    await expect(page.getByRole("button", { name: "Додати трекер", exact: true })).toHaveCount(0);
-    await expect(trackerSwitch(page, "Toloka")).toBeVisible();
-  });
-
   test("Prowlarr не відповідає → трекери змінити не можна, інші розділи можна", async ({ page }) => {
     await open(page, "Трекери", { form: withSettings({}, null), patch: { statuses: withStatus("prowlarr", { state: "down", label: "не відповідає", advice: "Перевірте Prowlarr" }) } });
     await expect(page.getByText("Prowlarr не відповідає: трекери змінити не можна.", { exact: true })).toBeVisible();
     await expect(page.getByRole("switch")).toHaveCount(0);
-    await expect(page.getByRole("button", { name: "Додати трекер", exact: true })).toBeDisabled();
-    await expect(page.getByRole("button", { name: "Вхід у трекер", exact: true })).toBeDisabled();
     await sectionLink(page, "Ліміти завантажень").click();
     const limit = page.getByRole("textbox", { name: "Ліміт скачувань, ГБ" });
     await limit.fill("100");
