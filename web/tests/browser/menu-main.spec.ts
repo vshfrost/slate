@@ -83,6 +83,36 @@ test.describe("«Назад»", () => {
   });
 });
 
+test.describe("Esc у мить появи екрана", () => {
+  // Escape шле сама сторінка, щойно заголовок нового екрана стає частиною DOM: клавіша з тесту так рано не встигає.
+  const escapeOnArrival = (page: Page, title: string) =>
+    page.evaluate((title) => {
+      const watcher = new MutationObserver(() => {
+        if (![...document.querySelectorAll("h1")].some((heading) => heading.textContent === title)) return;
+        watcher.disconnect();
+        document.activeElement?.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+        document.body.dataset["escaped"] = "true";
+      });
+      watcher.observe(document.body, { childList: true, subtree: true });
+    }, title);
+
+  for (const [screen, link, title] of [["налаштувань, відкритих", "Налаштування", "Кабінет"], ["автопошуку, відкритого", "Автопошук", "Автопошук"]] as const) {
+    test(`Esc у мить появи ${screen} з колекції, повертає в колекцію`, async ({ page }) => {
+      await mockWall(page, []);
+      await mockGet(page, "/board/waitlist", { json: { items: [] } });
+      await mockAccount(page);
+      await page.goto("/");
+      const entry = menu(page).getByRole("link", { name: link, exact: true });
+      await expect(entry).toBeVisible();
+      await escapeOnArrival(page, title);
+      await entry.click();
+      await expect(page.locator("body")).toHaveAttribute("data-escaped", "true");
+      await expect(page.getByRole("heading", { level: 1, name: title })).toHaveCount(0);
+      await expect(page).toHaveURL("/");
+    });
+  }
+});
+
 test.describe("вхід в імпорт", () => {
   test("у вікні пошуку «Відкрити .torrent-файл» веде на /add і відкриває вибір файлу", async ({ page }) => {
     await mockWall(page, []);
